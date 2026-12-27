@@ -899,8 +899,8 @@ func HandlePilotDeathAndSuccessionWithEchelon(deadUnit *Unit, squadMembers []*Un
 	return true
 }
 
-// HydrateSoloEnsignBrain hydrates a standalone unit (such as a persistent Admiral auxiliary)
-// strictly from PostgreSQL's EnsignDefaultsByLayer (zero hardcoded Go fallbacks).
+// HydrateSoloEnsignBrain hydrates a standalone unit (such as a persistent Admiral auxiliary
+// or individually deployed drone) strictly from the 3 canonical Base Loops (or unit DefaultBaseLoopSlug).
 func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHPMult float64) {
 	if u == nil || catalog == nil {
 		return
@@ -908,13 +908,28 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	if u.ChassisBase.HullBase <= 0 && u.HullBase > 0 {
 		CaptureChassisBase(u)
 	}
-	baseDoc, usedDroneFallback := resolveDroneBaseLoopDoctrine(u, catalog)
-	formDoc := catalog.EnsignDefaultsByLayer["formation"]
-	targDoc := catalog.EnsignDefaultsByLayer["targeting"]
-	tactDoc := catalog.EnsignDefaultsByLayer["tactical"]
-	macroDoc := catalog.EnsignDefaultsByLayer["macro"]
+	baseDoc, usedCustomBase := resolveDroneBaseLoopDoctrine(u, catalog)
+	squadBaseDoc, squadBaseSlug := resolveSquadBaseLoopDoctrine([]*Unit{u}, catalog)
+	if !usedCustomBase && baseDoc.Slug == "" {
+		baseDoc = squadBaseDoc
+	}
+
+	pickFallback := func(layer string) models.CatalogDoctrine {
+		if d, ok := catalog.EnsignDefaultsByLayer[layer]; ok {
+			return d
+		}
+		return baseDoc
+	}
+	formDoc := pickFallback("formation")
+	if formDoc.FormationShape == "" {
+		formDoc.FormationShape = "none"
+	}
+	targDoc := pickFallback("targeting")
+	tactDoc := pickFallback("tactical")
+	macroDoc := pickFallback("macro")
 
 	u.Brain.Hydrated = true
+	u.Brain.SquadBaseLoopSlug = squadBaseSlug
 	u.Brain.BaseLoopAggression = baseDoc.Aggression
 	u.Brain.BaseLoopCaution = baseDoc.Caution
 	u.Brain.BaseLoopCohesion = baseDoc.CohesionWeight
@@ -924,7 +939,7 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	u.Brain.EffectiveCaution = clampFloat(baseDoc.Caution, 0, 1)
 	u.Brain.EffectiveCohesion = clampFloat(baseDoc.CohesionWeight, 0, 1)
 
-	u.Brain.FormationShape = formDoc.FormationShape
+	u.Brain.FormationShape = "none"
 	u.Brain.FormationSpacingPx = formDoc.SpacingPx
 	u.Brain.LeaderPlacementPref = formDoc.FormationPlacement
 	u.Brain.FormationDegraded = true
@@ -941,7 +956,7 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	u.Brain.MacroObjective = macroDoc.MacroObjective
 	u.Brain.MacroDegraded = true
 
-	if usedDroneFallback {
+	if usedCustomBase {
 		if baseDoc.SpacingPx > 0 {
 			u.Brain.FormationSpacingPx = baseDoc.SpacingPx
 		}
@@ -971,7 +986,7 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	}
 	applyPassiveModifiersToUnit(u, auxMods, true)
 
-	u.Formation = formDoc.FormationShape
+	u.Formation = "none"
 	u.Doctrine = projectBrainToDoctrineKey(u)
 }
 
@@ -988,10 +1003,12 @@ func resolveDroneBaseLoopDoctrine(u *Unit, catalog *models.PilotCatalogSnapshot)
 			}
 		}
 	}
-	if catalog != nil {
+	if u != nil && catalog != nil {
 		if defDoc, ok := catalog.EnsignDefaultsByLayer["base_loop"]; ok {
 			return defDoc, false
 		}
+		doc, _ := resolveSquadBaseLoopDoctrine([]*Unit{u}, catalog)
+		return doc, false
 	}
 	return models.CatalogDoctrine{BrainLayer: "base_loop"}, false
 }

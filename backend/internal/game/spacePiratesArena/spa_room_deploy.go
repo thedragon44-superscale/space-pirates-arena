@@ -63,7 +63,7 @@ func (r *ArenaRoom) deployIndividualUnitLocked(seatIdx int8, unitClass string) b
 	u := r.spawnUnitLocked(seatIdx, unitClass, r.launchPointForClassLocked(seatIdx, 0, 1, unitClass), 0, 0, false, "", "", 0)
 	if u != nil {
 		r.applyFlagshipLaunchEgressLocked(seatIdx, u)
-		if len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
+		if len(r.config.PilotCatalog.DoctrinesByID) > 0 || len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
 			HydrateSoloEnsignBrain(u, &r.config.PilotCatalog, 0)
 		}
 	}

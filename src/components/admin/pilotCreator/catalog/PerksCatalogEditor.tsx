@@ -20,6 +20,7 @@ import { UnitStatModifiersEditor } from '../../UnitStatModifiersEditor';
 import {
   PERK_CATEGORIES,
   PERK_SCOPES,
+  PERK_SCOPE_DESCRIPTIONS,
   type PendingConfirmDelete,
   type StatusBanner,
   emptyPerk,
@@ -163,6 +164,9 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             onCommit={(minRankOrder) => onChangeDraft({ ...perkDraft, minRankOrder })}
           />
         </div>
+        <div className="sm:col-span-2 rounded-md border border-purple-500/35 bg-purple-950/25 px-3 py-2 text-[11px] font-mono text-purple-200 leading-snug">
+          Echelon Rule: All Perks are passive, require the emitting/owning pilot to fly their Preferred Unit Class (Grand Admiral perks apply strictly to Flagship, max 3), and NEVER affect unpiloted drones.
+        </div>
         <div>
           <Label className={fieldLabelCls}>Scope Type</Label>
           <TacticalSelect
@@ -180,21 +184,28 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
               label: formatEnumLabel(s),
             }))}
           />
+          <div className="text-[10.5px] text-slate-400 mt-1 leading-snug">
+            {PERK_SCOPE_DESCRIPTIONS[perkDraft.scopeType]}
+          </div>
         </div>
         <div className="flex flex-col gap-2.5 justify-center">
-          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+          <label
+            className="flex items-center gap-2.5 text-sm text-slate-300 cursor-not-allowed"
+            title="Under Echelon rules, all Pilot Perks require the emitting/owning pilot to fly their Preferred Unit Class"
+          >
             <Switch
-              checked={perkDraft.requiresPreferredClass}
-              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresPreferredClass: v })}
+              checked={true}
+              disabled
+              onCheckedChange={() => undefined}
             />
-            Requires Preferred Hull
+            Preferred Hull Gate (Always Active)
           </label>
           <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
             <Switch
               checked={perkDraft.requiresFullChain}
               onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresFullChain: v })}
             />
-            Requires Full Chain (Admiral + Captain)
+            Requires Fleet Chain of Command (Admiral + ≥1 Captain)
           </label>
           <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
             <Switch
@@ -257,7 +268,10 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
               onBusyChange(true);
               onStatus(null);
               try {
-                const res = await saveAdminPerk(perkDraft);
+                const res = await saveAdminPerk({
+                  ...perkDraft,
+                  requiresPreferredClass: true,
+                });
                 onCatalogUpdated(res.catalog);
                 const saved = res.catalog.perks.find((p) => p.perkId === res.perkId);
                 onChangeDraft(

@@ -5,6 +5,7 @@ import type {
   CatalogPerk,
   CatalogSkill,
   PilotAdminCatalogResponse,
+  PilotBrainLayer,
   PilotRank,
 } from '../../../../services/pilotAdminService';
 import type {
@@ -18,7 +19,6 @@ import {
   emptyDoctrine,
   emptyPerk,
   emptySkill,
-  isDegradedOfficerDefault,
 } from '../pilotCreatorUtils';
 import { type DoctrineCounts, RanksCatalogEditor } from './RanksCatalogEditor';
 import { DoctrinesCatalogEditor } from './DoctrinesCatalogEditor';
@@ -96,26 +96,26 @@ export const PilotCatalogTab: React.FC<PilotCatalogTabProps> = ({
     });
   }, [catalog.perks]);
 
-  // Dynamic per-rank & category doctrine counts (zero hardcoded numbers)
+  // Dynamic per-brain-layer doctrine counts (Echelon Command Matrix parity)
   const doctrineCounts = useMemo<DoctrineCounts>(() => {
-    const byRankOrder = new Map<number, number>();
-    let degraded = 0;
-    let drone = 0;
-    const list = catalog.doctrines ?? [];
+    const byLayer: Record<PilotBrainLayer, number> = {
+      macro: 0,
+      formation: 0,
+      targeting: 0,
+      tactical: 0,
+      base_loop: 0,
+    };
+    const list = (catalog.doctrines ?? []).filter(
+      (d) => !d.isDroneFallback && !d.isEnsignDefault
+    );
     for (const d of list) {
-      if (d.isDroneFallback) {
-        drone++;
-      } else if (isDegradedOfficerDefault(d)) {
-        degraded++;
-      } else {
-        byRankOrder.set(d.minRankOrder, (byRankOrder.get(d.minRankOrder) ?? 0) + 1);
+      if (d.brainLayer in byLayer) {
+        byLayer[d.brainLayer] = (byLayer[d.brainLayer] ?? 0) + 1;
       }
     }
     return {
       total: list.length,
-      byRankOrder,
-      degraded,
-      drone,
+      byLayer,
     };
   }, [catalog.doctrines]);
 

@@ -28,7 +28,94 @@ export type PendingConfirmDelete =
   | { kind: 'skill'; id: number; name: string; slug: string }
   | { kind: 'perk'; id: number; name: string; slug: string };
 
-export type DoctrineFilterKey = 'all' | 'degraded' | 'drone' | `rank:${number}`;
+export type DoctrineFilterKey = 'all' | PilotBrainLayer;
+
+export const CORE_BASE_LOOP_SLUGS = new Set([
+  'harvester_loop',
+  'repair_loop',
+  'skirmish_nearest',
+]);
+
+export const CORE_MACRO_SLUGS = new Set([
+  'macro_defend_ally_base',
+  'macro_defend_ally_flagship',
+  'macro_defend_ally_harvesters',
+  'macro_attack_enemy_base',
+  'macro_attack_enemy_flagship',
+  'macro_attack_enemy_harvesters',
+  'macro_gatekeep_resource_node',
+  'macro_combat_skirmish',
+]);
+
+export function isProtectedCoreDoctrine(d: Pick<CatalogDoctrine, 'slug' | 'isEnsignDefault' | 'isDroneFallback'>): boolean {
+  return (
+    CORE_BASE_LOOP_SLUGS.has(d.slug) ||
+    CORE_MACRO_SLUGS.has(d.slug) ||
+    Boolean(d.isEnsignDefault) ||
+    Boolean(d.isDroneFallback)
+  );
+}
+
+export function defaultMinRankForLayer(layer: PilotBrainLayer): number {
+  switch (layer) {
+    case 'base_loop':
+      return 1;
+    case 'formation':
+    case 'targeting':
+    case 'tactical':
+      return 2;
+    case 'macro':
+      return 3;
+    default:
+      return 1;
+  }
+}
+
+export interface SkillTriggerMeta {
+  value: string;
+  label: string;
+  group: 'Unit / Squad State' | 'Arena Telemetry Event';
+  hint: string;
+  usesThreshold?: boolean;
+}
+
+export const SKILL_TRIGGER_META: readonly SkillTriggerMeta[] = [
+  // Group 1 — Unit & Squad State Triggers (9)
+  { value: 'on_cooldown', label: 'On Cooldown', group: 'Unit / Squad State', hint: 'Fires automatically whenever cooldown reaches 0' },
+  { value: 'on_spawn', label: 'On Spawn', group: 'Unit / Squad State', hint: 'Fires once when the unit deploys' },
+  { value: 'on_low_shield', label: 'On Low Shield', group: 'Unit / Squad State', hint: 'Unit shield ratio drops below threshold %', usesThreshold: true },
+  { value: 'on_low_hull', label: 'On Low Hull', group: 'Unit / Squad State', hint: 'Unit hull ratio drops below threshold %', usesThreshold: true },
+  { value: 'on_ally_low_hp', label: 'On Ally Low HP', group: 'Unit / Squad State', hint: 'Any living squadmate hull drops below threshold %', usesThreshold: true },
+  { value: 'on_enemy_in_range', label: 'On Enemy In Range', group: 'Unit / Squad State', hint: 'Hostile enters weapon or sensor range' },
+  { value: 'on_squad_engaged', label: 'On Squad Engaged', group: 'Unit / Squad State', hint: 'Any living squad member is actively in combat' },
+  { value: 'on_kill', label: 'On Kill', group: 'Unit / Squad State', hint: 'Unit scores a kill (15-tick server window)' },
+  { value: 'on_cargo_full', label: 'On Cargo Full', group: 'Unit / Squad State', hint: 'Harvester cargo reaches full capacity' },
+  // Group 2 — Authoritative Arena Telemetry Triggers (10)
+  { value: 'on_quadrant_shield_broken', label: 'On Quadrant Shield Broken', group: 'Arena Telemetry Event', hint: 'Directional shield arc breaks (>0 -> 0) on unit or squadmate' },
+  { value: 'on_base_under_attack', label: 'On Base Under Attack', group: 'Arena Telemetry Event', hint: 'Friendly base hit or flagship lost while base survives' },
+  { value: 'on_flagship_hull_critical', label: 'On Flagship Hull Critical', group: 'Arena Telemetry Event', hint: 'Friendly flagship or command ship drops <= 35% hull' },
+  { value: 'on_docking_under_fire', label: 'On Docking Under Fire', group: 'Arena Telemetry Event', hint: 'Friendly harvester attacked while offloading or returning near base' },
+  { value: 'on_harvester_wiped', label: 'On Harvester Wiped', group: 'Arena Telemetry Event', hint: 'Friendly harvester destroyed' },
+  { value: 'on_cargo_delivered', label: 'On Cargo Delivered', group: 'Arena Telemetry Event', hint: 'Friendly normal cargo offload completed' },
+  { value: 'on_cargo_stolen', label: 'On Cargo Stolen', group: 'Arena Telemetry Event', hint: 'Stolen enemy cargo offloaded at friendly base' },
+  { value: 'on_cargo_dropped', label: 'On Cargo Dropped', group: 'Arena Telemetry Event', hint: 'Base raid ejection or harvester cargo spill' },
+  { value: 'on_first_5w_deployed', label: 'On First 5W Deployed', group: 'Arena Telemetry Event', hint: 'First WeightClass >= 5 capital hull deploys in match' },
+  { value: 'on_resource_milestone', label: 'On Resource Milestone', group: 'Arena Telemetry Event', hint: 'Friendly seat reaches 75% or 90% capital victory threshold' },
+];
+
+export const THRESHOLD_SKILL_TRIGGERS = new Set(
+  SKILL_TRIGGER_META.filter((m) => m.usesThreshold).map((m) => m.value)
+);
+
+export const RADIUS_SKILL_SCOPES = new Set(['radius_allies', 'radius_enemies', 'battalion']);
+
+export const PERK_SCOPE_DESCRIPTIONS: Record<CatalogPerk['scopeType'], string> = {
+  self: 'Applies only to this pilot (and Grand Admiral Flagship-only perks, max 3). Requires Preferred Hull.',
+  squad: 'Squad aura for piloted squadmates (emitter must fly Preferred Hull; drones immune).',
+  battalion: 'Captain Battalion perk for piloted units in this battalion (excludes Admiral squad & drones; emitter Preferred Hull gated).',
+  fleet: 'Admiral Fleet perk for all deployed friendly squads with a living Commander (including Admiral own squad; emitter Preferred Hull gated; drones immune).',
+  command_auxiliaries: 'Admiral Command Ship auxiliary cap & auxiliary HP bonus (emitter Preferred Hull gated).',
+};
 
 export type StatusBanner = { kind: 'ok' | 'err'; text: string };
 
@@ -206,14 +293,14 @@ export function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
   };
 }
 
-export function emptyDoctrine(): CatalogDoctrine {
+export function emptyDoctrine(layer: PilotBrainLayer = 'tactical'): CatalogDoctrine {
   return {
     doctrineId: 0,
     slug: '',
     displayName: '',
     description: '',
-    brainLayer: 'base_loop',
-    minRankOrder: 1,
+    brainLayer: layer,
+    minRankOrder: defaultMinRankForLayer(layer),
     isEnsignDefault: false,
     isDroneFallback: false,
     aggression: 0.5,
@@ -277,31 +364,24 @@ export function formatEnumLabel(val: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export function isDegradedOfficerDefault(d: CatalogDoctrine): boolean {
-  return Boolean(d.isEnsignDefault) && d.brainLayer !== 'base_loop';
-}
-
-export function isPersonalOrOfficerDoctrine(d: CatalogDoctrine): boolean {
-  return !d.isDroneFallback && !isDegradedOfficerDefault(d);
-}
-
-/**
- * Resets cross-layer fields to neutral defaults so a pilot doctrine only dictates its own brainLayer.
- * Unpiloted class-locked drone fallbacks retain full fallback parameters.
- */
 export function sanitizeDoctrineForBrainLayer(d: CatalogDoctrine): CatalogDoctrine {
-  if (d.isDroneFallback) return d;
-  const neutral = emptyDoctrine();
+  const neutral = emptyDoctrine(d.brainLayer);
   const layer = d.brainLayer;
   return {
     ...d,
-    targetPriority: layer === 'targeting' ? d.targetPriority : neutral.targetPriority,
-    tacticalManeuver: layer === 'tactical' ? d.tacticalManeuver : neutral.tacticalManeuver,
+    isEnsignDefault: false,
+    isDroneFallback: false,
+    targetPriority: layer === 'targeting' || layer === 'base_loop' ? d.targetPriority : neutral.targetPriority,
+    tacticalManeuver: layer === 'tactical' || layer === 'base_loop' ? d.tacticalManeuver : neutral.tacticalManeuver,
     flankAngleDeg: layer === 'tactical' ? d.flankAngleDeg : neutral.flankAngleDeg,
-    macroObjective: layer === 'macro' ? d.macroObjective : neutral.macroObjective,
-    formationShape: layer === 'formation' ? d.formationShape : neutral.formationShape,
+    macroObjective: layer === 'macro' || layer === 'base_loop' ? d.macroObjective : neutral.macroObjective,
+    macroResourceTier:
+      layer === 'macro' && d.macroObjective === 'gatekeep_resource_node'
+        ? (d.macroResourceTier ?? 0)
+        : null,
+    formationShape: layer === 'formation' ? d.formationShape : 'none',
     formationPlacement: layer === 'formation' ? d.formationPlacement : neutral.formationPlacement,
-    spacingPx: layer === 'formation' ? d.spacingPx : neutral.spacingPx,
+    spacingPx: layer === 'formation' || layer === 'base_loop' ? d.spacingPx : neutral.spacingPx,
     disengageHpPct:
       layer === 'base_loop' || layer === 'tactical' ? d.disengageHpPct : neutral.disengageHpPct,
     engagementRangeMult:
@@ -342,7 +422,7 @@ export function formatDoctrineLayerSummary(d: CatalogDoctrine): string {
 
 export function validateDoctrineDraft(
   d: CatalogDoctrine,
-  allDoctrines: CatalogDoctrine[]
+  _allDoctrines?: CatalogDoctrine[]
 ): string | null {
   if (!d.slug.trim()) return 'Slug is required.';
   if (!d.displayName.trim()) return 'Display Name is required.';
@@ -370,23 +450,6 @@ export function validateDoctrineDraft(
   }
   if (!Number.isFinite(d.spacingPx) || d.spacingPx < 0 || d.spacingPx > 500) {
     return 'Spacing (px) must be between 0 and 500.';
-  }
-  if (d.isEnsignDefault && d.isDroneFallback) {
-    return 'A doctrine cannot be both an Ensign Default and a Drone Fallback.';
-  }
-  if (d.isEnsignDefault && d.minRankOrder !== 1) {
-    return 'Ensign Default doctrines must use Min Rank Order = 1.';
-  }
-  if (d.isEnsignDefault) {
-    const conflict = allDoctrines.find(
-      (other) =>
-        other.isEnsignDefault &&
-        other.brainLayer === d.brainLayer &&
-        other.doctrineId !== d.doctrineId
-    );
-    if (conflict) {
-      return `Brain layer "${d.brainLayer}" already has an Ensign Default (${conflict.slug}).`;
-    }
   }
   return null;
 }

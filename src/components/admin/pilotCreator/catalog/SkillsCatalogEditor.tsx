@@ -18,8 +18,10 @@ import {
 } from '../../../../utils/unitStatModifiers';
 import { UnitStatModifiersEditor } from '../../UnitStatModifiersEditor';
 import {
+  RADIUS_SKILL_SCOPES,
   SKILL_SCOPES,
-  SKILL_TRIGGERS,
+  SKILL_TRIGGER_META,
+  THRESHOLD_SKILL_TRIGGERS,
   type PendingConfirmDelete,
   type StatusBanner,
   emptySkill,
@@ -60,6 +62,12 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
   onStatus,
 }) => {
   const skillValidationError = useMemo(() => validateSkillDraft(skillDraft), [skillDraft]);
+  const selectedTriggerMeta = useMemo(
+    () => SKILL_TRIGGER_META.find((m) => m.value === skillDraft.triggerType) ?? null,
+    [skillDraft.triggerType]
+  );
+  const showThresholdField = THRESHOLD_SKILL_TRIGGERS.has(skillDraft.triggerType);
+  const showRadiusField = RADIUS_SKILL_SCOPES.has(skillDraft.scopeType);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -134,12 +142,15 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             className={inputCls}
           />
         </div>
+        <div className="sm:col-span-2 rounded-md border border-cyan-500/35 bg-cyan-950/25 px-3 py-2 text-[11px] font-mono text-cyan-200">
+          Echelon Rule: Skills are strictly trigger-dependent (max 4/pilot), activate ONLY when the pilot flies their Preferred Unit Class, and are unavailable to Grand Admiral (player Flagship).
+        </div>
         <div>
-          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+          <Label className={fieldLabelCls}>Min Rank Order (1..5)</Label>
           <TacticalNumberInput
             value={skillDraft.minRankOrder}
             min={1}
-            max={6}
+            max={5}
             integer
             fallback={1}
             disabled={busy}
@@ -148,17 +159,32 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           />
         </div>
         <div>
-          <Label className={fieldLabelCls}>Trigger Type</Label>
+          <Label className={fieldLabelCls}>Trigger Type (19 Server-Authoritative)</Label>
           <TacticalSelect
             accent="amber"
+            searchable
             ariaLabel="Skill trigger type"
             value={skillDraft.triggerType}
-            onValueChange={(val) => onChangeDraft({ ...skillDraft, triggerType: val })}
-            options={SKILL_TRIGGERS.map((x) => ({
-              value: x,
-              label: formatEnumLabel(x),
+            onValueChange={(val) =>
+              onChangeDraft({
+                ...skillDraft,
+                triggerType: val,
+                thresholdPct: THRESHOLD_SKILL_TRIGGERS.has(val)
+                  ? skillDraft.thresholdPct || 0.35
+                  : 0,
+              })
+            }
+            options={SKILL_TRIGGER_META.map((m) => ({
+              value: m.value,
+              label: m.label,
+              metaRight: m.group === 'Arena Telemetry Event' ? 'TELEMETRY' : 'UNIT/SQ',
             }))}
           />
+          {selectedTriggerMeta && (
+            <div className="text-[10.5px] text-slate-400 mt-1 leading-snug">
+              [{selectedTriggerMeta.group}] {selectedTriggerMeta.hint}
+            </div>
+          )}
         </div>
         <div>
           <Label className={fieldLabelCls}>Scope Type</Label>
@@ -166,7 +192,13 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             accent="amber"
             ariaLabel="Skill scope type"
             value={skillDraft.scopeType}
-            onValueChange={(val) => onChangeDraft({ ...skillDraft, scopeType: val })}
+            onValueChange={(val) =>
+              onChangeDraft({
+                ...skillDraft,
+                scopeType: val,
+                radius: RADIUS_SKILL_SCOPES.has(val) ? skillDraft.radius : 0,
+              })
+            }
             options={SKILL_SCOPES.map((x) => ({
               value: x,
               label: formatEnumLabel(x),
@@ -199,31 +231,43 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             onCommit={(durationSec) => onChangeDraft({ ...skillDraft, durationSec })}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Radius (px) / Threshold %</Label>
-          <div className="grid grid-cols-2 gap-2">
-            <TacticalNumberInput
-              value={skillDraft.radius}
-              min={0}
-              step={10}
-              fallback={0}
-              unit="PX"
-              disabled={busy}
-              ariaLabel="Skill radius pixels"
-              onCommit={(radius) => onChangeDraft({ ...skillDraft, radius })}
-            />
-            <TacticalNumberInput
-              value={skillDraft.thresholdPct}
-              min={0}
-              max={1}
-              step={0.05}
-              fallback={0}
-              disabled={busy}
-              ariaLabel="Skill threshold fraction"
-              onCommit={(thresholdPct) => onChangeDraft({ ...skillDraft, thresholdPct })}
-            />
+        {(showRadiusField || showThresholdField) && (
+          <div>
+            <Label className={fieldLabelCls}>
+              {showRadiusField && showThresholdField
+                ? 'Radius (px) / Threshold %'
+                : showRadiusField
+                ? 'Effect Radius (px)'
+                : 'Trigger Threshold (0..1)'}
+            </Label>
+            <div className={showRadiusField && showThresholdField ? 'grid grid-cols-2 gap-2' : ''}>
+              {showRadiusField && (
+                <TacticalNumberInput
+                  value={skillDraft.radius}
+                  min={0}
+                  step={10}
+                  fallback={0}
+                  unit="PX"
+                  disabled={busy}
+                  ariaLabel="Skill radius pixels"
+                  onCommit={(radius) => onChangeDraft({ ...skillDraft, radius })}
+                />
+              )}
+              {showThresholdField && (
+                <TacticalNumberInput
+                  value={skillDraft.thresholdPct}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  fallback={0.35}
+                  disabled={busy}
+                  ariaLabel="Skill threshold fraction"
+                  onCommit={(thresholdPct) => onChangeDraft({ ...skillDraft, thresholdPct })}
+                />
+              )}
+            </div>
           </div>
-        </div>
+        )}
         <div className="sm:col-span-2 flex items-center gap-4">
           <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
             <Switch

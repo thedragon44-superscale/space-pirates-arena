@@ -606,14 +606,32 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 	return id, nil
 }
 
-// DeleteCatalogDoctrine removes a non-default doctrine from spa_catalog_doctrines.
+var protectedSystemDoctrineSlugs = map[string]bool{
+	"harvester_loop":                true,
+	"repair_loop":                   true,
+	"skirmish_nearest":              true,
+	"macro_defend_ally_base":        true,
+	"macro_defend_ally_flagship":    true,
+	"macro_defend_ally_harvesters":  true,
+	"macro_attack_enemy_base":       true,
+	"macro_attack_enemy_flagship":   true,
+	"macro_attack_enemy_harvesters": true,
+	"macro_gatekeep_resource_node":  true,
+	"macro_combat_skirmish":         true,
+}
+
+// DeleteCatalogDoctrine removes a non-protected doctrine from spa_catalog_doctrines.
 func DeleteCatalogDoctrine(id int) error {
 	if Conn == nil {
 		return fmt.Errorf("database connection not initialized")
 	}
+	var slug string
 	var isDef, isDrone bool
-	if err := Conn.QueryRow(`SELECT is_ensign_default, is_drone_fallback FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id).Scan(&isDef, &isDrone); err != nil {
+	if err := Conn.QueryRow(`SELECT slug, is_ensign_default, is_drone_fallback FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, id).Scan(&slug, &isDef, &isDrone); err != nil {
 		return fmt.Errorf("doctrine not found: %w", err)
+	}
+	if protectedSystemDoctrineSlugs[slug] {
+		return fmt.Errorf("cannot delete core echelon doctrine %q", slug)
 	}
 	if isDef {
 		return fmt.Errorf("cannot delete an is_ensign_default fallback doctrine")

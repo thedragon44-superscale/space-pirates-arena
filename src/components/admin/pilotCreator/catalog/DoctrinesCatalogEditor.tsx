@@ -22,6 +22,8 @@ import {
 } from '../../../../services/pilotAdminService';
 import {
   BRAIN_LAYERS,
+  CORE_BASE_LOOP_SLUGS,
+  CORE_MACRO_SLUGS,
   FORMATION_SHAPES,
   MACRO_OBJECTIVES,
   MACRO_RESOURCE_TIER_OPTIONS,
@@ -31,12 +33,12 @@ import {
   type DoctrineFilterKey,
   type PendingConfirmDelete,
   type StatusBanner,
+  defaultMinRankForLayer,
   emptyDoctrine,
   fieldLabelCls,
   formatEnumLabel,
   inputCls,
-  isDegradedOfficerDefault,
-  isPersonalOrOfficerDoctrine,
+  isProtectedCoreDoctrine,
   monoInputCls,
   sanitizeDoctrineForBrainLayer,
   validateDoctrineDraft,
@@ -72,91 +74,57 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
+  // Hide any lingering legacy drone/ensign fallback rows; display strictly Echelon doctrines
+  const activeEchelonDoctrines = useMemo(
+    () => doctrines.filter((d) => !d.isDroneFallback && !d.isEnsignDefault),
+    [doctrines]
+  );
+
   const filteredCatalogDoctrines = useMemo(() => {
-    if (doctrineFilter === 'all') return doctrines;
-    if (doctrineFilter === 'degraded') return doctrines.filter(isDegradedOfficerDefault);
-    if (doctrineFilter === 'drone') return doctrines.filter((d) => Boolean(d.isDroneFallback));
-    if (doctrineFilter.startsWith('rank:')) {
-      const rankOrd = parseInt(doctrineFilter.slice(5), 10);
-      return doctrines.filter((d) => isPersonalOrOfficerDoctrine(d) && d.minRankOrder === rankOrd);
-    }
-    return doctrines;
-  }, [doctrines, doctrineFilter]);
+    if (doctrineFilter === 'all') return activeEchelonDoctrines;
+    return activeEchelonDoctrines.filter((d) => d.brainLayer === doctrineFilter);
+  }, [activeEchelonDoctrines, doctrineFilter]);
 
   const doctrineValidationError = useMemo(
     () => validateDoctrineDraft(doctrineDraft, doctrines),
     [doctrineDraft, doctrines]
   );
 
-  const layerHasOtherEnsignDefault = useMemo(
-    () =>
-      doctrines.some(
-        (d) =>
-          d.isEnsignDefault &&
-          d.brainLayer === doctrineDraft.brainLayer &&
-          d.doctrineId !== doctrineDraft.doctrineId
-      ),
-    [doctrines, doctrineDraft.brainLayer, doctrineDraft.doctrineId]
-  );
-
   const activeLayer = doctrineDraft.brainLayer;
-  const showDroneFallbackFields = Boolean(doctrineDraft.isDroneFallback);
+  const isProtectedCore = isProtectedCoreDoctrine(doctrineDraft);
+  const eligibleRanksForLayer = useMemo(() => {
+    return ranks
+      .filter((r) => (r.allowedDoctrineLayers ?? []).includes(activeLayer))
+      .map((r) => r.displayName);
+  }, [ranks, activeLayer]);
+
+  const layerFilterTabs: Array<{ key: DoctrineFilterKey; label: string; count: number }> = [
+    { key: 'all', label: 'All', count: doctrineCounts.total },
+    { key: 'macro', label: 'Macro (8 Unified)', count: doctrineCounts.byLayer.macro ?? 0 },
+    { key: 'formation', label: 'Formation', count: doctrineCounts.byLayer.formation ?? 0 },
+    { key: 'targeting', label: 'Targeting', count: doctrineCounts.byLayer.targeting ?? 0 },
+    { key: 'tactical', label: 'Tactical', count: doctrineCounts.byLayer.tactical ?? 0 },
+    { key: 'base_loop', label: 'Base Loops (3 Core)', count: doctrineCounts.byLayer.base_loop ?? 0 },
+  ];
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
-      {/* Quick Filter Pills (100% DB-driven from spa_pilot_ranks + spa_catalog_doctrines) */}
+      {/* Echelon Brain Layer Filter Pills */}
       <div className="shrink-0 flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onChangeFilter('all')}
-          className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
-            doctrineFilter === 'all'
-              ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
-              : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500'
-          }`}
-        >
-          All ({doctrineCounts.total})
-        </button>
-        {ranks.map((r) => {
-          const key: DoctrineFilterKey = `rank:${r.rankOrder}`;
-          const cnt = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
-          return (
-            <button
-              key={r.rankSlug}
-              type="button"
-              onClick={() => onChangeFilter(key)}
-              className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
-                doctrineFilter === key
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
-                  : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500'
-              }`}
-            >
-              {r.abbreviation} ({r.brainLayer}) · {cnt}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => onChangeFilter('degraded')}
-          className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
-            doctrineFilter === 'degraded'
-              ? 'bg-orange-500 text-slate-950 border-orange-400 font-semibold'
-              : 'bg-slate-900/80 text-orange-200 border-orange-500/40 hover:border-orange-400'
-          }`}
-        >
-          Degraded Defaults ({doctrineCounts.degraded})
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeFilter('drone')}
-          className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
-            doctrineFilter === 'drone'
-              ? 'bg-cyan-500 text-slate-950 border-cyan-400 font-semibold'
-              : 'bg-slate-900/80 text-cyan-200 border-cyan-500/40 hover:border-cyan-400'
-          }`}
-        >
-          Drone Fallbacks ({doctrineCounts.drone})
-        </button>
+        {layerFilterTabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => onChangeFilter(tab.key)}
+            className={`h-7 px-2.5 rounded-md text-xs font-mono border transition cursor-pointer ${
+              doctrineFilter === tab.key
+                ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
+                : 'bg-slate-900/80 text-slate-300 border-slate-700 hover:border-slate-500'
+            }`}
+          >
+            {tab.label} ({tab.count})
+          </button>
+        ))}
       </div>
 
       <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -165,7 +133,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             type="button"
             size="sm"
             disabled={busy}
-            onClick={() => onChangeDraft(emptyDoctrine())}
+            onClick={() =>
+              onChangeDraft(
+                emptyDoctrine(doctrineFilter === 'all' ? 'tactical' : doctrineFilter)
+              )
+            }
             className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
           >
             <Plus className="size-3.5 mr-1" /> New Doctrine
@@ -191,19 +163,14 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   <span className="text-xs font-mono text-slate-400">{d.slug}</span>
-                  {isDegradedOfficerDefault(d) && (
-                    <Badge className="h-4 px-1.5 text-[10px] bg-orange-500/20 text-orange-200 border border-orange-500/40">
-                      Degraded Default
-                    </Badge>
-                  )}
-                  {d.isEnsignDefault && d.brainLayer === 'base_loop' && (
-                    <Badge className="h-4 px-1.5 text-[10px] bg-sky-500/20 text-sky-200 border border-sky-500/40">
-                      Default Base Loop
-                    </Badge>
-                  )}
-                  {d.isDroneFallback && (
+                  {CORE_BASE_LOOP_SLUGS.has(d.slug) && (
                     <Badge className="h-4 px-1.5 text-[10px] bg-cyan-500/20 text-cyan-200 border border-cyan-500/40">
-                      Drone Fallback
+                      Core Base Loop
+                    </Badge>
+                  )}
+                  {CORE_MACRO_SLUGS.has(d.slug) && (
+                    <Badge className="h-4 px-1.5 text-[10px] bg-amber-500/20 text-amber-200 border border-amber-500/40">
+                      Unified Macro
                     </Badge>
                   )}
                   {!d.isEnabled && (
@@ -216,7 +183,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             ))}
             {filteredCatalogDoctrines.length === 0 && (
               <div className="p-4 rounded-md border border-dashed border-slate-800 text-xs text-slate-400 text-center">
-                No doctrines match this filter.
+                No doctrines in this brain layer yet.
               </div>
             )}
           </div>
@@ -255,14 +222,16 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               accent="amber"
               ariaLabel="Doctrine brain layer"
               value={doctrineDraft.brainLayer}
-              onValueChange={(val) =>
+              onValueChange={(val) => {
+                const nextLayer = val as PilotBrainLayer;
                 onChangeDraft(
                   sanitizeDoctrineForBrainLayer({
                     ...doctrineDraft,
-                    brainLayer: val as PilotBrainLayer,
+                    brainLayer: nextLayer,
+                    minRankOrder: defaultMinRankForLayer(nextLayer),
                   })
-                )
-              }
+                );
+              }}
               options={BRAIN_LAYERS.map((l) => ({
                 value: l,
                 label: formatEnumLabel(l),
@@ -276,15 +245,21 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               min={1}
               max={6}
               integer
-              fallback={1}
-              disabled={busy || doctrineDraft.isEnsignDefault}
+              fallback={defaultMinRankForLayer(activeLayer)}
+              disabled={busy}
               ariaLabel="Doctrine min rank order"
               onCommit={(minRankOrder) => onChangeDraft({ ...doctrineDraft, minRankOrder })}
             />
           </div>
+          <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/50 px-3 py-1.5 text-[11px] font-mono text-slate-300">
+            <span className="text-slate-400">Echelon Access: </span>
+            {eligibleRanksForLayer.length > 0
+              ? eligibleRanksForLayer.join(' · ')
+              : 'No rank currently allows this layer'}
+          </div>
 
           {/* Layer-Scoped Controls (strictly filtered to the selected brainLayer) */}
-          {(activeLayer === 'targeting' || showDroneFallbackFields) && (
+          {(activeLayer === 'targeting' || activeLayer === 'base_loop') && (
             <div>
               <Label className={fieldLabelCls}>Target Priority</Label>
               <TacticalSelect
@@ -300,7 +275,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             </div>
           )}
 
-          {(activeLayer === 'tactical' || showDroneFallbackFields) && (
+          {(activeLayer === 'tactical' || activeLayer === 'base_loop') && (
             <div>
               <Label className={fieldLabelCls}>Tactical Maneuver</Label>
               <TacticalSelect
@@ -316,7 +291,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             </div>
           )}
 
-          {(activeLayer === 'macro' || showDroneFallbackFields) && (
+          {(activeLayer === 'macro' || activeLayer === 'base_loop') && (
             <>
               <div>
                 <Label className={fieldLabelCls}>Macro Objective</Label>
@@ -340,7 +315,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                   }))}
                 />
               </div>
-              {doctrineDraft.macroObjective === 'gatekeep_resource_node' && (
+              {activeLayer === 'macro' && doctrineDraft.macroObjective === 'gatekeep_resource_node' && (
                 <div>
                   <Label className={fieldLabelCls}>Resource Tier Filter</Label>
                   <TacticalSelect
@@ -364,23 +339,20 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           )}
 
           {activeLayer === 'formation' && (
-            <div>
-              <Label className={fieldLabelCls}>Formation Shape</Label>
-              <TacticalSelect
-                accent="amber"
-                ariaLabel="Formation shape"
-                value={doctrineDraft.formationShape}
-                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, formationShape: val })}
-                options={FORMATION_SHAPES.map((x) => ({
-                  value: x,
-                  label: formatEnumLabel(x),
-                }))}
-              />
-            </div>
-          )}
-
-          {(activeLayer === 'formation' || showDroneFallbackFields) && (
             <>
+              <div>
+                <Label className={fieldLabelCls}>Formation Shape</Label>
+                <TacticalSelect
+                  accent="amber"
+                  ariaLabel="Formation shape"
+                  value={doctrineDraft.formationShape}
+                  onValueChange={(val) => onChangeDraft({ ...doctrineDraft, formationShape: val })}
+                  options={FORMATION_SHAPES.map((x) => ({
+                    value: x,
+                    label: formatEnumLabel(x),
+                  }))}
+                />
+              </div>
               <div>
                 <Label className={fieldLabelCls}>Formation Placement</Label>
                 <TacticalSelect
@@ -413,7 +385,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             </>
           )}
 
-          {(activeLayer === 'tactical' || showDroneFallbackFields) && (
+          {activeLayer === 'tactical' && (
             <TacticalSliderField
               label="Flank Angle"
               value={doctrineDraft.flankAngleDeg}
@@ -427,9 +399,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             />
           )}
 
-          {(activeLayer === 'base_loop' ||
-            activeLayer === 'tactical' ||
-            showDroneFallbackFields) && (
+          {(activeLayer === 'base_loop' || activeLayer === 'tactical') && (
             <>
               <TacticalSliderField
                 label="Disengage HP %"
@@ -455,7 +425,10 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             </>
           )}
 
-          {/* Shared Behavioral Blend Weights (blended across active layers in 60Hz brain) */}
+          {/* Squad-Local Behavioral Weights (Commander-driven in combat; Base Loop DB baseline when unled) */}
+          <div className="sm:col-span-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 pt-1 border-t border-slate-800/80">
+            Squad-Local Behavioral Weights (Active on Commander / Base Loop Baseline)
+          </div>
           <TacticalSliderField
             label="Aggression"
             value={doctrineDraft.aggression}
@@ -484,65 +457,19 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             accent="emerald"
           />
 
-          {/* Guarded System Flags */}
-          <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center gap-5">
+          <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center justify-between gap-4">
             <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
               <Switch
                 checked={doctrineDraft.isEnabled}
                 onCheckedChange={(v) => onChangeDraft({ ...doctrineDraft, isEnabled: v })}
               />
-              Enabled
+              Enabled In Game
             </label>
-            <label
-              className={`flex items-center gap-2 text-xs ${
-                Boolean(doctrineDraft.isDroneFallback) ||
-                (!doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault)
-                  ? 'text-slate-500 cursor-not-allowed'
-                  : 'text-orange-200 cursor-pointer'
-              }`}
-              title={
-                !doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault
-                  ? `Brain layer "${doctrineDraft.brainLayer}" already has an Ensign Default`
-                  : 'System fallback doctrine (unique per brain layer, minRankOrder=1)'
-              }
-            >
-              <Switch
-                checked={doctrineDraft.isEnsignDefault}
-                disabled={
-                  Boolean(doctrineDraft.isDroneFallback) ||
-                  (!doctrineDraft.isEnsignDefault && layerHasOtherEnsignDefault)
-                }
-                onCheckedChange={(v) =>
-                  onChangeDraft({
-                    ...doctrineDraft,
-                    isEnsignDefault: v,
-                    minRankOrder: v ? 1 : doctrineDraft.minRankOrder,
-                  })
-                }
-              />
-              Ensign Default
-            </label>
-            <label
-              className={`flex items-center gap-2 text-xs ${
-                doctrineDraft.isEnsignDefault
-                  ? 'text-slate-500 cursor-not-allowed'
-                  : 'text-cyan-200 cursor-pointer'
-              }`}
-              title="Class-locked fallback hidden from pilot loadout pickers"
-            >
-              <Switch
-                checked={Boolean(doctrineDraft.isDroneFallback)}
-                disabled={doctrineDraft.isEnsignDefault}
-                onCheckedChange={(v) =>
-                  onChangeDraft({
-                    ...doctrineDraft,
-                    isDroneFallback: v,
-                    minRankOrder: v ? 1 : doctrineDraft.minRankOrder,
-                  })
-                }
-              />
-              Drone Fallback
-            </label>
+            {isProtectedCore && (
+              <span className="text-[11px] font-mono text-amber-200/90">
+                Core Echelon Doctrine (protected from deletion)
+              </span>
+            )}
           </div>
 
           {doctrineValidationError && (
@@ -553,9 +480,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           )}
 
           <div className="sm:col-span-2 flex items-center justify-between gap-2 pt-2 border-t border-slate-800">
-            {doctrineDraft.doctrineId > 0 &&
-            !doctrineDraft.isEnsignDefault &&
-            !doctrineDraft.isDroneFallback ? (
+            {doctrineDraft.doctrineId > 0 && !isProtectedCore ? (
               <DeckButton
                 size="sm"
                 variant="danger"
@@ -574,12 +499,9 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               </DeckButton>
             ) : (
               <div className="text-[11px] text-slate-400">
-                {doctrineDraft.doctrineId > 0 &&
-                  (doctrineDraft.isEnsignDefault
-                    ? 'Protected: Ensign Default fallback cannot be deleted.'
-                    : doctrineDraft.isDroneFallback
-                    ? 'Protected: Class-locked Drone Fallback cannot be deleted.'
-                    : '')}
+                {doctrineDraft.doctrineId > 0 && isProtectedCore
+                  ? 'Protected core Echelon Base Loop / Unified Macro.'
+                  : ''}
               </div>
             )}
             <Button

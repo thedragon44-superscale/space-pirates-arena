@@ -28,9 +28,26 @@ import {
 
 export interface DoctrineCounts {
   total: number;
-  byRankOrder: Map<number, number>;
-  degraded: number;
-  drone: number;
+  byLayer: Record<PilotBrainLayer, number>;
+}
+
+function describeRankEchelonRole(r: PilotRank): string {
+  if (r.isFlagshipOnly || r.commandScope === 'flagship' || r.rankSlug === 'grand_admiral') {
+    return 'Dedicated Flagship Slot · Up to 3 Flagship Perks · Fleet Cosmetic Override · No AI Doctrines';
+  }
+  switch (r.commandScope) {
+    case 'fleet':
+      return 'AI Fleet Commander (1/Fleet) · Command Ship + Aux · Own-Squad Macro · Projects Fleet Perks to Commander-Led Squads';
+    case 'battalion':
+      return 'Battalion Officer (1/Bn · 2/Fleet) · Battalion Perks (Piloted Only) · Fallback Tactical Layers (No Macro)';
+    case 'squad':
+      return 'Squad Commander (1/Sq · 4/Bn · 8/Fleet) · Full Macro + Tactical + Behavioral Weights · Required for Fleet Perks';
+    case 'squad_fallback':
+      return 'Dormant Tactical XO (Unlimited) · Random Living LT Supplies Fallback Tactical Layers (No Macro)';
+    case 'self':
+    default:
+      return 'Personal Combat Loop (Unlimited) · Carries Active Skills & Receives Battalion / Fleet Perks';
+  }
 }
 
 export interface RanksCatalogEditorProps {
@@ -67,7 +84,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-5 h-full min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
         {ranks.map((r) => {
-          const personalCount = doctrineCounts.byRankOrder.get(r.rankOrder) ?? 0;
+          const allowedLayers = r.allowedDoctrineLayers ?? [];
           return (
             <div
               key={r.rankSlug}
@@ -116,45 +133,31 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   Sq {r.maxPerSquad === 0 ? '∞' : r.maxPerSquad} · Bn{' '}
                   {r.maxPerBattalion == null || r.maxPerBattalion === 0 ? '∞' : r.maxPerBattalion} ·
                   Fl {r.maxPerFleet == null || r.maxPerFleet === 0 ? '∞' : r.maxPerFleet}
-                  {r.isFlagshipOnly ? ' · Flagship Only' : r.canPilotCommandShip ? ' · CmdShip' : ''}
+                  {r.isFlagshipOnly ? ' · Flagship Slot' : r.canPilotCommandShip ? ' · CmdShip' : ''}
+                </div>
+                <div className="text-[10.5px] text-slate-400/90 mt-1 leading-snug">
+                  {describeRankEchelonRole(r)}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onJumpToDoctrines(`rank:${r.rankOrder}`);
-                    }}
-                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer"
-                    title={`Filter Doctrine Catalog to ${r.displayName} (${r.brainLayer})`}
-                  >
-                    {personalCount} {r.rankOrder === 1 ? 'personal' : 'officer'}
-                  </button>
-                  {r.rankOrder === 1 && doctrineCounts.degraded > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onJumpToDoctrines('degraded');
-                      }}
-                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-orange-500/15 text-orange-200 border border-orange-500/35 hover:bg-orange-500/25 transition cursor-pointer"
-                      title="Filter Doctrine Catalog to Degraded Officer Defaults"
-                    >
-                      +{doctrineCounts.degraded} degraded
-                    </button>
-                  )}
-                  {r.rankOrder === 1 && doctrineCounts.drone > 0 && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onJumpToDoctrines('drone');
-                      }}
-                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-mono font-medium bg-cyan-500/15 text-cyan-200 border border-cyan-500/35 hover:bg-cyan-500/25 transition cursor-pointer"
-                      title="Filter Doctrine Catalog to Class-Locked Drone Fallbacks"
-                    >
-                      +{doctrineCounts.drone} drone
-                    </button>
+                  {allowedLayers.length > 0 ? (
+                    allowedLayers.map((layer) => (
+                      <button
+                        key={layer}
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onJumpToDoctrines(layer);
+                        }}
+                        className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-mono font-medium bg-amber-500/15 text-amber-200 border border-amber-500/35 hover:bg-amber-500/25 transition cursor-pointer"
+                        title={`View ${formatEnumLabel(layer)} doctrines in Catalog`}
+                      >
+                        {formatEnumLabel(layer)} ({doctrineCounts.byLayer[layer] ?? 0})
+                      </button>
+                    ))
+                  ) : (
+                    <span className="inline-flex items-center rounded px-2 py-0.5 text-[10.5px] font-mono bg-purple-500/15 text-purple-200 border border-purple-500/35">
+                      Flagship-Only · 3 Perks · No AI Doctrines
+                    </span>
                   )}
                 </div>
               </div>
@@ -162,7 +165,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
           );
         })}
         <div className="text-[11px] font-mono text-slate-400 px-1 pt-1 flex items-center justify-between">
-          <span>Total catalog doctrines: {doctrineCounts.total}</span>
+          <span>Active echelon doctrines: {doctrineCounts.total}</span>
           <button
             type="button"
             onClick={() => onJumpToDoctrines('all')}
@@ -384,6 +387,15 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   }
                 />
                 Can Pilot Command Ship
+              </label>
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <Switch
+                  checked={rankDraft.isAdmiralTier}
+                  onCheckedChange={(v) =>
+                    onChangeRankDraft({ ...rankDraft, isAdmiralTier: v })
+                  }
+                />
+                AI Admiral Echelon (Fleet Perks / CoC)
               </label>
               <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                 <Switch
