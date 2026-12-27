@@ -22,6 +22,10 @@ backups/
 .env
 backend/.env
 
+# Local Working / Temporary Folders
+/lore/
+/updates/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
