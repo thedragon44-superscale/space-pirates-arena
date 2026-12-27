@@ -14,7 +14,10 @@ import {
   SPAUnitConfig,
 } from '../../services/spaService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { validateFleetPilots } from '../../utils/pilotFleetValidation';
+import {
+  isFlagshipPilotSlot,
+  validateFleetPilots,
+} from '../../utils/pilotFleetValidation';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -248,8 +251,19 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
     return Array.from(bad);
   }, [hasConfiguredFleet, allowedSet, squadsById]);
 
+  const flagshipPilotId = hasConfiguredFleet ? selectedLoadout?.flagshipPilotId ?? 0 : 0;
+
   const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
+    if (flagshipPilotId > 0) {
+      out.push({
+        battalionIndex: 0,
+        squadSlot: 0,
+        shipIndex: 0,
+        unitClass: 'flagship',
+        pilotId: flagshipPilotId,
+      });
+    }
     for (const sqId of ALL_SQUAD_IDS) {
       const sq = squadsById[sqId];
       if (!sq) continue;
@@ -269,7 +283,12 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
       });
     }
     return out;
-  }, [squadsById]);
+  }, [squadsById, flagshipPilotId]);
+
+  const fleetPilotCount = useMemo(
+    () => activePilotSlots.filter((s) => !isFlagshipPilotSlot(s)).length,
+    [activePilotSlots]
+  );
 
   const pilotValidation = useMemo(() => {
     if (!pilotCatalog) {
@@ -290,8 +309,10 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
     return {
       catalog: pilotCatalog,
       slotErrors: pilotValidation.slotErrors,
+      flagshipPilotId,
+      showFlagshipBay: true,
     };
-  }, [pilotCatalog, pilotValidation.slotErrors]);
+  }, [pilotCatalog, pilotValidation.slotErrors, flagshipPilotId]);
 
   const dockedSquadCount = useMemo(
     () => ALL_SQUAD_IDS.filter((id) => (squadsById[id]?.units.length ?? 0) > 0).length,
@@ -318,6 +339,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
       playerId: selectedLoadout?.playerId ?? 0,
       slotIndex: activeSlot,
       name: selectedLoadout?.name || `Mission ${mission.missionOrder} Strike Fleet`,
+      flagshipPilotId,
       individualUnits,
       squads: validSquads,
       battalions: [],
@@ -427,7 +449,13 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                         variant="outline"
                         className="font-mono text-[9px] border-cyan-500/40 text-cyan-200"
                       >
-                        {activePilotSlots.length}/40 Pilots
+                        {fleetPilotCount}/40 Pilots
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[9px] border-amber-500/40 text-amber-200"
+                      >
+                        GADM {pilotValidation.grandAdmiralCount}/1
                       </Badge>
                       <ToggleGroup
                         multiple={false}

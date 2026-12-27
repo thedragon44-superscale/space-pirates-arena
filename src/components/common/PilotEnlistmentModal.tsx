@@ -3,7 +3,7 @@
 // and Campaign Curated Loadout. Displays DB-driven 2:3 PilotCcgCards with real-time
 // rank/Command Ship cap enforcement and one-click "Revert to Drone".
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, Shield, X } from 'lucide-react';
+import { Bot, Crown, Shield, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -20,7 +20,11 @@ import type {
   PlayerPilotInventory,
 } from '../../services/pilotFleetService';
 import type { SPAUnitConfig } from '../../services/spaService';
-import { checkCandidatePilotForSlot } from '../../utils/pilotFleetValidation';
+import {
+  checkCandidatePilotForSlot,
+  isFlagshipPilotSlot,
+  isRankFlagshipOnly,
+} from '../../utils/pilotFleetValidation';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import { PilotCcgCard } from './PilotCcgCard';
 import { RankSymbolIcon } from './RankSymbolIcon';
@@ -60,7 +64,8 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   const [rankFilter, setRankFilter] = useState<string>('all');
   const [ownedOnly, setOwnedOnly] = useState<boolean>(false);
 
-  const isCmdShip = Boolean(target && units[target.unitClass]?.isCommandShip);
+  const isFlagshipTarget = Boolean(target && isFlagshipPilotSlot(target));
+  const isCmdShip = Boolean(!isFlagshipTarget && target && units[target.unitClass]?.isCommandShip);
   const targetBattalion = target?.battalionIndex;
   const targetSquad = target?.squadSlot;
   const targetShip = target?.shipIndex;
@@ -96,7 +101,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   const slotLabelByPilotId = useMemo(() => {
     const m = new Map<number, string>();
     for (const s of activePilotSlots) {
-      m.set(s.pilotId, `B${s.battalionIndex}·S${s.squadSlot}`);
+      m.set(s.pilotId, isFlagshipPilotSlot(s) ? 'FLAGSHIP' : `B${s.battalionIndex}·S${s.squadSlot}`);
     }
     return m;
   }, [activePilotSlots]);
@@ -109,10 +114,16 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
     const q = search.trim().toLowerCase();
     return catalog.pilots
       .filter((p) => {
-        if (rankFilter === 'admiral_tier') {
-          if (!ranksBySlug.get(p.rankSlug)?.canPilotCommandShip) return false;
-        } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
-          return false;
+        const rk = ranksBySlug.get(p.rankSlug);
+        const isGadm = isRankFlagshipOnly(rk);
+        if (isFlagshipTarget && !isGadm) return false;
+        if (!isFlagshipTarget && isGadm) return false;
+        if (!isFlagshipTarget) {
+          if (rankFilter === 'admiral_tier') {
+            if (!rk?.canPilotCommandShip) return false;
+          } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
+            return false;
+          }
         }
         const owned = getOwnedCount(p.pilotId);
         if (ownedOnly && owned !== undefined && owned < 1) return false;
@@ -183,13 +194,22 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-2.5">
           <div className="font-sans">
             <DialogTitle className="font-display text-sm font-bold uppercase tracking-[0.08em] text-[var(--spa-cyan)] flex items-center gap-2">
-              <Shield className="size-4 text-[var(--spa-cyan)]" />
-              Pilot Enlistment — B{target.battalionIndex}·S{target.squadSlot}·Bay #
-              {target.shipIndex + 1} ({formatUnitClassName(target.unitClass)})
+              {isFlagshipTarget ? (
+                <Crown className="size-4 text-[var(--spa-amber-hot)]" />
+              ) : (
+                <Shield className="size-4 text-[var(--spa-cyan)]" />
+              )}
+              {isFlagshipTarget
+                ? 'Grand Admiral Enlistment — Flagship Pilot Bay'
+                : `Pilot Enlistment — B${target.battalionIndex}·S${target.squadSlot}·Bay #${target.shipIndex + 1} (${formatUnitClassName(target.unitClass)})`}
             </DialogTitle>
-            {isCmdShip ? (
+            {isFlagshipTarget ? (
               <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
-                Command Ship Bay: Exclusively accepts Admiral / Grand Admiral pilots.
+                Flagship Pilot Bay: Assign a Grand Admiral for Flagship perks, fleet cosmetic override, and Arena seat portrait.
+              </DialogDescription>
+            ) : isCmdShip ? (
+              <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
+                Command Ship Bay: Exclusively accepts Admiral-tier pilots.
               </DialogDescription>
             ) : (
               <DialogDescription className="text-xs text-[var(--spa-text-secondary)] mt-0.5">
@@ -209,8 +229,8 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
                   onClose();
                 }}
               >
-                <Bot className="size-3.5" />
-                <span>Revert to Drone</span>
+                {isFlagshipTarget ? <X className="size-3.5" /> : <Bot className="size-3.5" />}
+                <span>{isFlagshipTarget ? 'Unassign Grand Admiral' : 'Revert to Drone'}</span>
               </ChamferButton>
             )}
             <ChamferButton
@@ -233,54 +253,58 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
             placeholder="Search pilot name, callsign, faction, or preferred hull..."
             className="h-8 rounded-none text-xs font-sans bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] flex-1 min-w-[200px]"
           />
-          <div className="flex flex-wrap gap-1">
-            <button
-              type="button"
-              onClick={() => setRankFilter('all')}
-              className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
-                rankFilter === 'all'
-                  ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
-                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-              }`}
-            >
-              All
-            </button>
-            {catalog.ranks.some((r) => r.canPilotCommandShip) && (
+          {!isFlagshipTarget && (
+            <div className="flex flex-wrap gap-1">
               <button
                 type="button"
-                onClick={() => setRankFilter('admiral_tier')}
+                onClick={() => setRankFilter('all')}
                 className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
-                  rankFilter === 'admiral_tier'
+                  rankFilter === 'all'
                     ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
                     : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 }`}
               >
-                Admiral Tier
+                All
               </button>
-            )}
-            {catalog.ranks.map((r) => (
-              <button
-                key={r.rankSlug}
-                type="button"
-                onClick={() => setRankFilter(r.rankSlug)}
-                title={r.displayName}
-                className={`inline-flex items-center gap-1 px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
-                  rankFilter === r.rankSlug
-                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                }`}
-              >
-                <RankSymbolIcon
-                  symbolKey={r.symbolKey}
-                  rankSlug={r.rankSlug}
-                  primaryColor={r.accentColor || undefined}
-                  secondaryColor={r.accentColorSecondary || undefined}
-                  size={12}
-                />
-                <span>{r.abbreviation}</span>
-              </button>
-            ))}
-          </div>
+              {catalog.ranks.some((r) => r.canPilotCommandShip && !isRankFlagshipOnly(r)) && (
+                <button
+                  type="button"
+                  onClick={() => setRankFilter('admiral_tier')}
+                  className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
+                    rankFilter === 'admiral_tier'
+                      ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                      : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                  }`}
+                >
+                  Admiral Tier
+                </button>
+              )}
+              {catalog.ranks
+                .filter((r) => !isRankFlagshipOnly(r))
+                .map((r) => (
+                  <button
+                    key={r.rankSlug}
+                    type="button"
+                    onClick={() => setRankFilter(r.rankSlug)}
+                    title={r.displayName}
+                    className={`inline-flex items-center gap-1 px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
+                      rankFilter === r.rankSlug
+                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                    }`}
+                  >
+                    <RankSymbolIcon
+                      symbolKey={r.symbolKey}
+                      rankSlug={r.rankSlug}
+                      primaryColor={r.accentColor || undefined}
+                      secondaryColor={r.accentColorSecondary || undefined}
+                      size={12}
+                    />
+                    <span>{r.abbreviation}</span>
+                  </button>
+                ))}
+            </div>
+          )}
           {inventory && (
             <label className="flex items-center gap-1.5 text-xs font-sans text-[var(--spa-text-secondary)] cursor-pointer">
               <Switch checked={ownedOnly} onCheckedChange={setOwnedOnly} />

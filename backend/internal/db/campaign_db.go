@@ -434,7 +434,7 @@ func GetPlayerCampaignLoadouts(playerID int) ([]models.PlayerCampaignLoadout, er
 		return make([]models.PlayerCampaignLoadout, 0), nil
 	}
 	rows, err := Conn.Query(`
-		SELECT loadout_id, player_id, campaign_id, slot_index, name, COALESCE(squads_json, '[]'::jsonb), updated_at
+		SELECT loadout_id, player_id, campaign_id, slot_index, name, COALESCE(flagship_pilot_id, 0), COALESCE(squads_json, '[]'::jsonb), updated_at
 		  FROM public.player_campaign_loadouts
 		 WHERE player_id = $1
 		 ORDER BY campaign_id ASC, slot_index ASC
@@ -448,7 +448,7 @@ func GetPlayerCampaignLoadouts(playerID int) ([]models.PlayerCampaignLoadout, er
 	for rows.Next() {
 		var l models.PlayerCampaignLoadout
 		var squadsRaw []byte
-		if err := rows.Scan(&l.LoadoutID, &l.PlayerID, &l.CampaignID, &l.SlotIndex, &l.Name, &squadsRaw, &l.UpdatedAt); err != nil {
+		if err := rows.Scan(&l.LoadoutID, &l.PlayerID, &l.CampaignID, &l.SlotIndex, &l.Name, &l.FlagshipPilotID, &squadsRaw, &l.UpdatedAt); err != nil {
 			return nil, err
 		}
 		l.Squads = make([]models.SPASquadComp, 0)
@@ -466,6 +466,7 @@ func UpsertPlayerCampaignLoadout(
 	campaignID int,
 	slotIndex int,
 	name string,
+	flagshipPilotID int,
 	squads []models.SPASquadComp,
 ) (models.PlayerCampaignLoadout, error) {
 	var out models.PlayerCampaignLoadout
@@ -474,6 +475,9 @@ func UpsertPlayerCampaignLoadout(
 	}
 	if slotIndex < 1 || slotIndex > 5 {
 		return out, errors.New("slotIndex must be between 1 and 5")
+	}
+	if flagshipPilotID < 0 {
+		flagshipPilotID = 0
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -488,15 +492,16 @@ func UpsertPlayerCampaignLoadout(
 	}
 
 	err = Conn.QueryRow(`
-		INSERT INTO public.player_campaign_loadouts (player_id, campaign_id, slot_index, name, squads_json, updated_at)
-		VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+		INSERT INTO public.player_campaign_loadouts (player_id, campaign_id, slot_index, name, flagship_pilot_id, squads_json, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
 		ON CONFLICT (player_id, campaign_id, slot_index) DO UPDATE SET
-			name        = EXCLUDED.name,
-			squads_json = EXCLUDED.squads_json,
-			updated_at  = NOW()
-		RETURNING loadout_id, player_id, campaign_id, slot_index, name, updated_at
-	`, playerID, campaignID, slotIndex, name, string(squadsJSON)).Scan(
-		&out.LoadoutID, &out.PlayerID, &out.CampaignID, &out.SlotIndex, &out.Name, &out.UpdatedAt,
+			name              = EXCLUDED.name,
+			flagship_pilot_id = EXCLUDED.flagship_pilot_id,
+			squads_json       = EXCLUDED.squads_json,
+			updated_at        = NOW()
+		RETURNING loadout_id, player_id, campaign_id, slot_index, name, COALESCE(flagship_pilot_id, 0), updated_at
+	`, playerID, campaignID, slotIndex, name, flagshipPilotID, string(squadsJSON)).Scan(
+		&out.LoadoutID, &out.PlayerID, &out.CampaignID, &out.SlotIndex, &out.Name, &out.FlagshipPilotID, &out.UpdatedAt,
 	)
 	if err != nil {
 		return out, err

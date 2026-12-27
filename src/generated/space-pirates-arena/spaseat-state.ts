@@ -237,8 +237,13 @@ cosmeticKitId():number {
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
+flagshipPilotId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 84);
+  return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(40);
+  builder.startObject(41);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -399,6 +404,10 @@ static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number)
 
 static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
   builder.addFieldInt16(39, cosmeticKitId, 0);
+}
+
+static addFlagshipPilotId(builder:flatbuffers.Builder, flagshipPilotId:number) {
+  builder.addFieldInt32(40, flagshipPilotId, 0);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

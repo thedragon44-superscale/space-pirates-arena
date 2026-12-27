@@ -35,9 +35,9 @@ func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg 
 			log.Printf("⚠️ Arena[%s] loadout fetch failed for player %d slot %d: %v", r.roomID, playerID, slot, err)
 		}
 	}
-	// If the chosen Barracks loadout slot already carries per-loadout PilotIDs, respect them directly;
+	// If the chosen Barracks loadout slot already carries per-loadout PilotIDs or FlagshipPilotID, respect them directly;
 	// otherwise fall back to the player's legacy spa_player_fleet_pilots table (only for a saved slot, outside 60Hz tick).
-	hasEmbeddedPilots := false
+	hasEmbeddedPilots := loadout.FlagshipPilotID > 0
 	for _, sq := range loadout.Squads {
 		for _, pid := range sq.PilotIDs {
 			if pid > 0 {
@@ -49,18 +49,9 @@ func (r *ArenaRoom) resolvePlayerLoadoutForConfig(playerID int, slot uint8, cfg 
 			break
 		}
 	}
-	if hasSaved && playerID > 0 && db.Conn != nil {
+	if hasSaved && !hasEmbeddedPilots && playerID > 0 && db.Conn != nil {
 		if fleetSlots, err := db.GetPlayerFleetPilots(playerID); err == nil && len(fleetSlots) > 0 {
-			if !hasEmbeddedPilots {
-				overlayPlayerFleetPilots(&loadout, fleetSlots)
-			} else if loadout.FlagshipPilotID == 0 {
-				for _, s := range fleetSlots {
-					if s.IsFlagshipSlot() && s.PilotID > 0 {
-						loadout.FlagshipPilotID = s.PilotID
-						break
-					}
-				}
-			}
+			overlayPlayerFleetPilots(&loadout, fleetSlots)
 		}
 	}
 	return loadout, hasSaved, fetchFailed
@@ -461,6 +452,7 @@ func (r *ArenaRoom) applyLoadoutLocked(seatIdx int8, slot uint8, loadout models.
 	}
 	s.LoadoutSlot = slot
 	s.Loadout = loadout
+	s.FlagshipPilotID = loadout.FlagshipPilotID
 	s.MinDeployCost = db.ComputeLoadoutMinDeployCost(loadout, r.config)
 }
 

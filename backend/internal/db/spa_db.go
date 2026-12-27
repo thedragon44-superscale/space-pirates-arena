@@ -571,7 +571,7 @@ func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
 		return nil, errors.New("database connection is nil")
 	}
 	rows, err := Conn.Query(`
-		SELECT loadout_id, player_id, slot_index, name, individual_units, squads, battalions, updated_at
+		SELECT loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), individual_units, squads, battalions, updated_at
 		FROM spa_player_loadouts
 		WHERE player_id = $1
 		ORDER BY slot_index ASC
@@ -585,7 +585,7 @@ func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
 	for rows.Next() {
 		var l models.SPAPlayerLoadout
 		var indivRaw, squadsRaw, battRaw []byte
-		if err := rows.Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt); err != nil {
+		if err := rows.Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &l.FlagshipPilotID, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(indivRaw, &l.IndividualUnits)
@@ -616,10 +616,10 @@ func GetPlayerSPALoadoutSlot(playerID, slotIndex int) (*models.SPAPlayerLoadout,
 	var l models.SPAPlayerLoadout
 	var indivRaw, squadsRaw, battRaw []byte
 	err := Conn.QueryRow(`
-		SELECT loadout_id, player_id, slot_index, name, individual_units, squads, battalions, updated_at
+		SELECT loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), individual_units, squads, battalions, updated_at
 		FROM spa_player_loadouts
 		WHERE player_id = $1 AND slot_index = $2
-	`, playerID, slotIndex).Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt)
+	`, playerID, slotIndex).Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &l.FlagshipPilotID, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -709,8 +709,21 @@ func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
 	
 	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
 
-	// Validate any embedded PilotIDs across the 8 squads (40 slots) against DB spa_pilot_ranks
+	// Validate any embedded PilotIDs across the 8 squads (40 slots) + Flagship sentinel (0,0,0) against DB spa_pilot_ranks
+	if req.FlagshipPilotID < 0 {
+		req.FlagshipPilotID = 0
+	}
 	var embeddedPilotSlots []models.PlayerFleetPilotSlot
+	if req.FlagshipPilotID > 0 {
+		embeddedPilotSlots = append(embeddedPilotSlots, models.PlayerFleetPilotSlot{
+			PlayerID:       req.PlayerID,
+			BattalionIndex: 0,
+			SquadSlot:      0,
+			ShipIndex:      0,
+			UnitClass:      "flagship",
+			PilotID:        req.FlagshipPilotID,
+		})
+	}
 	for i := range cleanedSquads {
 		sq := &cleanedSquads[i]
 		if len(sq.PilotIDs) == 0 {
@@ -761,8 +774,11 @@ func SavePlayerSPALoadout(req models.SaveSPALoadoutRequest) (models.SPAPlayerLoa
 		return models.SPAPlayerLoadout{}, err
 	}
 
-	// Enforce pilot ownership server-side for every positive pilotId embedded in squads.
+	// Enforce pilot ownership server-side for every positive pilotId embedded in squads or Flagship slot.
 	embeddedPilotIDs := make([]int, 0)
+	if req.FlagshipPilotID > 0 {
+		embeddedPilotIDs = append(embeddedPilotIDs, req.FlagshipPilotID)
+	}
 	for _, sq := range req.Squads {
 		for _, pid := range sq.PilotIDs {
 			if pid > 0 {
@@ -791,18 +807,19 @@ func SavePlayerSPALoadout(req models.SaveSPALoadoutRequest) (models.SPAPlayerLoa
 
 	var saved models.SPAPlayerLoadout
 	err = Conn.QueryRow(`
-		INSERT INTO spa_player_loadouts (player_id, slot_index, name, individual_units, squads, battalions, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, NOW())
+		INSERT INTO spa_player_loadouts (player_id, slot_index, name, flagship_pilot_id, individual_units, squads, battalions, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
 		ON CONFLICT (player_id, slot_index)
 		DO UPDATE SET
 			name = EXCLUDED.name,
+			flagship_pilot_id = EXCLUDED.flagship_pilot_id,
 			individual_units = EXCLUDED.individual_units,
 			squads = EXCLUDED.squads,
 			battalions = EXCLUDED.battalions,
 			updated_at = NOW()
-		RETURNING loadout_id, player_id, slot_index, name, updated_at
-	`, req.PlayerID, req.SlotIndex, req.Name, indivJSON, squadsJSON, battJSON).Scan(
-		&saved.LoadoutID, &saved.PlayerID, &saved.SlotIndex, &saved.Name, &saved.UpdatedAt,
+		RETURNING loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), updated_at
+	`, req.PlayerID, req.SlotIndex, req.Name, req.FlagshipPilotID, indivJSON, squadsJSON, battJSON).Scan(
+		&saved.LoadoutID, &saved.PlayerID, &saved.SlotIndex, &saved.Name, &saved.FlagshipPilotID, &saved.UpdatedAt,
 	)
 	if err != nil {
 		return models.SPAPlayerLoadout{}, err

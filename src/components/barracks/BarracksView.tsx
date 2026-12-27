@@ -42,7 +42,10 @@ import {
 import type { PilotProfile } from '../../services/pilotAdminService';
 import type { PlayerSession } from '../../services/walletService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { validateFleetPilots } from '../../utils/pilotFleetValidation';
+import {
+  isFlagshipPilotSlot,
+  validateFleetPilots,
+} from '../../utils/pilotFleetValidation';
 import {
   FleetDockCard,
   type FleetDockPilotContext,
@@ -67,6 +70,7 @@ const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
 
 interface SlotDraft {
   name: string;
+  flagshipPilotId: number;
   squadsById: Record<number, SPASquadComp>;
 }
 
@@ -76,7 +80,7 @@ function buildDraft(
   fallbackFleetSlots?: PlayerFleetPilotSlot[]
 ): SlotDraft {
   const squadsById = buildSquadsMap(existing?.squads);
-  let hasEmbedded = false;
+  let hasEmbedded = Boolean(existing?.flagshipPilotId && existing.flagshipPilotId > 0);
   for (const id of ALL_SQUAD_IDS) {
     const found = existing?.squads.find((s) => s.id === id);
     if (Array.isArray(found?.pilotIds)) {
@@ -93,8 +97,13 @@ function buildDraft(
       };
     }
   }
+  let flagshipPilotId = existing?.flagshipPilotId ?? 0;
   if (!hasEmbedded && fallbackFleetSlots && fallbackFleetSlots.length > 0 && slot === 1) {
     for (const fs of fallbackFleetSlots) {
+      if (isFlagshipPilotSlot(fs)) {
+        if (fs.pilotId > 0) flagshipPilotId = fs.pilotId;
+        continue;
+      }
       const sqId = (fs.battalionIndex - 1) * 4 + fs.squadSlot;
       const sq = squadsById[sqId];
       if (!sq || fs.shipIndex < 0 || fs.shipIndex >= sq.units.length) continue;
@@ -106,6 +115,7 @@ function buildDraft(
   }
   return {
     name: existing?.name || `Fleet Loadout 0${slot}`,
+    flagshipPilotId,
     squadsById,
   };
 }
@@ -212,6 +222,15 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 
   const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
+    if (currentDraft.flagshipPilotId > 0) {
+      out.push({
+        battalionIndex: 0,
+        squadSlot: 0,
+        shipIndex: 0,
+        unitClass: 'flagship',
+        pilotId: currentDraft.flagshipPilotId,
+      });
+    }
     for (const sqId of ALL_SQUAD_IDS) {
       const sq = currentDraft.squadsById[sqId];
       if (!sq) continue;
@@ -233,10 +252,15 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     return out;
   }, [currentDraft]);
 
+  const fleetPilotCount = useMemo(
+    () => activePilotSlots.filter((s) => !isFlagshipPilotSlot(s)).length,
+    [activePilotSlots]
+  );
+
   const slotLabelByPilotId = useMemo(() => {
     const m = new Map<number, string>();
     for (const s of activePilotSlots) {
-      m.set(s.pilotId, `B${s.battalionIndex}·S${s.squadSlot}`);
+      m.set(s.pilotId, isFlagshipPilotSlot(s) ? 'FLAGSHIP' : `B${s.battalionIndex}·S${s.squadSlot}`);
     }
     return m;
   }, [activePilotSlots]);
@@ -299,7 +323,30 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     [editSlot, pilotCatalog, config, pilotsById, ranksBySlug, markDirty]
   );
 
+  const handleSetFlagshipPilot = useCallback(
+    (pilotId: number) => {
+      setDraftsBySlot((prev) => {
+        const draft = prev[editSlot] ?? buildDraft(editSlot);
+        return {
+          ...prev,
+          [editSlot]: {
+            ...draft,
+            flagshipPilotId: pilotId,
+          },
+        };
+      });
+      markDirty(editSlot);
+      setBanner(null);
+    },
+    [editSlot, markDirty]
+  );
+
   const handleAssignPilot = (target: PilotEnlistmentTarget, pilotId: number) => {
+    if (isFlagshipPilotSlot(target)) {
+      handleSetFlagshipPilot(pilotId);
+      setPickingTarget(null);
+      return;
+    }
     setDraftsBySlot((prev) => {
       const draft = prev[editSlot] ?? buildDraft(editSlot);
       const sq = draft.squadsById[target.squadId];
@@ -384,6 +431,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       const savedRes = await saveSPALoadout({
         slotIndex: editSlot,
         name: currentDraft.name.trim() || `Fleet Loadout 0${editSlot}`,
+        flagshipPilotId: currentDraft.flagshipPilotId,
         individualUnits: Array.from(indivSet),
         squads: validSquads,
         battalions: [],
@@ -407,7 +455,9 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       onLoadoutsChanged?.();
       setBanner({
         kind: 'ok',
-        text: `Saved "${savedRes.loadout.name}" (Slot 0${editSlot}) with ${activePilotSlots.length}/40 unique pilots.`,
+        text: `Saved "${savedRes.loadout.name}" (Slot 0${editSlot}) with ${fleetPilotCount}/40 pilots${
+          currentDraft.flagshipPilotId > 0 ? ' + Grand Admiral Flagship' : ''
+        }.`,
       });
     } catch (err) {
       setBanner({
@@ -424,6 +474,18 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     return {
       catalog: pilotCatalog,
       slotErrors: validation.slotErrors,
+      flagshipPilotId: currentDraft.flagshipPilotId,
+      showFlagshipBay: true,
+      onOpenFlagshipEnlistment: () => {
+        setPickingTarget({
+          squadId: 0,
+          battalionIndex: 0,
+          squadSlot: 0,
+          shipIndex: 0,
+          unitClass: 'flagship',
+        });
+      },
+      onClearFlagshipPilot: () => handleSetFlagshipPilot(0),
       onOpenPilotEnlistment: (target) => {
         setPickingTarget(target);
       },
@@ -433,7 +495,14 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
         setFleetTab('pilots');
       },
     };
-  }, [pilotCatalog, config, validation.slotErrors, handleClearPilot]);
+  }, [
+    pilotCatalog,
+    config,
+    validation.slotErrors,
+    currentDraft.flagshipPilotId,
+    handleSetFlagshipPilot,
+    handleClearPilot,
+  ]);
 
   const showOverlayBackButton = Boolean(exitLabel && exitLabel !== 'Main Menu');
 
@@ -549,7 +618,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
 
                 <div className="hidden 2xl:flex items-center gap-1 font-mono text-[10px] spa-tabular">
                   <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
-                    Pilots {activePilotSlots.length}/40
+                    Pilots {fleetPilotCount}/40
                   </Badge>
                   <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
                     GADM {validation.grandAdmiralCount}/1
@@ -677,7 +746,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] spa-tabular">
                   <Badge variant="outline" className="rounded-none border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
-                    Pilots {activePilotSlots.length}/40
+                    Pilots {fleetPilotCount}/40
                   </Badge>
                   <Badge variant="outline" className="rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
                     GADM {validation.grandAdmiralCount}/1
@@ -738,9 +807,11 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
             target={pickingTarget}
             currentAssignedPilotId={
               pickingTarget
-                ? currentDraft.squadsById[pickingTarget.squadId]?.pilotIds?.[
-                    pickingTarget.shipIndex
-                  ] ?? 0
+                ? isFlagshipPilotSlot(pickingTarget)
+                  ? currentDraft.flagshipPilotId
+                  : currentDraft.squadsById[pickingTarget.squadId]?.pilotIds?.[
+                      pickingTarget.shipIndex
+                    ] ?? 0
                 : 0
             }
             catalog={pilotCatalog}
@@ -748,7 +819,13 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
             activePilotSlots={activePilotSlots}
             inventory={inventory}
             onAssign={handleAssignPilot}
-            onRevertToDrone={(t) => handleClearPilot(t.squadId, t.shipIndex)}
+            onRevertToDrone={(t) => {
+              if (isFlagshipPilotSlot(t)) {
+                handleSetFlagshipPilot(0);
+              } else {
+                handleClearPilot(t.squadId, t.shipIndex);
+              }
+            }}
             onClose={() => setPickingTarget(null)}
           />
         )}

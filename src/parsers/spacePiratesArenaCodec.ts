@@ -201,6 +201,7 @@ export interface SPASeatSnapshot {
   cosmeticTrailId?: number;
   cosmeticShieldId?: number;
   cosmeticKitId?: number;
+  flagshipPilotId?: number;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -984,6 +985,7 @@ function decodeFullServerState(
       cosmeticTrailId: s.cosmeticTrailId(),
       cosmeticShieldId: s.cosmeticShieldId(),
       cosmeticKitId: s.cosmeticKitId(),
+      flagshipPilotId: s.flagshipPilotId(),
     };
   }
 

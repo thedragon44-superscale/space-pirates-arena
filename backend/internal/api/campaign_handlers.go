@@ -99,10 +99,11 @@ func SavePlayerCampaignLoadoutHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		CampaignID int                   `json:"campaignId"`
-		SlotIndex  int                   `json:"slotIndex"`
-		Name       string                `json:"name"`
-		Squads     []models.SPASquadComp `json:"squads"`
+		CampaignID      int                   `json:"campaignId"`
+		SlotIndex       int                   `json:"slotIndex"`
+		Name            string                `json:"name"`
+		FlagshipPilotID int                   `json:"flagshipPilotId,omitempty"`
+		Squads          []models.SPASquadComp `json:"squads"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.CampaignID <= 0 {
 		http.Error(w, "Valid campaignId and slotIndex (1..5) are required", http.StatusBadRequest)
@@ -112,10 +113,23 @@ func SavePlayerCampaignLoadoutHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "slotIndex must be between 1 and 5", http.StatusBadRequest)
 		return
 	}
+	if req.FlagshipPilotID < 0 {
+		req.FlagshipPilotID = 0
+	}
 
 	cfgSnap := db.SnapshotSPAConfig()
 	var pilotSlots []models.PlayerFleetPilotSlot
 	var requiredPilotIDs []int
+	if req.FlagshipPilotID > 0 {
+		pilotSlots = append(pilotSlots, models.PlayerFleetPilotSlot{
+			BattalionIndex: 0,
+			SquadSlot:      0,
+			ShipIndex:      0,
+			UnitClass:      "flagship",
+			PilotID:        req.FlagshipPilotID,
+		})
+		requiredPilotIDs = append(requiredPilotIDs, req.FlagshipPilotID)
+	}
 	for _, sq := range req.Squads {
 		if sq.ID < 1 || sq.ID > 8 {
 			http.Error(w, "Invalid squad id (must be 1..8)", http.StatusBadRequest)
@@ -161,7 +175,7 @@ func SavePlayerCampaignLoadoutHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	saved, err := db.UpsertPlayerCampaignLoadout(claims.PlayerID, req.CampaignID, req.SlotIndex, req.Name, req.Squads)
+	saved, err := db.UpsertPlayerCampaignLoadout(claims.PlayerID, req.CampaignID, req.SlotIndex, req.Name, req.FlagshipPilotID, req.Squads)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -272,6 +286,19 @@ func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Loadout != nil {
 		var pilotSlots []models.PlayerFleetPilotSlot
 		var requiredPilotIDs []int
+		if req.Loadout.FlagshipPilotID < 0 {
+			req.Loadout.FlagshipPilotID = 0
+		}
+		if req.Loadout.FlagshipPilotID > 0 {
+			pilotSlots = append(pilotSlots, models.PlayerFleetPilotSlot{
+				BattalionIndex: 0,
+				SquadSlot:      0,
+				ShipIndex:      0,
+				UnitClass:      "flagship",
+				PilotID:        req.Loadout.FlagshipPilotID,
+			})
+			requiredPilotIDs = append(requiredPilotIDs, req.Loadout.FlagshipPilotID)
+		}
 		for _, sq := range req.Loadout.Squads {
 			for shipIdx, pid := range sq.PilotIDs {
 				if pid <= 0 {

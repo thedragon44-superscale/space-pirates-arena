@@ -35,6 +35,10 @@ import {
 } from '../../parsers/spacePiratesArenaCodec';
 import { MapDefinition } from '../../services/mapService';
 import {
+  type PlayerPilotCatalogResponse,
+  fetchPlayerPilotCatalog,
+} from '../../services/pilotFleetService';
+import {
   LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
@@ -174,6 +178,24 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     text: string;
     nonce: number;
   } | null>(null);
+  const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPlayerPilotCatalog()
+      .then((cat) => {
+        if (active) setPilotCatalog(cat);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [loadouts]);
+
+  const activeLoadout = useMemo(
+    () => loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) ?? null,
+    [loadouts, selectedLoadoutSlot]
+  );
 
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
@@ -683,6 +705,11 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 matchMode={matchMode}
                 hostSeatIndex={hud.hostSeatIndex}
                 loreAI={loreAI}
+                pilotCatalog={pilotCatalog}
+                mySelectedLoadoutSlot={selectedLoadoutSlot}
+                myActiveFlagshipPilotId={
+                  activeLoadout ? activeLoadout.flagshipPilotId ?? 0 : undefined
+                }
                 mapSeats={mapSeats}
                 mySeat={mySeat}
                 isHost={isHost}

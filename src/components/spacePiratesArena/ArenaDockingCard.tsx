@@ -25,7 +25,10 @@ import {
   fetchPlayerPilotCatalog,
 } from '../../services/pilotFleetService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { validateFleetPilots } from '../../utils/pilotFleetValidation';
+import {
+  isFlagshipPilotSlot,
+  validateFleetPilots,
+} from '../../utils/pilotFleetValidation';
 import {
   type ActiveMapManifest,
   FleetDockCard,
@@ -89,17 +92,25 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     );
 
     // Build normalized 8-squad map with pilotIds hydrated (per-loadout embedded first, fallback to spa_player_fleet_pilots)
-    const squadsById = useMemo<Record<number, SPASquadComp>>(() => {
+    const { squadsById, flagshipPilotId } = useMemo<{
+      squadsById: Record<number, SPASquadComp>;
+      flagshipPilotId: number;
+    }>(() => {
       const map = buildSquadsMap(selectedLoadout?.squads);
-      let hasEmbedded = false;
+      let hasEmbedded = Boolean(selectedLoadout?.flagshipPilotId && selectedLoadout.flagshipPilotId > 0);
       for (const id of ALL_SQUAD_IDS) {
         const sq = map[id];
         if (sq.pilotIds && sq.pilotIds.some((pid) => pid > 0)) {
           hasEmbedded = true;
         }
       }
+      let fPid = selectedLoadout?.flagshipPilotId ?? 0;
       if (!hasEmbedded && fallbackFleetSlots.length > 0) {
         for (const fs of fallbackFleetSlots) {
+          if (isFlagshipPilotSlot(fs)) {
+            if (fs.pilotId > 0) fPid = fs.pilotId;
+            continue;
+          }
           const sqId = (fs.battalionIndex - 1) * 4 + fs.squadSlot;
           const sq = map[sqId];
           if (!sq || fs.shipIndex < 0 || fs.shipIndex >= sq.units.length) continue;
@@ -108,11 +119,20 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           map[sqId] = { ...sq, pilotIds: pids };
         }
       }
-      return map;
+      return { squadsById: map, flagshipPilotId: fPid };
     }, [selectedLoadout, fallbackFleetSlots]);
 
     const activePilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
       const out: PlayerFleetPilotSlot[] = [];
+      if (flagshipPilotId > 0) {
+        out.push({
+          battalionIndex: 0,
+          squadSlot: 0,
+          shipIndex: 0,
+          unitClass: 'flagship',
+          pilotId: flagshipPilotId,
+        });
+      }
       for (const id of ALL_SQUAD_IDS) {
         const sq = squadsById[id];
         if (!sq) continue;
@@ -132,7 +152,12 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         });
       }
       return out;
-    }, [squadsById]);
+    }, [squadsById, flagshipPilotId]);
+
+    const fleetPilotCount = useMemo(
+      () => activePilotSlots.filter((s) => !isFlagshipPilotSlot(s)).length,
+      [activePilotSlots]
+    );
 
     const validation = useMemo(() => {
       if (!pilotCatalog) {
@@ -186,8 +211,10 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return {
         catalog: pilotCatalog,
         slotErrors: validation.slotErrors,
+        flagshipPilotId,
+        showFlagshipBay: true,
       };
-    }, [pilotCatalog, validation.slotErrors]);
+    }, [pilotCatalog, validation.slotErrors, flagshipPilotId]);
 
     const headerTitle = hasConfiguredFleet && selectedLoadout
       ? selectedLoadout.name
@@ -196,7 +223,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     const headerRight = (
       <div className="flex flex-wrap items-center gap-1.5">
         <Badge variant="outline" className="font-mono text-[9px] border-cyan-500/40 text-cyan-200">
-          {activePilotSlots.length}/40 Pilots
+          {fleetPilotCount}/40 Pilots
         </Badge>
         <Badge variant="outline" className="font-mono text-[9px] border-amber-500/40 text-amber-200">
           GADM {validation.grandAdmiralCount}/1

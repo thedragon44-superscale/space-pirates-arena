@@ -567,6 +567,7 @@ export interface SPAPlayerLoadout {
   playerId: number;
   slotIndex: number;
   name: string;
+  flagshipPilotId?: number;
   individualUnits: string[];
   squads: SPASquadComp[];
   battalions: SPABattalionComp[];
@@ -646,6 +647,7 @@ export interface SaveSPALoadoutRequest {
   playerId?: number;
   slotIndex: number;
   name: string;
+  flagshipPilotId?: number;
   individualUnits: string[];
   squads: SPASquadComp[];
   battalions: SPABattalionComp[];

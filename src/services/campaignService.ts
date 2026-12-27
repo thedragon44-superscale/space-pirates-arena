@@ -197,6 +197,7 @@ export interface PlayerCampaignLoadout {
   campaignId: number;
   slotIndex: number;
   name: string;
+  flagshipPilotId?: number;
   squads: SPASquadComp[];
   updatedAt?: string;
 }
@@ -287,6 +288,7 @@ export async function savePlayerCampaignLoadout(req: {
   campaignId: number;
   slotIndex: number;
   name: string;
+  flagshipPilotId?: number;
   squads: SPASquadComp[];
 }): Promise<{ success: boolean; loadout: PlayerCampaignLoadout }> {
   const res = await fetch(`${getApiBaseUrl()}/api/campaign/loadouts`, {

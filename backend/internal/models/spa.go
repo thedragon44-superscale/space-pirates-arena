@@ -1079,6 +1079,7 @@ type SaveSPALoadoutRequest struct {
 	PlayerID        int                `json:"playerId"`
 	SlotIndex       int                `json:"slotIndex"`
 	Name            string             `json:"name"`
+	FlagshipPilotID int                `json:"flagshipPilotId,omitempty"`
 	IndividualUnits []string           `json:"individualUnits"`
 	Squads          []SPASquadComp     `json:"squads"`
 	Battalions      []SPABattalionComp `json:"battalions"`

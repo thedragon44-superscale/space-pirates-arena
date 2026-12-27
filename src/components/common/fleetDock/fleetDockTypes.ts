@@ -63,6 +63,12 @@ export interface FleetDockStatusToast {
 export interface FleetDockPilotContext {
   catalog: PlayerPilotCatalogResponse;
   slotErrors: Map<string, string>;
+  /** Optional Grand Admiral pilot ID assigned to the player-controlled Flagship bay (0,0,0). */
+  flagshipPilotId?: number;
+  /** When true, displays the dedicated Grand Admiral (Flagship Pilot) bay above the squad rows. */
+  showFlagshipBay?: boolean;
+  onOpenFlagshipEnlistment?: () => void;
+  onClearFlagshipPilot?: () => void;
   onOpenPilotEnlistment?: (target: {
     squadId: number;
     battalionIndex: number;

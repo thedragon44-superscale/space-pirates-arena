@@ -25,8 +25,10 @@ import type {
   UnitStatMax,
 } from './fleetDockTypes';
 import { HANGAR_SCRIM_STYLE, computeUnitDps } from './fleetDockUtils';
+import { FlagshipPilotBay } from './FlagshipPilotBay';
 import { RapidDockPickerModal } from './RapidDockPickerModal';
 import { SquadDockRow } from './SquadDockRow';
+import { isRankFlagshipOnly } from '../../../utils/pilotFleetValidation';
 
 export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
   ({
@@ -180,6 +182,19 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         perksById: new Map(pilotDock.catalog.perks.map((p) => [p.perkId, p])),
       };
     }, [pilotDock]);
+
+    const flagshipCosmeticOverrideWireId = useMemo(() => {
+      if (!pilotDock || !pilotLookups) return 0;
+      const pid = pilotDock.flagshipPilotId ?? 0;
+      if (pid <= 0) return 0;
+      const pilot = pilotLookups.pilotsById.get(pid);
+      if (!pilot) return 0;
+      const rank = pilotLookups.ranksBySlug.get(pilot.rankSlug);
+      if (!isRankFlagshipOnly(rank)) return 0;
+      return pilot.cosmeticKitWireId && pilot.cosmeticKitWireId > 0
+        ? pilot.cosmeticKitWireId
+        : 0;
+    }, [pilotDock, pilotLookups]);
 
     const handleUndockSquadUnit = (squadId: number, slotIdx: number) => {
       if (readOnly || !onUpdateSquad) return;
@@ -390,6 +405,17 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           </TelemetryWell>
         )}
 
+        {/* Dedicated Grand Admiral (Player-Controlled Flagship Pilot) Bay */}
+        {pilotDock?.showFlagshipBay && pilotLookups && (
+          <FlagshipPilotBay
+            units={units}
+            pilotDock={pilotDock}
+            pilotLookups={pilotLookups}
+            overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
+            readOnly={readOnly}
+          />
+        )}
+
         {/* Squad Docking Bays (Canonical Vertical 4-Squad Stack + Emergence Data Panel) */}
         <div
           className={cn(
@@ -418,6 +444,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                   maxDps={battalionTelemetry.maxDps}
                   pilotDock={pilotDock}
                   pilotLookups={pilotLookups}
+                  overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
                   readOnly={readOnly}
                   bindings={getSquadFieldBindings?.({ squadId: sqId, isFirstVisible })}
                   topRightExtras={renderSquadTopRightExtras?.({ squadId: sqId, isFirstVisible })}

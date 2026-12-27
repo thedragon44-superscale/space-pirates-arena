@@ -949,6 +949,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 				SpacePiratesArena.SPASeatStateAddCosmeticKitId(b, seatKitWireID)
 			}
 		}
+		if s.Occupied && s.FlagshipPilotID > 0 {
+			SpacePiratesArena.SPASeatStateAddFlagshipPilotId(b, int32(s.FlagshipPilotID))
+		}
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
 

@@ -188,13 +188,14 @@ type CompleteMissionResult struct {
 
 // PlayerCampaignLoadout mirrors a row in public.player_campaign_loadouts (5 slots per campaign per account).
 type PlayerCampaignLoadout struct {
-	LoadoutID  int            `json:"loadoutId"`
-	PlayerID   int            `json:"playerId"`
-	CampaignID int            `json:"campaignId"`
-	SlotIndex  int            `json:"slotIndex"`
-	Name       string         `json:"name"`
-	Squads     []SPASquadComp `json:"squads"`
-	UpdatedAt  time.Time      `json:"updatedAt,omitempty"`
+	LoadoutID       int            `json:"loadoutId"`
+	PlayerID        int            `json:"playerId"`
+	CampaignID      int            `json:"campaignId"`
+	SlotIndex       int            `json:"slotIndex"`
+	Name            string         `json:"name"`
+	FlagshipPilotID int            `json:"flagshipPilotId,omitempty"`
+	Squads          []SPASquadComp `json:"squads"`
+	UpdatedAt       time.Time      `json:"updatedAt,omitempty"`
 }
 
 // CampaignRuntimeSnapshot bundles player-visible campaign definitions, cutscenes, cast, progress, and saved campaign loadouts.

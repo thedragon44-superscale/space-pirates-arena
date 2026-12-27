@@ -13,7 +13,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `057_seed_pilot_skills_and_perks.sql` (next migration: `058_...`)
+- **Migrations:** `migrations/001_*.sql` → `058_loadout_flagship_pilot_id.sql` (next migration: `059_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
@@ -63,7 +63,7 @@
   - `composer/`: `MapComposerView.tsx`, `MapLibraryModal.tsx`, `MapObjectsModal.tsx`, `MapPropertiesModal.tsx`, `composerTypes.ts`, `MapComposerCanvas.tsx` *(shim -> `canvas/`: `canvasGeometry`, `renderComposerCanvas`, `useComposerHotkeys`, `useCanvasInteractions`, `MapComposerToolbar`)*
 - **System (`system/`):** `MainMenu.tsx`, `LoginScreen.tsx`, `LoginHeroSpreadCard.tsx`, `LoginCrestDossierCard.tsx`, `AdminDevTuningCard.tsx`, `ServerEndpointPicker.tsx`, `DeveloperSettingsDashboard.tsx` *(shim -> `developerSettings/`: `constants`, `searchUtils`, `shared/`, `cards/`)*, `DiagnosticsTelemetryPanel.tsx` *(shim -> `diagnosticsTelemetry/`: `formatters`, `healthTones`, `reportExporter`, `shared/`, `tabs/`)*
 - **Common & Shared:**
-  - `common/`: `FleetDockCard.tsx` *(shim -> `fleetDock/`: `fleetDockTypes`, `fleetDockUtils`, `UnitTelemetryTooltipBody`, `PilotBayCard`, `SquadEmergencePanel`, `SquadDockRow`, `RapidDockPickerModal`)*, `color/` (`ColorStudioPopover`, `ColorSwatchPicker`, `PolarColorWheel`), `PilotCcgCard.tsx`, `UnitCcgCard.tsx`, `PilotEnlistmentModal.tsx`, `RankSymbolIcon.tsx`, `GlobalNavHeader.tsx`, `DeckOpsSwitcher.tsx`, `FloatingWindow.tsx`, `ClientSettingsSidebar.tsx`, `DiagnosticsTelemetryModal.tsx`, `FullscreenGateOverlay.tsx`, `MapPickerModal.tsx`, `MapPreviewCanvas.tsx`, `MenuSpaceBackdrop.tsx`, `VariableInfoModal.tsx`, `LoadingIndicator.tsx`
+  - `common/`: `FleetDockCard.tsx` *(shim -> `fleetDock/`: `fleetDockTypes`, `fleetDockUtils`, `UnitTelemetryTooltipBody`, `FlagshipPilotBay`, `PilotBayCard`, `SquadEmergencePanel`, `SquadDockRow`, `RapidDockPickerModal`)*, `color/` (`ColorStudioPopover`, `ColorSwatchPicker`, `PolarColorWheel`), `PilotCcgCard.tsx`, `PilotCardThumbnail.tsx`, `UnitCcgCard.tsx`, `PilotEnlistmentModal.tsx`, `RankSymbolIcon.tsx`, `GlobalNavHeader.tsx`, `DeckOpsSwitcher.tsx`, `FloatingWindow.tsx`, `ClientSettingsSidebar.tsx`, `DiagnosticsTelemetryModal.tsx`, `FullscreenGateOverlay.tsx`, `MapPickerModal.tsx`, `MapPreviewCanvas.tsx`, `MenuSpaceBackdrop.tsx`, `VariableInfoModal.tsx`, `LoadingIndicator.tsx`
   - `shared/`: `AlphaCutoutDialog.tsx`, `SmartAssetDropzone.tsx`, plus root `components/UnitWebGLInspect.tsx`
 - **Store & Admin:**
   - `store/StorefrontView.tsx`

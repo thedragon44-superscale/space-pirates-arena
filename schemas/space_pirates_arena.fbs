@@ -366,6 +366,7 @@ table SPASeatState {
   cosmetic_trail_id: ushort = 0;
   cosmetic_shield_id: ushort = 0;
   cosmetic_kit_id: ushort = 0;
+  flagship_pilot_id: int = 0;
 }
 
 table SPAArenaEvent {

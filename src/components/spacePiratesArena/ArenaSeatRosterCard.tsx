@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/ArenaSeatRosterCard.tsx
 // Minimal fixed-geometry Seat Strip & Soldier Select Modal (<Dialog>) for ArenaLobbyView.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
+import { Crown, Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
 import {
   AIDifficulty,
@@ -9,8 +9,18 @@ import {
   SeatKind,
 } from '../../parsers/spacePiratesArenaCodec';
 import type { NarrativeCharacter, SpriteFraming } from '../../services/campaignService';
-import type { LoreAISnapshot, SPAAICommander } from '../../services/spaService';
+import type {
+  CatalogPerk,
+  PilotProfile,
+  PilotRank,
+} from '../../services/pilotAdminService';
+import type { PlayerPilotCatalogResponse } from '../../services/pilotFleetService';
+import type { LoreAISnapshot, LoreNation, SPAAICommander } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
+import { formatPerkStatSummary } from '../../utils/pilotFleetValidation';
+import { buildUnitModifierRegistryMap } from '../../utils/unitStatModifiers';
+import { PilotCardThumbnail } from '../common/PilotCardThumbnail';
+import { RankSymbolIcon } from '../common/RankSymbolIcon';
 import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
@@ -37,6 +47,9 @@ export interface ArenaSeatRosterCardProps {
   matchMode?: 'pve' | 'pvp';
   hostSeatIndex?: number;
   loreAI: LoreAISnapshot | null;
+  pilotCatalog?: PlayerPilotCatalogResponse | null;
+  mySelectedLoadoutSlot?: number;
+  myActiveFlagshipPilotId?: number;
   mapSeats: SPASeatSnapshot[];
   mySeat: SPASeatSnapshot | null;
   isHost: boolean;
@@ -177,6 +190,9 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   matchMode = 'pve',
   hostSeatIndex = -1,
   loreAI,
+  pilotCatalog,
+  mySelectedLoadoutSlot,
+  myActiveFlagshipPilotId,
   mapSeats,
   mySeat,
   isHost,
@@ -225,6 +241,24 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     for (const c of narrativeCharacters) map.set(c.id, c);
     return map;
   }, [narrativeCharacters]);
+
+  const pilotLookups = useMemo(() => {
+    const pilotsById = new Map<number, PilotProfile>();
+    const ranksBySlug = new Map<string, PilotRank>();
+    const factionsByKey = new Map<string, LoreNation>();
+    const perksById = new Map<number, CatalogPerk>();
+    for (const p of pilotCatalog?.pilots ?? []) pilotsById.set(p.pilotId, p);
+    for (const r of pilotCatalog?.ranks ?? []) ranksBySlug.set(r.rankSlug, r);
+    for (const f of pilotCatalog?.factions ?? []) factionsByKey.set(f.nationKey, f);
+    for (const pk of pilotCatalog?.perks ?? []) perksById.set(pk.perkId, pk);
+    return {
+      pilotsById,
+      ranksBySlug,
+      factionsByKey,
+      perksById,
+      unitModRegistryMap: buildUnitModifierRegistryMap(pilotCatalog?.unitModifierRegistry),
+    };
+  }, [pilotCatalog]);
 
   const aiRosterOptions = useMemo<RosterCharacterOption[]>(() => {
     return enabledCommanders.map((cmd) => {
@@ -571,10 +605,49 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               (assignedCmd
                 ? matchCharacterForCommander(assignedCmd, narrativeCharacters)
                 : null);
+
+            // Resolve active loadout's Grand Admiral for Human seats (optimistic local preview for `isMe`,
+            // authoritative FlatBuffers `seat.flagshipPilotId` for all human seats in PvE & PvP).
+            let effectiveFlagshipPilotId = 0;
+            if (seat.kind === SeatKind.Human && seat.occupied) {
+              if (isMe && myActiveFlagshipPilotId !== undefined) {
+                if (myActiveFlagshipPilotId > 0) {
+                  effectiveFlagshipPilotId = myActiveFlagshipPilotId;
+                } else if (
+                  mySelectedLoadoutSlot !== undefined &&
+                  mySelectedLoadoutSlot !== seat.loadoutSlot
+                ) {
+                  effectiveFlagshipPilotId = 0;
+                } else {
+                  effectiveFlagshipPilotId = seat.flagshipPilotId ?? 0;
+                }
+              } else {
+                effectiveFlagshipPilotId = seat.flagshipPilotId ?? 0;
+              }
+            }
+            const grandAdmiralPilot =
+              effectiveFlagshipPilotId > 0
+                ? pilotLookups.pilotsById.get(effectiveFlagshipPilotId) ?? null
+                : null;
+            const grandAdmiralRank = grandAdmiralPilot
+              ? pilotLookups.ranksBySlug.get(grandAdmiralPilot.rankSlug)
+              : undefined;
+            const grandAdmiralFaction = grandAdmiralPilot
+              ? pilotLookups.factionsByKey.get(grandAdmiralPilot.factionSlug)
+              : undefined;
+            const grandAdmiralPerks =
+              grandAdmiralPilot && Array.isArray(grandAdmiralPilot.perkIds)
+                ? grandAdmiralPilot.perkIds
+                    .map((id) => pilotLookups.perksById.get(id))
+                    .filter((pk): pk is CatalogPerk => Boolean(pk && pk.isEnabled))
+                : [];
+
             const portraitUrl = getCommanderPortraitUrl(assignedCmd, assignedChar);
             const portraitFraming = getCommanderPortraitFraming(assignedCmd, assignedChar);
 
-            const displayName = assignedCmd
+            const displayName = grandAdmiralPilot
+              ? grandAdmiralPilot.name
+              : assignedCmd
               ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${assignedCmd.name}`
               : assignedChar
               ? assignedChar.name
@@ -605,9 +678,14 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               : 'Human Commander';
 
             const tooltipAccent = assignedCmd?.navyAccentColor || color;
-            const stripColor = assignedCmd?.navyAccentColor || color;
+            const stripColor =
+              grandAdmiralPilot?.cardFrameColor ||
+              grandAdmiralRank?.accentColor ||
+              assignedCmd?.navyAccentColor ||
+              color;
             const canSwitchHostHere =
               canManageSeats && !isMe && !isOtherHuman && seat.kind === SeatKind.AI;
+            const topActionOffsetClass = grandAdmiralPilot ? 'top-[27px]' : 'top-1';
 
             return (
               <Tooltip key={idx}>
@@ -649,8 +727,17 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     style={{ backgroundColor: stripColor }}
                   />
 
-                  {/* Full-Bleed Portrait or Monogram Fallback */}
-                  {portraitUrl && !brokenPortraitUrls[portraitUrl] ? (
+                  {/* Full-Bleed Grand Admiral Pilot Card Thumbnail, Soldier Portrait, or Monogram Fallback */}
+                  {grandAdmiralPilot ? (
+                    <PilotCardThumbnail
+                      pilot={grandAdmiralPilot}
+                      rank={grandAdmiralRank}
+                      faction={grandAdmiralFaction}
+                      chamfered={false}
+                      framePaddingPx={2}
+                      className="w-full h-full"
+                    />
+                  ) : portraitUrl && !brokenPortraitUrls[portraitUrl] ? (
                     <img
                       src={portraitUrl}
                       alt={displayName}
@@ -683,7 +770,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                         e.stopPropagation();
                         handleClearSeat(seat, isMe);
                       }}
-                      className="absolute top-1 left-1.5 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                      className={`absolute ${topActionOffsetClass} left-1.5 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
                     >
                       <X className="size-3" />
                     </button>
@@ -697,7 +784,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           <span
                             aria-label="Host (You)"
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]"
+                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]`}
                           />
                         }
                       >
@@ -714,7 +801,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           <span
                             aria-label="You"
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]"
+                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]`}
                           />
                         }
                       >
@@ -731,7 +818,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           <span
                             aria-label="Room Host"
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]"
+                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]`}
                           />
                         }
                       >
@@ -752,7 +839,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                               e.stopPropagation();
                               handleSwitchHostToSeat(seat);
                             }}
-                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
                           />
                         }
                       >
@@ -766,7 +853,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
 
                   {/* Bottom-Left Ready Pip */}
                   <span
-                    className={`pointer-events-none absolute bottom-1 left-1 z-10 px-1 py-0.5 text-[7px] font-mono font-extrabold uppercase leading-none border ${
+                    className={`pointer-events-none absolute bottom-1 left-1 z-20 px-1 py-0.5 text-[7px] font-mono font-extrabold uppercase leading-none border ${
                       seat.isReady
                         ? 'bg-emerald-500/85 border-emerald-300 text-[#04120c]'
                         : 'bg-amber-500/80 border-amber-300 text-[#120b02]'
@@ -777,29 +864,90 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
 
                   {/* Bottom Seat Index Pip */}
                   <span
-                    className="pointer-events-none absolute bottom-1 right-1 z-10 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"
+                    className="pointer-events-none absolute bottom-1 right-1 z-20 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"
                     style={{ backgroundColor: color }}
                   >
                     S{idx + 1}
                   </span>
                 </TooltipTrigger>
 
-                <TooltipContent side="top" className="w-60 p-2.5 font-mono text-[10px]">
-                  <SoldierTelemetryTooltipBody
-                    displayName={displayName}
-                    callsign={assignedCmd?.callsign}
-                    subtitle={tooltipSubtitle}
-                    accentColor={tooltipAccent}
-                    bio={assignedCmd?.bio}
-                    commander={assignedCmd}
-                    footerFallback={
-                      isMe
-                        ? `Seat S${idx + 1} · ${isHost ? 'Host' : 'You'} (${seat.username})`
-                        : isOtherHuman && seat.seatIndex === hostSeatIndex
-                        ? `Seat S${idx + 1} · Host (${seat.username})`
-                        : `Seat S${idx + 1} · ${seat.username}`
-                    }
-                  />
+                <TooltipContent side="top" className="w-64 p-2.5 font-mono text-[10px]">
+                  {grandAdmiralPilot ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                        <div className="min-w-0">
+                          <div className="font-display text-xs font-bold uppercase text-white truncate flex items-center gap-1">
+                            <Crown className="size-3 text-amber-300 shrink-0" />
+                            <span className="truncate">{grandAdmiralPilot.name}</span>
+                          </div>
+                          {grandAdmiralPilot.callsign && (
+                            <div className="text-[9px] uppercase text-rose-300 truncate">
+                              &ldquo;{grandAdmiralPilot.callsign}&rdquo;
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <RankSymbolIcon
+                            symbolKey={grandAdmiralRank?.symbolKey}
+                            rankSlug={grandAdmiralPilot.rankSlug}
+                            primaryColor={grandAdmiralRank?.accentColor || '#f43f5e'}
+                            secondaryColor={grandAdmiralRank?.accentColorSecondary || '#fbbf24'}
+                            size={14}
+                          />
+                          <span className="text-[9.5px] text-amber-200">
+                            {grandAdmiralRank?.abbreviation ?? 'GADM'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-[9px] uppercase font-semibold text-amber-300">
+                        Grand Admiral · Flagship Pilot
+                        {grandAdmiralFaction?.name ? ` · ${grandAdmiralFaction.name}` : ''}
+                      </div>
+
+                      {grandAdmiralPerks.length > 0 && (
+                        <div className="flex flex-col gap-0.5 text-[9.5px] font-sans text-purple-200 border-t border-white/10 pt-1">
+                          {grandAdmiralPerks.map((pk) => (
+                            <div key={pk.perkId} className="truncate">
+                              <span className="font-mono text-[8.5px] text-amber-300 mr-1">
+                                {pk.displayName}:
+                              </span>
+                              {formatPerkStatSummary(pk, pilotLookups.unitModRegistryMap)}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="pt-1 border-t border-white/10 text-[9px] text-cyan-300">
+                        {isMe
+                          ? `Seat S${idx + 1} · ${isHost ? 'Host' : 'You'} (${seat.username})`
+                          : isOtherHuman && seat.seatIndex === hostSeatIndex
+                          ? `Seat S${idx + 1} · Host (${seat.username})`
+                          : `Seat S${idx + 1} · ${seat.username}`}
+                        {(assignedCmd || assignedChar) && (
+                          <div className="text-slate-400 mt-0.5">
+                            Comms Persona: {assignedCmd?.name || assignedChar?.name}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <SoldierTelemetryTooltipBody
+                      displayName={displayName}
+                      callsign={assignedCmd?.callsign}
+                      subtitle={tooltipSubtitle}
+                      accentColor={tooltipAccent}
+                      bio={assignedCmd?.bio}
+                      commander={assignedCmd}
+                      footerFallback={
+                        isMe
+                          ? `Seat S${idx + 1} · ${isHost ? 'Host' : 'You'} (${seat.username})`
+                          : isOtherHuman && seat.seatIndex === hostSeatIndex
+                          ? `Seat S${idx + 1} · Host (${seat.username})`
+                          : `Seat S${idx + 1} · ${seat.username}`
+                      }
+                    />
+                  )}
                 </TooltipContent>
               </Tooltip>
             );

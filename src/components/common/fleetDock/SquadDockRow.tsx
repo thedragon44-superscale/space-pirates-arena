@@ -48,6 +48,7 @@ export interface SquadDockRowProps {
   maxDps: number;
   pilotDock?: FleetDockPilotContext;
   pilotLookups: PilotLookups | null;
+  overrideCosmeticKitWireId?: number;
   readOnly: boolean;
   bindings?: FleetDockSquadBindings;
   topRightExtras?: React.ReactNode;
@@ -75,6 +76,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   maxDps,
   pilotDock,
   pilotLookups,
+  overrideCosmeticKitWireId,
   readOnly,
   bindings,
   topRightExtras,
@@ -390,6 +392,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                 prefMatched={prefMatched}
                 isLeaderSlot={isLeaderSlot}
                 readOnly={readOnly}
+                overrideCosmeticKitWireId={overrideCosmeticKitWireId}
                 shieldBarPct={shieldBarPct}
                 hullBarPct={hullBarPct}
                 thirdBarPct={thirdBarPct}

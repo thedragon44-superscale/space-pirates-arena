@@ -20,7 +20,10 @@ import {
   fetchSPACosmeticsCatalog,
 } from '../../services/spaService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
-import { validateFleetPilots } from '../../utils/pilotFleetValidation';
+import {
+  isFlagshipPilotSlot,
+  validateFleetPilots,
+} from '../../utils/pilotFleetValidation';
 import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
   FleetDockCard,
@@ -54,6 +57,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
   const [dockerSquads, setDockerSquads] = useState<Record<number, SPASquadComp>>(() =>
     buildSquadsMap()
   );
+  const [dockerFlagshipPilotId, setDockerFlagshipPilotId] = useState<number>(0);
   const [dockerName, setDockerName] = useState<string>('Campaign Fleet 01');
   const [dockerSaving, setDockerSaving] = useState<boolean>(false);
   const [dockerToast, setDockerToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
@@ -78,12 +82,22 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
   useEffect(() => {
     const saved = activeCampaignLoadouts.find((l) => l.slotIndex === selectedCampaignSlot);
     setDockerSquads(buildSquadsMap(saved?.squads));
+    setDockerFlagshipPilotId(saved?.flagshipPilotId ?? 0);
     setDockerName(saved?.name || `Campaign Fleet 0${selectedCampaignSlot}`);
     setDockerToast(null);
   }, [activeCampaignId, selectedCampaignSlot, activeCampaignLoadouts]);
 
   const dockerPilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
+    if (dockerFlagshipPilotId > 0) {
+      out.push({
+        battalionIndex: 0,
+        squadSlot: 0,
+        shipIndex: 0,
+        unitClass: 'flagship',
+        pilotId: dockerFlagshipPilotId,
+      });
+    }
     for (const sqId of ALL_SQUAD_IDS) {
       const sq = dockerSquads[sqId];
       if (!sq) continue;
@@ -103,7 +117,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
       });
     }
     return out;
-  }, [dockerSquads]);
+  }, [dockerSquads, dockerFlagshipPilotId]);
 
   const dockerPilotValidation = useMemo(() => {
     if (!pilotCatalog) {
@@ -151,10 +165,26 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
     return {
       catalog: pilotCatalog,
       slotErrors: dockerPilotValidation.slotErrors,
+      flagshipPilotId: dockerFlagshipPilotId,
+      showFlagshipBay: true,
+      onOpenFlagshipEnlistment: () =>
+        setEnlistTarget({
+          squadId: 0,
+          battalionIndex: 0,
+          squadSlot: 0,
+          shipIndex: 0,
+          unitClass: 'flagship',
+        }),
+      onClearFlagshipPilot: () => setDockerFlagshipPilotId(0),
       onOpenPilotEnlistment: (target) => setEnlistTarget(target),
       onClearPilot: (sqId, shipIndex) => handleSetDockerPilot(sqId, shipIndex, 0),
     };
-  }, [pilotCatalog, dockerPilotValidation.slotErrors, handleSetDockerPilot]);
+  }, [
+    pilotCatalog,
+    dockerPilotValidation.slotErrors,
+    dockerFlagshipPilotId,
+    handleSetDockerPilot,
+  ]);
 
   const handleSaveCampaignLoadout = async () => {
     if (!activeCampaignId || !dockerPilotValidation.valid) return;
@@ -168,6 +198,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         campaignId: activeCampaignId,
         slotIndex: selectedCampaignSlot,
         name: dockerName.trim() || `Campaign Fleet 0${selectedCampaignSlot}`,
+        flagshipPilotId: dockerFlagshipPilotId,
         squads,
       });
       onLoadoutSaved(res.loadout);
@@ -264,7 +295,9 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         target={enlistTarget}
         currentAssignedPilotId={
           enlistTarget
-            ? dockerSquads[enlistTarget.squadId]?.pilotIds?.[enlistTarget.shipIndex] ?? 0
+            ? isFlagshipPilotSlot(enlistTarget)
+              ? dockerFlagshipPilotId
+              : dockerSquads[enlistTarget.squadId]?.pilotIds?.[enlistTarget.shipIndex] ?? 0
             : 0
         }
         catalog={pilotCatalog}
@@ -272,10 +305,20 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         activePilotSlots={dockerPilotSlots}
         inventory={pilotInventory}
         onAssign={(t, pilotId) => {
-          handleSetDockerPilot(t.squadId, t.shipIndex, pilotId);
+          if (isFlagshipPilotSlot(t)) {
+            setDockerFlagshipPilotId(pilotId);
+          } else {
+            handleSetDockerPilot(t.squadId, t.shipIndex, pilotId);
+          }
           setEnlistTarget(null);
         }}
-        onRevertToDrone={(t) => handleSetDockerPilot(t.squadId, t.shipIndex, 0)}
+        onRevertToDrone={(t) => {
+          if (isFlagshipPilotSlot(t)) {
+            setDockerFlagshipPilotId(0);
+          } else {
+            handleSetDockerPilot(t.squadId, t.shipIndex, 0);
+          }
+        }}
         onClose={() => setEnlistTarget(null)}
       />
     </div>
