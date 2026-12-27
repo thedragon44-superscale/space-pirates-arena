@@ -5,10 +5,15 @@
 
 ---
 
+## Root Docs
+- `PERK_AND_SKILL_CREATOR_SPEC.md` — Authoritative Skill & Perk Creator schema, 19 triggers, scopes, echelon rules, and all 63 live unit stat modifier variables.
+
+---
+
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `056_seed_echelon_tactical_formation_targeting_doctrines.sql` (next migration: `057_...`)
+- **Migrations:** `migrations/001_*.sql` → `057_seed_pilot_skills_and_perks.sql` (next migration: `058_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
