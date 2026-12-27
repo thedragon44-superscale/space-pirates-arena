@@ -697,6 +697,22 @@ func HydrateSquadBrainWithEchelon(members []*Unit, catalog *models.PilotCatalogS
 	targDoc, targPilotID, targDegraded := resolveLayerDoctrineWithFallback(tacticalOwner, "targeting", catalog, squadBaseDoc)
 	tactDoc, tactPilotID, tactDegraded := resolveLayerDoctrineWithFallback(tacticalOwner, "tactical", catalog, squadBaseDoc)
 
+	// Macro Sovereignty: when an active Macro is set by a living Commander or Admiral,
+	// Targeting and Tactical doctrines may refine engagement but MUST NEVER contradict Macro.
+	if !macroDegraded {
+		if !models.IsTargetPriorityCompatibleWithMacro(macroDoc.MacroObjective, targDoc.TargetPriority) {
+			targDoc.TargetPriority = models.DefaultTargetPriorityForMacro(macroDoc.MacroObjective)
+			targPilotID = 0
+			targDegraded = true
+		}
+		if !models.IsTacticalManeuverCompatibleWithMacro(macroDoc.MacroObjective, tactDoc.TacticalManeuver) {
+			tactDoc.TacticalManeuver = models.DefaultTacticalManeuverForMacro(macroDoc.MacroObjective)
+			tactDoc.FlankAngleDeg = 0
+			tactPilotID = 0
+			tactDegraded = true
+		}
+	}
+
 	if leaderPlace == "" || (leaderPlace == "center" && !formDegraded && formDoc.FormationPlacement != "" && formDoc.FormationPlacement != "center") {
 		leaderPlace = formDoc.FormationPlacement
 	}
@@ -1046,20 +1062,23 @@ func projectBrainToDoctrineKey(u *Unit) string {
 	if u.ForceBaseDefense {
 		return "base"
 	}
-	// TargetPriority refines doctrine projection first, falling back to unified MacroObjective.
-	switch u.Brain.TargetPriority {
-	case "harvesters":
-		return "harvester_hunter"
-	case "cargo_carriers":
-		return "cargo_hunter"
-	case "flagship":
-		return "flagship"
-	case "enemy_base":
-		return "base"
-	case "ally_base_defense":
-		return "base"
-	case "ally_harvester_escort":
-		return "harvester_escort"
+	// Active Macro takes precedence over contradictory TargetPriority; only allow TargetPriority
+	// to project a doctrine key when Macro is degraded or TargetPriority is Macro-compatible.
+	if u.Brain.MacroDegraded || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority) {
+		switch u.Brain.TargetPriority {
+		case "harvesters":
+			return "harvester_hunter"
+		case "cargo_carriers":
+			return "cargo_hunter"
+		case "flagship":
+			return "flagship"
+		case "enemy_base":
+			return "base"
+		case "ally_base_defense":
+			return "base"
+		case "ally_harvester_escort":
+			return "harvester_escort"
+		}
 	}
 	switch u.Brain.MacroObjective {
 	case "defend_ally_base", "home_defense":

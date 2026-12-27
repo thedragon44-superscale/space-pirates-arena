@@ -46,8 +46,13 @@ func selectHostileTargetWithCtx(
 		// (fallback to nearest enemy PrimaryAnchor when none exist).
 		wantEnemyBaseSiege := false
 		if u.Brain.Hydrated {
-			wantEnemyBaseSiege = u.Brain.TargetPriority == "enemy_base" ||
-				((u.Brain.MacroObjective == "attack_enemy_base" || u.Brain.MacroObjective == "base_siege") && u.Brain.TargetPriority == "nearest_threat")
+			if !u.Brain.MacroDegraded {
+				wantEnemyBaseSiege = (u.Brain.MacroObjective == "attack_enemy_base" || u.Brain.MacroObjective == "base_siege") &&
+					(u.Brain.TargetPriority == "enemy_base" || u.Brain.TargetPriority == "nearest_threat")
+			} else {
+				wantEnemyBaseSiege = u.Brain.TargetPriority == "enemy_base" ||
+					((u.Brain.MacroObjective == "attack_enemy_base" || u.Brain.MacroObjective == "base_siege") && u.Brain.TargetPriority == "nearest_threat")
+			}
 		} else {
 			wantEnemyBaseSiege = behavior == "base" && u.DoctrineTargetRef != "ally"
 		}
@@ -301,8 +306,12 @@ func selectHostileTargetWithCtx(
 					}
 				}
 
-				// 2. Explicit TargetPriority override (Layer 3 / custom Rank-1 / drone fallback)
-				switch u.Brain.TargetPriority {
+				// 2. Explicit TargetPriority refinement (never allowed to contradict an active Macro)
+				effectiveTargetPriority := u.Brain.TargetPriority
+				if !u.Brain.MacroDegraded && !models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, effectiveTargetPriority) {
+					effectiveTargetPriority = models.DefaultTargetPriorityForMacro(u.Brain.MacroObjective)
+				}
+				switch effectiveTargetPriority {
 				case "harvesters":
 					if other.IsHarvester {
 						score -= 680.0 + float64(other.CargoHeld)*1.8

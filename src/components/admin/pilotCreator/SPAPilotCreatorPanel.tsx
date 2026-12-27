@@ -50,6 +50,7 @@ import {
   type PilotInspectorTab,
   type StatusBanner,
   emptyPilot,
+  isDoctrineCompatibleWithMacro,
   isDoctrineEligibleForRank,
   isPerkEligibleForRank,
   isSkillEligibleForRank,
@@ -434,10 +435,32 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         }
         const clicked = doctrinesById.get(id);
         const targetCategory = clicked?.brainLayer;
+        const currentMacro = prev.doctrineIds
+          .map((existingId) => doctrinesById.get(existingId))
+          .find((d) => d?.brainLayer === 'macro');
+        if (
+          clicked &&
+          (targetCategory === 'targeting' || targetCategory === 'tactical') &&
+          currentMacro &&
+          !isDoctrineCompatibleWithMacro(clicked, currentMacro)
+        ) {
+          return prev;
+        }
         const withoutSameCategory = targetCategory
           ? prev.doctrineIds.filter((existingId) => {
               const existingDoc = doctrinesById.get(existingId);
-              return !existingDoc || existingDoc.brainLayer !== targetCategory;
+              if (!existingDoc) return true;
+              if (existingDoc.brainLayer === targetCategory) return false;
+              if (
+                targetCategory === 'macro' &&
+                clicked &&
+                (existingDoc.brainLayer === 'targeting' ||
+                  existingDoc.brainLayer === 'tactical') &&
+                !isDoctrineCompatibleWithMacro(existingDoc, clicked)
+              ) {
+                return false;
+              }
+              return true;
             })
           : prev.doctrineIds;
         return {

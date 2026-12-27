@@ -853,16 +853,52 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		p.CommandShipAuxCap = 0
 		p.CommandShipAuxUnitClass = ""
 	}
+	type equippedDocMeta struct {
+		id               int
+		slug             string
+		layer            string
+		macroObjective   string
+		targetPriority   string
+		tacticalManeuver string
+	}
+	equippedDocs := make([]equippedDocMeta, 0, len(p.DoctrineIDs))
+	var selectedMacro *equippedDocMeta
 	for _, docID := range p.DoctrineIDs {
 		if docID <= 0 {
 			continue
 		}
-		var docLayer string
-		if err := tx.QueryRow(`SELECT brain_layer FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, docID).Scan(&docLayer); err != nil {
+		var meta equippedDocMeta
+		meta.id = docID
+		if err := tx.QueryRow(`
+			SELECT slug, brain_layer, macro_objective, target_priority, tactical_maneuver
+			  FROM public.spa_catalog_doctrines
+			 WHERE doctrine_id = $1
+		`, docID).Scan(&meta.slug, &meta.layer, &meta.macroObjective, &meta.targetPriority, &meta.tacticalManeuver); err != nil {
 			return 0, fmt.Errorf("unknown doctrine %d for pilot %s: %w", docID, p.Slug, err)
 		}
-		if !allowedSet[docLayer] {
-			return 0, fmt.Errorf("rank %s cannot equip doctrine %d of layer %q", p.RankSlug, docID, docLayer)
+		if !allowedSet[meta.layer] {
+			return 0, fmt.Errorf("rank %s cannot equip doctrine %d of layer %q", p.RankSlug, docID, meta.layer)
+		}
+		equippedDocs = append(equippedDocs, meta)
+		if meta.layer == "macro" && selectedMacro == nil {
+			mCopy := meta
+			selectedMacro = &mCopy
+		}
+	}
+	if selectedMacro != nil {
+		for _, meta := range equippedDocs {
+			if meta.layer == "targeting" && !models.IsTargetPriorityCompatibleWithMacro(selectedMacro.macroObjective, meta.targetPriority) {
+				return 0, fmt.Errorf(
+					"targeting doctrine %q (%s) contradicts macro objective %q on pilot %s",
+					meta.slug, meta.targetPriority, selectedMacro.macroObjective, p.Slug,
+				)
+			}
+			if meta.layer == "tactical" && !models.IsTacticalManeuverCompatibleWithMacro(selectedMacro.macroObjective, meta.tacticalManeuver) {
+				return 0, fmt.Errorf(
+					"tactical doctrine %q (%s) contradicts macro objective %q on pilot %s",
+					meta.slug, meta.tacticalManeuver, selectedMacro.macroObjective, p.Slug,
+				)
+			}
 		}
 	}
 	if strings.TrimSpace(p.FactionSlug) == "" {

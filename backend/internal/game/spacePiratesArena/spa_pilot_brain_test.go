@@ -46,7 +46,7 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 		{DoctrineID: 10, Slug: "lt_formation_phalanx", BrainLayer: "formation", MinRankOrder: 2, SpacingPx: 62, FormationShape: "phalanx", FormationPlacement: "vanguard", IsEnabled: true},
 		{DoctrineID: 20, Slug: "cdr_target_harvesters", BrainLayer: "targeting", MinRankOrder: 2, TargetPriority: "harvesters", IsEnabled: true},
 		{DoctrineID: 30, Slug: "capt_tactical_pincer", BrainLayer: "tactical", MinRankOrder: 2, TacticalManeuver: "pincer_flank", FlankAngleDeg: 65, DisengageHPPct: 0.35, EngagementRangeMult: 1.15, IsEnabled: true},
-		{DoctrineID: 40, Slug: "adm_macro_spearhead", BrainLayer: "macro", MinRankOrder: 3, MacroObjective: "attack_enemy_flagship", IsEnabled: true},
+		{DoctrineID: 40, Slug: "macro_attack_enemy_harvesters", BrainLayer: "macro", MinRankOrder: 3, MacroObjective: "attack_enemy_harvesters", IsEnabled: true},
 	}
 	for _, d := range doctrines {
 		cat.DoctrinesByID[d.DoctrineID] = d
@@ -131,8 +131,8 @@ func TestPilotBrainSurgicalDegradation(t *testing.T) {
 	if ens.Brain.TacticalManeuver != "pincer_flank" || ens.Brain.TacticalDegraded {
 		t.Fatalf("expected Commander tactical 'pincer_flank', got %q (degraded=%v)", ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
 	}
-	if ens.Brain.MacroObjective != "attack_enemy_flagship" || ens.Brain.MacroDegraded {
-		t.Fatalf("expected Admiral macro 'attack_enemy_flagship', got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
+	if ens.Brain.MacroObjective != "attack_enemy_harvesters" || ens.Brain.MacroDegraded {
+		t.Fatalf("expected Admiral macro 'attack_enemy_harvesters', got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
 	}
 	// Ensign has +20% preferred-class affinity + 15% CoC damage = 135.0; Captain aura +10% speed = 2.2
 	if math.Abs(ens.DamagePerShot-135.0) > 0.01 {
@@ -158,7 +158,7 @@ func TestPilotBrainSurgicalDegradation(t *testing.T) {
 	if ens.Brain.TargetingDegraded || ens.Brain.TargetPriority != "harvesters" {
 		t.Fatalf("expected Commander targeting layer to remain intact, got %q (degraded=%v)", ens.Brain.TargetPriority, ens.Brain.TargetingDegraded)
 	}
-	if ens.Brain.MacroDegraded || ens.Brain.MacroObjective != "attack_enemy_flagship" {
+	if ens.Brain.MacroDegraded || ens.Brain.MacroObjective != "attack_enemy_harvesters" {
 		t.Fatalf("expected Admiral macro layer to remain intact, got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
 	}
 	// Full Chain of Command & Captain speed aura MUST be stripped cleanly
@@ -212,7 +212,7 @@ func TestPilotBrainOfficerSuccessionAndPreferredClassAffinity(t *testing.T) {
 	if lt.Brain.LeaderPlacementPref != "flank_left" {
 		t.Fatalf("expected updated LeaderPlacementPref='flank_left' from Captain, got %q", lt.Brain.LeaderPlacementPref)
 	}
-	if capt.Brain.MacroDegraded || capt.Brain.MacroObjective != "attack_enemy_flagship" || capt.Brain.MacroSourcePilotID != 103 {
+	if capt.Brain.MacroDegraded || capt.Brain.MacroObjective != "attack_enemy_harvesters" || capt.Brain.MacroSourcePilotID != 103 {
 		t.Fatalf("expected surviving Commander (103) to supply squad Macro, got %q src=%d degraded=%v", capt.Brain.MacroObjective, capt.Brain.MacroSourcePilotID, capt.Brain.MacroDegraded)
 	}
 	if capt.Brain.TacticalDegraded || capt.Brain.TargetingDegraded || capt.Brain.FormationDegraded {
@@ -700,8 +700,8 @@ func TestDroneFallbackBaseLoopHydration(t *testing.T) {
 		t.Fatalf("expected mixed-squad drone to inherit Captain tactical 'pincer_flank', got %q (degraded=%v)",
 			droneBomber.Brain.TacticalManeuver, droneBomber.Brain.TacticalDegraded)
 	}
-	if droneBomber.Brain.MacroObjective != "attack_enemy_flagship" || droneBomber.Brain.MacroDegraded {
-		t.Fatalf("expected mixed-squad drone to inherit Admiral macro 'attack_enemy_flagship', got %q (degraded=%v)",
+	if droneBomber.Brain.MacroObjective != "attack_enemy_harvesters" || droneBomber.Brain.MacroDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Admiral macro 'attack_enemy_harvesters', got %q (degraded=%v)",
 			droneBomber.Brain.MacroObjective, droneBomber.Brain.MacroDegraded)
 	}
 

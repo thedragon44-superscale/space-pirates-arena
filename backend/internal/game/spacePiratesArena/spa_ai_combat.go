@@ -245,7 +245,7 @@ func stepCombatUnitAIWithSquad(
 			}
 		} else if u.Brain.MacroObjective == "defend_ally_harvesters" ||
 			u.Brain.MacroObjective == "escort_convoy" || u.Brain.MacroObjective == "economic_harvest" ||
-			(u.Brain.TargetPriority == "ally_harvester_escort" && (u.Brain.MacroObjective == "combat_skirmish" || u.Brain.MacroObjective == "balanced_skirmish")) {
+			(u.Brain.MacroDegraded && u.Brain.TargetPriority == "ally_harvester_escort" && (u.Brain.MacroObjective == "combat_skirmish" || u.Brain.MacroObjective == "balanced_skirmish")) {
 			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 			if u.SquadID > 0 && !u.IsSquadLeader && combatCtx != nil {
 				if leadVIP := combatCtx.squadEscortVIP[key]; leadVIP != nil && !leadVIP.IsDestroyed {
@@ -572,7 +572,9 @@ func stepCombatUnitAIWithSquad(
 	}
 
 	isHarvInterdict := target.IsHarvester && (behavior == "raid_harvesters" || behavior == "harvester_hunter" ||
-		(u.Brain.Hydrated && (u.Brain.TargetPriority == "harvesters" || u.Brain.TargetPriority == "cargo_carriers")))
+		(u.Brain.Hydrated &&
+			(u.Brain.TargetPriority == "harvesters" || u.Brain.TargetPriority == "cargo_carriers") &&
+			(u.Brain.MacroDegraded || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority))))
 	var interdictHome Vec2
 	var interdictBaseR float64
 	if isHarvInterdict {
@@ -607,10 +609,17 @@ func stepCombatUnitAIWithSquad(
 	}
 
 	// Tactical screen_intercept maneuver: position on an intercept picket line between the defended anchor
-	// (escort VIP or friendly PrimaryAnchor) and the approaching hostile threat while firing continuously.
-	if u.Brain.Hydrated && u.Brain.TacticalManeuver == "screen_intercept" && !target.IsBase {
+	// (escort VIP or defended friendly base/flagship) and the approaching hostile threat while firing continuously.
+	// Never falls back to home base when an active Macro is offensive/skirmish/gatekeep, or when an unled
+	// squad is explicitly targeting enemy bases/flagships/harvesters.
+	if u.Brain.Hydrated && u.Brain.TacticalManeuver == "screen_intercept" && !target.IsBase &&
+		(u.Brain.MacroDegraded || models.IsTacticalManeuverCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TacticalManeuver)) {
 		screenAnchor := escortVIP
-		if screenAnchor == nil {
+		isOffensiveTarget := u.Brain.TargetPriority == "enemy_base" ||
+			u.Brain.TargetPriority == "flagship" ||
+			u.Brain.TargetPriority == "harvesters" ||
+			u.Brain.TargetPriority == "cargo_carriers"
+		if screenAnchor == nil && (isBrainHomeDefense(u) || isBrainFlagshipEscort(u) || (u.Brain.MacroDegraded && !isOffensiveTarget)) {
 			screenAnchor = bases[u.SeatIndex]
 		}
 		if screenAnchor != nil && !screenAnchor.IsDestroyed {
@@ -653,6 +662,9 @@ func isBrainFlagshipEscort(u *Unit) bool {
 	if u.Brain.MacroObjective == "defend_ally_flagship" {
 		return true
 	}
+	if !u.Brain.MacroDegraded {
+		return false
+	}
 	return u.Brain.TargetPriority == "ally_base_defense" && u.Brain.MacroObjective == "escort_convoy"
 }
 
@@ -660,22 +672,26 @@ func isBrainHomeDefense(u *Unit) bool {
 	if !u.Brain.Hydrated {
 		return false
 	}
-	if u.Brain.MacroObjective == "defend_ally_base" {
+	if u.Brain.MacroObjective == "defend_ally_base" || u.Brain.MacroObjective == "home_defense" {
 		return true
 	}
-	if u.Brain.TargetPriority == "ally_base_defense" {
-		return true
+	if !u.Brain.MacroDegraded {
+		return false
 	}
-	return u.Brain.MacroObjective == "home_defense" && u.Brain.TargetPriority != "enemy_base"
+	return u.Brain.TargetPriority == "ally_base_defense"
 }
 
 func isBrainEnemyBaseSiege(u *Unit) bool {
 	if !u.Brain.Hydrated {
 		return false
 	}
-	return u.Brain.TargetPriority == "enemy_base" ||
-		u.Brain.MacroObjective == "attack_enemy_base" ||
-		u.Brain.MacroObjective == "base_siege"
+	if u.Brain.MacroObjective == "attack_enemy_base" || u.Brain.MacroObjective == "base_siege" {
+		return true
+	}
+	if !u.Brain.MacroDegraded {
+		return false
+	}
+	return u.Brain.TargetPriority == "enemy_base"
 }
 
 func isBrainEnemyFlagshipHunt(u *Unit) bool {

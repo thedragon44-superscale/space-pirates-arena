@@ -8,7 +8,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `055_prune_legacy_doctrines_and_base_loops.sql` (next migration: `056_...`)
+- **Migrations:** `migrations/001_*.sql` → `056_seed_echelon_tactical_formation_targeting_doctrines.sql` (next migration: `057_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`

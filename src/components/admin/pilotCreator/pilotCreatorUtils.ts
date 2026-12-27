@@ -561,6 +561,73 @@ export function validatePerkDraft(p: CatalogPerk): string | null {
   return null;
 }
 
+export function isTargetPriorityCompatibleWithMacro(
+  macroObjective: string,
+  targetPriority: string
+): boolean {
+  if (
+    !targetPriority ||
+    targetPriority === 'nearest_threat' ||
+    targetPriority === 'lowest_hp' ||
+    targetPriority === 'highest_dps' ||
+    targetPriority === 'healers' ||
+    targetPriority === 'focus_leader_target'
+  ) {
+    return true;
+  }
+  switch (macroObjective) {
+    case 'defend_ally_base':
+    case 'defend_ally_flagship':
+      return targetPriority === 'ally_base_defense';
+    case 'defend_ally_harvesters':
+      return targetPriority === 'ally_harvester_escort';
+    case 'attack_enemy_base':
+      return targetPriority === 'enemy_base';
+    case 'attack_enemy_flagship':
+      return targetPriority === 'flagship';
+    case 'attack_enemy_harvesters':
+    case 'gatekeep_resource_node':
+      return targetPriority === 'harvesters' || targetPriority === 'cargo_carriers';
+    case 'combat_skirmish':
+    default:
+      return false;
+  }
+}
+
+export function isTacticalManeuverCompatibleWithMacro(
+  macroObjective: string,
+  tacticalManeuver: string
+): boolean {
+  if (tacticalManeuver !== 'screen_intercept') {
+    return true;
+  }
+  return (
+    macroObjective === 'defend_ally_base' ||
+    macroObjective === 'defend_ally_flagship' ||
+    macroObjective === 'defend_ally_harvesters'
+  );
+}
+
+export function isDoctrineCompatibleWithMacro(
+  doctrine: Pick<CatalogDoctrine, 'brainLayer' | 'targetPriority' | 'tacticalManeuver'>,
+  selectedMacro?: Pick<CatalogDoctrine, 'macroObjective'> | null
+): boolean {
+  if (!selectedMacro) return true;
+  if (doctrine.brainLayer === 'targeting') {
+    return isTargetPriorityCompatibleWithMacro(
+      selectedMacro.macroObjective,
+      doctrine.targetPriority
+    );
+  }
+  if (doctrine.brainLayer === 'tactical') {
+    return isTacticalManeuverCompatibleWithMacro(
+      selectedMacro.macroObjective,
+      doctrine.tacticalManeuver
+    );
+  }
+  return true;
+}
+
 export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
   if (!d.isEnabled || !rank) return false;
   if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {

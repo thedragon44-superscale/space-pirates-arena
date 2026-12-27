@@ -515,10 +515,12 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 		}
 	}
 
-	// 1. Resolve squad officer layers (targeting & macro) from slotted pilots using Echelon Command rules
+	// 1. Resolve squad officer layers (targeting & macro) from slotted pilots using Echelon Command rules:
+	//    Macro: Admiral (2) > Commander (1)
+	//    Targeting: Commander (3) > Captain (2) > Lieutenant (1)
 	var targDoc, macroDoc models.CatalogDoctrine
 	var hasTarg, hasMacro bool
-	var targRank, macroRank int16
+	var targPrio, macroPrio int
 	var customBaseLoops []models.CatalogDoctrine
 
 	for i, cls := range sq.Units {
@@ -536,12 +538,28 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 						}
 						switch doc.BrainLayer {
 						case "targeting":
-							if (isCommanderEchelonRank(rank) || isCaptainEchelonRank(rank) || isLieutenantEchelonRank(rank)) && (!hasTarg || rank.RankOrder > targRank) {
-								targDoc, hasTarg, targRank = doc, true, rank.RankOrder
+							prio := 0
+							switch {
+							case isCommanderEchelonRank(rank):
+								prio = 3
+							case isCaptainEchelonRank(rank):
+								prio = 2
+							case isLieutenantEchelonRank(rank):
+								prio = 1
+							}
+							if prio > 0 && (!hasTarg || prio > targPrio) {
+								targDoc, hasTarg, targPrio = doc, true, prio
 							}
 						case "macro":
-							if (isAdmiralEchelonRank(rank) || isCommanderEchelonRank(rank)) && (!hasMacro || rank.RankOrder > macroRank) {
-								macroDoc, hasMacro, macroRank = doc, true, rank.RankOrder
+							prio := 0
+							switch {
+							case isAdmiralEchelonRank(rank):
+								prio = 2
+							case isCommanderEchelonRank(rank):
+								prio = 1
+							}
+							if prio > 0 && (!hasMacro || prio > macroPrio) {
+								macroDoc, hasMacro, macroPrio = doc, true, prio
 							}
 						case "base_loop":
 							if !doc.IsEnsignDefault {
@@ -564,11 +582,13 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 	if hasTarg || hasMacro {
 		tp := ""
 		mo := ""
-		if hasTarg {
-			tp = targDoc.TargetPriority
-		}
 		if hasMacro {
 			mo = macroDoc.MacroObjective
+		}
+		if hasTarg {
+			if !hasMacro || models.IsTargetPriorityCompatibleWithMacro(mo, targDoc.TargetPriority) {
+				tp = targDoc.TargetPriority
+			}
 		}
 		addFromBrain(tp, mo)
 	}

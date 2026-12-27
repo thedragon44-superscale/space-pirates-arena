@@ -497,3 +497,100 @@ func TestGatekeepResourceNode_TierFilter(t *testing.T) {
 		t.Fatalf("expected missing tier to gracefully fall back to available resource node")
 	}
 }
+
+func TestMacroSovereignty_TargetingAndTacticalCannotContradictMacro(t *testing.T) {
+	cat := buildEchelonOverhaulCatalog()
+
+	// Add Macro, Targeting, and Tactical doctrines that would contradict each other if not gated
+	cat.DoctrinesByID[601] = models.CatalogDoctrine{
+		DoctrineID: 601, Slug: "macro_defend_ally_base", BrainLayer: "macro", MinRankOrder: 3,
+		MacroObjective: "defend_ally_base", TargetPriority: "ally_base_defense", TacticalManeuver: "screen_intercept", IsEnabled: true,
+	}
+	cat.DoctrinesByID[602] = models.CatalogDoctrine{
+		DoctrineID: 602, Slug: "targeting_enemy_base", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "enemy_base", IsEnabled: true,
+	}
+	cat.DoctrinesByID[603] = models.CatalogDoctrine{
+		DoctrineID: 603, Slug: "targeting_ally_base_defense", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "ally_base_defense", IsEnabled: true,
+	}
+	cat.DoctrinesByID[604] = models.CatalogDoctrine{
+		DoctrineID: 604, Slug: "tactical_screen_intercept", BrainLayer: "tactical", MinRankOrder: 2,
+		TacticalManeuver: "screen_intercept", IsEnabled: true,
+	}
+	cat.DoctrinesByID[605] = models.CatalogDoctrine{
+		DoctrineID: 605, Slug: "targeting_lowest_hp", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "lowest_hp", IsEnabled: true,
+	}
+
+	// Admiral has attack_enemy_base (502); Commander in Admiral's squad has contradictory ally_base_defense (603) + screen_intercept (604)
+	cat.PilotsByID[801] = models.PilotProfile{
+		PilotID: 801, Slug: "cdr_contradict_adm", RankSlug: "commander", PreferredUnitClass: "assault_gunship",
+		DoctrineIDs: []int{601, 603, 604}, IsEnabled: true,
+	}
+	// Captain has contradictory enemy_base (602) + screen_intercept (604)
+	cat.PilotsByID[802] = models.PilotProfile{
+		PilotID: 802, Slug: "capt_contradict", RankSlug: "captain", PreferredUnitClass: "assault_gunship",
+		DoctrineIDs: []int{602, 604}, IsEnabled: true,
+	}
+	// Commander with defend_ally_base (601) + compatible lowest_hp (605) + compatible screen_intercept (604)
+	cat.PilotsByID[803] = models.PilotProfile{
+		PilotID: 803, Slug: "cdr_defend_valid", RankSlug: "commander", PreferredUnitClass: "assault_gunship",
+		DoctrineIDs: []int{601, 605, 604}, IsEnabled: true,
+	}
+
+	// 1. Admiral attack_enemy_base MUST override squad Commander's ally_base_defense & screen_intercept
+	adm := makeTestShip(1, "battalion_command_ship", true, 701) // Macro 502 = attack_enemy_base
+	cdrInAdmSq := makeTestShip(2, "assault_gunship", false, 801)
+	ens := makeTestShip(3, "viper_interceptor", false, 706)
+	adm.SquadID, cdrInAdmSq.SquadID, ens.SquadID = 1, 1, 1
+	HydrateSquadBrain([]*Unit{adm, cdrInAdmSq, ens}, &cat)
+
+	if ens.Brain.MacroObjective != "attack_enemy_base" || ens.Brain.MacroDegraded {
+		t.Fatalf("expected active Admiral macro attack_enemy_base, got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
+	}
+	if ens.Brain.TargetPriority != "enemy_base" || !ens.Brain.TargetingDegraded {
+		t.Fatalf("expected contradictory ally_base_defense to clamp to enemy_base under attack_enemy_base, got %q (degraded=%v)",
+			ens.Brain.TargetPriority, ens.Brain.TargetingDegraded)
+	}
+	if ens.Brain.TacticalManeuver != "hold_engage" || !ens.Brain.TacticalDegraded {
+		t.Fatalf("expected contradictory screen_intercept to clamp to hold_engage under attack_enemy_base, got %q (degraded=%v)",
+			ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
+	}
+	if isBrainHomeDefense(ens) {
+		t.Fatalf("expected attack_enemy_base squad never to classify as home defense")
+	}
+
+	// 2. Commander defend_ally_base + compatible lowest_hp + compatible screen_intercept MUST be preserved
+	cdrDef := makeTestShip(4, "assault_gunship", true, 803)
+	ensDef := makeTestShip(5, "viper_interceptor", false, 706)
+	cdrDef.SquadID, ensDef.SquadID = 2, 2
+	HydrateSquadBrain([]*Unit{cdrDef, ensDef}, &cat)
+
+	if ensDef.Brain.TargetPriority != "lowest_hp" || ensDef.Brain.TargetingDegraded {
+		t.Fatalf("expected compatible lowest_hp to stay active under defend_ally_base, got %q (degraded=%v)",
+			ensDef.Brain.TargetPriority, ensDef.Brain.TargetingDegraded)
+	}
+	if ensDef.Brain.TacticalManeuver != "screen_intercept" || ensDef.Brain.TacticalDegraded {
+		t.Fatalf("expected compatible screen_intercept to stay active under defend_ally_base, got %q (degraded=%v)",
+			ensDef.Brain.TacticalManeuver, ensDef.Brain.TacticalDegraded)
+	}
+
+	// 3. Uncommanded Captain-only squad (MacroDegraded=true) keeps Captain's targeting (enemy_base)
+	//    while screen_intercept is STILL safely suppressed at combat time when escortVIP == nil
+	captOnly := makeTestShip(6, "assault_gunship", true, 802)
+	ensCapt := makeTestShip(7, "viper_interceptor", false, 706)
+	captOnly.SquadID, ensCapt.SquadID = 3, 3
+	HydrateSquadBrain([]*Unit{captOnly, ensCapt}, &cat)
+
+	if !ensCapt.Brain.MacroDegraded {
+		t.Fatalf("expected Captain-only squad to have MacroDegraded=true")
+	}
+	if ensCapt.Brain.TargetPriority != "enemy_base" || ensCapt.Brain.TargetingDegraded {
+		t.Fatalf("expected uncommanded Captain targeting enemy_base to stay active, got %q (degraded=%v)",
+			ensCapt.Brain.TargetPriority, ensCapt.Brain.TargetingDegraded)
+	}
+	if isBrainHomeDefense(ensCapt) || isBrainFlagshipEscort(ensCapt) {
+		t.Fatalf("expected enemy_base Captain squad not to classify as home defense or flagship escort")
+	}
+}

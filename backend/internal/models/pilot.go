@@ -50,6 +50,96 @@ var ValidMacroObjectives = map[string]bool{
 	"combat_skirmish":         true,
 }
 
+// NormalizeMacroObjective maps legacy macro_objective aliases to the 8 unified canonical objectives.
+func NormalizeMacroObjective(macro string) string {
+	switch macro {
+	case "defend_ally_base", "home_defense":
+		return "defend_ally_base"
+	case "defend_ally_flagship":
+		return "defend_ally_flagship"
+	case "defend_ally_harvesters", "escort_convoy", "economic_harvest":
+		return "defend_ally_harvesters"
+	case "attack_enemy_base", "base_siege":
+		return "attack_enemy_base"
+	case "attack_enemy_flagship", "flagship_spearhead":
+		return "attack_enemy_flagship"
+	case "attack_enemy_harvesters", "cargo_raid":
+		return "attack_enemy_harvesters"
+	case "gatekeep_resource_node", "map_control":
+		return "gatekeep_resource_node"
+	case "combat_skirmish", "balanced_skirmish":
+		return "combat_skirmish"
+	default:
+		return "combat_skirmish"
+	}
+}
+
+// IsTargetPriorityCompatibleWithMacro enforces Macro Sovereignty: Targeting doctrines may refine
+// target selection within a Macro objective, but MUST NEVER contradict or hijack the active Macro.
+func IsTargetPriorityCompatibleWithMacro(macroObjective, targetPriority string) bool {
+	// Universal combat-refinement priorities work within any Macro perimeter/objective.
+	switch targetPriority {
+	case "", "nearest_threat", "lowest_hp", "highest_dps", "healers", "focus_leader_target":
+		return true
+	}
+	switch NormalizeMacroObjective(macroObjective) {
+	case "defend_ally_base", "defend_ally_flagship":
+		return targetPriority == "ally_base_defense"
+	case "defend_ally_harvesters":
+		return targetPriority == "ally_harvester_escort"
+	case "attack_enemy_base":
+		return targetPriority == "enemy_base"
+	case "attack_enemy_flagship":
+		return targetPriority == "flagship"
+	case "attack_enemy_harvesters", "gatekeep_resource_node":
+		return targetPriority == "harvesters" || targetPriority == "cargo_carriers"
+	case "combat_skirmish":
+		return false
+	default:
+		return false
+	}
+}
+
+// IsTacticalManeuverCompatibleWithMacro enforces Macro Sovereignty for approach tactics:
+// screen_intercept tethers ships onto a defensive picket line around a guarded friendly anchor,
+// so it is valid ONLY on defensive/escort macros and contradicts offensive/gatekeep/skirmish macros.
+func IsTacticalManeuverCompatibleWithMacro(macroObjective, tacticalManeuver string) bool {
+	if tacticalManeuver != "screen_intercept" {
+		return true
+	}
+	switch NormalizeMacroObjective(macroObjective) {
+	case "defend_ally_base", "defend_ally_flagship", "defend_ally_harvesters":
+		return true
+	default:
+		return false
+	}
+}
+
+// DefaultTargetPriorityForMacro returns the canonical non-contradictory target_priority fallback
+// when an active Macro overrides an incompatible Targeting doctrine at runtime.
+func DefaultTargetPriorityForMacro(macroObjective string) string {
+	switch NormalizeMacroObjective(macroObjective) {
+	case "defend_ally_base", "defend_ally_flagship":
+		return "ally_base_defense"
+	case "defend_ally_harvesters":
+		return "ally_harvester_escort"
+	case "attack_enemy_base":
+		return "enemy_base"
+	case "attack_enemy_flagship":
+		return "flagship"
+	case "attack_enemy_harvesters":
+		return "harvesters"
+	default:
+		return "nearest_threat"
+	}
+}
+
+// DefaultTacticalManeuverForMacro returns the canonical non-contradictory tactical_maneuver fallback
+// when an active Macro overrides an incompatible Tactical doctrine at runtime.
+func DefaultTacticalManeuverForMacro(_ string) string {
+	return "hold_engage"
+}
+
 // Canonical server-authoritative skill trigger types (19-trigger catalog).
 var ValidSkillTriggerTypes = map[string]bool{
 	// Group 1: Unit & Squad State Triggers (9)

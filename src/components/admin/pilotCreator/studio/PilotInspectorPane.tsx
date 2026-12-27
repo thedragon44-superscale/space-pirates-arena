@@ -44,6 +44,7 @@ import {
   formatEnumLabel,
   getRankDoctrineCategories,
   inputCls,
+  isDoctrineCompatibleWithMacro,
   monoInputCls,
   normalizeComparableField,
 } from '../pilotCreatorUtils';
@@ -679,9 +680,12 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
         {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Echelon Cascade choices: 1 per category; hidden for Grand Admiral) */}
         {inspectorTab === 'doctrines' && !isFlagshipOnlyRank && (() => {
           const allowedCategories = getRankDoctrineCategories(selectedRank);
+          const selectedMacroDoc = legalDoctrines.find(
+            (d) => d.brainLayer === 'macro' && pilotDraft.doctrineIds.includes(d.doctrineId)
+          );
           const echelonNote =
             selectedRank?.commandScope === 'squad'
-              ? 'Squad Commander — picks Macro Objective, Targeting, Formation & Approach Tactic (plus behavioral weights).'
+              ? 'Squad Commander — picks Macro Objective, Targeting, Formation & Approach Tactic (Targeting & Approach Tactic cannot contradict Macro).'
               : selectedRank?.commandScope === 'battalion'
               ? 'Battalion Officer — supplies Targeting, Formation & Approach Tactic when no Commander is alive in squad (no Macro).'
               : selectedRank?.commandScope === 'squad_fallback'
@@ -737,16 +741,29 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                         {catDocs.map((d) => {
                           const on = pilotDraft.doctrineIds.includes(d.doctrineId);
+                          const macroCompatible = isDoctrineCompatibleWithMacro(
+                            d,
+                            selectedMacroDoc
+                          );
+                          const blockedByMacro = !on && !macroCompatible;
                           return (
                             <button
                               key={d.doctrineId}
                               type="button"
+                              disabled={blockedByMacro}
+                              title={
+                                blockedByMacro && selectedMacroDoc
+                                  ? `Contradicts active Macro Objective (${selectedMacroDoc.displayName})`
+                                  : undefined
+                              }
                               onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
                               className={cn(
-                                'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
-                                on
-                                  ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
-                                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                                'p-2.5 rounded-none border-2 text-left spa-snap',
+                                blockedByMacro
+                                  ? 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)] opacity-45 cursor-not-allowed'
+                                  : on
+                                  ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)] cursor-pointer'
+                                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] cursor-pointer'
                               )}
                             >
                               <div className="flex items-center justify-between gap-2">
@@ -756,8 +773,17 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                                   )}
                                   {d.displayName}
                                 </span>
-                                <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
-                                  {formatDoctrineCategoryLabel(d.brainLayer)}
+                                <span
+                                  className={cn(
+                                    'px-1 py-0.5 border font-mono text-[9px] uppercase shrink-0',
+                                    blockedByMacro
+                                      ? 'bg-rose-950/60 border-rose-500/40 text-rose-300'
+                                      : 'bg-[var(--spa-bg-deck)] border-[var(--spa-border-dim)]'
+                                  )}
+                                >
+                                  {blockedByMacro
+                                    ? 'Conflicts w/ Macro'
+                                    : formatDoctrineCategoryLabel(d.brainLayer)}
                                 </span>
                               </div>
                               <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
