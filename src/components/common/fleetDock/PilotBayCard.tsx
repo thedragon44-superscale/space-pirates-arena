@@ -84,6 +84,7 @@ export interface PilotBayCardProps {
   prefMatched: boolean;
   isLeaderSlot: boolean;
   readOnly: boolean;
+  overrideCosmeticKitWireId?: number;
   shieldBarPct: number;
   hullBarPct: number;
   thirdBarPct: number;
@@ -122,6 +123,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
     prefMatched,
     isLeaderSlot,
     readOnly,
+    overrideCosmeticKitWireId,
     shieldBarPct,
     hullBarPct,
     thirdBarPct,
@@ -202,12 +204,19 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
       : 'linear-gradient(155deg, #334155 0%, #1e293b 100%)';
 
     const frameShadow = hasError
-      ? '0 0 0 1px rgba(248,113,113,0.75), 0 0 12px rgba(244,63,94,0.35)'
+      ? '0 0 0 1.5px rgba(248,113,113,0.95), 0 0 18px rgba(244,63,94,0.72)'
       : prefMatched
       ? '0 0 0 1px rgba(52,211,153,0.85), 0 2px 12px rgba(16,185,129,0.22)'
       : pilot && (rank?.isAdmiralTier || rankTheme.glow || pilot.cardFrameColor)
       ? `0 0 10px ${bayHexToRgba(framePrimary, 0.28)}`
       : '0 3px 10px rgba(0,0,0,0.5)';
+    const effectiveKitWireId =
+      overrideCosmeticKitWireId && overrideCosmeticKitWireId > 0
+        ? overrideCosmeticKitWireId
+        : pilot?.cosmeticKitWireId;
+    const isNonPreferredHull = Boolean(
+      pilot && !prefMatched && pilot.preferredUnitClass
+    );
 
     const shipStickerFilter = isSlotConflict
       ? 'drop-shadow(0 0 1.5px rgba(254,202,202,0.98)) drop-shadow(0 0 4px rgba(248,113,113,0.95)) drop-shadow(0 2px 4px rgba(0,0,0,0.95))'
@@ -278,8 +287,18 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         />
                       }
                     >
-                      {/* Layer 1: Card Backdrop */}
-                      {bgUrl && !bgBroken ? (
+                      {/* Layer 1: Card Backdrop (Glowing Red Portrait Background on invalid/ineligible slot) */}
+                      {hasError ? (
+                        <div
+                          aria-hidden="true"
+                          className="absolute inset-0 pointer-events-none"
+                          style={{
+                            background:
+                              'radial-gradient(ellipse at 50% 45%, rgba(244,63,94,0.82) 0%, rgba(159,18,57,0.92) 55%, rgba(69,10,26,0.98) 100%)',
+                            boxShadow: 'inset 0 0 22px rgba(254,202,202,0.55)',
+                          }}
+                        />
+                      ) : bgUrl && !bgBroken ? (
                         <img
                           src={bgUrl}
                           alt=""
@@ -438,8 +457,8 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         </div>
                       </div>
 
-                      {/* Upper-Left Status Pips (Affinity / Leader / Slot Error) */}
-                      {(prefMatched || isLeaderSlot || hasError) && (
+                      {/* Upper-Left Status Pips (Affinity / Non-Preferred / Leader / Slot Error) */}
+                      {(prefMatched || isNonPreferredHull || isLeaderSlot || hasError) && (
                         <div className="absolute top-[26px] left-[3px] z-20 flex flex-col gap-0.5 pointer-events-none">
                           {hasError && (
                             <span
@@ -456,6 +475,14 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               className="size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
                             >
                               ★
+                            </span>
+                          )}
+                          {isNonPreferredHull && (
+                            <span
+                              aria-label="Non-preferred hull: skills and perks inactive"
+                              className="px-1 py-0.5 rounded-sm bg-amber-950/95 border border-amber-400/80 text-[6px] font-mono font-bold uppercase text-amber-200 leading-none shadow"
+                            >
+                              OFF-HULL
                             </span>
                           )}
                           {isLeaderSlot && (
@@ -521,14 +548,14 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         <div className="text-[10.5px]">
                           {prefMatched ? (
                             <span className="text-emerald-300 font-medium">
-                              ★ Preferred Hull Affinity Active ({hullDisplayName})
+                              ★ Preferred Hull Active ({hullDisplayName}) — Skills &amp; Perks ON
                             </span>
                           ) : pilot.preferredUnitClass ? (
-                            <span className="text-slate-400">
-                              Prefers {formatUnitClassName(pilot.preferredUnitClass)}
+                            <span className="text-amber-300 font-medium">
+                              Non-preferred hull (prefers {formatUnitClassName(pilot.preferredUnitClass)}) — Skills &amp; Perks inactive; Doctrines &amp; Rank remain active
                             </span>
                           ) : (
-                            <span className="text-slate-400">Universal Hull Affinity</span>
+                            <span className="text-slate-400">Universal Hull</span>
                           )}
                         </div>
 
@@ -653,7 +680,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                       {spriteUrl ? (
                         <SkinnedBayUnitImg
                           unitType={unitClass}
-                          kitWireId={pilot.cosmeticKitWireId}
+                          kitWireId={effectiveKitWireId}
                           alt={hullDisplayName}
                           rotationDeg={spriteRotDeg}
                           filter={shipStickerFilter}
@@ -754,18 +781,29 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         </span>
                       )}
 
-                      {/* Centered Recognizable Ship Sprite */}
+                      {/* Centered Recognizable Ship Sprite (uses Grand Admiral override kit when active) */}
                       {spriteUrl ? (
-                        <img
-                          src={spriteUrl}
-                          alt={hullDisplayName}
-                          style={{
-                            transform: `rotate(${spriteRotDeg}deg)`,
-                            filter: shipStickerFilter,
-                          }}
-                          className="size-11 sm:size-12 object-contain pointer-events-none"
-                          draggable={false}
-                        />
+                        overrideCosmeticKitWireId && overrideCosmeticKitWireId > 0 ? (
+                          <SkinnedBayUnitImg
+                            unitType={unitClass}
+                            kitWireId={overrideCosmeticKitWireId}
+                            alt={hullDisplayName}
+                            rotationDeg={spriteRotDeg}
+                            filter={shipStickerFilter}
+                            className="size-11 sm:size-12 object-contain pointer-events-none"
+                          />
+                        ) : (
+                          <img
+                            src={spriteUrl}
+                            alt={hullDisplayName}
+                            style={{
+                              transform: `rotate(${spriteRotDeg}deg)`,
+                              filter: shipStickerFilter,
+                            }}
+                            className="size-11 sm:size-12 object-contain pointer-events-none"
+                            draggable={false}
+                          />
+                        )
                       ) : (
                         <span className="font-mono text-[9px] font-bold uppercase text-cyan-200/80">
                           {hullDisplayName.slice(0, 3)}

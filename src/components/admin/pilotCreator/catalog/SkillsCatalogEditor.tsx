@@ -10,6 +10,7 @@ import {
   type PilotAdminCatalogResponse,
   saveAdminSkill,
 } from '../../../../services/pilotAdminService';
+import type { SPAUnitConfig } from '../../../../services/spaService';
 import {
   type buildUnitModifierRegistryMap,
   type resolveUnitModifierRegistry,
@@ -32,6 +33,7 @@ import {
 export interface SkillsCatalogEditorProps {
   skills: CatalogSkill[];
   skillDraft: CatalogSkill;
+  unitClasses?: SPAUnitConfig[];
   unitModifierRegistry: ReturnType<typeof resolveUnitModifierRegistry>['registry'];
   usingFallbackUnitRegistry: boolean;
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
@@ -46,6 +48,7 @@ export interface SkillsCatalogEditorProps {
 export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
   skills,
   skillDraft,
+  unitClasses,
   unitModifierRegistry,
   usingFallbackUnitRegistry,
   unitModifierRegistryMap,
@@ -236,6 +239,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           registry={unitModifierRegistry}
           usingFallbackRegistry={usingFallbackUnitRegistry}
           durationSec={skillDraft.durationSec}
+          unitClasses={unitClasses}
           onChange={(nextMods) =>
             onChangeDraft({
               ...skillDraft,

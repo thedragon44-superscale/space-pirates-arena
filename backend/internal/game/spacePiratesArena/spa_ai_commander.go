@@ -497,21 +497,25 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 			roles["harvester_escort"] = true
 		}
 		switch macro {
-		case "economic_harvest", "escort_convoy":
+		case "defend_ally_harvesters", "economic_harvest", "escort_convoy":
 			roles["harvester_escort"] = true
-		case "cargo_raid":
+		case "attack_enemy_harvesters", "cargo_raid":
 			roles["cargo_hunter"] = true
-		case "base_siege":
+		case "attack_enemy_base", "base_siege":
 			roles["base:enemy"] = true
-		case "home_defense":
+		case "defend_ally_base", "home_defense":
 			roles["base:ally"] = true
 			roles["flagship:ally"] = true
-		case "flagship_spearhead":
+		case "defend_ally_flagship":
+			roles["flagship:ally"] = true
+		case "attack_enemy_flagship", "flagship_spearhead":
 			roles["flagship:enemy"] = true
+		case "gatekeep_resource_node", "map_control":
+			roles["resource_hunter"] = true
 		}
 	}
 
-	// 1. Resolve squad officer layers (targeting & macro) from slotted pilots
+	// 1. Resolve squad officer layers (targeting & macro) from slotted pilots using Echelon Command rules
 	var targDoc, macroDoc models.CatalogDoctrine
 	var hasTarg, hasMacro bool
 	var targRank, macroRank int16
@@ -532,11 +536,11 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 						}
 						switch doc.BrainLayer {
 						case "targeting":
-							if rank.BrainLayer == "targeting" && (!hasTarg || rank.RankOrder > targRank) {
+							if (isCommanderEchelonRank(rank) || isCaptainEchelonRank(rank) || isLieutenantEchelonRank(rank)) && (!hasTarg || rank.RankOrder > targRank) {
 								targDoc, hasTarg, targRank = doc, true, rank.RankOrder
 							}
 						case "macro":
-							if rank.BrainLayer == "macro" && (!hasMacro || rank.RankOrder > macroRank) {
+							if (isAdmiralEchelonRank(rank) || isCommanderEchelonRank(rank)) && (!hasMacro || rank.RankOrder > macroRank) {
 								macroDoc, hasMacro, macroRank = doc, true, rank.RankOrder
 							}
 						case "base_loop":

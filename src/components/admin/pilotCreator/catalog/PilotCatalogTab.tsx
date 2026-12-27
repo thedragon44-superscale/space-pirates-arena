@@ -179,6 +179,7 @@ export const PilotCatalogTab: React.FC<PilotCatalogTabProps> = ({
         <SkillsCatalogEditor
           skills={catalog.skills}
           skillDraft={skillDraft}
+          unitClasses={catalog.unitClasses}
           unitModifierRegistry={unitModifierRegistry}
           usingFallbackUnitRegistry={usingFallbackUnitRegistry}
           unitModifierRegistryMap={unitModifierRegistryMap}
@@ -195,6 +196,7 @@ export const PilotCatalogTab: React.FC<PilotCatalogTabProps> = ({
         <PerksCatalogEditor
           perks={catalog.perks}
           perkDraft={perkDraft}
+          unitClasses={catalog.unitClasses}
           unitModifierRegistry={unitModifierRegistry}
           usingFallbackUnitRegistry={usingFallbackUnitRegistry}
           unitModifierRegistryMap={unitModifierRegistryMap}

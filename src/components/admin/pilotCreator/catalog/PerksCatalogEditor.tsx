@@ -10,6 +10,7 @@ import {
   type PilotAdminCatalogResponse,
   saveAdminPerk,
 } from '../../../../services/pilotAdminService';
+import type { SPAUnitConfig } from '../../../../services/spaService';
 import {
   type buildUnitModifierRegistryMap,
   type resolveUnitModifierRegistry,
@@ -32,6 +33,7 @@ import {
 export interface PerksCatalogEditorProps {
   perks: CatalogPerk[];
   perkDraft: CatalogPerk;
+  unitClasses?: SPAUnitConfig[];
   unitModifierRegistry: ReturnType<typeof resolveUnitModifierRegistry>['registry'];
   usingFallbackUnitRegistry: boolean;
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
@@ -46,6 +48,7 @@ export interface PerksCatalogEditorProps {
 export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
   perks,
   perkDraft,
+  unitClasses,
   unitModifierRegistry,
   usingFallbackUnitRegistry,
   unitModifierRegistryMap,
@@ -191,7 +194,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
               checked={perkDraft.requiresFullChain}
               onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresFullChain: v })}
             />
-            Requires Full 5-Rank Chain
+            Requires Full Chain (Admiral + Captain)
           </label>
           <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
             <Switch
@@ -206,6 +209,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           modifiers={perkDraft.modifiers ?? []}
           registry={unitModifierRegistry}
           usingFallbackRegistry={usingFallbackUnitRegistry}
+          unitClasses={unitClasses}
           onChange={(nextMods) =>
             onChangeDraft({
               ...perkDraft,

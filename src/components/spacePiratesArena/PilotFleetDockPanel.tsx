@@ -43,10 +43,14 @@ import {
 import { PilotInspectEvoModal } from './PilotInspectEvoModal';
 import type { SPASquadComp, SPAUnitConfig } from '../../services/spaService';
 import { formatUnitClassName } from '../../utils/unitFormatting';
+import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
   checkCandidatePilotForSlot,
   evaluateSquadSynergy,
   fleetSlotKey,
+  isFlagshipPilotSlot,
+  isRankFlagshipOnly,
+  resolveFleetCosmeticOverrideKitWireId,
   validateFleetPilots,
 } from '../../utils/pilotFleetValidation';
 
@@ -118,10 +122,14 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
   }, [open, loadAll]);
 
   // Synchronize stored pilot slots' unitClass with current chassis docked in squadsById,
-  // dropping orphaned pilot entries whose ship bay is now empty (drone ships simply have no slot entry).
+  // preserving Flagship sentinel (0,0,0) and dropping orphaned battalion entries.
   const effectiveSlots = useMemo(() => {
     const active: PlayerFleetPilotSlot[] = [];
     for (const s of slots) {
+      if (isFlagshipPilotSlot(s)) {
+        active.push({ ...s, unitClass: 'flagship' });
+        continue;
+      }
       const globalSquadId = (s.battalionIndex - 1) * 4 + s.squadSlot;
       const dockedClass = squadsById[globalSquadId]?.units[s.shipIndex];
       if (dockedClass) {
@@ -130,6 +138,19 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
     }
     return active;
   }, [slots, squadsById]);
+
+  const flagshipSlot = useMemo(
+    () => effectiveSlots.find((s) => isFlagshipPilotSlot(s)) ?? null,
+    [effectiveSlots]
+  );
+  const fleetOnlySlottedCount = useMemo(
+    () => effectiveSlots.filter((s) => !isFlagshipPilotSlot(s)).length,
+    [effectiveSlots]
+  );
+  const flagshipCosmeticOverrideWireId = useMemo(
+    () => resolveFleetCosmeticOverrideKitWireId(effectiveSlots, catalog),
+    [effectiveSlots, catalog]
+  );
 
   const slotMap = useMemo(() => {
     const m = new Map<string, PlayerFleetPilotSlot>();
@@ -146,7 +167,18 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
   }, [catalog]);
 
   const ranksBySlug = useMemo(() => {
-    const m = new Map<string, { displayName: string; abbreviation: string; rankOrder: number; canPilotCommandShip: boolean }>();
+    const m = new Map<
+      string,
+      {
+        displayName: string;
+        abbreviation: string;
+        rankOrder: number;
+        canPilotCommandShip: boolean;
+        isFlagshipOnly?: boolean;
+        commandScope?: string;
+        rankSlug: string;
+      }
+    >();
     for (const r of catalog?.ranks ?? []) m.set(r.rankSlug, r);
     return m;
   }, [catalog]);
@@ -158,6 +190,8 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
         errors: [],
         slotErrors: new Map<string, string>(),
         admiralCountByBattalion: { 1: 0, 2: 0 },
+        admiralFleetCount: 0,
+        captainCountByBattalion: { 1: 0, 2: 0 },
         grandAdmiralCount: 0,
         assignedPilotIds: new Set<number>(),
       };
@@ -216,9 +250,11 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
       setSlots(res.slots ?? []);
       setDirty(false);
       onSavedCountChange?.((res.slots ?? []).length);
+      const savedFlagship = (res.slots ?? []).some((s) => isFlagshipPilotSlot(s));
+      const savedFleetCount = (res.slots ?? []).filter((s) => !isFlagshipPilotSlot(s)).length;
       setStatusMsg({
         kind: 'ok',
-        text: `Saved ${(res.slots ?? []).length}/40 unique fleet pilots cleanly.`,
+        text: `Saved ${savedFleetCount}/40 fleet pilots${savedFlagship ? ' + Grand Admiral Flagship' : ''} cleanly.`,
       });
     } catch (err) {
       setStatusMsg({
@@ -232,9 +268,14 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
 
   const pickerCandidates = useMemo(() => {
     if (!catalog || !pickingTarget) return [];
+    const pickingFlagship = isFlagshipPilotSlot(pickingTarget);
     const q = pilotSearch.trim().toLowerCase();
     return catalog.pilots
       .filter((p) => {
+        const rk = catalog.ranks.find((r) => r.rankSlug === p.rankSlug);
+        const isGadm = isRankFlagshipOnly(rk);
+        if (pickingFlagship && !isGadm) return false;
+        if (!pickingFlagship && isGadm) return false;
         if (rankFilter === 'admiral_tier') {
           if (!ranksBySlug.get(p.rankSlug)?.canPilotCommandShip) return false;
         } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
@@ -310,14 +351,13 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
 
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline" className="rounded-none font-mono text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
-                Slotted: {effectiveSlots.length}/40
+                Fleet: {fleetOnlySlottedCount}/40
               </Badge>
               <Badge variant="outline" className="rounded-none font-mono text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
-                Grand Admiral: {validation.grandAdmiralCount}/1
+                Flagship GADM: {validation.grandAdmiralCount}/1
               </Badge>
               <Badge variant="outline" className="rounded-none font-mono text-[10px] border-purple-500/50 text-purple-300">
-                B1 ADM: {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM:{' '}
-                {validation.admiralCountByBattalion[2] ?? 0}/1
+                ADM: {validation.admiralFleetCount}/1 · CAPT B1:{validation.captainCountByBattalion[1] ?? 0}/1 B2:{validation.captainCountByBattalion[2] ?? 0}/1
               </Badge>
               {catalog && inventory && (
                 <ChamferButton
@@ -352,13 +392,124 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 variant="primary"
                 disabled={saving || !validation.valid}
                 onClick={() => void handleSaveFleet()}
+                title={!validation.valid ? validation.errors[0] : 'Save fleet loadout'}
               >
-                <Save className="size-3.5" />
-                <span>{saving ? 'Saving...' : dirty ? 'Save Fleet*' : 'Save Fleet'}</span>
+                {!validation.valid ? <Lock className="size-3.5" /> : <Save className="size-3.5" />}
+                <span>
+                  {saving
+                    ? 'Saving...'
+                    : !validation.valid
+                    ? 'Save Locked'
+                    : dirty
+                    ? 'Save Loadout*'
+                    : 'Save Loadout'}
+                </span>
               </ChamferButton>
             </div>
           </div>
         </DialogHeader>
+
+        {/* Dedicated Player Flagship Pilot Bay (Grand Admiral Only · 40 Fleet + 1 Flagship) */}
+        {(() => {
+          const flagKey = fleetSlotKey(0, 0, 0);
+          const flagPilot = flagshipSlot ? pilotsById.get(flagshipSlot.pilotId) : undefined;
+          const flagRank = flagPilot ? ranksBySlug.get(flagPilot.rankSlug) : undefined;
+          const flagErr = validation.slotErrors.get(flagKey);
+          const flagPortraitUrl = flagPilot ? resolveNarrativeMediaUrl(flagPilot.portraitAssetKey) : '';
+          return (
+            <div
+              title={flagErr || undefined}
+              className={`shrink-0 px-3 py-2 spa-chamfer-sm border flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] ${
+                flagErr
+                  ? 'border-rose-400 bg-rose-950/75 shadow-[0_0_16px_rgba(244,63,94,0.5)]'
+                  : 'border-[var(--spa-border-amber)] bg-[rgba(28,18,6,0.55)]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`size-9 shrink-0 rounded-sm border overflow-hidden flex items-center justify-center ${
+                    flagErr
+                      ? 'border-rose-400 bg-[radial-gradient(circle,rgba(244,63,94,0.85),rgba(136,19,55,0.95))] shadow-[0_0_12px_rgba(244,63,94,0.85)]'
+                      : 'border-[var(--spa-border-amber)] bg-slate-950/90'
+                  }`}
+                >
+                  {flagPortraitUrl ? (
+                    <img
+                      src={flagPortraitUrl}
+                      alt={flagPilot?.name ?? 'Flagship'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Crown className="size-4 text-[var(--spa-amber-hot)]" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--spa-amber-hot)]">
+                      Flagship Pilot Bay (Grand Admiral Only)
+                    </span>
+                    {flagPilot && (
+                      <Badge variant="outline" className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                        {flagRank?.abbreviation ?? flagPilot.rankSlug} · {(flagPilot.perkIds ?? []).length}/3 Perks
+                      </Badge>
+                    )}
+                    {flagshipCosmeticOverrideWireId > 0 && (
+                      <Badge variant="outline" className="rounded-none text-[9px] px-1.5 py-0 border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]">
+                        <Sparkles className="size-2.5 mr-1" />
+                        FLEET COSMETIC OVERRIDE ACTIVE
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="text-[10px] text-[var(--spa-text-secondary)] truncate">
+                    {flagErr ? (
+                      <span className="text-rose-200 font-semibold">{flagErr}</span>
+                    ) : flagPilot ? (
+                      <span>
+                        <strong className="text-white">{flagPilot.name}</strong> — Flagship-only perks (no AI doctrines; zero CoC impact).
+                      </span>
+                    ) : (
+                      <span>Unassigned — slot a Grand Admiral for up to 3 Flagship perks &amp; fleet-wide cosmetic override.</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!catalog}
+                  onClick={() => {
+                    setPilotSearch('');
+                    setRankFilter('all');
+                    setPickingTarget({
+                      battalionIndex: 0,
+                      squadSlot: 0,
+                      shipIndex: 0,
+                      unitClass: 'flagship',
+                    });
+                  }}
+                  className="h-7 rounded-none px-2 text-[10px] font-mono border-[var(--spa-border-amber)] bg-[var(--spa-surface-bulkhead)] hover:border-[var(--spa-amber-hot)] cursor-pointer"
+                >
+                  <Crown className="size-3 mr-1" />
+                  {flagPilot ? 'Swap Grand Admiral' : 'Assign Grand Admiral'}
+                </Button>
+                {flagPilot && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => handleClearSlot(0, 0, 0)}
+                    className="h-7 w-7 p-0 rounded-none text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer"
+                    title="Unassign Grand Admiral"
+                  >
+                    <X className="size-3.5" />
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Battalion Switcher + Validation Banner */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 min-h-[28px]">
@@ -416,7 +567,15 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                   (s) => s.battalionIndex === activeBattalion && s.squadSlot === sqSlot
                 );
                 const synergy = catalog
-                  ? evaluateSquadSynergy(activeBattalion, sqSlot, sqSlots, catalog)
+                  ? evaluateSquadSynergy(
+                      activeBattalion,
+                      sqSlot,
+                      sqSlots,
+                      catalog,
+                      sqComp?.units.length,
+                      units,
+                      effectiveSlots
+                    )
                   : null;
 
                 return (
@@ -454,12 +613,42 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                             >
                               <Sparkles className="size-3 mr-1" />
                               {synergy.fullChainOfCommand
-                                ? 'FULL CHAIN OF COMMAND (5/5)'
-                                : `Chain ${synergy.presentChainTiers.size}/5`}
+                                ? 'FLEET CoC: ACTIVE'
+                                : 'Fleet CoC: Needs ADM + CAPT'}
+                            </Badge>
+                            <Badge
+                              variant="outline"
+                              className={
+                                synergy.fleetPerkLinkActive
+                                  ? 'rounded-none text-[10px] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                                  : synergy.fleetAdmiralName
+                                  ? 'rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                                  : 'rounded-none text-[10px] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
+                              }
+                            >
+                              {synergy.fleetPerkLinkActive
+                                ? 'ADM Fleet Perks: ON'
+                                : synergy.fleetAdmiralName
+                                ? 'ADM Perks: Needs CDR'
+                                : 'ADM Perks: None'}
+                            </Badge>
+                            <Badge
+                              variant="outline"
+                              className={
+                                synergy.battalionPerkActive
+                                  ? 'rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                                  : 'rounded-none text-[10px] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)]'
+                              }
+                            >
+                              {synergy.isAdmiralsOwnSquad
+                                ? 'Flagship Sq (No CAPT)'
+                                : synergy.battalionPerkActive
+                                ? `BN CAPT: ${synergy.battalionCaptainName}`
+                                : 'BN CAPT: None'}
                             </Badge>
                             <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                               <Award className="size-3 mr-1" />
-                              Affinity {synergy.preferredMatches}/{synergy.slottedCount}
+                              Preferred {synergy.preferredMatches}/{synergy.slottedCount}
                             </Badge>
                           </>
                         )}
@@ -481,16 +670,20 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                         const prefMatched =
                           Boolean(pilot && unitClass && pilot.preferredUnitClass === unitClass);
 
+                        const portraitUrl = pilot
+                          ? resolveNarrativeMediaUrl(pilot.portraitAssetKey)
+                          : '';
                         return (
                           <div
                             key={shipIdx}
-                            className={`spa-chamfer-sm border p-2 flex flex-col justify-between gap-1.5 font-mono text-[11px] min-h-[108px] ${
+                            title={slotErr || undefined}
+                            className={`spa-chamfer-sm border p-2 flex flex-col justify-between gap-1.5 font-mono text-[11px] min-h-[116px] ${
                               slotErr
-                                ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]'
+                                ? 'border-rose-400 bg-rose-950/75 shadow-[0_0_16px_rgba(244,63,94,0.5)]'
                                 : pilot
                                 ? prefMatched
                                   ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)]'
-                                  : 'border-[var(--spa-border-cyan)] bg-[var(--spa-surface-well)]'
+                                  : 'border-[var(--spa-border-amber)] bg-[var(--spa-surface-well)]'
                                 : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]'
                             }`}
                           >
@@ -502,7 +695,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                               </span>
                               {isCmdShip && (
                                 <span
-                                  title="Command Ship: Strictly Admiral-tier pilots only"
+                                  title="Command Ship: Strictly Admiral pilots only"
                                   className="inline-flex items-center text-[9px] text-[var(--spa-amber-hot)] shrink-0"
                                 >
                                   <Lock className="size-2.5 mr-0.5" />
@@ -512,40 +705,67 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                             </div>
 
                             {pilot ? (
-                              <div className="flex flex-col gap-1">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="font-semibold text-[var(--spa-text-primary)] truncate">
-                                    {pilot.name}
-                                  </span>
-                                  <Badge
-                                    variant="outline"
-                                    className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] shrink-0"
-                                  >
-                                    {rank?.abbreviation ?? pilot.rankSlug}
-                                  </Badge>
-                                </div>
-                                <div className="flex items-center justify-between gap-1 text-[9px]">
-                                  {prefMatched ? (
-                                    <span className="text-[var(--spa-emerald)] font-semibold">
-                                      ★ Preferred Hull
-                                    </span>
-                                  ) : pilot.preferredUnitClass ? (
-                                    <span className="text-[var(--spa-text-secondary)] truncate">
-                                      Pref: {formatUnitClassName(pilot.preferredUnitClass)}
-                                    </span>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div
+                                  className={`size-9 shrink-0 rounded-sm border overflow-hidden flex items-center justify-center ${
+                                    slotErr
+                                      ? 'border-rose-400 bg-[radial-gradient(circle,rgba(244,63,94,0.88),rgba(136,19,55,0.96))] shadow-[0_0_12px_rgba(244,63,94,0.9)]'
+                                      : 'border-white/15 bg-slate-950/85'
+                                  }`}
+                                >
+                                  {portraitUrl ? (
+                                    <img
+                                      src={portraitUrl}
+                                      alt={pilot.name}
+                                      className="w-full h-full object-cover"
+                                    />
                                   ) : (
-                                    <span className="text-[var(--spa-text-muted)]">Universal</span>
+                                    <span className="text-[9px] font-bold text-slate-300">
+                                      {rank?.abbreviation ?? 'PLT'}
+                                    </span>
                                   )}
+                                </div>
+                                <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className="font-semibold text-[var(--spa-text-primary)] truncate">
+                                      {pilot.name}
+                                    </span>
+                                    <Badge
+                                      variant="outline"
+                                      className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] shrink-0"
+                                    >
+                                      {rank?.abbreviation ?? pilot.rankSlug}
+                                    </Badge>
+                                  </div>
+                                  <div className="flex items-center justify-between gap-1 text-[9px]">
+                                    {prefMatched ? (
+                                      <span className="text-[var(--spa-emerald)] font-semibold">
+                                        ★ Preferred · Skills ON
+                                      </span>
+                                    ) : pilot.preferredUnitClass ? (
+                                      <span
+                                        className="text-[var(--spa-amber-hot)] truncate"
+                                        title={`Prefers ${formatUnitClassName(pilot.preferredUnitClass)} — Skills & Perks inactive; Doctrines & Rank remain active`}
+                                      >
+                                        Off-Hull · Skills OFF
+                                      </span>
+                                    ) : (
+                                      <span className="text-[var(--spa-text-muted)]">Universal</span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             ) : (
                               <div className="text-[10px] text-[var(--spa-text-muted)] italic">
-                                {unitClass ? 'No pilot assigned' : 'Dock a ship in squad first'}
+                                {unitClass ? 'No pilot assigned (Drone — immune to perks)' : 'Dock a ship in squad first'}
                               </div>
                             )}
 
                             {slotErr && (
-                              <div className="text-[9px] text-[var(--spa-danger)] leading-tight">{slotErr}</div>
+                              <div className="text-[9px] text-rose-200 font-semibold leading-tight flex items-start gap-1">
+                                <AlertTriangle className="size-3 shrink-0 text-rose-300 mt-0.5" />
+                                <span>{slotErr}</span>
+                              </div>
                             )}
 
                             <div className="flex items-center justify-between gap-1 pt-1 border-t border-[var(--spa-border-dim)]">

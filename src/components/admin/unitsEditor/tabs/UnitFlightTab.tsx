@@ -1,6 +1,7 @@
 import React from 'react';
 import type { SPAUnitConfig, SPAUnitExtendedStats } from '../../../../services/spaService';
 import { StatSliderField, StatSwitchField, SubsystemCard } from '../UnitStatControls';
+import { isStationaryBase } from '../unitsEditorUtils';
 
 export interface UnitFlightTabProps {
   selectedUnit: SPAUnitConfig;
@@ -25,7 +26,7 @@ export const UnitFlightTab: React.FC<UnitFlightTabProps> = ({
       subtitle="Linear & Rotational Envelope"
       accentClass="bg-sky-400"
     >
-      {!selectedUnit.isBase && (
+      {!isStationaryBase(selectedUnit) && (
         <StatSliderField
           fieldId="units.speed"
           label="Max Cruise Speed"

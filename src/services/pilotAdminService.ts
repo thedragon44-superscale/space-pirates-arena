@@ -11,6 +11,13 @@ import type {
 
 export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
 export type PilotChainTierGroup = 'ensign' | 'lieutenant' | 'commander' | 'captain' | 'admiral';
+export type PilotCommandScope =
+  | 'flagship'
+  | 'fleet'
+  | 'battalion'
+  | 'squad'
+  | 'squad_fallback'
+  | 'self';
 export type PilotFormationPlacement =
   | 'vanguard'
   | 'center'
@@ -26,11 +33,14 @@ export interface PilotRank {
   rankOrder: number;
   brainLayer: PilotBrainLayer;
   chainTierGroup: PilotChainTierGroup;
+  commandScope?: PilotCommandScope;
+  allowedDoctrineLayers?: PilotBrainLayer[];
   maxPerSquad: number;
   maxPerBattalion?: number | null;
   maxPerFleet?: number | null;
   canPilotCommandShip: boolean;
   isAdmiralTier: boolean;
+  isFlagshipOnly?: boolean;
   canEvolveInto: boolean;
   symbolKey?: string;
   accentColor?: string;
@@ -57,6 +67,7 @@ export interface CatalogDoctrine {
   targetPriority: string;
   tacticalManeuver: string;
   macroObjective: string;
+  macroResourceTier?: number | null;
   formationShape: string;
   formationPlacement: PilotFormationPlacement;
   extraParams?: Record<string, unknown>;

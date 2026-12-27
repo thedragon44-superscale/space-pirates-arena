@@ -8,7 +8,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `053_spa_cosmetic_kit_textile_patterns.sql` (next migration: `054_...`)
+- **Migrations:** `migrations/001_*.sql` → `054_echelon_command_overhaul.sql` (next migration: `055_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
@@ -19,7 +19,7 @@
 - **Models (`internal/models/`):** `auth_structs.go`, `campaign.go`, `comms_social.go`, `e2ee.go`, `env_structs.go`, `login_showcase.go`, `lore_ai.go`, `pilot.go`, `spa.go`, `spa_dev_tuning.go`, `store.go`, `structs.go`, `ui_kit.go`, `unit_stat_modifiers.go`
 - **60Hz Simulation (`internal/game/`):**
   - `envphysics/`: `physics.go`, `types.go`, `world.go`
-  - `spacePiratesArena/`: `spa_room.go`, `spa_world.go`, `spa_types.go`, `spa_codec.go`, `spa_ai.go`, `spa_ai_commander.go`, `spa_pilot_brain.go`, `spa_harvester_nav.go`, `spa_env_physics.go`, `spa_comms.go`
+  - `spacePiratesArena/`: `spa_room.go` *(+ `spa_room_client.go`, `spa_room_lobby.go`, `spa_room_lifecycle.go`, `spa_room_deploy.go`, `spa_room_sim.go`, `spa_room_telemetry.go`)*, `spa_world.go`, `spa_types.go`, `spa_codec.go`, `spa_ai.go` *(+ `spa_ai_flagship.go`, `spa_ai_harvester.go`, `spa_ai_repair.go`, `spa_ai_combat.go`, `spa_ai_targeting.go`, `spa_ai_maneuvers.go`, `spa_ai_steering.go`, `spa_ai_avoidance.go`)*, `spa_ai_commander.go`, `spa_pilot_brain.go` *(+ `spa_pilot_skills.go`, `spa_pilot_modifiers.go`)*, `spa_harvester_nav.go`, `spa_env_physics.go`, `spa_comms.go`
 - **FlatBuffers Go Bindings:** `internal/generated/SpacePiratesArena/*.go` (32 generated files)
 
 ---
@@ -48,7 +48,7 @@
 - **Domain Services:** `campaignService.ts`, `campaignAdminService.ts`, `commsService.ts`, `commsSocialService.ts`, `e2eeClient.ts`, `envService.ts`, `mapService.ts`, `pilotAdminService.ts`, `pilotFleetService.ts`, `storeService.ts`, `walletService.ts`, `uiKitService.ts`, `loginShowcaseService.ts`, `diagnosticsCollector.ts`
 
 ### Components (`src/components/`)
-- **Arena (`spacePiratesArena/`):** `SpacePiratesArenaView.tsx`, `ArenaLobbyView.tsx`, `ArenaViewport.tsx`, `ArenaBottomBar.tsx`, `ArenaHotkeys.tsx`, `ArenaCommandCard.tsx`, `ArenaDockingCard.tsx`, `ArenaMapModeCard.tsx`, `ArenaSeatRosterCard.tsx`, `ArenaBgmPickerModal.tsx`, `ArenaHangarModal.tsx`, `ArenaModePickerModal.tsx`, `PilotFleetDockPanel.tsx`, `PilotInspectEvoModal.tsx`
+- **Arena (`spacePiratesArena/`):** `SpacePiratesArenaView.tsx` *(shim -> `match/`: `useArenaMatchControls`, `ArenaVictoryOverlay`, `ArenaTacticalMenuDialog`, `ArenaStatusScreens`)*, `ArenaLobbyView.tsx`, `ArenaViewport.tsx` *(shim -> `viewport/`: `framePacingController`, `buildArenaFrame`, `useArenaViewportInputs`, `ArenaPerfHudOverlay`, `ArenaReticleOverlay`)*, `ArenaBottomBar.tsx`, `ArenaHotkeys.tsx`, `ArenaCommandCard.tsx`, `ArenaDockingCard.tsx`, `ArenaMapModeCard.tsx`, `ArenaSeatRosterCard.tsx`, `ArenaBgmPickerModal.tsx`, `ArenaHangarModal.tsx`, `ArenaModePickerModal.tsx`, `PilotFleetDockPanel.tsx`, `PilotInspectEvoModal.tsx`
 - **Barracks (`barracks/`):** `BarracksView.tsx`, `PilotCollectorCard.tsx`, `PilotKitLibraryWorkspace.tsx` *(shim -> `pilotLibrary/`: utils, `PilotThumbnailTile`, `PilotRosterRail`, `PilotShowcaseRow`, `tabs/{PilotBrainTab,PilotCosmeticTab,PilotEvolutionTab}`)*
 - **Campaign (`campaign/`):** `CampaignModeView.tsx` + flat stage siblings (`CampaignMissionList`, `CampaignFleetDocker`, `CampaignLiveMatch`, `CuratedLoadoutOverlay`, `FullStageCutsceneOverlay`, `MissionUnlockCard`, `CommsHudOverlay`, `factionStyles.ts`)
 - **Comms (`comms/`):** `E2EECommsView.tsx`, `FleetCommsModal.tsx`, `useE2EEVault.ts`, `CommsVaultDialogs.tsx`, `CommsThreadHeader.tsx`, `CommsE2EEThread.tsx`, `CommsChannelThread.tsx`, `CommsInboxRail.tsx`, `CommsContextInspector.tsx`, `CommsMessageBubble.tsx`, `CommsFriendsPanel.tsx`, `CommsGroupsPanel.tsx`, `CommsPartyPanel.tsx`, `CommsActiveStrip.tsx`, `CommsLobbyDock.tsx`, `CommsPresenceControls.tsx`

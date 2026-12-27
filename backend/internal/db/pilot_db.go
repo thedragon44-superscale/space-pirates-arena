@@ -20,8 +20,10 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	// 1. Ranks (ordered ascending by rank_order)
 	rankRows, err := Conn.Query(`
 		SELECT rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
+		       COALESCE(command_scope, 'self'),
+		       COALESCE(allowed_doctrine_layers, '["base_loop"]'::jsonb),
 		       max_per_squad, max_per_battalion, max_per_fleet,
-		       can_pilot_command_ship, is_admiral_tier, can_evolve_into,
+		       can_pilot_command_ship, is_admiral_tier, COALESCE(is_flagship_only, FALSE), can_evolve_into,
 		       COALESCE(symbol_key, ''), COALESCE(accent_color, ''), COALESCE(accent_color_secondary, ''),
 		       updated_at
 		  FROM public.spa_pilot_ranks
@@ -34,15 +36,21 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 
 	for rankRows.Next() {
 		var r models.PilotRank
+		var allowedLayersRaw []byte
 		var maxBatt, maxFleet sql.NullInt16
 		if err := rankRows.Scan(
 			&r.RankSlug, &r.DisplayName, &r.Abbreviation, &r.RankOrder, &r.BrainLayer, &r.ChainTierGroup,
+			&r.CommandScope, &allowedLayersRaw,
 			&r.MaxPerSquad, &maxBatt, &maxFleet,
-			&r.CanPilotCommandShip, &r.IsAdmiralTier, &r.CanEvolveInto,
+			&r.CanPilotCommandShip, &r.IsAdmiralTier, &r.IsFlagshipOnly, &r.CanEvolveInto,
 			&r.SymbolKey, &r.AccentColor, &r.AccentColorSecondary,
 			&r.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilot_ranks: %w", err)
+		}
+		r.AllowedDoctrineLayers = make([]string, 0)
+		if len(allowedLayersRaw) > 0 {
+			_ = json.Unmarshal(allowedLayersRaw, &r.AllowedDoctrineLayers)
 		}
 		if maxBatt.Valid {
 			v := maxBatt.Int16
@@ -64,7 +72,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		SELECT doctrine_id, slug, display_name, description, brain_layer, min_rank_order,
 		       is_ensign_default, is_drone_fallback, aggression, caution, cohesion_weight, disengage_hp_pct,
 		       engagement_range_mult, flank_angle_deg, spacing_px,
-		       target_priority, tactical_maneuver, macro_objective,
+		       target_priority, tactical_maneuver, macro_objective, macro_resource_tier,
 		       formation_shape, formation_placement, extra_params, is_enabled, updated_at
 		  FROM public.spa_catalog_doctrines
 		 ORDER BY min_rank_order ASC, doctrine_id ASC
@@ -76,15 +84,20 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 
 	for docRows.Next() {
 		var d models.CatalogDoctrine
+		var macroTier sql.NullInt16
 		var extraRaw []byte
 		if err := docRows.Scan(
 			&d.DoctrineID, &d.Slug, &d.DisplayName, &d.Description, &d.BrainLayer, &d.MinRankOrder,
 			&d.IsEnsignDefault, &d.IsDroneFallback, &d.Aggression, &d.Caution, &d.CohesionWeight, &d.DisengageHPPct,
 			&d.EngagementRangeMult, &d.FlankAngleDeg, &d.SpacingPx,
-			&d.TargetPriority, &d.TacticalManeuver, &d.MacroObjective,
+			&d.TargetPriority, &d.TacticalManeuver, &d.MacroObjective, &macroTier,
 			&d.FormationShape, &d.FormationPlacement, &extraRaw, &d.IsEnabled, &d.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_catalog_doctrines: %w", err)
+		}
+		if macroTier.Valid {
+			v := macroTier.Int16
+			d.MacroResourceTier = &v
 		}
 		if len(extraRaw) > 0 {
 			_ = json.Unmarshal(extraRaw, &d.ExtraParams)
@@ -351,7 +364,7 @@ func SnapshotPilotCatalog() models.PilotCatalogSnapshot {
 	return models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog)
 }
 
-// GetPlayerFleetPilots returns the player's 40-slot fleet pilot assignments ordered by battalion/squad/ship.
+// GetPlayerFleetPilots returns the player's fleet pilot assignments (Flagship sentinel 0,0,0 + 40 battalion slots).
 func GetPlayerFleetPilots(playerID int) ([]models.PlayerFleetPilotSlot, error) {
 	if Conn == nil {
 		return nil, fmt.Errorf("database connection not initialized")
@@ -367,7 +380,7 @@ func GetPlayerFleetPilots(playerID int) ([]models.PlayerFleetPilotSlot, error) {
 	}
 	defer rows.Close()
 
-	out := make([]models.PlayerFleetPilotSlot, 0, 40)
+	out := make([]models.PlayerFleetPilotSlot, 0, 41)
 	for rows.Next() {
 		var slot models.PlayerFleetPilotSlot
 		if err := rows.Scan(
@@ -408,40 +421,78 @@ func UpsertPilotRank(r *models.PilotRank) error {
 	if slug == "grand_admiral" && r.CanEvolveInto {
 		return fmt.Errorf("grand_admiral cannot have canEvolveInto enabled")
 	}
+	if r.MaxPerSquad < 0 || r.MaxPerSquad > 5 {
+		return fmt.Errorf("maxPerSquad must be within [0, 5] (0 = unlimited)")
+	}
+	scope := strings.TrimSpace(r.CommandScope)
+	if scope == "" {
+		scope = "self"
+	}
+	if !models.ValidCommandScopes[scope] {
+		return fmt.Errorf("invalid commandScope %q", scope)
+	}
+	cleanedLayers := make([]string, 0, len(r.AllowedDoctrineLayers))
+	seenLayer := make(map[string]bool, len(r.AllowedDoctrineLayers))
+	for _, raw := range r.AllowedDoctrineLayers {
+		l := strings.TrimSpace(raw)
+		if l == "" || seenLayer[l] {
+			continue
+		}
+		if !models.ValidDoctrineBrainLayers[l] {
+			return fmt.Errorf("invalid allowedDoctrineLayers entry %q", l)
+		}
+		seenLayer[l] = true
+		cleanedLayers = append(cleanedLayers, l)
+	}
+	layersJSON, err := json.Marshal(cleanedLayers)
+	if err != nil {
+		return fmt.Errorf("marshal allowedDoctrineLayers: %w", err)
+	}
 	var maxBatt, maxFleet interface{}
 	if r.MaxPerBattalion != nil {
+		if *r.MaxPerBattalion < 0 {
+			return fmt.Errorf("maxPerBattalion must be >= 0")
+		}
 		maxBatt = *r.MaxPerBattalion
 	}
 	if r.MaxPerFleet != nil {
+		if *r.MaxPerFleet < 0 {
+			return fmt.Errorf("maxPerFleet must be >= 0")
+		}
 		maxFleet = *r.MaxPerFleet
 	}
-	_, err := Conn.Exec(`
+	_, err = Conn.Exec(`
 		INSERT INTO public.spa_pilot_ranks (
 			rank_slug, display_name, abbreviation, rank_order, brain_layer, chain_tier_group,
+			command_scope, allowed_doctrine_layers,
 			max_per_squad, max_per_battalion, max_per_fleet,
-			can_pilot_command_ship, is_admiral_tier, can_evolve_into,
+			can_pilot_command_ship, is_admiral_tier, is_flagship_only, can_evolve_into,
 			symbol_key, accent_color, accent_color_secondary, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,NOW())
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,NOW())
 		ON CONFLICT (rank_slug) DO UPDATE SET
-			display_name           = EXCLUDED.display_name,
-			abbreviation           = EXCLUDED.abbreviation,
-			rank_order             = EXCLUDED.rank_order,
-			brain_layer            = EXCLUDED.brain_layer,
-			chain_tier_group       = EXCLUDED.chain_tier_group,
-			max_per_squad          = EXCLUDED.max_per_squad,
-			max_per_battalion      = EXCLUDED.max_per_battalion,
-			max_per_fleet          = EXCLUDED.max_per_fleet,
-			can_pilot_command_ship = EXCLUDED.can_pilot_command_ship,
-			is_admiral_tier        = EXCLUDED.is_admiral_tier,
-			can_evolve_into        = EXCLUDED.can_evolve_into,
-			symbol_key             = EXCLUDED.symbol_key,
-			accent_color           = EXCLUDED.accent_color,
-			accent_color_secondary = EXCLUDED.accent_color_secondary,
-			updated_at             = NOW()
+			display_name            = EXCLUDED.display_name,
+			abbreviation            = EXCLUDED.abbreviation,
+			rank_order              = EXCLUDED.rank_order,
+			brain_layer             = EXCLUDED.brain_layer,
+			chain_tier_group        = EXCLUDED.chain_tier_group,
+			command_scope           = EXCLUDED.command_scope,
+			allowed_doctrine_layers = EXCLUDED.allowed_doctrine_layers,
+			max_per_squad           = EXCLUDED.max_per_squad,
+			max_per_battalion       = EXCLUDED.max_per_battalion,
+			max_per_fleet           = EXCLUDED.max_per_fleet,
+			can_pilot_command_ship  = EXCLUDED.can_pilot_command_ship,
+			is_admiral_tier         = EXCLUDED.is_admiral_tier,
+			is_flagship_only        = EXCLUDED.is_flagship_only,
+			can_evolve_into         = EXCLUDED.can_evolve_into,
+			symbol_key              = EXCLUDED.symbol_key,
+			accent_color            = EXCLUDED.accent_color,
+			accent_color_secondary  = EXCLUDED.accent_color_secondary,
+			updated_at              = NOW()
 	`, slug, strings.TrimSpace(r.DisplayName), strings.TrimSpace(r.Abbreviation),
 		r.RankOrder, strings.TrimSpace(r.BrainLayer), strings.TrimSpace(r.ChainTierGroup),
+		scope, string(layersJSON),
 		r.MaxPerSquad, maxBatt, maxFleet,
-		r.CanPilotCommandShip, r.IsAdmiralTier, r.CanEvolveInto,
+		r.CanPilotCommandShip, r.IsAdmiralTier, r.IsFlagshipOnly, r.CanEvolveInto,
 		strings.TrimSpace(r.SymbolKey), strings.TrimSpace(r.AccentColor), strings.TrimSpace(r.AccentColorSecondary))
 	if err != nil {
 		return fmt.Errorf("upsert spa_pilot_ranks: %w", err)
@@ -492,6 +543,19 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 			return 0, fmt.Errorf("brain_layer %q already has an is_ensign_default doctrine (#%d)", d.BrainLayer, existingID)
 		}
 	}
+	if d.MacroObjective == "" {
+		d.MacroObjective = "combat_skirmish"
+	}
+	if !models.ValidMacroObjectives[d.MacroObjective] {
+		return 0, fmt.Errorf("invalid macroObjective %q", d.MacroObjective)
+	}
+	var macroTier interface{}
+	if d.MacroResourceTier != nil {
+		if *d.MacroResourceTier < 0 || *d.MacroResourceTier > 3 {
+			return 0, fmt.Errorf("macroResourceTier must be within [0, 3]")
+		}
+		macroTier = *d.MacroResourceTier
+	}
 	extraRaw, err := json.Marshal(d.ExtraParams)
 	if err != nil || d.ExtraParams == nil {
 		extraRaw = []byte("{}")
@@ -506,16 +570,16 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 				aggression = $8, caution = $9, cohesion_weight = $10, disengage_hp_pct = $11,
 				engagement_range_mult = $12, flank_angle_deg = $13, spacing_px = $14,
 				target_priority = $15, tactical_maneuver = $16, macro_objective = $17,
-				formation_shape = $18, formation_placement = $19,
-				extra_params = $20::jsonb, is_enabled = $21, updated_at = NOW()
-			 WHERE doctrine_id = $22
+				macro_resource_tier = $18, formation_shape = $19, formation_placement = $20,
+				extra_params = $21::jsonb, is_enabled = $22, updated_at = NOW()
+			 WHERE doctrine_id = $23
 			 RETURNING doctrine_id
 		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer,
 			d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
 			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
 			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
-			d.FormationShape, d.FormationPlacement,
+			macroTier, d.FormationShape, d.FormationPlacement,
 			string(extraRaw), d.IsEnabled, d.DoctrineID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
@@ -523,14 +587,14 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 				slug, display_name, description, brain_layer, min_rank_order, is_ensign_default, is_drone_fallback,
 				aggression, caution, cohesion_weight, disengage_hp_pct,
 				engagement_range_mult, flank_angle_deg, spacing_px,
-				target_priority, tactical_maneuver, macro_objective,
+				target_priority, tactical_maneuver, macro_objective, macro_resource_tier,
 				formation_shape, formation_placement, extra_params, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21,NOW())
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,NOW())
 			RETURNING doctrine_id
 		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer, d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
 			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
-			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
+			d.TargetPriority, d.TacticalManeuver, d.MacroObjective, macroTier,
 			d.FormationShape, d.FormationPlacement, string(extraRaw), d.IsEnabled).Scan(&id)
 	}
 	if err != nil {
@@ -572,6 +636,10 @@ func UpsertCatalogSkill(s *models.CatalogSkill) (int, error) {
 	s.DisplayName = strings.TrimSpace(s.DisplayName)
 	if s.Slug == "" || s.DisplayName == "" {
 		return 0, fmt.Errorf("skill slug and displayName are required")
+	}
+	s.TriggerType = strings.TrimSpace(s.TriggerType)
+	if !models.ValidSkillTriggerTypes[s.TriggerType] {
+		return 0, fmt.Errorf("invalid skill triggerType %q (must be in the 19-trigger catalog)", s.TriggerType)
 	}
 	mods, err := models.ValidateAndNormalizeUnitModifiers(s.Modifiers, "skill")
 	if err != nil {
@@ -721,6 +789,63 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 	p.RankSlug = strings.TrimSpace(p.RankSlug)
 	if p.Slug == "" || p.Name == "" || p.RankSlug == "" {
 		return 0, fmt.Errorf("pilot slug, name, and rankSlug are required")
+	}
+
+	// Validate rank-driven kit rules (allowed doctrine layers, flagship 3-perk cap, skills cap <= 4)
+	var rankAllowedRaw []byte
+	var rankIsFlagshipOnly bool
+	if err := tx.QueryRow(`
+		SELECT COALESCE(allowed_doctrine_layers, '["base_loop"]'::jsonb), COALESCE(is_flagship_only, FALSE)
+		  FROM public.spa_pilot_ranks
+		 WHERE rank_slug = $1
+	`, p.RankSlug).Scan(&rankAllowedRaw, &rankIsFlagshipOnly); err != nil {
+		return 0, fmt.Errorf("unknown rankSlug %q: %w", p.RankSlug, err)
+	}
+	var allowedLayers []string
+	_ = json.Unmarshal(rankAllowedRaw, &allowedLayers)
+	allowedSet := make(map[string]bool, len(allowedLayers))
+	for _, l := range allowedLayers {
+		allowedSet[l] = true
+	}
+
+	// Count unique skills (max 4 per pilot) and unique perks (max 3 for flagship-only / grand_admiral)
+	uniqueSkills := 0
+	seenSkillPre := make(map[int]bool, len(p.SkillIDs))
+	for _, id := range p.SkillIDs {
+		if id > 0 && !seenSkillPre[id] {
+			seenSkillPre[id] = true
+			uniqueSkills++
+		}
+	}
+	if uniqueSkills > 4 {
+		return 0, fmt.Errorf("pilot %s cannot equip more than 4 skills (got %d)", p.Slug, uniqueSkills)
+	}
+	if rankIsFlagshipOnly {
+		uniquePerks := 0
+		seenPerkPre := make(map[int]bool, len(p.PerkIDs))
+		for _, id := range p.PerkIDs {
+			if id > 0 && !seenPerkPre[id] {
+				seenPerkPre[id] = true
+				uniquePerks++
+			}
+		}
+		if uniquePerks > 3 {
+			return 0, fmt.Errorf("flagship-only pilot %s (%s) cannot equip more than 3 perks (got %d)", p.Slug, p.RankSlug, uniquePerks)
+		}
+		p.CommandShipAuxCap = 0
+		p.CommandShipAuxUnitClass = ""
+	}
+	for _, docID := range p.DoctrineIDs {
+		if docID <= 0 {
+			continue
+		}
+		var docLayer string
+		if err := tx.QueryRow(`SELECT brain_layer FROM public.spa_catalog_doctrines WHERE doctrine_id = $1`, docID).Scan(&docLayer); err != nil {
+			return 0, fmt.Errorf("unknown doctrine %d for pilot %s: %w", docID, p.Slug, err)
+		}
+		if !allowedSet[docLayer] {
+			return 0, fmt.Errorf("rank %s cannot equip doctrine %d of layer %q", p.RankSlug, docID, docLayer)
+		}
 	}
 	if strings.TrimSpace(p.FactionSlug) == "" {
 		p.FactionSlug = "independent"
@@ -1104,19 +1229,39 @@ func SavePilotBatchTx(pilots []models.PilotProfile, evoEdges []PilotBatchEvoInpu
 	return pilotIDs, evoIDs, nil
 }
 
-// ValidatePlayerFleetPilots enforces 100% DB-driven 40-slot fleet composition rules against spa_pilot_ranks:
-//   - Zero duplicate pilot_ids across all 40 slots (2 battalions x 4 squads x 5 ships)
-//   - Exact per-squad, per-battalion, and per-fleet caps from spa_pilot_ranks
-//   - Shared Admiral-tier caps (1/squad, 1/battalion, 2/fleet, max 1 grand_admiral/fleet)
-//   - Command Ship hulls strictly locked to ranks with can_pilot_command_ship = true
-//   - Base hulls and disabled/unknown pilots rejected
+// ValidatePlayerFleetPilots enforces 100% DB-driven 41-slot fleet composition rules against spa_pilot_ranks:
+//   - Dedicated Flagship sentinel slot (0,0,0): restricted strictly to flagship-only ranks (grand_admiral) on 'flagship'
+//   - Standard 40-slot AI fleet (2 battalions x 4 squads x 5 ships):
+//     - Zero duplicate pilot_ids across all 41 slots
+//     - Exact per-squad, per-battalion, and per-fleet caps from spa_pilot_ranks (0 or nil = unlimited)
+//     - Shared AI Admiral-tier caps across standard fleet slots
+//     - Command Ship hulls strictly locked to ranks with can_pilot_command_ship = true
+//     - Base/Flagship hulls and flagship-only pilots rejected from battalions 1..2
+//
+// Returns *models.FleetValidationError containing both fleet-level and per-slot errors when invalid.
 func ValidatePlayerFleetPilots(
 	slots []models.PlayerFleetPilotSlot,
 	cat models.PilotCatalogSnapshot,
 	units map[string]models.SPAUnitConfig,
 ) error {
-	if len(slots) > 40 {
-		return fmt.Errorf("fleet cannot exceed 40 pilot slots (got %d)", len(slots))
+	valErr := &models.FleetValidationError{
+		FleetErrors: make([]string, 0),
+		SlotErrors:  make([]models.FleetSlotValidationError, 0),
+	}
+	addSlotErr := func(s models.PlayerFleetPilotSlot, reason string) {
+		valErr.SlotErrors = append(valErr.SlotErrors, models.FleetSlotValidationError{
+			BattalionIndex: s.BattalionIndex,
+			SquadSlot:      s.SquadSlot,
+			ShipIndex:      s.ShipIndex,
+			Reason:         reason,
+		})
+	}
+	addFleetErr := func(reason string) {
+		valErr.FleetErrors = append(valErr.FleetErrors, reason)
+	}
+
+	if len(slots) > 41 {
+		addFleetErr(fmt.Sprintf("fleet cannot exceed 41 pilot slots (40 fleet + 1 flagship; got %d)", len(slots)))
 	}
 
 	type posKey struct {
@@ -1139,18 +1284,18 @@ func ValidatePlayerFleetPilots(
 	}
 
 	seenPos := make(map[posKey]bool, len(slots))
-	seenPilot := make(map[int]posKey, len(slots))
-	squadRankCnt := make(map[squadRankKey]int)
-	battRankCnt := make(map[battRankKey]int)
-	fleetRankCnt := make(map[string]int)
-	admSquadCnt := make(map[squadKey]int)
-	admBattCnt := make(map[int16]int)
-	admFleetCnt := 0
+	pilotSlots := make(map[int][]models.PlayerFleetPilotSlot, len(slots))
+	squadRankSlots := make(map[squadRankKey][]models.PlayerFleetPilotSlot)
+	battRankSlots := make(map[battRankKey][]models.PlayerFleetPilotSlot)
+	fleetRankSlots := make(map[string][]models.PlayerFleetPilotSlot)
+	admSquadSlots := make(map[squadKey][]models.PlayerFleetPilotSlot)
+	admBattSlots := make(map[int16][]models.PlayerFleetPilotSlot)
+	admFleetSlots := make([]models.PlayerFleetPilotSlot, 0)
 
-	// Compute shared Admiral-tier caps dynamically from spa_pilot_ranks (zero hardcoded constants)
+	// Compute shared AI Admiral-tier caps dynamically from spa_pilot_ranks (zero hardcoded constants)
 	var admSquadCap, admBattCap, admFleetCap int16
 	for _, r := range cat.RanksOrdered {
-		if !r.IsAdmiralTier {
+		if !r.IsAdmiralTier || r.IsFlagshipOnly {
 			continue
 		}
 		if r.MaxPerSquad > admSquadCap {
@@ -1165,90 +1310,172 @@ func ValidatePlayerFleetPilots(
 	}
 
 	for _, slot := range slots {
-		if slot.BattalionIndex < 1 || slot.BattalionIndex > 2 {
-			return fmt.Errorf("invalid battalionIndex %d (must be 1..2)", slot.BattalionIndex)
-		}
-		if slot.SquadSlot < 1 || slot.SquadSlot > 4 {
-			return fmt.Errorf("invalid squadSlot %d (must be 1..4)", slot.SquadSlot)
-		}
-		if slot.ShipIndex < 0 || slot.ShipIndex > 4 {
-			return fmt.Errorf("invalid shipIndex %d (must be 0..4)", slot.ShipIndex)
+		isFlagship := slot.IsFlagshipSlot()
+		if !isFlagship {
+			if slot.BattalionIndex < 1 || slot.BattalionIndex > 2 {
+				addSlotErr(slot, fmt.Sprintf("invalid battalionIndex %d (must be 1..2, or 0 for Flagship)", slot.BattalionIndex))
+				continue
+			}
+			if slot.SquadSlot < 1 || slot.SquadSlot > 4 {
+				addSlotErr(slot, fmt.Sprintf("invalid squadSlot %d (must be 1..4)", slot.SquadSlot))
+				continue
+			}
+			if slot.ShipIndex < 0 || slot.ShipIndex > 4 {
+				addSlotErr(slot, fmt.Sprintf("invalid shipIndex %d (must be 0..4)", slot.ShipIndex))
+				continue
+			}
 		}
 
 		pk := posKey{b: slot.BattalionIndex, q: slot.SquadSlot, s: slot.ShipIndex}
 		if seenPos[pk] {
-			return fmt.Errorf("duplicate fleet position battalion=%d squad=%d ship=%d", pk.b, pk.q, pk.s)
+			addSlotErr(slot, fmt.Sprintf("duplicate fleet position B%d-S%d-Ship%d", pk.b, pk.q, pk.s+1))
+			continue
 		}
 		seenPos[pk] = true
 
-		if prev, dup := seenPilot[slot.PilotID]; dup {
-			return fmt.Errorf("duplicate pilot_id %d in fleet (already slotted at B%d-S%d-Ship%d)",
-				slot.PilotID, prev.b, prev.q, prev.s+1)
-		}
-		seenPilot[slot.PilotID] = pk
+		pilotSlots[slot.PilotID] = append(pilotSlots[slot.PilotID], slot)
 
-		unitCfg, ok := units[slot.UnitClass]
-		if !ok || !unitCfg.IsEnabled {
-			return fmt.Errorf("invalid or disabled unit_class %q at B%d-S%d-Ship%d",
-				slot.UnitClass, pk.b, pk.q, pk.s+1)
+		unitCfg, unitOK := units[slot.UnitClass]
+		if !unitOK || !unitCfg.IsEnabled {
+			addSlotErr(slot, fmt.Sprintf("invalid or disabled unit_class %q", slot.UnitClass))
+			continue
 		}
+
+		pilot, pilotOK := cat.PilotsByID[slot.PilotID]
+		if !pilotOK || !pilot.IsEnabled {
+			addSlotErr(slot, fmt.Sprintf("unknown or disabled pilot_id %d", slot.PilotID))
+			continue
+		}
+		rank, rankOK := cat.RanksBySlug[pilot.RankSlug]
+		if !rankOK {
+			addSlotErr(slot, fmt.Sprintf("pilot %d references unknown rank %q", pilot.PilotID, pilot.RankSlug))
+			continue
+		}
+
+		if isFlagship {
+			if slot.UnitClass != "flagship" {
+				addSlotErr(slot, fmt.Sprintf("Flagship slot requires unit_class 'flagship' (got %q)", slot.UnitClass))
+			}
+			if !rank.IsFlagshipOnly {
+				addSlotErr(slot, fmt.Sprintf("Flagship slot requires a Grand Admiral (got %s)", rank.DisplayName))
+			}
+			continue
+		}
+
+		// Standard 40-slot battalion fleet rules
 		if unitCfg.IsBase {
-			return fmt.Errorf("base hull %q cannot be slotted into a player fleet", slot.UnitClass)
+			addSlotErr(slot, fmt.Sprintf("base or flagship hull %q cannot be slotted into a battalion squad", slot.UnitClass))
 		}
-
-		pilot, ok := cat.PilotsByID[slot.PilotID]
-		if !ok || !pilot.IsEnabled {
-			return fmt.Errorf("unknown or disabled pilot_id %d at B%d-S%d-Ship%d",
-				slot.PilotID, pk.b, pk.q, pk.s+1)
+		if rank.IsFlagshipOnly {
+			addSlotErr(slot, fmt.Sprintf("%s can only be assigned to the dedicated Flagship slot", rank.DisplayName))
+			continue
 		}
-		rank, ok := cat.RanksBySlug[pilot.RankSlug]
-		if !ok {
-			return fmt.Errorf("pilot %d references unknown rank %q", pilot.PilotID, pilot.RankSlug)
-		}
-
 		if unitCfg.IsCommandShip && !rank.CanPilotCommandShip {
-			return fmt.Errorf("Command Ship %q at B%d-S%d-Ship%d requires an Admiral-tier pilot (got %s)",
-				slot.UnitClass, pk.b, pk.q, pk.s+1, rank.DisplayName)
+			addSlotErr(slot, fmt.Sprintf("Command Ship %q requires an Admiral-tier pilot (got %s)", slot.UnitClass, rank.DisplayName))
 		}
 
 		srk := squadRankKey{b: pk.b, q: pk.q, rank: rank.RankSlug}
-		squadRankCnt[srk]++
-		if squadRankCnt[srk] > int(rank.MaxPerSquad) {
-			return fmt.Errorf("squad cap exceeded for %s in Battalion %d Squad %d (max %d)",
-				rank.DisplayName, pk.b, pk.q, rank.MaxPerSquad)
-		}
+		squadRankSlots[srk] = append(squadRankSlots[srk], slot)
 
 		brk := battRankKey{b: pk.b, rank: rank.RankSlug}
-		battRankCnt[brk]++
-		if rank.MaxPerBattalion != nil && battRankCnt[brk] > int(*rank.MaxPerBattalion) {
-			return fmt.Errorf("battalion cap exceeded for %s in Battalion %d (max %d)",
-				rank.DisplayName, pk.b, *rank.MaxPerBattalion)
-		}
+		battRankSlots[brk] = append(battRankSlots[brk], slot)
 
-		fleetRankCnt[rank.RankSlug]++
-		if rank.MaxPerFleet != nil && fleetRankCnt[rank.RankSlug] > int(*rank.MaxPerFleet) {
-			return fmt.Errorf("fleet cap exceeded for %s (max %d)", rank.DisplayName, *rank.MaxPerFleet)
-		}
+		fleetRankSlots[rank.RankSlug] = append(fleetRankSlots[rank.RankSlug], slot)
 
 		if rank.IsAdmiralTier {
 			sk := squadKey{b: pk.b, q: pk.q}
-			admSquadCnt[sk]++
-			if admSquadCap > 0 && admSquadCnt[sk] > int(admSquadCap) {
-				return fmt.Errorf("Admiral-tier squad cap exceeded in Battalion %d Squad %d (max %d)",
-					pk.b, pk.q, admSquadCap)
-			}
-			admBattCnt[pk.b]++
-			if admBattCap > 0 && admBattCnt[pk.b] > int(admBattCap) {
-				return fmt.Errorf("Admiral-tier battalion cap exceeded in Battalion %d (max %d)",
-					pk.b, admBattCap)
-			}
-			admFleetCnt++
-			if admFleetCap > 0 && admFleetCnt > int(admFleetCap) {
-				return fmt.Errorf("Admiral-tier fleet cap exceeded (max %d)", admFleetCap)
+			admSquadSlots[sk] = append(admSquadSlots[sk], slot)
+			admBattSlots[pk.b] = append(admBattSlots[pk.b], slot)
+			admFleetSlots = append(admFleetSlots, slot)
+		}
+	}
+
+	// Duplicate pilot_id across all 41 slots
+	for pilotID, list := range pilotSlots {
+		if len(list) > 1 {
+			msg := fmt.Sprintf("duplicate pilot_id %d assigned to %d slots", pilotID, len(list))
+			addFleetErr(msg)
+			for _, s := range list {
+				addSlotErr(s, "Duplicate pilot: already slotted elsewhere in fleet")
 			}
 		}
 	}
 
+	// Per-squad rank caps (max_per_squad == 0 means unlimited)
+	for srk, list := range squadRankSlots {
+		rank := cat.RanksBySlug[srk.rank]
+		if rank.MaxPerSquad > 0 && len(list) > int(rank.MaxPerSquad) {
+			msg := fmt.Sprintf("squad cap exceeded for %s in Battalion %d Squad %d (%d / max %d)",
+				rank.DisplayName, srk.b, srk.q, len(list), rank.MaxPerSquad)
+			addFleetErr(msg)
+			for _, s := range list {
+				addSlotErr(s, msg)
+			}
+		}
+	}
+
+	// Per-battalion rank caps (nil or <= 0 means unlimited)
+	for brk, list := range battRankSlots {
+		rank := cat.RanksBySlug[brk.rank]
+		if rank.MaxPerBattalion != nil && *rank.MaxPerBattalion > 0 && len(list) > int(*rank.MaxPerBattalion) {
+			msg := fmt.Sprintf("battalion cap exceeded for %s in Battalion %d (%d / max %d)",
+				rank.DisplayName, brk.b, len(list), *rank.MaxPerBattalion)
+			addFleetErr(msg)
+			for _, s := range list {
+				addSlotErr(s, msg)
+			}
+		}
+	}
+
+	// Per-fleet rank caps (nil or <= 0 means unlimited)
+	for rankSlug, list := range fleetRankSlots {
+		rank := cat.RanksBySlug[rankSlug]
+		if rank.MaxPerFleet != nil && *rank.MaxPerFleet > 0 && len(list) > int(*rank.MaxPerFleet) {
+			msg := fmt.Sprintf("fleet cap exceeded for %s (%d / max %d)",
+				rank.DisplayName, len(list), *rank.MaxPerFleet)
+			addFleetErr(msg)
+			for _, s := range list {
+				addSlotErr(s, msg)
+			}
+		}
+	}
+
+	// Shared AI Admiral-tier caps
+	if admSquadCap > 0 {
+		for sk, list := range admSquadSlots {
+			if len(list) > int(admSquadCap) {
+				msg := fmt.Sprintf("Admiral-tier squad cap exceeded in Battalion %d Squad %d (%d / max %d)",
+					sk.b, sk.q, len(list), admSquadCap)
+				addFleetErr(msg)
+				for _, s := range list {
+					addSlotErr(s, msg)
+				}
+			}
+		}
+	}
+	if admBattCap > 0 {
+		for bn, list := range admBattSlots {
+			if len(list) > int(admBattCap) {
+				msg := fmt.Sprintf("Admiral-tier battalion cap exceeded in Battalion %d (%d / max %d)",
+					bn, len(list), admBattCap)
+				addFleetErr(msg)
+				for _, s := range list {
+					addSlotErr(s, msg)
+				}
+			}
+		}
+	}
+	if admFleetCap > 0 && len(admFleetSlots) > int(admFleetCap) {
+		msg := fmt.Sprintf("Admiral-tier fleet cap exceeded (%d / max %d)", len(admFleetSlots), admFleetCap)
+		addFleetErr(msg)
+		for _, s := range admFleetSlots {
+			addSlotErr(s, msg)
+		}
+	}
+
+	if valErr.HasErrors() {
+		return valErr
+	}
 	return nil
 }
 

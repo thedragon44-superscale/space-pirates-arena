@@ -24,6 +24,7 @@ import {
   BRAIN_LAYERS,
   FORMATION_SHAPES,
   MACRO_OBJECTIVES,
+  MACRO_RESOURCE_TIER_OPTIONS,
   PLACEMENT_OPTIONS,
   TACTICAL_MANEUVERS,
   TARGET_PRIORITIES,
@@ -316,19 +317,50 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           )}
 
           {(activeLayer === 'macro' || showDroneFallbackFields) && (
-            <div>
-              <Label className={fieldLabelCls}>Macro Objective</Label>
-              <TacticalSelect
-                accent="amber"
-                ariaLabel="Macro objective"
-                value={doctrineDraft.macroObjective}
-                onValueChange={(val) => onChangeDraft({ ...doctrineDraft, macroObjective: val })}
-                options={MACRO_OBJECTIVES.map((x) => ({
-                  value: x,
-                  label: formatEnumLabel(x),
-                }))}
-              />
-            </div>
+            <>
+              <div>
+                <Label className={fieldLabelCls}>Macro Objective</Label>
+                <TacticalSelect
+                  accent="amber"
+                  ariaLabel="Macro objective"
+                  value={doctrineDraft.macroObjective}
+                  onValueChange={(val) =>
+                    onChangeDraft({
+                      ...doctrineDraft,
+                      macroObjective: val,
+                      macroResourceTier:
+                        val === 'gatekeep_resource_node'
+                          ? (doctrineDraft.macroResourceTier ?? 0)
+                          : null,
+                    })
+                  }
+                  options={MACRO_OBJECTIVES.map((x) => ({
+                    value: x,
+                    label: formatEnumLabel(x),
+                  }))}
+                />
+              </div>
+              {doctrineDraft.macroObjective === 'gatekeep_resource_node' && (
+                <div>
+                  <Label className={fieldLabelCls}>Resource Tier Filter</Label>
+                  <TacticalSelect
+                    accent="cyan"
+                    ariaLabel="Macro resource tier"
+                    value={String(doctrineDraft.macroResourceTier ?? 0)}
+                    onValueChange={(val) =>
+                      onChangeDraft({
+                        ...doctrineDraft,
+                        macroResourceTier: parseInt(val, 10),
+                      })
+                    }
+                    options={MACRO_RESOURCE_TIER_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                  />
+                </div>
+              )}
+            </>
           )}
 
           {activeLayer === 'formation' && (

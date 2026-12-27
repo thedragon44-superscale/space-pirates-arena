@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sort"
 
@@ -133,6 +134,17 @@ func PlayerFleetPilotsHandler(w http.ResponseWriter, r *http.Request) {
 			req.Slots[i].PlayerID = claims.PlayerID
 		}
 		if err := db.SavePlayerFleetPilotsTx(claims.PlayerID, req.Slots); err != nil {
+			var fve *models.FleetValidationError
+			if errors.As(err, &fve) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"error":       fve.Error(),
+					"fleetErrors": fve.FleetErrors,
+					"slotErrors":  fve.SlotErrors,
+				})
+				return
+			}
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}

@@ -19,12 +19,12 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 	i8 := int16(8)
 
 	ranks := []models.PilotRank{
-		{RankSlug: "ensign", DisplayName: "Ensign", Abbreviation: "ENS", RankOrder: 1, BrainLayer: "base_loop", ChainTierGroup: "ensign", MaxPerSquad: 5, CanEvolveInto: true},
-		{RankSlug: "lieutenant", DisplayName: "Lieutenant", Abbreviation: "LT", RankOrder: 2, BrainLayer: "formation", ChainTierGroup: "lieutenant", MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
-		{RankSlug: "commander", DisplayName: "Commander", Abbreviation: "CDR", RankOrder: 3, BrainLayer: "targeting", ChainTierGroup: "commander", MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
-		{RankSlug: "captain", DisplayName: "Captain", Abbreviation: "CAPT", RankOrder: 4, BrainLayer: "tactical", ChainTierGroup: "captain", MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
-		{RankSlug: "admiral", DisplayName: "Admiral", Abbreviation: "ADM", RankOrder: 5, BrainLayer: "macro", ChainTierGroup: "admiral", MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i2, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: true},
-		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", Abbreviation: "GADM", RankOrder: 6, BrainLayer: "macro", ChainTierGroup: "admiral", MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i1, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: false},
+		{RankSlug: "ensign", DisplayName: "Ensign", Abbreviation: "ENS", RankOrder: 1, BrainLayer: "base_loop", ChainTierGroup: "ensign", CommandScope: "self", AllowedDoctrineLayers: []string{"base_loop"}, MaxPerSquad: 0, CanEvolveInto: true},
+		{RankSlug: "lieutenant", DisplayName: "Lieutenant", Abbreviation: "LT", RankOrder: 2, BrainLayer: "formation", ChainTierGroup: "lieutenant", CommandScope: "squad_fallback", AllowedDoctrineLayers: []string{"formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 0, CanEvolveInto: true},
+		{RankSlug: "commander", DisplayName: "Commander", Abbreviation: "CDR", RankOrder: 3, BrainLayer: "targeting", ChainTierGroup: "commander", CommandScope: "squad", AllowedDoctrineLayers: []string{"macro", "formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
+		{RankSlug: "captain", DisplayName: "Captain", Abbreviation: "CAPT", RankOrder: 4, BrainLayer: "tactical", ChainTierGroup: "captain", CommandScope: "battalion", AllowedDoctrineLayers: []string{"formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i2, CanEvolveInto: true},
+		{RankSlug: "admiral", DisplayName: "Admiral", Abbreviation: "ADM", RankOrder: 5, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "fleet", AllowedDoctrineLayers: []string{"macro", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i1, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: true},
+		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", Abbreviation: "GADM", RankOrder: 6, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "flagship", AllowedDoctrineLayers: []string{}, MaxPerSquad: 1, MaxPerFleet: &i1, CanPilotCommandShip: false, IsAdmiralTier: false, IsFlagshipOnly: true, CanEvolveInto: false},
 	}
 	for _, r := range ranks {
 		cat.RanksBySlug[r.RankSlug] = r
@@ -33,16 +33,20 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 
 	doctrines := []models.CatalogDoctrine{
 		// Ensign defaults per layer
-		{DoctrineID: 1, Slug: "ensign_default_base_loop", BrainLayer: "base_loop", MinRankOrder: 1, IsEnsignDefault: true, Aggression: 0.55, Caution: 0.35, CohesionWeight: 0.45, DisengageHPPct: 0.15, EngagementRangeMult: 1.0, SpacingPx: 72, TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "center", IsEnabled: true},
+		{DoctrineID: 1, Slug: "ensign_default_base_loop", BrainLayer: "base_loop", MinRankOrder: 1, IsEnsignDefault: true, Aggression: 0.55, Caution: 0.35, CohesionWeight: 0.45, DisengageHPPct: 0.15, EngagementRangeMult: 1.0, SpacingPx: 72, TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "combat_skirmish", FormationShape: "none", FormationPlacement: "center", IsEnabled: true},
 		{DoctrineID: 2, Slug: "ensign_default_formation", BrainLayer: "formation", MinRankOrder: 1, IsEnsignDefault: true, SpacingPx: 84, FormationShape: "none", FormationPlacement: "center", IsEnabled: true},
 		{DoctrineID: 3, Slug: "ensign_default_targeting", BrainLayer: "targeting", MinRankOrder: 1, IsEnsignDefault: true, TargetPriority: "nearest_threat", IsEnabled: true},
 		{DoctrineID: 4, Slug: "ensign_default_tactical", BrainLayer: "tactical", MinRankOrder: 1, IsEnsignDefault: true, TacticalManeuver: "hold_engage", DisengageHPPct: 0.15, EngagementRangeMult: 1.0, FlankAngleDeg: 0, IsEnabled: true},
-		{DoctrineID: 5, Slug: "ensign_default_macro", BrainLayer: "macro", MinRankOrder: 1, IsEnsignDefault: true, MacroObjective: "balanced_skirmish", IsEnabled: true},
+		{DoctrineID: 5, Slug: "ensign_default_macro", BrainLayer: "macro", MinRankOrder: 1, IsEnsignDefault: true, MacroObjective: "combat_skirmish", IsEnabled: true},
+		// 3 Squad-Cohesive Base Loops
+		{DoctrineID: 6, Slug: "harvester_loop", BrainLayer: "base_loop", MinRankOrder: 1, Aggression: 0.25, Caution: 0.75, CohesionWeight: 0.65, DisengageHPPct: 0.30, EngagementRangeMult: 0.95, SpacingPx: 78, TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept", MacroObjective: "defend_ally_harvesters", FormationShape: "none", FormationPlacement: "rear", IsEnabled: true},
+		{DoctrineID: 7, Slug: "repair_loop", BrainLayer: "base_loop", MinRankOrder: 1, Aggression: 0.20, Caution: 0.75, CohesionWeight: 0.80, DisengageHPPct: 0.30, EngagementRangeMult: 1.05, SpacingPx: 76, TargetPriority: "ally_base_defense", TacticalManeuver: "kite_standoff", MacroObjective: "defend_ally_base", FormationShape: "none", FormationPlacement: "rear", IsEnabled: true},
+		{DoctrineID: 8, Slug: "skirmish_nearest", BrainLayer: "base_loop", MinRankOrder: 1, Aggression: 0.72, Caution: 0.35, CohesionWeight: 0.65, DisengageHPPct: 0.20, EngagementRangeMult: 1.0, SpacingPx: 72, TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "combat_skirmish", FormationShape: "none", FormationPlacement: "center", IsEnabled: true},
 		// Officer doctrines
 		{DoctrineID: 10, Slug: "lt_formation_phalanx", BrainLayer: "formation", MinRankOrder: 2, SpacingPx: 62, FormationShape: "phalanx", FormationPlacement: "vanguard", IsEnabled: true},
-		{DoctrineID: 20, Slug: "cdr_target_harvesters", BrainLayer: "targeting", MinRankOrder: 3, TargetPriority: "harvesters", IsEnabled: true},
-		{DoctrineID: 30, Slug: "capt_tactical_pincer", BrainLayer: "tactical", MinRankOrder: 4, TacticalManeuver: "pincer_flank", FlankAngleDeg: 65, DisengageHPPct: 0.35, EngagementRangeMult: 1.15, IsEnabled: true},
-		{DoctrineID: 40, Slug: "adm_macro_spearhead", BrainLayer: "macro", MinRankOrder: 5, MacroObjective: "flagship_spearhead", IsEnabled: true},
+		{DoctrineID: 20, Slug: "cdr_target_harvesters", BrainLayer: "targeting", MinRankOrder: 2, TargetPriority: "harvesters", IsEnabled: true},
+		{DoctrineID: 30, Slug: "capt_tactical_pincer", BrainLayer: "tactical", MinRankOrder: 2, TacticalManeuver: "pincer_flank", FlankAngleDeg: 65, DisengageHPPct: 0.35, EngagementRangeMult: 1.15, IsEnabled: true},
+		{DoctrineID: 40, Slug: "adm_macro_spearhead", BrainLayer: "macro", MinRankOrder: 3, MacroObjective: "attack_enemy_flagship", IsEnabled: true},
 	}
 	for _, d := range doctrines {
 		cat.DoctrinesByID[d.DoctrineID] = d
@@ -65,9 +69,9 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 
 	pilots := []models.PilotProfile{
 		{PilotID: 101, Slug: "p_ens", Name: "Ensign Rook", RankSlug: "ensign", PreferredUnitClass: "assault_gunship", FormationPlacementPref: "rear", DoctrineIDs: []int{1}, PerkIDs: []int{1}, IsEnabled: true},
-		{PilotID: 102, Slug: "p_lt", Name: "Lt. Vance", RankSlug: "lieutenant", PreferredUnitClass: "viper_interceptor", FormationPlacementPref: "center", DoctrineIDs: []int{10}, IsEnabled: true},
-		{PilotID: 103, Slug: "p_cdr", Name: "Cdr. Kael", RankSlug: "commander", PreferredUnitClass: "lancer_corvette", FormationPlacementPref: "rear", DoctrineIDs: []int{20}, IsEnabled: true},
-		{PilotID: 104, Slug: "p_capt", Name: "Capt. Mirek", RankSlug: "captain", PreferredUnitClass: "assault_gunship", FormationPlacementPref: "flank_left", DoctrineIDs: []int{30}, PerkIDs: []int{3}, IsEnabled: true},
+		{PilotID: 102, Slug: "p_lt", Name: "Lt. Vance", RankSlug: "lieutenant", PreferredUnitClass: "viper_interceptor", FormationPlacementPref: "center", DoctrineIDs: []int{10, 20, 30}, IsEnabled: true},
+		{PilotID: 103, Slug: "p_cdr", Name: "Cdr. Kael", RankSlug: "commander", PreferredUnitClass: "lancer_corvette", FormationPlacementPref: "rear", DoctrineIDs: []int{10, 20, 30, 40}, IsEnabled: true},
+		{PilotID: 104, Slug: "p_capt", Name: "Capt. Mirek", RankSlug: "captain", PreferredUnitClass: "assault_gunship", FormationPlacementPref: "flank_left", DoctrineIDs: []int{10, 20, 30}, PerkIDs: []int{3}, IsEnabled: true},
 		{PilotID: 105, Slug: "p_adm", Name: "Adm. Solis", RankSlug: "admiral", PreferredUnitClass: "battalion_command_ship", FormationPlacementPref: "anchor", CommandShipAuxCap: 2, CommandShipAuxUnitClass: "viper_interceptor", DoctrineIDs: []int{40}, PerkIDs: []int{2, 4}, IsEnabled: true},
 	}
 	for _, p := range pilots {
@@ -114,21 +118,21 @@ func TestPilotBrainSurgicalDegradation(t *testing.T) {
 
 	HydrateSquadBrain(squad, &cat)
 
-	// Verify all 5 layers active & Full Chain of Command enabled
+	// Verify all 5 layers active & Full Chain of Command enabled (Admiral + Captain alive)
 	if !ens.Brain.FullChainOfCommand {
-		t.Fatalf("expected FullChainOfCommand=true with all 5 distinct ranks alive")
+		t.Fatalf("expected FullChainOfCommand=true with Admiral and Captain alive")
 	}
 	if ens.Brain.FormationShape != "phalanx" || ens.Brain.FormationDegraded {
-		t.Fatalf("expected Lieutenant formation 'phalanx', got %q (degraded=%v)", ens.Brain.FormationShape, ens.Brain.FormationDegraded)
+		t.Fatalf("expected Commander formation 'phalanx', got %q (degraded=%v)", ens.Brain.FormationShape, ens.Brain.FormationDegraded)
 	}
 	if ens.Brain.TargetPriority != "harvesters" || ens.Brain.TargetingDegraded {
 		t.Fatalf("expected Commander targeting 'harvesters', got %q (degraded=%v)", ens.Brain.TargetPriority, ens.Brain.TargetingDegraded)
 	}
 	if ens.Brain.TacticalManeuver != "pincer_flank" || ens.Brain.TacticalDegraded {
-		t.Fatalf("expected Captain tactical 'pincer_flank', got %q (degraded=%v)", ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
+		t.Fatalf("expected Commander tactical 'pincer_flank', got %q (degraded=%v)", ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
 	}
-	if ens.Brain.MacroObjective != "flagship_spearhead" || ens.Brain.MacroDegraded {
-		t.Fatalf("expected Admiral macro 'flagship_spearhead', got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
+	if ens.Brain.MacroObjective != "attack_enemy_flagship" || ens.Brain.MacroDegraded {
+		t.Fatalf("expected Admiral macro 'attack_enemy_flagship', got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
 	}
 	// Ensign has +20% preferred-class affinity + 15% CoC damage = 135.0; Captain aura +10% speed = 2.2
 	if math.Abs(ens.DamagePerShot-135.0) > 0.01 {
@@ -138,25 +142,24 @@ func TestPilotBrainSurgicalDegradation(t *testing.T) {
 		t.Fatalf("expected Ensign Speed=2.2 (Captain aura), got %.2f", ens.Speed)
 	}
 
-	// Kill ONLY the Captain -> verify surgical degradation of Tactical layer ONLY
+	// Kill Captain -> CoC & Captain speed aura strip cleanly while Commander retains tactical layers
 	capt.IsDestroyed = true
 	survivors := []*Unit{adm, cdr, lt, ens}
 	if !HandlePilotDeathAndSuccession(capt, survivors, &cat) {
 		t.Fatalf("expected HandlePilotDeathAndSuccession to return true")
 	}
 
-	if !ens.Brain.TacticalDegraded || ens.Brain.TacticalManeuver != "hold_engage" {
-		t.Fatalf("expected Tactical layer degraded to DB Ensign default 'hold_engage', got %q (degraded=%v)", ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
+	if ens.Brain.TacticalDegraded || ens.Brain.TacticalManeuver != "pincer_flank" {
+		t.Fatalf("expected Commander tactical layer to remain active, got %q (degraded=%v)", ens.Brain.TacticalManeuver, ens.Brain.TacticalDegraded)
 	}
-	// All other surviving officer layers MUST remain intact
 	if ens.Brain.FormationDegraded || ens.Brain.FormationShape != "phalanx" {
-		t.Fatalf("Lieutenant Formation layer should remain intact, got %q (degraded=%v)", ens.Brain.FormationShape, ens.Brain.FormationDegraded)
+		t.Fatalf("expected Commander formation layer to remain intact, got %q (degraded=%v)", ens.Brain.FormationShape, ens.Brain.FormationDegraded)
 	}
 	if ens.Brain.TargetingDegraded || ens.Brain.TargetPriority != "harvesters" {
-		t.Fatalf("Commander Targeting layer should remain intact, got %q (degraded=%v)", ens.Brain.TargetPriority, ens.Brain.TargetingDegraded)
+		t.Fatalf("expected Commander targeting layer to remain intact, got %q (degraded=%v)", ens.Brain.TargetPriority, ens.Brain.TargetingDegraded)
 	}
-	if ens.Brain.MacroDegraded || ens.Brain.MacroObjective != "flagship_spearhead" {
-		t.Fatalf("Admiral Macro layer should remain intact, got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
+	if ens.Brain.MacroDegraded || ens.Brain.MacroObjective != "attack_enemy_flagship" {
+		t.Fatalf("expected Admiral macro layer to remain intact, got %q (degraded=%v)", ens.Brain.MacroObjective, ens.Brain.MacroDegraded)
 	}
 	// Full Chain of Command & Captain speed aura MUST be stripped cleanly
 	if ens.Brain.FullChainOfCommand {
@@ -198,7 +201,7 @@ func TestPilotBrainOfficerSuccessionAndPreferredClassAffinity(t *testing.T) {
 		t.Fatalf("expected mismatched Ensign DamagePerShot=115.0 (no affinity, CoC only), got %.2f", ensMismatch.DamagePerShot)
 	}
 
-	// Kill Admiral -> Captain MUST succeed as squad commander & update LeaderPlacementPref to "flank_left"
+	// Kill Admiral -> Captain succeeds as physical squad leader while Commander supplies macro & tactical
 	adm.IsDestroyed = true
 	survivors := []*Unit{capt, cdr, lt, ensMismatch}
 	HandlePilotDeathAndSuccession(adm, survivors, &cat)
@@ -209,11 +212,11 @@ func TestPilotBrainOfficerSuccessionAndPreferredClassAffinity(t *testing.T) {
 	if lt.Brain.LeaderPlacementPref != "flank_left" {
 		t.Fatalf("expected updated LeaderPlacementPref='flank_left' from Captain, got %q", lt.Brain.LeaderPlacementPref)
 	}
-	if !capt.Brain.MacroDegraded || capt.Brain.MacroObjective != "balanced_skirmish" {
-		t.Fatalf("expected ONLY Macro layer degraded to DB Ensign default 'balanced_skirmish', got %q (degraded=%v)", capt.Brain.MacroObjective, capt.Brain.MacroDegraded)
+	if capt.Brain.MacroDegraded || capt.Brain.MacroObjective != "attack_enemy_flagship" || capt.Brain.MacroSourcePilotID != 103 {
+		t.Fatalf("expected surviving Commander (103) to supply squad Macro, got %q src=%d degraded=%v", capt.Brain.MacroObjective, capt.Brain.MacroSourcePilotID, capt.Brain.MacroDegraded)
 	}
 	if capt.Brain.TacticalDegraded || capt.Brain.TargetingDegraded || capt.Brain.FormationDegraded {
-		t.Fatalf("expected Tactical/Targeting/Formation layers to remain intact after Admiral death")
+		t.Fatalf("expected Tactical/Targeting/Formation layers to remain intact from Commander after Admiral death")
 	}
 }
 
@@ -697,8 +700,8 @@ func TestDroneFallbackBaseLoopHydration(t *testing.T) {
 		t.Fatalf("expected mixed-squad drone to inherit Captain tactical 'pincer_flank', got %q (degraded=%v)",
 			droneBomber.Brain.TacticalManeuver, droneBomber.Brain.TacticalDegraded)
 	}
-	if droneBomber.Brain.MacroObjective != "flagship_spearhead" || droneBomber.Brain.MacroDegraded {
-		t.Fatalf("expected mixed-squad drone to inherit Admiral macro 'flagship_spearhead', got %q (degraded=%v)",
+	if droneBomber.Brain.MacroObjective != "attack_enemy_flagship" || droneBomber.Brain.MacroDegraded {
+		t.Fatalf("expected mixed-squad drone to inherit Admiral macro 'attack_enemy_flagship', got %q (degraded=%v)",
 			droneBomber.Brain.MacroObjective, droneBomber.Brain.MacroDegraded)
 	}
 
@@ -837,76 +840,81 @@ func TestDroneFallback60HzBehaviors(t *testing.T) {
 func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	cat := buildTestPilotCatalog()
 
-	// Seed representative doctrines from Migration 040
+	// Seed unified macro & tactical officer doctrines
 	addDoc := func(d models.CatalogDoctrine) {
 		cat.DoctrinesByID[d.DoctrineID] = d
 		cat.DoctrinesBySlug[d.Slug] = d
 	}
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 301, Slug: "ensign_harvester_escort_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		DoctrineID: 301, Slug: "macro_defend_ally_harvesters", BrainLayer: "macro", MinRankOrder: 3,
 		Aggression: 0.60, Caution: 0.55, CohesionWeight: 0.70, DisengageHPPct: 0.25, EngagementRangeMult: 1.00,
 		SpacingPx: 74, TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept",
-		MacroObjective: "escort_convoy", FormationShape: "none", FormationPlacement: "vanguard", IsEnabled: true,
+		MacroObjective: "defend_ally_harvesters", FormationShape: "none", FormationPlacement: "vanguard", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 302, Slug: "ensign_flagship_escort_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		DoctrineID: 302, Slug: "macro_defend_ally_flagship", BrainLayer: "macro", MinRankOrder: 3,
 		Aggression: 0.60, Caution: 0.50, CohesionWeight: 0.75, DisengageHPPct: 0.20, EngagementRangeMult: 1.00,
 		SpacingPx: 72, TargetPriority: "ally_base_defense", TacticalManeuver: "screen_intercept",
-		MacroObjective: "escort_convoy", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
+		MacroObjective: "defend_ally_flagship", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 303, Slug: "ensign_base_defense_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		DoctrineID: 303, Slug: "macro_defend_ally_base", BrainLayer: "macro", MinRankOrder: 3,
 		Aggression: 0.55, Caution: 0.50, CohesionWeight: 0.75, DisengageHPPct: 0.15, EngagementRangeMult: 1.05,
 		SpacingPx: 72, TargetPriority: "ally_base_defense", TacticalManeuver: "hold_engage",
-		MacroObjective: "home_defense", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
+		MacroObjective: "defend_ally_base", FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 304, Slug: "ensign_skirmisher_loop", BrainLayer: "base_loop", MinRankOrder: 1,
+		DoctrineID: 304, Slug: "lt_tactical_skirmish_right", BrainLayer: "tactical", MinRankOrder: 2,
 		Aggression: 0.70, Caution: 0.45, CohesionWeight: 0.45, DisengageHPPct: 0.35, EngagementRangeMult: 1.05,
 		FlankAngleDeg: 30, SpacingPx: 92, TargetPriority: "nearest_threat", TacticalManeuver: "flank_right",
-		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
+		MacroObjective: "combat_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
 		DoctrineID: 310, Slug: "lt_formation_column", BrainLayer: "formation", MinRankOrder: 2,
 		SpacingPx: 58, FormationShape: "column", FormationPlacement: "vanguard",
-		TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "flagship_spearhead", IsEnabled: true,
+		TargetPriority: "nearest_threat", TacticalManeuver: "hold_engage", MacroObjective: "attack_enemy_flagship", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
 		DoctrineID: 311, Slug: "lt_formation_skirmish_spread", BrainLayer: "formation", MinRankOrder: 2,
 		SpacingPx: 110, FormationShape: "skirmish_spread", FormationPlacement: "center",
-		TargetPriority: "nearest_threat", TacticalManeuver: "kite_standoff", MacroObjective: "balanced_skirmish", IsEnabled: true,
+		TargetPriority: "nearest_threat", TacticalManeuver: "kite_standoff", MacroObjective: "combat_skirmish", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
 		DoctrineID: 312, Slug: "lt_formation_diamond", BrainLayer: "formation", MinRankOrder: 2,
 		SpacingPx: 72, FormationShape: "diamond", FormationPlacement: "anchor",
-		TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept", MacroObjective: "escort_convoy", IsEnabled: true,
+		TargetPriority: "ally_harvester_escort", TacticalManeuver: "screen_intercept", MacroObjective: "defend_ally_harvesters", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 320, Slug: "cdr_target_highest_dps", BrainLayer: "targeting", MinRankOrder: 3,
-		TargetPriority: "highest_dps", TacticalManeuver: "hold_engage", MacroObjective: "balanced_skirmish",
+		DoctrineID: 320, Slug: "cdr_target_highest_dps", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "highest_dps", TacticalManeuver: "hold_engage", MacroObjective: "combat_skirmish",
 		FormationShape: "none", FormationPlacement: "center", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 321, Slug: "cdr_target_focus_leader", BrainLayer: "targeting", MinRankOrder: 3,
-		TargetPriority: "focus_leader_target", TacticalManeuver: "hold_engage", MacroObjective: "flagship_spearhead",
+		DoctrineID: 321, Slug: "cdr_target_focus_leader", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "focus_leader_target", TacticalManeuver: "hold_engage", MacroObjective: "attack_enemy_flagship",
 		FormationShape: "none", FormationPlacement: "center", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 330, Slug: "capt_tactical_flank_left", BrainLayer: "tactical", MinRankOrder: 4,
+		DoctrineID: 322, Slug: "cdr_target_base_def", BrainLayer: "targeting", MinRankOrder: 2,
+		TargetPriority: "ally_base_defense", TacticalManeuver: "hold_engage", MacroObjective: "defend_ally_base",
+		FormationShape: "none", FormationPlacement: "anchor", IsEnabled: true,
+	})
+	addDoc(models.CatalogDoctrine{
+		DoctrineID: 330, Slug: "capt_tactical_flank_left", BrainLayer: "tactical", MinRankOrder: 2,
 		FlankAngleDeg: 55, TacticalManeuver: "flank_left", TargetPriority: "nearest_threat",
-		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_left", IsEnabled: true,
+		MacroObjective: "combat_skirmish", FormationShape: "none", FormationPlacement: "flank_left", IsEnabled: true,
 	})
 	addDoc(models.CatalogDoctrine{
-		DoctrineID: 331, Slug: "capt_tactical_flank_right", BrainLayer: "tactical", MinRankOrder: 4,
+		DoctrineID: 331, Slug: "capt_tactical_flank_right", BrainLayer: "tactical", MinRankOrder: 2,
 		FlankAngleDeg: 55, TacticalManeuver: "flank_right", TargetPriority: "nearest_threat",
-		MacroObjective: "balanced_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
+		MacroObjective: "combat_skirmish", FormationShape: "none", FormationPlacement: "flank_right", IsEnabled: true,
 	})
 
-	// Register test pilots for Rank-1 custom loops & higher officers
-	cat.PilotsByID[201] = models.PilotProfile{PilotID: 201, Slug: "p_ens_harv_escort", RankSlug: "ensign", DoctrineIDs: []int{301}, IsEnabled: true}
-	cat.PilotsByID[202] = models.PilotProfile{PilotID: 202, Slug: "p_ens_flag_escort", RankSlug: "ensign", DoctrineIDs: []int{302}, IsEnabled: true}
-	cat.PilotsByID[203] = models.PilotProfile{PilotID: 203, Slug: "p_ens_base_def", RankSlug: "ensign", DoctrineIDs: []int{303}, IsEnabled: true}
-	cat.PilotsByID[204] = models.PilotProfile{PilotID: 204, Slug: "p_ens_skirm", RankSlug: "ensign", DoctrineIDs: []int{304}, IsEnabled: true}
+	// Register test officers: Commanders for unified macros, Captains/LTs for tactical fallback
+	cat.PilotsByID[201] = models.PilotProfile{PilotID: 201, Slug: "p_cdr_harv_escort", RankSlug: "commander", DoctrineIDs: []int{301}, IsEnabled: true}
+	cat.PilotsByID[202] = models.PilotProfile{PilotID: 202, Slug: "p_cdr_flag_escort", RankSlug: "commander", DoctrineIDs: []int{302}, IsEnabled: true}
+	cat.PilotsByID[203] = models.PilotProfile{PilotID: 203, Slug: "p_cdr_base_def", RankSlug: "commander", DoctrineIDs: []int{303, 322}, IsEnabled: true}
+	cat.PilotsByID[204] = models.PilotProfile{PilotID: 204, Slug: "p_lt_skirm", RankSlug: "lieutenant", DoctrineIDs: []int{304}, IsEnabled: true}
 	cat.PilotsByID[220] = models.PilotProfile{PilotID: 220, Slug: "p_cdr_dps", RankSlug: "commander", DoctrineIDs: []int{320}, IsEnabled: true}
 	cat.PilotsByID[221] = models.PilotProfile{PilotID: 221, Slug: "p_cdr_focus", RankSlug: "commander", DoctrineIDs: []int{321}, IsEnabled: true}
 	cat.PilotsByID[230] = models.PilotProfile{PilotID: 230, Slug: "p_capt_left", RankSlug: "captain", DoctrineIDs: []int{330}, IsEnabled: true}
@@ -914,7 +922,7 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 
 	// Verify ClonePilotCatalogSnapshot preserves DoctrinesBySlug
 	cloned := models.ClonePilotCatalogSnapshot(cat)
-	if _, ok := cloned.DoctrinesBySlug["ensign_flagship_escort_loop"]; !ok {
+	if _, ok := cloned.DoctrinesBySlug["macro_defend_ally_flagship"]; !ok {
 		t.Fatalf("expected ClonePilotCatalogSnapshot to preserve DoctrinesBySlug")
 	}
 
@@ -922,13 +930,16 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	tuning := models.DefaultSPATuningConfig()
 	var seats [MaxSeats]Seat
 
-	// 1. Piloted Rank-1 base_loop doctrines propagate into degraded layers & lock to distinct anchors
+	// 1. Commander unified macros lock cleanly to distinct anchors
 	myStationaryBase := makeTestShip(1, "corner_base", false, 0)
 	myStationaryBase.IsBase = true
+	myStationaryBase.UnifiedVitals = true
 	myStationaryBase.Pos = Vec2{X: 250, Y: 250}
 
 	myFlagship := makeTestShip(2, "flagship", false, 0)
 	myFlagship.IsBase = true
+	myFlagship.UnifiedVitals = true
+	myFlagship.Speed = 1.5
 	myFlagship.Pos = Vec2{X: 1100, Y: 1100}
 
 	myHarv := makeTestShip(3, "mining_barge", false, 0)
@@ -941,9 +952,9 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	ensHarvEscort.Pos = Vec2{X: 600, Y: 400}
 	CaptureChassisBase(ensHarvEscort)
 	HydrateSquadBrain([]*Unit{ensHarvEscort}, &cat)
-	if ensHarvEscort.Brain.TargetPriority != "ally_harvester_escort" || ensHarvEscort.Doctrine != "harvester_escort" {
-		t.Fatalf("expected ensign_harvester_escort_loop hydrated as harvester_escort, got tp=%q doc=%q",
-			ensHarvEscort.Brain.TargetPriority, ensHarvEscort.Doctrine)
+	if ensHarvEscort.Brain.MacroObjective != "defend_ally_harvesters" || ensHarvEscort.Doctrine != "harvester_escort" {
+		t.Fatalf("expected macro_defend_ally_harvesters hydrated as harvester_escort, got mo=%q doc=%q",
+			ensHarvEscort.Brain.MacroObjective, ensHarvEscort.Doctrine)
 	}
 
 	ensFlagEscort := makeTestShip(5, "command_escort", true, 202)
@@ -953,7 +964,7 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	CaptureChassisBase(ensFlagEscort)
 	HydrateSquadBrain([]*Unit{ensFlagEscort}, &cat)
 	if !isBrainFlagshipEscort(ensFlagEscort) {
-		t.Fatalf("expected ensign_flagship_escort_loop to satisfy isBrainFlagshipEscort")
+		t.Fatalf("expected macro_defend_ally_flagship to satisfy isBrainFlagshipEscort")
 	}
 
 	ensBaseDef := makeTestShip(6, "command_escort", true, 203)
@@ -963,7 +974,7 @@ func TestOfficerDoctrineExpansion60HzBehaviors(t *testing.T) {
 	CaptureChassisBase(ensBaseDef)
 	HydrateSquadBrain([]*Unit{ensBaseDef}, &cat)
 	if isBrainFlagshipEscort(ensBaseDef) || !isBrainHomeDefense(ensBaseDef) {
-		t.Fatalf("expected ensign_base_defense_loop to satisfy home defense (not flagship escort)")
+		t.Fatalf("expected macro_defend_ally_base to satisfy home defense (not flagship escort)")
 	}
 
 	// Distant enemy outside all peel radii ensures escorts tether to their respective anchors

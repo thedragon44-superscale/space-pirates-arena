@@ -192,7 +192,6 @@ export const WEAPON_ONLY_FIELDS = new Set([
 ]);
 export const NON_BASE_ONLY_FIELDS = new Set([
   'units.resourceCost',
-  'units.speed',
   'units.isEnabled',
 ]);
 
@@ -314,6 +313,7 @@ export function isStationaryBase(u: Pick<SPAUnitConfig, 'isBase' | 'unitClass'>)
 
 export function unitExposesField(u: SPAUnitConfig, fieldId: string): boolean {
   if (isStationaryBase(u) && STATIONARY_BASE_HIDDEN_VITALS_FIELDS.has(fieldId)) return false;
+  if (fieldId === 'units.speed') return !isStationaryBase(u);
   if (HARVESTER_ONLY_FIELDS.has(fieldId)) return u.isHarvester;
   if (CRYO_ONLY_FIELDS.has(fieldId)) return u.canFire && u.projType === 'cryo';
   if (WEAPON_ONLY_FIELDS.has(fieldId)) return u.canFire;

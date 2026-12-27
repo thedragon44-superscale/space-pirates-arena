@@ -22,10 +22,75 @@ import {
 export interface FleetValidationResult {
   valid: boolean;
   errors: string[];
-  slotErrors: Map<string, string>; // key: `${b}-${q}-${s}`
+  slotErrors: Map<string, string>; // key: `${b}-${q}-${s}` (0-0-0 for Flagship)
   admiralCountByBattalion: Record<number, number>;
+  admiralFleetCount: number;
+  captainCountByBattalion: Record<number, number>;
   grandAdmiralCount: number;
   assignedPilotIds: Set<number>;
+}
+
+export function isFlagshipPilotSlot(s: {
+  battalionIndex: number;
+  squadSlot: number;
+  shipIndex: number;
+}): boolean {
+  return s.battalionIndex === 0 && s.squadSlot === 0 && s.shipIndex === 0;
+}
+
+export function isRankFlagshipOnly(rank?: PilotRank | null): boolean {
+  if (!rank) return false;
+  return Boolean(
+    rank.isFlagshipOnly ||
+      rank.commandScope === 'flagship' ||
+      rank.rankSlug === 'grand_admiral'
+  );
+}
+
+export function isRankAdmiralEchelon(rank?: PilotRank | null): boolean {
+  if (!rank || isRankFlagshipOnly(rank)) return false;
+  return Boolean(
+    rank.commandScope === 'fleet' ||
+      rank.isAdmiralTier ||
+      rank.chainTierGroup === 'admiral'
+  );
+}
+
+export function isRankCaptainEchelon(rank?: PilotRank | null): boolean {
+  if (!rank) return false;
+  return Boolean(rank.commandScope === 'battalion' || rank.chainTierGroup === 'captain');
+}
+
+export function isRankCommanderEchelon(rank?: PilotRank | null): boolean {
+  if (!rank) return false;
+  return Boolean(rank.commandScope === 'squad' || rank.chainTierGroup === 'commander');
+}
+
+export function isRankLieutenantEchelon(rank?: PilotRank | null): boolean {
+  if (!rank) return false;
+  return Boolean(
+    rank.commandScope === 'squad_fallback' || rank.chainTierGroup === 'lieutenant'
+  );
+}
+
+/**
+ * Resolves the fleet-wide cosmetic kit override wire ID from a slotted Grand Admiral
+ * in Flagship sentinel (0,0,0). Returns 0 when no Grand Admiral override is active.
+ */
+export function resolveFleetCosmeticOverrideKitWireId(
+  slots: PlayerFleetPilotSlot[],
+  catalog?: PlayerPilotCatalogResponse | null
+): number {
+  if (!catalog) return 0;
+  const flagSlot = slots.find((s) => isFlagshipPilotSlot(s) && s.pilotId > 0);
+  if (!flagSlot) return 0;
+  const pilot = catalog.pilots.find((p) => p.pilotId === flagSlot.pilotId);
+  if (!pilot) return 0;
+  const rank = catalog.ranks.find((r) => r.rankSlug === pilot.rankSlug);
+  if (!isRankFlagshipOnly(rank)) return 0;
+  return pilot.cosmeticKitWireId && pilot.cosmeticKitWireId > 0
+    ? pilot.cosmeticKitWireId
+    : 0;
 }
 
 export interface SquadBrainLayerStatus {
@@ -69,8 +134,19 @@ export interface SquadSynergySummary {
   fullChainOfCommand: boolean;
   presentChainTiers: Set<string>;
   preferredMatches: number;
+  nonPreferredCount: number;
   slottedCount: number;
   droneCount: number;
+  // Echelon Readiness metadata
+  macroSourceLabel: string;
+  tacticalSourceLabel: string;
+  squadBaseLoopLabel: string;
+  isAdmiralsOwnSquad: boolean;
+  hasCommanderInSquad: boolean;
+  fleetAdmiralName: string | null;
+  fleetPerkLinkActive: boolean;
+  battalionCaptainName: string | null;
+  battalionPerkActive: boolean;
   layers: SquadBrainLayerStatus[];
   activeAffinityEffects: EmergentPerkEffect[];
   activeSquadAuras: EmergentPerkEffect[];
@@ -152,7 +228,7 @@ export function getAdmiralTierCaps(ranks: PilotRank[]): {
   let battalionCap = 0;
   let fleetCap = 0;
   for (const r of ranks) {
-    if (!r.isAdmiralTier) continue;
+    if (!r.isAdmiralTier || isRankFlagshipOnly(r)) continue;
     if (r.maxPerSquad > squadCap) squadCap = r.maxPerSquad;
     if (r.maxPerBattalion && r.maxPerBattalion > battalionCap) battalionCap = r.maxPerBattalion;
     if (r.maxPerFleet && r.maxPerFleet > fleetCap) fleetCap = r.maxPerFleet;
@@ -171,14 +247,16 @@ export function validateFleetPilots(
   const pilotsById = new Map(catalog.pilots.map((p) => [p.pilotId, p]));
   const admCaps = getAdmiralTierCaps(catalog.ranks);
 
-  const seenPilot = new Map<number, string>();
   const assignedPilotIds = new Set<number>();
-  const squadRankCnt = new Map<string, number>();
-  const battRankCnt = new Map<string, number>();
-  const fleetRankCnt = new Map<string, number>();
-  const admSquadCnt = new Map<string, number>();
+  const pilotSlotKeys = new Map<number, string[]>();
+  const squadRankKeys = new Map<string, { rank: PilotRank; b: number; q: number; keys: string[] }>();
+  const battRankKeys = new Map<string, { rank: PilotRank; b: number; keys: string[] }>();
+  const fleetRankKeys = new Map<string, { rank: PilotRank; keys: string[] }>();
+  const admSquadKeys = new Map<string, { b: number; q: number; keys: string[] }>();
+  const admBattKeys: Record<number, string[]> = { 1: [], 2: [] };
+  const admFleetKeys: string[] = [];
   const admBattCnt: Record<number, number> = { 1: 0, 2: 0 };
-  let admFleetCnt = 0;
+  const captBattCnt: Record<number, number> = { 1: 0, 2: 0 };
   let grandAdmiralCount = 0;
 
   const pushErr = (key: string, msg: string) => {
@@ -187,16 +265,16 @@ export function validateFleetPilots(
   };
 
   for (const slot of slots) {
+    const isFlagship = isFlagshipPilotSlot(slot);
     const key = fleetSlotKey(slot.battalionIndex, slot.squadSlot, slot.shipIndex);
-    const label = `B${slot.battalionIndex}-S${slot.squadSlot}-Ship${slot.shipIndex + 1}`;
+    const label = isFlagship
+      ? 'Flagship'
+      : `B${slot.battalionIndex}-S${slot.squadSlot}-Ship${slot.shipIndex + 1}`;
     assignedPilotIds.add(slot.pilotId);
 
-    const prevLoc = seenPilot.get(slot.pilotId);
-    if (prevLoc) {
-      pushErr(key, `${label}: Duplicate pilot #${slot.pilotId} (already assigned at ${prevLoc}).`);
-    } else {
-      seenPilot.set(slot.pilotId, label);
-    }
+    const pList = pilotSlotKeys.get(slot.pilotId) ?? [];
+    pList.push(key);
+    pilotSlotKeys.set(slot.pilotId, pList);
 
     const pilot = pilotsById.get(slot.pilotId);
     if (!pilot) {
@@ -209,70 +287,160 @@ export function validateFleetPilots(
       continue;
     }
 
+    const flagshipOnly = isRankFlagshipOnly(rank);
+    if (flagshipOnly) {
+      grandAdmiralCount++;
+    }
+
+    if (isFlagship) {
+      if (slot.unitClass !== 'flagship') {
+        pushErr(key, `Flagship slot requires chassis "flagship" (got "${slot.unitClass}").`);
+      }
+      if (!flagshipOnly) {
+        pushErr(
+          key,
+          `Flagship slot is restricted strictly to Grand Admiral pilots (assigned: ${rank.displayName}).`
+        );
+      }
+      continue;
+    }
+
     const unitCfg = units[slot.unitClass];
     if (!unitCfg || unitCfg.isBase) {
-      pushErr(key, `${label}: Invalid chassis "${slot.unitClass}".`);
+      pushErr(key, `${label}: Base or Flagship hull "${slot.unitClass}" cannot be slotted in a battalion.`);
+      continue;
+    }
+
+    if (flagshipOnly) {
+      pushErr(
+        key,
+        `${label}: ${rank.displayName} can only be assigned to the dedicated Flagship slot.`
+      );
       continue;
     }
 
     if (unitCfg.isCommandShip && !rank.canPilotCommandShip) {
       pushErr(
         key,
-        `${label}: Command Ship "${unitCfg.displayName}" requires an Admiral-tier pilot (assigned: ${rank.displayName}).`
+        `${label}: Command Ship "${unitCfg.displayName}" requires an Admiral pilot (assigned: ${rank.displayName}).`
       );
+    }
+
+    if (isRankCaptainEchelon(rank)) {
+      captBattCnt[slot.battalionIndex] = (captBattCnt[slot.battalionIndex] ?? 0) + 1;
     }
 
     const srKey = `${slot.battalionIndex}-${slot.squadSlot}-${rank.rankSlug}`;
-    const nextSr = (squadRankCnt.get(srKey) ?? 0) + 1;
-    squadRankCnt.set(srKey, nextSr);
-    if (nextSr > rank.maxPerSquad) {
-      pushErr(
-        key,
-        `${label}: Max ${rank.maxPerSquad} ${rank.displayName} per squad exceeded.`
-      );
-    }
+    const srEntry = squadRankKeys.get(srKey) ?? {
+      rank,
+      b: slot.battalionIndex,
+      q: slot.squadSlot,
+      keys: [],
+    };
+    srEntry.keys.push(key);
+    squadRankKeys.set(srKey, srEntry);
 
     const brKey = `${slot.battalionIndex}-${rank.rankSlug}`;
-    const nextBr = (battRankCnt.get(brKey) ?? 0) + 1;
-    battRankCnt.set(brKey, nextBr);
-    if (rank.maxPerBattalion != null && nextBr > rank.maxPerBattalion) {
-      pushErr(
-        key,
-        `${label}: Max ${rank.maxPerBattalion} ${rank.displayName} per Battalion ${slot.battalionIndex} exceeded.`
-      );
-    }
+    const brEntry = battRankKeys.get(brKey) ?? {
+      rank,
+      b: slot.battalionIndex,
+      keys: [],
+    };
+    brEntry.keys.push(key);
+    battRankKeys.set(brKey, brEntry);
 
-    const nextFr = (fleetRankCnt.get(rank.rankSlug) ?? 0) + 1;
-    fleetRankCnt.set(rank.rankSlug, nextFr);
-    if (rank.maxPerFleet != null && nextFr > rank.maxPerFleet) {
-      pushErr(
-        key,
-        `${label}: Max ${rank.maxPerFleet} ${rank.displayName} per fleet exceeded.`
-      );
-    }
+    const frEntry = fleetRankKeys.get(rank.rankSlug) ?? { rank, keys: [] };
+    frEntry.keys.push(key);
+    fleetRankKeys.set(rank.rankSlug, frEntry);
 
-    if (rank.rankSlug === 'grand_admiral') {
-      grandAdmiralCount++;
-    }
-
-    if (rank.isAdmiralTier) {
+    if (rank.isAdmiralTier && !flagshipOnly) {
       const asKey = `${slot.battalionIndex}-${slot.squadSlot}`;
-      const nextAs = (admSquadCnt.get(asKey) ?? 0) + 1;
-      admSquadCnt.set(asKey, nextAs);
-      if (admCaps.squadCap > 0 && nextAs > admCaps.squadCap) {
-        pushErr(key, `${label}: Max ${admCaps.squadCap} Admiral-tier pilot per squad.`);
-      }
+      const asEntry = admSquadKeys.get(asKey) ?? {
+        b: slot.battalionIndex,
+        q: slot.squadSlot,
+        keys: [],
+      };
+      asEntry.keys.push(key);
+      admSquadKeys.set(asKey, asEntry);
       admBattCnt[slot.battalionIndex] = (admBattCnt[slot.battalionIndex] ?? 0) + 1;
-      if (admCaps.battalionCap > 0 && admBattCnt[slot.battalionIndex] > admCaps.battalionCap) {
-        pushErr(
-          key,
-          `${label}: Max ${admCaps.battalionCap} Admiral-tier pilot per Battalion ${slot.battalionIndex}.`
-        );
+      admBattKeys[slot.battalionIndex] = [...(admBattKeys[slot.battalionIndex] ?? []), key];
+      admFleetKeys.push(key);
+    }
+  }
+
+  // Flag every duplicate pilot slot across all 41 slots
+  for (const [pilotId, keys] of pilotSlotKeys.entries()) {
+    if (keys.length > 1) {
+      const msg = `Duplicate pilot #${pilotId} assigned to ${keys.length} slots.`;
+      errors.push(msg);
+      for (const k of keys) {
+        if (!slotErrors.has(k)) slotErrors.set(k, msg);
       }
-      admFleetCnt++;
-      if (admCaps.fleetCap > 0 && admFleetCnt > admCaps.fleetCap) {
-        pushErr(key, `${label}: Max ${admCaps.fleetCap} Admiral-tier pilots per fleet.`);
+    }
+  }
+
+  // Per-squad rank caps (0 = unlimited)
+  for (const { rank, b, q, keys } of squadRankKeys.values()) {
+    if (rank.maxPerSquad > 0 && keys.length > rank.maxPerSquad) {
+      const msg = `Max ${rank.maxPerSquad} ${rank.displayName} per squad in B${b}-S${q} (${keys.length}/${rank.maxPerSquad}).`;
+      errors.push(msg);
+      for (const k of keys) {
+        if (!slotErrors.has(k)) slotErrors.set(k, msg);
       }
+    }
+  }
+
+  // Per-battalion rank caps (null or <= 0 = unlimited)
+  for (const { rank, b, keys } of battRankKeys.values()) {
+    if (rank.maxPerBattalion != null && rank.maxPerBattalion > 0 && keys.length > rank.maxPerBattalion) {
+      const msg = `Max ${rank.maxPerBattalion} ${rank.displayName} per Battalion ${b} (${keys.length}/${rank.maxPerBattalion}).`;
+      errors.push(msg);
+      for (const k of keys) {
+        if (!slotErrors.has(k)) slotErrors.set(k, msg);
+      }
+    }
+  }
+
+  // Per-fleet rank caps (null or <= 0 = unlimited)
+  for (const { rank, keys } of fleetRankKeys.values()) {
+    if (rank.maxPerFleet != null && rank.maxPerFleet > 0 && keys.length > rank.maxPerFleet) {
+      const msg = `Max ${rank.maxPerFleet} ${rank.displayName} per fleet (${keys.length}/${rank.maxPerFleet}).`;
+      errors.push(msg);
+      for (const k of keys) {
+        if (!slotErrors.has(k)) slotErrors.set(k, msg);
+      }
+    }
+  }
+
+  // Shared AI Admiral-tier caps
+  if (admCaps.squadCap > 0) {
+    for (const { b, q, keys } of admSquadKeys.values()) {
+      if (keys.length > admCaps.squadCap) {
+        const msg = `Max ${admCaps.squadCap} Admiral per squad in B${b}-S${q}.`;
+        errors.push(msg);
+        for (const k of keys) {
+          if (!slotErrors.has(k)) slotErrors.set(k, msg);
+        }
+      }
+    }
+  }
+  if (admCaps.battalionCap > 0) {
+    for (const bn of [1, 2]) {
+      const keys = admBattKeys[bn] ?? [];
+      if (keys.length > admCaps.battalionCap) {
+        const msg = `Max ${admCaps.battalionCap} Admiral per Battalion ${bn}.`;
+        errors.push(msg);
+        for (const k of keys) {
+          if (!slotErrors.has(k)) slotErrors.set(k, msg);
+        }
+      }
+    }
+  }
+  if (admCaps.fleetCap > 0 && admFleetKeys.length > admCaps.fleetCap) {
+    const msg = `Max ${admCaps.fleetCap} Admiral per fleet (${admFleetKeys.length}/${admCaps.fleetCap}).`;
+    errors.push(msg);
+    for (const k of admFleetKeys) {
+      if (!slotErrors.has(k)) slotErrors.set(k, msg);
     }
   }
 
@@ -281,6 +449,8 @@ export function validateFleetPilots(
     errors,
     slotErrors,
     admiralCountByBattalion: admBattCnt,
+    admiralFleetCount: admFleetKeys.length,
+    captainCountByBattalion: captBattCnt,
     grandAdmiralCount,
     assignedPilotIds,
   };
@@ -322,8 +492,10 @@ export function checkCandidatePilotForSlot(
 }
 
 /**
- * Computes real-time pre-match synergy indicators for one squad:
- * preferred-class matches, 5-layer brain breakdown, leader placement pref, and Full Chain of Command.
+ * Computes real-time pre-match Echelon Readiness & synergy indicators for one squad:
+ * Macro source (Admiral / Commander / 3-tier Base Loop), Tactical source (Commander / Captain /
+ * Random LT / Base Loop), Battalion Captain perk link, Admiral fleet_perk link, fleet-wide
+ * Full Chain of Command (Admiral + >=1 Captain), and PreferredUnitClass activation status.
  */
 export function evaluateSquadSynergy(
   battalionIndex: number,
@@ -331,7 +503,8 @@ export function evaluateSquadSynergy(
   squadSlots: PlayerFleetPilotSlot[],
   catalog: PlayerPilotCatalogResponse,
   totalDockedUnits?: number,
-  units?: Record<string, SPAUnitConfig>
+  units?: Record<string, SPAUnitConfig>,
+  allFleetSlots?: PlayerFleetPilotSlot[]
 ): SquadSynergySummary {
   const ranksBySlug = new Map(catalog.ranks.map((r) => [r.rankSlug, r]));
   const pilotsById = new Map(catalog.pilots.map((p) => [p.pilotId, p]));
@@ -339,12 +512,42 @@ export function evaluateSquadSynergy(
   const skillsById = new Map<number, CatalogSkill>(catalog.skills.map((s) => [s.skillId, s]));
   const perksById = new Map<number, CatalogPerk>(catalog.perks.map((p) => [p.perkId, p]));
 
+  const fleetPool = allFleetSlots && allFleetSlots.length > 0 ? allFleetSlots : squadSlots;
+
+  // Fleet-wide AI echelon presence (excludes Grand Admiral Flagship sentinel)
+  let fleetAdmiral: { pilot: PilotProfile; slot: PlayerFleetPilotSlot } | null = null;
+  let anyFleetCaptain = false;
+  let battalionCaptain: { pilot: PilotProfile; slot: PlayerFleetPilotSlot } | null = null;
+
+  for (const fs of fleetPool) {
+    if (isFlagshipPilotSlot(fs)) continue;
+    const p = pilotsById.get(fs.pilotId);
+    if (!p) continue;
+    const r = ranksBySlug.get(p.rankSlug);
+    if (!r || isRankFlagshipOnly(r)) continue;
+    if (isRankAdmiralEchelon(r) && !fleetAdmiral) {
+      fleetAdmiral = { pilot: p, slot: fs };
+    } else if (isRankCaptainEchelon(r)) {
+      anyFleetCaptain = true;
+      if (fs.battalionIndex === battalionIndex && !battalionCaptain) {
+        battalionCaptain = { pilot: p, slot: fs };
+      }
+    }
+  }
+
+  const fullChainOfCommand = Boolean(fleetAdmiral && anyFleetCaptain);
+
+  // Squad-level officers & composition
   const presentChainTiers = new Set<string>();
   let preferredMatches = 0;
+  let nonPreferredCount = 0;
   let leaderPilot: PilotProfile | null = null;
   let leaderRank: PilotRank | null = null;
 
-  const layerOwners: Partial<Record<'formation' | 'targeting' | 'tactical' | 'macro', { pilot: PilotProfile; rank: PilotRank }>> = {};
+  let squadAdmiral: PilotProfile | null = null;
+  let squadCommander: PilotProfile | null = null;
+  let squadCaptain: PilotProfile | null = null;
+  const squadLieutenants: PilotProfile[] = [];
 
   for (const s of squadSlots) {
     const pilot = pilotsById.get(s.pilotId);
@@ -355,53 +558,96 @@ export function evaluateSquadSynergy(
     presentChainTiers.add(rank.chainTierGroup);
     if (pilot.preferredUnitClass && pilot.preferredUnitClass === s.unitClass) {
       preferredMatches++;
+    } else if (pilot.preferredUnitClass) {
+      nonPreferredCount++;
     }
     if (!leaderRank || rank.rankOrder > leaderRank.rankOrder) {
       leaderPilot = pilot;
       leaderRank = rank;
     }
 
-    if (
-      rank.brainLayer === 'formation' ||
-      rank.brainLayer === 'targeting' ||
-      rank.brainLayer === 'tactical' ||
-      rank.brainLayer === 'macro'
-    ) {
-      const prev = layerOwners[rank.brainLayer];
-      if (!prev || rank.rankOrder > prev.rank.rankOrder) {
-        layerOwners[rank.brainLayer] = { pilot, rank };
-      }
+    if (isRankAdmiralEchelon(rank) && !squadAdmiral) {
+      squadAdmiral = pilot;
+    } else if (isRankCommanderEchelon(rank) && !squadCommander) {
+      squadCommander = pilot;
+    } else if (isRankCaptainEchelon(rank) && !squadCaptain) {
+      squadCaptain = pilot;
+    } else if (isRankLieutenantEchelon(rank)) {
+      squadLieutenants.push(pilot);
     }
   }
 
-  const pickDoc = (pilot: PilotProfile | undefined, layer: string): CatalogDoctrine | undefined => {
+  // Resolve 3-tier Squad-Cohesive Base Loop label from docked squad hulls (Harvester > Repair > Skirmish)
+  let hasHarvesterHull = false;
+  let hasRepairHull = false;
+  for (const s of squadSlots) {
+    const cfg = units?.[s.unitClass];
+    if (!cfg) continue;
+    if (cfg.isHarvester) hasHarvesterHull = true;
+    else if (cfg.healRatePerSec > 0 && !cfg.isCommandShip && !cfg.isBase) hasRepairHull = true;
+  }
+  const squadBaseLoopSlug = hasHarvesterHull
+    ? 'harvester_loop'
+    : hasRepairHull
+    ? 'repair_loop'
+    : 'skirmish_nearest';
+  const squadBaseLoopLabel = hasHarvesterHull
+    ? 'Harvester Loop'
+    : hasRepairHull
+    ? 'Repair Loop'
+    : 'Skirmish Nearest';
+  const squadBaseLoopDoc =
+    catalog.doctrines.find((d) => d.slug === squadBaseLoopSlug) ??
+    catalog.ensignDefaultsByLayer['base_loop'];
+
+  const pickDoc = (
+    pilot: PilotProfile | null | undefined,
+    layer: string,
+    fallback?: CatalogDoctrine
+  ): CatalogDoctrine | undefined => {
     if (pilot) {
       for (const did of pilot.doctrineIds ?? []) {
         const d = doctrinesById.get(did);
         if (d && !d.isDroneFallback && d.brainLayer === layer) return d;
       }
     }
-    return catalog.ensignDefaultsByLayer[layer];
+    return fallback ?? catalog.ensignDefaultsByLayer[layer];
   };
 
-  const formOwner = layerOwners.formation;
-  const targOwner = layerOwners.targeting;
-  const tactOwner = layerOwners.tactical;
-  const macroOwner = layerOwners.macro;
+  // A. Macro Source: Admiral (own squad) -> Commander -> Squad-Cohesive Base Loop
+  const macroOwner = squadAdmiral ?? squadCommander ?? null;
+  const macroSourceLabel = squadAdmiral
+    ? `Admiral (${squadAdmiral.name})`
+    : squadCommander
+    ? `Commander (${squadCommander.name})`
+    : `Base Loop (${squadBaseLoopLabel})`;
+  const macroDoc = pickDoc(macroOwner, 'macro', squadBaseLoopDoc);
 
-  const formDoc = pickDoc(formOwner?.pilot, 'formation');
-  const targDoc = pickDoc(targOwner?.pilot, 'targeting');
-  const tactDoc = pickDoc(tactOwner?.pilot, 'tactical');
-  const macroDoc = pickDoc(macroOwner?.pilot, 'macro');
+  // B. Tactical Source: Commander -> Captain fallback -> Random LT fallback -> Base Loop
+  const tacticalOwner =
+    squadCommander ?? squadCaptain ?? (squadLieutenants.length > 0 ? squadLieutenants[0] : null);
+  const tacticalSourceLabel = squadCommander
+    ? `Commander (${squadCommander.name})`
+    : squadCaptain
+    ? `Captain Fallback (${squadCaptain.name})`
+    : squadLieutenants.length > 0
+    ? squadLieutenants.length > 1
+      ? `Random LT Fallback (${squadLieutenants.length} LTs)`
+      : `LT Fallback (${squadLieutenants[0].name})`
+    : `Base Loop (${squadBaseLoopLabel})`;
 
-  const fullChainOfCommand =
-    presentChainTiers.has('ensign') &&
-    presentChainTiers.has('lieutenant') &&
-    presentChainTiers.has('commander') &&
-    presentChainTiers.has('captain') &&
-    presentChainTiers.has('admiral');
+  const formDoc = tacticalOwner ? pickDoc(tacticalOwner, 'formation') : undefined;
+  const targDoc = pickDoc(tacticalOwner, 'targeting', squadBaseLoopDoc);
+  const tactDoc = pickDoc(tacticalOwner, 'tactical', squadBaseLoopDoc);
 
-  // Collect emergent squad perks (affinities, squad auras, 5/5 chain), active skills & Admiral aux
+  const isAdmiralsOwnSquad = Boolean(squadAdmiral);
+  const hasCommanderInSquad = Boolean(squadCommander);
+  const fleetPerkLinkActive = Boolean(fleetAdmiral && hasCommanderInSquad);
+  const battalionPerkActive = Boolean(
+    battalionCaptain && !isAdmiralsOwnSquad && squadSlots.length > 0
+  );
+
+  // Collect emergent squad perks, active skills & Admiral aux (PreferredUnitClass-gated!)
   const unitModRegistryMap = buildUnitModifierRegistryMap(catalog.unitModifierRegistry);
   const activeAffinityEffects: EmergentPerkEffect[] = [];
   const activeSquadAuras: EmergentPerkEffect[] = [];
@@ -417,35 +663,48 @@ export function evaluateSquadSynergy(
     const isCommandHull = units ? Boolean(units[s.unitClass]?.isCommandShip) : true;
 
     let auxBonus = 0;
-    for (const pkId of pilot.perkIds ?? []) {
-      const pk = perksById.get(pkId);
-      if (!pk || !pk.isEnabled) continue;
-      if (pk.perkCategory === 'fleet_perk' || pk.scopeType === 'fleet') continue;
-      if (pk.requiresPreferredClass && !prefMatched) continue;
-      if (pk.requiresFullChain && !fullChainOfCommand) continue;
-      for (const m of pk.modifiers ?? []) {
-        if (m.varKey === 'special.auxCapAdd' && typeof m.value === 'number') {
-          auxBonus += Math.round(m.value);
+    // PreferredUnitClass gate: all Skills & Perks activate ONLY when flying PreferredUnitClass
+    if (prefMatched) {
+      for (const pkId of pilot.perkIds ?? []) {
+        const pk = perksById.get(pkId);
+        if (!pk || !pk.isEnabled) continue;
+        if (pk.perkCategory === 'fleet_perk' || pk.scopeType === 'fleet') continue;
+        if (pk.requiresFullChain && !fullChainOfCommand) continue;
+        for (const m of pk.modifiers ?? []) {
+          if (m.varKey === 'special.auxCapAdd' && typeof m.value === 'number') {
+            auxBonus += Math.round(m.value);
+          }
+        }
+        if ((!pk.modifiers || pk.modifiers.length === 0) && pk.statKey === 'aux_cap_add') {
+          auxBonus += Math.round(pk.modifierValue);
+        }
+
+        const entry: EmergentPerkEffect = {
+          sourceName: pilot.name,
+          perkName: pk.displayName,
+          statSummary: formatPerkStatSummary(pk, unitModRegistryMap),
+          category: pk.perkCategory,
+          unitClass: s.unitClass,
+        };
+
+        if (pk.perkCategory === 'class_affinity' || pk.perkCategory === 'personal_passive') {
+          activeAffinityEffects.push(entry);
+        } else if (pk.perkCategory === 'squad_aura') {
+          activeSquadAuras.push(entry);
+        } else if (pk.perkCategory === 'chain_of_command' && fullChainOfCommand) {
+          activeChainPerks.push(entry);
         }
       }
-      if ((!pk.modifiers || pk.modifiers.length === 0) && pk.statKey === 'aux_cap_add') {
-        auxBonus += Math.round(pk.modifierValue);
-      }
 
-      const entry: EmergentPerkEffect = {
-        sourceName: pilot.name,
-        perkName: pk.displayName,
-        statSummary: formatPerkStatSummary(pk, unitModRegistryMap),
-        category: pk.perkCategory,
-        unitClass: s.unitClass,
-      };
-
-      if (pk.perkCategory === 'class_affinity' || pk.perkCategory === 'personal_passive') {
-        activeAffinityEffects.push(entry);
-      } else if (pk.perkCategory === 'squad_aura') {
-        activeSquadAuras.push(entry);
-      } else if (pk.perkCategory === 'chain_of_command' && fullChainOfCommand) {
-        activeChainPerks.push(entry);
+      for (const skId of pilot.skillIds ?? []) {
+        const sk = skillsById.get(skId);
+        if (!sk || !sk.isEnabled) continue;
+        activeSkills.push({
+          pilotName: pilot.name,
+          skillName: sk.displayName,
+          cooldownSec: sk.cooldownSec,
+          scopeType: sk.scopeType,
+        });
       }
     }
 
@@ -457,68 +716,38 @@ export function evaluateSquadSynergy(
         unitClass: pilot.commandShipAuxUnitClass || 'auxiliary',
       });
     }
-
-    for (const skId of pilot.skillIds ?? []) {
-      const sk = skillsById.get(skId);
-      if (!sk || !sk.isEnabled) continue;
-      activeSkills.push({
-        pilotName: pilot.name,
-        skillName: sk.displayName,
-        cooldownSec: sk.cooldownSec,
-        scopeType: sk.scopeType,
-      });
-    }
-  }
-
-  // Mirror backend HydrateSquadBrain: when officer layers are degraded, reflect leader's custom base_loop
-  let customBaseDoc: CatalogDoctrine | undefined;
-  if (leaderPilot) {
-    for (const did of leaderPilot.doctrineIds ?? []) {
-      const d = doctrinesById.get(did);
-      if (d && d.isEnabled && d.brainLayer === 'base_loop' && !d.isEnsignDefault && !d.isDroneFallback) {
-        customBaseDoc = d;
-        break;
-      }
-    }
   }
 
   const droneCount =
     totalDockedUnits !== undefined ? Math.max(0, totalDockedUnits - squadSlots.length) : 0;
-
-  const effMacroSummary =
-    macroOwner?.pilot ? macroDoc?.macroObjective : (customBaseDoc?.macroObjective || macroDoc?.macroObjective);
-  const effTactSummary =
-    tactOwner?.pilot ? tactDoc?.tacticalManeuver : (customBaseDoc?.tacticalManeuver || tactDoc?.tacticalManeuver);
-  const effTargSummary =
-    targOwner?.pilot ? targDoc?.targetPriority : (customBaseDoc?.targetPriority || targDoc?.targetPriority);
 
   const layers: SquadBrainLayerStatus[] = [
     {
       layer: 'macro',
       label: 'Macro',
       active: Boolean(macroOwner),
-      officerName: macroOwner?.pilot.name ?? null,
-      summary: effMacroSummary ?? 'balanced_skirmish',
+      officerName: macroOwner?.name ?? null,
+      summary: macroDoc?.macroObjective ?? 'combat_skirmish',
     },
     {
       layer: 'tactical',
       label: 'Tactical',
-      active: Boolean(tactOwner),
-      officerName: tactOwner?.pilot.name ?? null,
-      summary: effTactSummary ?? 'hold_engage',
+      active: Boolean(tacticalOwner),
+      officerName: tacticalOwner?.name ?? null,
+      summary: tactDoc?.tacticalManeuver ?? 'hold_engage',
     },
     {
       layer: 'targeting',
       label: 'Targeting',
-      active: Boolean(targOwner),
-      officerName: targOwner?.pilot.name ?? null,
-      summary: effTargSummary ?? 'nearest_threat',
+      active: Boolean(tacticalOwner),
+      officerName: tacticalOwner?.name ?? null,
+      summary: targDoc?.targetPriority ?? 'nearest_threat',
     },
     {
       layer: 'formation',
       label: 'Formation',
-      active: Boolean(formOwner),
-      officerName: formOwner?.pilot.name ?? null,
+      active: Boolean(tacticalOwner && formDoc && formDoc.formationShape !== 'none'),
+      officerName: tacticalOwner?.name ?? null,
       summary: formDoc?.formationShape ?? 'none',
     },
     {
@@ -526,13 +755,18 @@ export function evaluateSquadSynergy(
       label: 'Base Loop',
       active: squadSlots.length > 0,
       officerName: squadSlots.length > 0 ? `${squadSlots.length} pilot(s)` : null,
-      summary: droneCount > 0 && squadSlots.length === 0 ? 'drone_protocol' : 'personal_protocol',
+      summary: squadBaseLoopSlug,
     },
   ];
 
   const effLeaderPlacement =
     leaderPilot?.formationPlacementPref &&
-    !(leaderPilot.formationPlacementPref === 'center' && formOwner && formDoc?.formationPlacement && formDoc.formationPlacement !== 'center')
+    !(
+      leaderPilot.formationPlacementPref === 'center' &&
+      tacticalOwner &&
+      formDoc?.formationPlacement &&
+      formDoc.formationPlacement !== 'center'
+    )
       ? leaderPilot.formationPlacementPref
       : (formDoc?.formationPlacement ?? 'center');
 
@@ -548,8 +782,18 @@ export function evaluateSquadSynergy(
     fullChainOfCommand,
     presentChainTiers,
     preferredMatches,
+    nonPreferredCount,
     slottedCount: squadSlots.length,
     droneCount,
+    macroSourceLabel,
+    tacticalSourceLabel,
+    squadBaseLoopLabel,
+    isAdmiralsOwnSquad,
+    hasCommanderInSquad,
+    fleetAdmiralName: fleetAdmiral?.pilot.name ?? null,
+    fleetPerkLinkActive,
+    battalionCaptainName: battalionCaptain?.pilot.name ?? null,
+    battalionPerkActive,
     layers,
     activeAffinityEffects,
     activeSquadAuras,

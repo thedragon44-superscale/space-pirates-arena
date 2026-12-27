@@ -31,7 +31,9 @@ import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
 import {
+  BRAIN_LAYERS,
   MAX_ACTIVE_PILOT_SKILLS,
+  MAX_GRAND_ADMIRAL_PERKS,
   PLACEMENT_OPTIONS,
   type PendingConfirmDelete,
   type PilotInspectorTab,
@@ -119,8 +121,15 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
     );
   };
 
-  const inspectorTabItems = useMemo<readonly TacticalTabItem<PilotInspectorTab>[]>(
-    () => [
+  const isFlagshipOnlyRank = Boolean(
+    selectedRank?.isFlagshipOnly ||
+      selectedRank?.commandScope === 'flagship' ||
+      selectedRank?.rankSlug === 'grand_admiral'
+  );
+  const maxPerksForRank = isFlagshipOnlyRank ? MAX_GRAND_ADMIRAL_PERKS : null;
+
+  const inspectorTabItems = useMemo<readonly TacticalTabItem<PilotInspectorTab>[]>(() => {
+    const baseTabs: TacticalTabItem<PilotInspectorTab>[] = [
       { id: 'identity', label: 'Identity', accent: 'amber' },
       { id: 'framing', label: 'Framing', accent: 'cyan' },
       {
@@ -131,27 +140,37 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
       },
       { id: 'combat', label: 'Combat Role', accent: 'emerald' },
       { id: 'comms', label: 'Comms', accent: 'cyan' },
-      {
-        id: 'doctrines',
-        label: 'Doctrines',
-        badge: equippedLegalDoctrineCount,
-        accent: 'amber',
-      },
-      {
-        id: 'skills',
-        label: 'Skills',
-        badge: equippedLegalSkillCount,
-        accent: 'cyan',
-      },
-      {
-        id: 'perks',
-        label: 'Perks',
-        badge: equippedLegalPerkCount,
-        accent: 'magenta',
-      },
-    ],
-    [equippedLegalDoctrineCount, equippedLegalSkillCount, equippedLegalPerkCount, cosmeticKitDraft]
-  );
+    ];
+    if (!isFlagshipOnlyRank) {
+      baseTabs.push(
+        {
+          id: 'doctrines',
+          label: 'Doctrines',
+          badge: equippedLegalDoctrineCount,
+          accent: 'amber',
+        },
+        {
+          id: 'skills',
+          label: 'Skills',
+          badge: equippedLegalSkillCount,
+          accent: 'cyan',
+        }
+      );
+    }
+    baseTabs.push({
+      id: 'perks',
+      label: isFlagshipOnlyRank ? 'Flagship Perks' : 'Perks',
+      badge: equippedLegalPerkCount,
+      accent: 'magenta',
+    });
+    return baseTabs;
+  }, [
+    isFlagshipOnlyRank,
+    equippedLegalDoctrineCount,
+    equippedLegalSkillCount,
+    equippedLegalPerkCount,
+    cosmeticKitDraft,
+  ]);
 
   return (
     <div className="flex-1 min-w-0 min-h-0 flex flex-col rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] overflow-hidden">
@@ -655,53 +674,70 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           </div>
         )}
 
-        {/* TAB: RANK-ELIGIBLE AI DOCTRINES */}
-        {inspectorTab === 'doctrines' && (
-          <div className="flex flex-col gap-2.5">
+        {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Grouped by rank's allowedDoctrineLayers; hidden for Grand Admiral) */}
+        {inspectorTab === 'doctrines' && !isFlagshipOnlyRank && (
+          <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
               <span>
-                [{selectedRank?.displayName ?? 'RANK'} · {legalDoctrines.length} ELIGIBLE]
+                [{selectedRank?.displayName ?? 'RANK'} · ALLOWED:{' '}
+                {(selectedRank?.allowedDoctrineLayers ?? [selectedRank?.brainLayer ?? 'base_loop'])
+                  .map(formatEnumLabel)
+                  .join(' · ')}{' '}
+                ({legalDoctrines.length})]
               </span>
               <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-bold">
                 [{equippedLegalDoctrineCount} EQUIPPED]
               </span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {legalDoctrines.map((d) => {
-                const on = pilotDraft.doctrineIds.includes(d.doctrineId);
-                return (
-                  <button
-                    key={d.doctrineId}
-                    type="button"
-                    onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
-                    className={cn(
-                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
-                      on
-                        ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
-                        {on && <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />}
-                        {d.displayName}
-                      </span>
-                      <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
-                        {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
-                      </span>
-                    </div>
-                    <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
-                      {formatDoctrineLayerSummary(d)}
-                    </div>
-                  </button>
-                );
-              })}
-              {legalDoctrines.length === 0 && (
-                <div className="col-span-full font-mono text-xs text-[var(--spa-text-muted)] py-4">
-                  No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+            {BRAIN_LAYERS.map((layer) => {
+              const layerDocs = legalDoctrines.filter((d) => d.brainLayer === layer);
+              if (layerDocs.length === 0) return null;
+              return (
+                <div key={layer} className="flex flex-col gap-1.5">
+                  <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)] border-b border-[var(--spa-border-dim)] pb-1">
+                    {formatEnumLabel(layer)} Layer ({layerDocs.length})
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    {layerDocs.map((d) => {
+                      const on = pilotDraft.doctrineIds.includes(d.doctrineId);
+                      return (
+                        <button
+                          key={d.doctrineId}
+                          type="button"
+                          onClick={() => onToggleKitId('doctrineIds', d.doctrineId)}
+                          className={cn(
+                            'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                            on
+                              ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-text-primary)]'
+                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold truncate flex items-center gap-1.5">
+                              {on && (
+                                <Check className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+                              )}
+                              {d.displayName}
+                            </span>
+                            <span className="px-1 py-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] uppercase shrink-0">
+                              {formatEnumLabel(d.brainLayer)} · R{d.minRankOrder}+
+                            </span>
+                          </div>
+                          <div className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1 truncate">
+                            {formatDoctrineLayerSummary(d)}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
-            </div>
+              );
+            })}
+            {legalDoctrines.length === 0 && (
+              <div className="font-mono text-xs text-[var(--spa-text-muted)] py-4">
+                No enabled doctrines configured for {selectedRank?.displayName ?? 'this rank'}.
+              </div>
+            )}
           </div>
         )}
 
@@ -780,25 +816,46 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
               <span>
-                [{selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES &amp; CHAIN PERKS]
+                {isFlagshipOnlyRank
+                  ? `[${selectedRank?.displayName ?? 'GRAND ADMIRAL'} · FLAGSHIP-ONLY PASSIVES · MAX ${MAX_GRAND_ADMIRAL_PERKS}]`
+                  : `[${selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES, AURAS & CHAIN PERKS]`}
               </span>
-              <span className="px-1.5 py-0.5 bg-[var(--spa-magenta)] text-[#06070a] font-bold">
-                [{equippedLegalPerkCount} EQUIPPED]
+              <span
+                className={cn(
+                  'px-1.5 py-0.5 font-bold',
+                  maxPerksForRank !== null && equippedLegalPerkCount > maxPerksForRank
+                    ? 'bg-[var(--spa-danger)] text-[#06070a]'
+                    : 'bg-[var(--spa-magenta)] text-[#06070a]'
+                )}
+              >
+                {maxPerksForRank !== null
+                  ? `[${equippedLegalPerkCount} / ${maxPerksForRank} EQUIPPED]`
+                  : `[${equippedLegalPerkCount} EQUIPPED]`}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {legalPerks.map((p) => {
                 const on = pilotDraft.perkIds.includes(p.perkId);
+                const capBlocked =
+                  !on && maxPerksForRank !== null && equippedLegalPerkCount >= maxPerksForRank;
                 return (
                   <button
                     key={p.perkId}
                     type="button"
+                    disabled={capBlocked}
+                    title={
+                      capBlocked
+                        ? `Grand Admiral may equip at most ${MAX_GRAND_ADMIRAL_PERKS} Flagship perks`
+                        : undefined
+                    }
                     onClick={() => onToggleKitId('perkIds', p.perkId)}
                     className={cn(
-                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
+                      'p-2.5 rounded-none border-2 text-left spa-snap',
                       on
-                        ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                        ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)] cursor-pointer'
+                        : capBlocked
+                        ? 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)] opacity-50 cursor-not-allowed'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] cursor-pointer'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -814,7 +871,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                       {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} (
                       {formatEnumLabel(p.scopeType)})
                       {p.requiresPreferredClass ? ' · PrefHull' : ''}
-                      {p.requiresFullChain ? ' · 5/5 Chain' : ''}
+                      {p.requiresFullChain ? ' · Fleet CoC' : ''}
                     </div>
                   </button>
                 );

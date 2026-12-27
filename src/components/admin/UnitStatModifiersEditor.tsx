@@ -1,8 +1,8 @@
 // src/components/admin/UnitStatModifiersEditor.tsx
 // Broadcast Deck Dialect-A composable multi-variable Unit Config modifier builder for Pilot Skills & Perks.
 // Single grouped TacticalCombobox, duplicate-variable guard, polarity-colored rows, full units, dirty/undo.
-import React, { useMemo, useRef } from 'react';
-import { AlertTriangle, RotateCcw, Sliders } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Filter, RotateCcw, Sliders } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   InlineConfirmArm,
@@ -17,6 +17,7 @@ import type {
   UnitStatModifierOp,
   UnitStatVarMeta,
 } from '../../services/pilotAdminService';
+import type { SPAUnitConfig } from '../../services/spaService';
 import {
   buildUnitModifierRegistryMap,
   classifyUnitStatModifierTone,
@@ -32,6 +33,42 @@ const INSTANT_SKILL_KEYS = new Set([
   'special.hullRepairPct',
 ]);
 
+const HARVESTER_STAT_KEYS = new Set(['cargoCapacity', 'harvestRatePerSec']);
+const REPAIR_STAT_KEYS = new Set(['healRatePerSec', 'maxHealSupply']);
+const CRYO_STAT_KEYS = new Set(['cryoRadius', 'cryoDurationSeconds', 'cryoSlowFactor']);
+const AUX_STAT_KEYS = new Set([
+  'special.auxCapAdd',
+  'special.auxHpMult',
+  'special.deployAuxiliary',
+]);
+const WEAPON_STAT_KEYS = new Set([
+  'projType',
+  'damagePerShot',
+  'maxCooldown',
+  'projectileSpeed',
+  'projectileRange',
+  'optimalRange',
+  'maxAmmo',
+  'ext.shieldPenetrationFactor',
+  'ext.maxRange',
+  'ext.engagementRangeCap',
+  'ext.weaponDispersionBloom',
+  'ext.projectileTrackingCapability',
+  'ext.sustainedFireLimitSeconds',
+  'ext.barrelCoolingDurationSeconds',
+  'ext.frontQuadrantWeaponInterlock',
+]);
+
+function isStatApplicableToUnitClass(varKey: string, unit: SPAUnitConfig): boolean {
+  if (HARVESTER_STAT_KEYS.has(varKey)) return Boolean(unit.isHarvester);
+  if (REPAIR_STAT_KEYS.has(varKey)) return unit.healRatePerSec > 0 || Boolean(unit.isCommandShip);
+  if (CRYO_STAT_KEYS.has(varKey)) return Boolean(unit.canFire && unit.projType === 'cryo');
+  if (AUX_STAT_KEYS.has(varKey)) return Boolean(unit.isCommandShip && unit.unitClass !== 'flagship');
+  if (WEAPON_STAT_KEYS.has(varKey)) return Boolean(unit.canFire);
+  if (varKey === 'speed' && unit.isBase && unit.unitClass !== 'flagship') return false;
+  return true;
+}
+
 export interface UnitStatModifiersEditorProps {
   context: 'skill' | 'perk';
   modifiers: UnitStatModifier[];
@@ -41,6 +78,10 @@ export interface UnitStatModifiersEditorProps {
   durationSec?: number;
   /** Optional baseline list for row-level dirty indicators & single-click undo */
   baselineModifiers?: UnitStatModifier[];
+  /** Optional unit catalog for class-aware live stat filtering */
+  unitClasses?: SPAUnitConfig[];
+  /** Optional default PreferredUnitClass filter */
+  defaultTargetUnitClass?: string;
 }
 
 function defaultModifierForMeta(meta: UnitStatVarMeta): UnitStatModifier {
@@ -84,14 +125,29 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
   onChange,
   durationSec,
   baselineModifiers,
+  unitClasses,
+  defaultTargetUnitClass = '',
 }) => {
   const initialBaselineRef = useRef<UnitStatModifier[]>(modifiers);
   const effectiveBaseline = baselineModifiers ?? initialBaselineRef.current;
+
+  const [filterUnitClass, setFilterUnitClass] = useState<string>(defaultTargetUnitClass);
+  const [showAllLiveStats, setShowAllLiveStats] = useState<boolean>(!defaultTargetUnitClass);
+
+  const selectedFilterUnit = useMemo(
+    () => (unitClasses ?? []).find((u) => u.unitClass === filterUnitClass) ?? null,
+    [unitClasses, filterUnitClass]
+  );
 
   const eligibleRegistry = useMemo(
     () => registry.filter((m) => (context === 'skill' ? !m.perkOnly : !m.skillOnly)),
     [registry, context]
   );
+
+  const pickerRegistry = useMemo(() => {
+    if (!selectedFilterUnit || showAllLiveStats) return eligibleRegistry;
+    return eligibleRegistry.filter((m) => isStatApplicableToUnitClass(m.varKey, selectedFilterUnit));
+  }, [eligibleRegistry, selectedFilterUnit, showAllLiveStats]);
 
   const registryMap = useMemo(
     () => buildUnitModifierRegistryMap(eligibleRegistry),
@@ -107,7 +163,7 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
   }, [effectiveBaseline]);
 
   const addComboboxOptions = useMemo<TacticalComboboxOption[]>(() => {
-    return eligibleRegistry.map((item) => {
+    return pickerRegistry.map((item) => {
       const alreadyAdded = usedVarKeys.has(item.varKey);
       const typeTag =
         item.valueType === 'boolean'
@@ -125,7 +181,7 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
         disabled: alreadyAdded,
       };
     });
-  }, [eligibleRegistry, usedVarKeys]);
+  }, [pickerRegistry, usedVarKeys]);
 
   const rowSelectOptions = useMemo(() => {
     return eligibleRegistry.map((item) => ({
@@ -230,7 +286,7 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
 
         <div className="flex items-center gap-2">
           <span className="font-mono text-[10px] uppercase text-[var(--spa-text-muted)] spa-tabular">
-            {eligibleRegistry.length} VARS
+            {pickerRegistry.length}/{eligibleRegistry.length} VARS
           </span>
           {isDirtyList && (
             <button
@@ -244,6 +300,54 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
           )}
         </div>
       </div>
+
+      {/* Class-Aware Filtering Bar (defaults to target class stats + "Show All 63 Live Stats" toggle) */}
+      {unitClasses && unitClasses.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] px-2.5 py-1.5">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <Filter className="size-3 text-[var(--spa-cyan)] shrink-0" />
+            <span className="font-mono text-[10px] uppercase text-[var(--spa-text-secondary)] shrink-0">
+              Class Filter:
+            </span>
+            <div className="w-48 max-w-full">
+              <TacticalSelect
+                compact
+                searchable
+                accent="cyan"
+                ariaLabel="Filter stats by target unit class"
+                value={filterUnitClass || '__all__'}
+                onValueChange={(val) => {
+                  const next = val === '__all__' ? '' : val;
+                  setFilterUnitClass(next);
+                  setShowAllLiveStats(!next);
+                }}
+                options={[
+                  { value: '__all__', label: 'All Unit Classes (63 Live Stats)' },
+                  ...unitClasses.map((u) => ({
+                    value: u.unitClass,
+                    label: u.displayName,
+                    metaRight: u.unitClass,
+                  })),
+                ]}
+              />
+            </div>
+          </div>
+          {selectedFilterUnit && (
+            <button
+              type="button"
+              onClick={() => setShowAllLiveStats((prev) => !prev)}
+              className={cn(
+                'h-6 px-2 rounded-none border font-mono text-[10px] uppercase spa-snap cursor-pointer shrink-0',
+                showAllLiveStats
+                  ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] font-bold'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)]'
+              )}
+            >
+              {showAllLiveStats ? 'Showing All 63 Live Stats' : 'Show All 63 Live Stats'}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Live Inverted Polarity Preview Chips */}
       {modifiers.length > 0 && (

@@ -41,6 +41,20 @@ func NewUniformVitals(base float64) QuadrantVitals {
 	return QuadrantVitals{Front: base, Rear: base, Port: base, Starboard: base}
 }
 
+// SeatTelemetryTicks stores zero-allocation server tick stamps for the 10 authoritative
+// telemetry skill triggers (consumed within a 15-tick window inside StepPilotSkills).
+type SeatTelemetryTicks struct {
+	BaseUnderAttackTick   uint64
+	FlagshipHullCritTick  uint64
+	DockingUnderFireTick  uint64
+	HarvesterWipedTick    uint64
+	CargoDeliveredTick    uint64
+	CargoStolenTick       uint64
+	CargoDroppedTick      uint64
+	First5WDeployedTick   uint64
+	ResourceMilestoneTick uint64
+}
+
 type Seat struct {
 	SeatIndex           int8
 	Kind                SpacePiratesArena.SeatKind
@@ -68,6 +82,7 @@ type Seat struct {
 	MinDeployCost       int32
 	BaseUnitID          string
 	FlagshipUnitID      string
+	FlagshipPilotID     int  // Dedicated Grand Admiral pilot assigned to Flagship sentinel (0,0,0)
 	HasFlagship         bool // True when this seat spawned with a Flagship
 	FlagshipShieldMax   float64
 	FlagshipHullMax     float64
@@ -89,6 +104,7 @@ type Seat struct {
 	NextAIDecision      uint64
 	Milestone75Sent     bool
 	Milestone90Sent     bool
+	TelemetryTicks      SeatTelemetryTicks
 
 	// Match statistics
 	TotalHarvested int32
@@ -167,9 +183,10 @@ type Unit struct {
 	ThermalCoolTicks   int
 	LastAttackerID     string
 	LastAttackerSeat   int8
-	LastAttackedTick   uint64
-	LastDamagedTick    uint64
-	LastKillTick       uint64
+	LastAttackedTick      uint64
+	LastDamagedTick       uint64
+	LastKillTick          uint64
+	LastQuadrantBreakTick uint64
 
 	// Cryo, Rally & Repair Resupply Loop
 	CryoRadius      float64

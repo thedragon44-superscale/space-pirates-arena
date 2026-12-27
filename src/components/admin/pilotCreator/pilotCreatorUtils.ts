@@ -33,6 +33,23 @@ export type DoctrineFilterKey = 'all' | 'degraded' | 'drone' | `rank:${number}`;
 export type StatusBanner = { kind: 'ok' | 'err'; text: string };
 
 export const MAX_ACTIVE_PILOT_SKILLS = 4;
+export const MAX_GRAND_ADMIRAL_PERKS = 3;
+
+export const COMMAND_SCOPES = [
+  'flagship',
+  'fleet',
+  'battalion',
+  'squad',
+  'squad_fallback',
+  'self',
+] as const;
+
+export const MACRO_RESOURCE_TIER_OPTIONS = [
+  { value: '0', label: 'Any Tier (0)' },
+  { value: '1', label: 'Tier 1' },
+  { value: '2', label: 'Tier 2' },
+  { value: '3', label: 'Tier 3' },
+] as const;
 
 export const PLACEMENT_OPTIONS: PilotFormationPlacement[] = [
   'vanguard',
@@ -77,14 +94,14 @@ export const TACTICAL_MANEUVERS = [
 ];
 
 export const MACRO_OBJECTIVES = [
-  'balanced_skirmish',
-  'economic_harvest',
-  'cargo_raid',
-  'base_siege',
-  'home_defense',
-  'escort_convoy',
-  'flagship_spearhead',
-  'map_control',
+  'defend_ally_base',
+  'defend_ally_flagship',
+  'defend_ally_harvesters',
+  'attack_enemy_base',
+  'attack_enemy_flagship',
+  'attack_enemy_harvesters',
+  'gatekeep_resource_node',
+  'combat_skirmish',
 ];
 
 export const FORMATION_SHAPES = [
@@ -103,16 +120,27 @@ export const FORMATION_SHAPES = [
 ];
 
 export const SKILL_TRIGGERS = [
+  // Group 1: Unit & Squad State Triggers (9)
   'on_cooldown',
+  'on_spawn',
   'on_low_shield',
   'on_low_hull',
-  'on_enemy_in_range',
   'on_ally_low_hp',
+  'on_enemy_in_range',
+  'on_squad_engaged',
   'on_kill',
   'on_cargo_full',
-  'on_squad_engaged',
-  'on_spawn',
-  'on_flagship_threatened',
+  // Group 2: Authoritative spa_room.go Telemetry Event Triggers (10)
+  'on_quadrant_shield_broken',
+  'on_base_under_attack',
+  'on_flagship_hull_critical',
+  'on_docking_under_fire',
+  'on_harvester_wiped',
+  'on_cargo_delivered',
+  'on_cargo_stolen',
+  'on_cargo_dropped',
+  'on_first_5w_deployed',
+  'on_resource_milestone',
 ];
 
 export const SKILL_SCOPES = [
@@ -197,7 +225,8 @@ export function emptyDoctrine(): CatalogDoctrine {
     spacingPx: 72,
     targetPriority: 'nearest_threat',
     tacticalManeuver: 'hold_engage',
-    macroObjective: 'balanced_skirmish',
+    macroObjective: 'combat_skirmish',
+    macroResourceTier: null,
     formationShape: 'none',
     formationPlacement: 'center',
     isEnabled: true,
@@ -294,8 +323,13 @@ export function formatDoctrineLayerSummary(d: CatalogDoctrine): string {
       return `${formatEnumLabel(d.tacticalManeuver)} · Flank ${Math.round(
         d.flankAngleDeg
       )}° · Diseng ${Math.round(d.disengageHpPct * 100)}%`;
-    case 'macro':
-      return `Objective: ${formatEnumLabel(d.macroObjective)}`;
+    case 'macro': {
+      const tierSuffix =
+        d.macroObjective === 'gatekeep_resource_node'
+          ? ` (Tier ${d.macroResourceTier && d.macroResourceTier > 0 ? d.macroResourceTier : 'Any'})`
+          : '';
+      return `Objective: ${formatEnumLabel(d.macroObjective)}${tierSuffix}`;
+    }
     case 'base_loop':
     default:
       return `Aggr ${Math.round(d.aggression * 100)}% · Caut ${Math.round(
@@ -359,22 +393,22 @@ export function validateDoctrineDraft(
 
 export function validateRankDraft(r: PilotRank): string | null {
   if (!r.displayName.trim()) return 'Rank Display Name is required.';
-  if (!Number.isInteger(r.maxPerSquad) || r.maxPerSquad < 1 || r.maxPerSquad > 5) {
-    return 'Max / Squad must be an integer between 1 and 5.';
+  if (!Number.isInteger(r.maxPerSquad) || r.maxPerSquad < 0 || r.maxPerSquad > 5) {
+    return 'Max / Squad must be an integer between 0 (∞) and 5.';
   }
   if (
     r.maxPerBattalion !== null &&
     r.maxPerBattalion !== undefined &&
-    (!Number.isInteger(r.maxPerBattalion) || r.maxPerBattalion < 1)
+    (!Number.isInteger(r.maxPerBattalion) || r.maxPerBattalion < 0)
   ) {
-    return 'Max / Battalion must be blank (∞) or an integer ≥ 1.';
+    return 'Max / Battalion must be blank (∞) or an integer ≥ 0.';
   }
   if (
     r.maxPerFleet !== null &&
     r.maxPerFleet !== undefined &&
-    (!Number.isInteger(r.maxPerFleet) || r.maxPerFleet < 1)
+    (!Number.isInteger(r.maxPerFleet) || r.maxPerFleet < 0)
   ) {
-    return 'Max / Fleet must be blank (∞) or an integer ≥ 1.';
+    return 'Max / Fleet must be blank (∞) or an integer ≥ 0.';
   }
   return null;
 }
@@ -417,41 +451,54 @@ export function validatePerkDraft(p: CatalogPerk): string | null {
 
 export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
   if (!d.isEnabled || !rank) return false;
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+    return false;
+  }
   // Exclude class-locked drone fallback doctrines from pilot loadout pickers
   if (d.isDroneFallback) return false;
   // Exclude degraded non-base_loop officer fallbacks (internal runtime fallbacks when an officer dies)
   if (d.isEnsignDefault && d.brainLayer !== 'base_loop') return false;
   if (d.minRankOrder > rank.rankOrder) return false;
+  if (Array.isArray(rank.allowedDoctrineLayers)) {
+    return rank.allowedDoctrineLayers.includes(d.brainLayer);
+  }
   return d.brainLayer === 'base_loop' || d.brainLayer === rank.brainLayer;
 }
 
 export function isSkillEligibleForRank(s: CatalogSkill, rank?: PilotRank): boolean {
   if (!s.isEnabled || !rank) return false;
-  if (s.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
-  if (s.minRankOrder === rank.rankOrder) return true;
-  // Allow Admiral-tier command ship ranks (e.g. Grand Admiral) to equip Admiral auxiliary deployment skills
-  if (
-    rank.canPilotCommandShip &&
-    s.scopeType === 'command_auxiliaries' &&
-    s.minRankOrder <= rank.rankOrder
-  ) {
-    return true;
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+    return false;
   }
+  if (s.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
+  if (s.minRankOrder <= rank.rankOrder) return true;
   return false;
 }
 
 export function isPerkEligibleForRank(p: CatalogPerk, rank?: PilotRank): boolean {
   if (!p.isEnabled || !rank) return false;
   if (p.minRankOrder > rank.rankOrder) return false;
+  const isFlagshipOnly = Boolean(
+    rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral'
+  );
+  if (isFlagshipOnly) {
+    // Grand Admiral equips up to 3 Flagship-only passives (never AI fleet/battalion/squad auras)
+    return p.scopeType === 'self';
+  }
   if (p.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
+  if (p.perkCategory === 'fleet_perk' || p.scopeType === 'fleet') {
+    return rank.isAdmiralTier || rank.commandScope === 'fleet';
+  }
+  if (p.scopeType === 'battalion') {
+    return rank.commandScope === 'battalion' || rank.chainTierGroup === 'captain';
+  }
   if (p.perkCategory === 'class_affinity') {
     return true;
   }
   if (p.perkCategory === 'chain_of_command') {
-    return rank.isAdmiralTier;
+    return rank.isAdmiralTier || rank.commandScope === 'battalion';
   }
-  // squad_aura, personal_passive, fleet_perk: exact rank tier match
-  return p.minRankOrder === rank.rankOrder;
+  return p.minRankOrder <= rank.rankOrder;
 }
 
 export function normalizeComparableField<K extends keyof PilotProfile>(

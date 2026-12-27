@@ -1693,7 +1693,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	if u.Speed < 0 {
 		u.Speed = 0
 	}
-	if !u.IsBase && u.Speed == 0 {
+	if (!u.IsBase || u.UnitClass == "flagship") && u.Speed == 0 {
 		if hasTmpl && tmpl.Speed > 0 {
 			u.Speed = math.Min(4.5, math.Max(0.8, tmpl.Speed*1.8))
 		} else {
@@ -2445,20 +2445,47 @@ func GetSPACosmeticKitByWireID(wireID uint16) (models.SPACosmeticKit, bool) {
 //  2. Fallback to seat AI commander's signature kit (aiCommanderID > 0)
 //  3. 0 (default hull / FX)
 func ResolveUnitCosmeticKitWireID(pilotID int, aiCommanderID int) uint16 {
-	if pilotID > 0 {
+	return ResolveFleetUnitCosmeticKitWireID(0, pilotID, aiCommanderID)
+}
+
+func resolvePilotCosmeticKitWireIDLocked(pilotID int) uint16 {
+	if pilotID <= 0 {
+		return 0
+	}
+	p, ok := SPACache.PilotCatalog.PilotsByID[pilotID]
+	if !ok {
+		return 0
+	}
+	if p.CosmeticKitID > 0 {
+		if kit, exists := SPACache.CosmeticKitsByID[p.CosmeticKitID]; exists && kit.IsActive && kit.WireID > 0 {
+			return kit.WireID
+		}
+	}
+	if p.CosmeticKitWireID > 0 {
+		if kit, exists := SPACache.CosmeticKitsByWireID[p.CosmeticKitWireID]; exists && kit.IsActive {
+			return p.CosmeticKitWireID
+		}
+	}
+	return 0
+}
+
+// ResolveFleetUnitCosmeticKitWireID implements the 3-tier fleet cosmetic cascade:
+//  1. Priority 1 — Grand Admiral Override: slotted Flagship Grand Admiral's active cosmetic kit overrides the entire fleet.
+//  2. Priority 2 — Individual Pilot Fallback: ship's own slotted pilot's active cosmetic kit.
+//  3. Priority 3 — Default / AI Commander Fallback: seat AI commander's active cosmetic kit or 0 (default faction visuals).
+func ResolveFleetUnitCosmeticKitWireID(flagshipPilotID int, pilotID int, aiCommanderID int) uint16 {
+	if flagshipPilotID > 0 || pilotID > 0 {
 		SPACache.Mu.RLock()
-		if p, ok := SPACache.PilotCatalog.PilotsByID[pilotID]; ok {
-			if p.CosmeticKitID > 0 {
-				if kit, exists := SPACache.CosmeticKitsByID[p.CosmeticKitID]; exists && kit.IsActive && kit.WireID > 0 {
-					SPACache.Mu.RUnlock()
-					return kit.WireID
-				}
+		if flagshipPilotID > 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(flagshipPilotID); wireID != 0 {
+				SPACache.Mu.RUnlock()
+				return wireID
 			}
-			if p.CosmeticKitWireID > 0 {
-				if kit, exists := SPACache.CosmeticKitsByWireID[p.CosmeticKitWireID]; exists && kit.IsActive {
-					SPACache.Mu.RUnlock()
-					return kit.WireID
-				}
+		}
+		if pilotID > 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(pilotID); wireID != 0 {
+				SPACache.Mu.RUnlock()
+				return wireID
 			}
 		}
 		SPACache.Mu.RUnlock()

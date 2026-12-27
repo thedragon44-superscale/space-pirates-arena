@@ -7,22 +7,91 @@ import (
 
 // PilotRank mirrors public.spa_pilot_ranks (100% DB-driven rank hierarchy & caps).
 type PilotRank struct {
-	RankSlug            string    `json:"rankSlug"`
-	DisplayName         string    `json:"displayName"`
-	Abbreviation        string    `json:"abbreviation"`
-	RankOrder           int16     `json:"rankOrder"`
-	BrainLayer          string    `json:"brainLayer"`
-	ChainTierGroup      string    `json:"chainTierGroup"`
-	MaxPerSquad         int16     `json:"maxPerSquad"`
-	MaxPerBattalion     *int16    `json:"maxPerBattalion,omitempty"`
-	MaxPerFleet         *int16    `json:"maxPerFleet,omitempty"`
-	CanPilotCommandShip  bool      `json:"canPilotCommandShip"`
-	IsAdmiralTier        bool      `json:"isAdmiralTier"`
-	CanEvolveInto        bool      `json:"canEvolveInto"`
-	SymbolKey            string    `json:"symbolKey"`
-	AccentColor          string    `json:"accentColor"`
-	AccentColorSecondary string    `json:"accentColorSecondary"`
-	UpdatedAt            time.Time `json:"updatedAt,omitempty"`
+	RankSlug              string    `json:"rankSlug"`
+	DisplayName           string    `json:"displayName"`
+	Abbreviation          string    `json:"abbreviation"`
+	RankOrder             int16     `json:"rankOrder"`
+	BrainLayer            string    `json:"brainLayer"`
+	ChainTierGroup        string    `json:"chainTierGroup"`
+	CommandScope          string    `json:"commandScope"`
+	AllowedDoctrineLayers []string  `json:"allowedDoctrineLayers"`
+	MaxPerSquad           int16     `json:"maxPerSquad"`
+	MaxPerBattalion       *int16    `json:"maxPerBattalion,omitempty"`
+	MaxPerFleet           *int16    `json:"maxPerFleet,omitempty"`
+	CanPilotCommandShip   bool      `json:"canPilotCommandShip"`
+	IsAdmiralTier         bool      `json:"isAdmiralTier"`
+	IsFlagshipOnly        bool      `json:"isFlagshipOnly"`
+	CanEvolveInto         bool      `json:"canEvolveInto"`
+	SymbolKey             string    `json:"symbolKey"`
+	AccentColor           string    `json:"accentColor"`
+	AccentColorSecondary  string    `json:"accentColorSecondary"`
+	UpdatedAt             time.Time `json:"updatedAt,omitempty"`
+}
+
+// AllowsDoctrineLayer returns true when this rank is permitted to equip doctrines of the given brainLayer.
+func (r PilotRank) AllowsDoctrineLayer(layer string) bool {
+	for _, allowed := range r.AllowedDoctrineLayers {
+		if allowed == layer {
+			return true
+		}
+	}
+	return false
+}
+
+// Canonical unified macro objectives (8 finite choices for Commanders & Admirals).
+var ValidMacroObjectives = map[string]bool{
+	"defend_ally_base":        true,
+	"defend_ally_flagship":    true,
+	"defend_ally_harvesters":  true,
+	"attack_enemy_base":       true,
+	"attack_enemy_flagship":   true,
+	"attack_enemy_harvesters": true,
+	"gatekeep_resource_node":  true,
+	"combat_skirmish":         true,
+}
+
+// Canonical server-authoritative skill trigger types (19-trigger catalog).
+var ValidSkillTriggerTypes = map[string]bool{
+	// Group 1: Unit & Squad State Triggers (9)
+	"on_cooldown":       true,
+	"on_spawn":          true,
+	"on_low_shield":     true,
+	"on_low_hull":       true,
+	"on_ally_low_hp":    true,
+	"on_enemy_in_range": true,
+	"on_squad_engaged":  true,
+	"on_kill":           true,
+	"on_cargo_full":     true,
+	// Group 2: Authoritative spa_room.go Telemetry Event Triggers (10)
+	"on_quadrant_shield_broken": true,
+	"on_base_under_attack":      true,
+	"on_flagship_hull_critical": true,
+	"on_docking_under_fire":     true,
+	"on_harvester_wiped":        true,
+	"on_cargo_delivered":        true,
+	"on_cargo_stolen":           true,
+	"on_cargo_dropped":          true,
+	"on_first_5w_deployed":      true,
+	"on_resource_milestone":     true,
+}
+
+// Canonical rank command scopes.
+var ValidCommandScopes = map[string]bool{
+	"flagship":       true,
+	"fleet":          true,
+	"battalion":      true,
+	"squad":          true,
+	"squad_fallback": true,
+	"self":           true,
+}
+
+// Canonical doctrine brain layers.
+var ValidDoctrineBrainLayers = map[string]bool{
+	"base_loop": true,
+	"formation": true,
+	"targeting": true,
+	"tactical":  true,
+	"macro":     true,
 }
 
 // CatalogDoctrine mirrors public.spa_catalog_doctrines (tier-gated AI brain layer rules).
@@ -45,6 +114,7 @@ type CatalogDoctrine struct {
 	TargetPriority      string                 `json:"targetPriority"`
 	TacticalManeuver    string                 `json:"tacticalManeuver"`
 	MacroObjective      string                 `json:"macroObjective"`
+	MacroResourceTier   *int16                 `json:"macroResourceTier,omitempty"`
 	FormationShape      string                 `json:"formationShape"`
 	FormationPlacement  string                 `json:"formationPlacement"`
 	ExtraParams         map[string]interface{} `json:"extraParams,omitempty"`
@@ -131,14 +201,52 @@ type PilotEvoEdge struct {
 }
 
 // PlayerFleetPilotSlot mirrors one row in public.spa_player_fleet_pilots.
+// Sentinel (0, 0, 0) represents the dedicated player Flagship pilot slot (grand_admiral only).
+// Standard AI fleet slots span battalionIndex 1..2, squadSlot 1..4, shipIndex 0..4 (40 slots).
 type PlayerFleetPilotSlot struct {
 	PlayerID       int       `json:"playerId"`
-	BattalionIndex int16     `json:"battalionIndex"` // 1..2
-	SquadSlot      int16     `json:"squadSlot"`      // 1..4
-	ShipIndex      int16     `json:"shipIndex"`      // 0..4
+	BattalionIndex int16     `json:"battalionIndex"` // 0 = Flagship slot; 1..2 = Battalions
+	SquadSlot      int16     `json:"squadSlot"`      // 0 = Flagship slot; 1..4 = Squads
+	ShipIndex      int16     `json:"shipIndex"`      // 0..4 (0 for Flagship)
 	UnitClass      string    `json:"unitClass"`
 	PilotID        int       `json:"pilotId"`
 	UpdatedAt      time.Time `json:"updatedAt,omitempty"`
+}
+
+// IsFlagshipSlot returns true if this slot targets the dedicated Flagship sentinel (0, 0, 0).
+func (s PlayerFleetPilotSlot) IsFlagshipSlot() bool {
+	return s.BattalionIndex == 0 && s.SquadSlot == 0 && s.ShipIndex == 0
+}
+
+// FleetSlotValidationError describes a single invalid or conflicting slot in a player's fleet.
+type FleetSlotValidationError struct {
+	BattalionIndex int16  `json:"battalionIndex"`
+	SquadSlot      int16  `json:"squadSlot"`
+	ShipIndex      int16  `json:"shipIndex"`
+	Reason         string `json:"reason"`
+}
+
+// FleetValidationError aggregates fleet-level and per-slot validation failures.
+type FleetValidationError struct {
+	FleetErrors []string                   `json:"fleetErrors"`
+	SlotErrors  []FleetSlotValidationError `json:"slotErrors"`
+}
+
+func (e *FleetValidationError) HasErrors() bool {
+	return e != nil && (len(e.FleetErrors) > 0 || len(e.SlotErrors) > 0)
+}
+
+func (e *FleetValidationError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if len(e.FleetErrors) > 0 {
+		return e.FleetErrors[0]
+	}
+	if len(e.SlotErrors) > 0 {
+		return e.SlotErrors[0].Reason
+	}
+	return "invalid fleet pilot configuration"
 }
 
 // PilotCatalogSnapshot is an immutable, thread-safe in-memory cache of the entire Pilot System.
@@ -237,6 +345,8 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 
 func clonePilotRank(r PilotRank) PilotRank {
 	cp := r
+	cp.AllowedDoctrineLayers = make([]string, len(r.AllowedDoctrineLayers))
+	copy(cp.AllowedDoctrineLayers, r.AllowedDoctrineLayers)
 	if r.MaxPerBattalion != nil {
 		v := *r.MaxPerBattalion
 		cp.MaxPerBattalion = &v
@@ -250,6 +360,10 @@ func clonePilotRank(r PilotRank) PilotRank {
 
 func cloneCatalogDoctrine(d CatalogDoctrine) CatalogDoctrine {
 	cp := d
+	if d.MacroResourceTier != nil {
+		v := *d.MacroResourceTier
+		cp.MacroResourceTier = &v
+	}
 	if len(d.ExtraParams) > 0 {
 		cp.ExtraParams = make(map[string]interface{}, len(d.ExtraParams))
 		for k, v := range d.ExtraParams {

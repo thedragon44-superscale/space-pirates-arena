@@ -12,7 +12,6 @@ import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   FORMATION_DOT_COORDS,
-  FORMATION_SLOTS,
   formatSnakeLabel,
   resolveDoctrineOption,
   resolveFormationOption,
@@ -64,22 +63,19 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
         </div>
       ) : (
         <>
-          {/* 1. Chain-of-Command LED + Squad Leader */}
+          {/* 1. Echelon Readiness Header (Fleet CoC + Echelon Perk Links + Squad Leader) */}
           <Tooltip>
             <TooltipTrigger
               render={<div className="flex flex-col gap-1 cursor-default min-w-0" />}
             >
               <div className="flex items-center justify-between gap-1.5 text-[8.5px] font-mono leading-none">
-                <span className="uppercase text-slate-400 shrink-0">
-                  CHAIN{' '}
-                  <strong
-                    className={cn(
-                      'spa-tabular',
-                      synergy.fullChainOfCommand ? 'text-emerald-300' : 'text-slate-200'
-                    )}
-                  >
-                    {synergy.presentChainTiers.size}/5
-                  </strong>
+                <span
+                  className={cn(
+                    'uppercase font-bold shrink-0',
+                    synergy.fullChainOfCommand ? 'text-emerald-300' : 'text-slate-400'
+                  )}
+                >
+                  {synergy.fullChainOfCommand ? 'FLEET CoC: ON' : 'FLEET CoC: OFF'}
                 </span>
                 <span
                   className={cn(
@@ -90,39 +86,90 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                   {synergy.leaderName || 'Unled Drones'}
                 </span>
               </div>
-              <div className="flex items-center gap-[2px]">
-                {FORMATION_SLOTS.map((pipIdx) => {
-                  const lit = pipIdx < synergy.presentChainTiers.size;
-                  return (
-                    <span
-                      key={pipIdx}
-                      className={cn(
-                        'h-1.5 flex-1 rounded-[1px]',
-                        lit
-                          ? synergy.fullChainOfCommand
-                            ? 'bg-emerald-400 shadow-[0_0_4px_rgba(52,211,153,0.75)]'
-                            : 'bg-amber-400'
-                          : 'bg-slate-800/90'
-                      )}
-                    />
-                  );
-                })}
+              {/* Echelon Link Indicators: Admiral Fleet Perk Link | Battalion Captain Link | Hull Gate */}
+              <div className="flex items-center gap-1 text-[7.5px] font-mono leading-none">
+                <span
+                  className={cn(
+                    'px-1 py-0.5 rounded-[2px] border truncate',
+                    synergy.fleetPerkLinkActive
+                      ? 'border-emerald-500/70 bg-emerald-950/60 text-emerald-200'
+                      : synergy.fleetAdmiralName
+                      ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
+                      : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                  )}
+                >
+                  {synergy.fleetPerkLinkActive
+                    ? 'ADM LINK'
+                    : synergy.fleetAdmiralName
+                    ? 'NEED CDR'
+                    : 'NO ADM'}
+                </span>
+                <span
+                  className={cn(
+                    'px-1 py-0.5 rounded-[2px] border truncate',
+                    synergy.battalionPerkActive
+                      ? 'border-cyan-500/70 bg-cyan-950/60 text-cyan-200'
+                      : synergy.isAdmiralsOwnSquad
+                      ? 'border-purple-500/50 bg-purple-950/40 text-purple-200'
+                      : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                  )}
+                >
+                  {synergy.isAdmiralsOwnSquad
+                    ? 'FLAG SQ'
+                    : synergy.battalionPerkActive
+                    ? 'BN CAPT'
+                    : 'NO CAPT'}
+                </span>
+                {synergy.nonPreferredCount > 0 && (
+                  <span className="px-1 py-0.5 rounded-[2px] border border-amber-500/60 bg-amber-950/50 text-amber-200 truncate">
+                    {synergy.nonPreferredCount} OFF-HULL
+                  </span>
+                )}
               </div>
             </TooltipTrigger>
-            <TooltipContent side="left" className="w-56 font-sans text-[11px]">
-              <div className="font-semibold text-white mb-0.5">
-                Chain of Command ({synergy.presentChainTiers.size}/5)
+            <TooltipContent side="left" className="w-64 font-sans text-[11px] space-y-1">
+              <div className="font-semibold text-white">Echelon Readiness</div>
+              <div className="text-[10.5px] text-slate-200">
+                <span className="text-slate-400">Macro: </span>
+                {synergy.macroSourceLabel}
               </div>
-              {synergy.leaderName ? (
-                <div className="text-amber-200 text-[10.5px]">
-                  Lead: {synergy.leaderName} · {formatSnakeLabel(synergy.leaderPlacementPref)}
-                </div>
-              ) : (
-                <div className="text-slate-400 text-[10.5px]">Unled Drone Squad</div>
-              )}
-              {synergy.fullChainOfCommand && (
-                <div className="text-emerald-300 text-[10px] mt-0.5">
-                  Full 5/5 Chain of Command Active
+              <div className="text-[10.5px] text-slate-200">
+                <span className="text-slate-400">Tactical: </span>
+                {synergy.tacticalSourceLabel}
+              </div>
+              <div className="text-[10.5px] text-slate-200">
+                <span className="text-slate-400">Admiral Fleet Perks: </span>
+                {synergy.fleetPerkLinkActive ? (
+                  <span className="text-emerald-300">Active via Commander link</span>
+                ) : synergy.fleetAdmiralName ? (
+                  <span className="text-amber-300">
+                    Slot a Commander in this squad to receive {synergy.fleetAdmiralName}&apos;s fleet perks
+                  </span>
+                ) : (
+                  <span className="text-slate-400">No Admiral slotted in fleet</span>
+                )}
+              </div>
+              <div className="text-[10.5px] text-slate-200">
+                <span className="text-slate-400">Battalion Captain Perks: </span>
+                {synergy.isAdmiralsOwnSquad ? (
+                  <span className="text-purple-300">Detached Admiral flagship squad (Captain perks excluded)</span>
+                ) : synergy.battalionPerkActive ? (
+                  <span className="text-cyan-300">Active from {synergy.battalionCaptainName} (piloted units only)</span>
+                ) : (
+                  <span className="text-slate-400">No Captain slotted in Battalion {synergy.battalionIndex}</span>
+                )}
+              </div>
+              <div className="text-[10.5px]">
+                <span className="text-slate-400">Fleet Chain of Command: </span>
+                {synergy.fullChainOfCommand ? (
+                  <span className="text-emerald-300 font-medium">Active (Admiral + Captain)</span>
+                ) : (
+                  <span className="text-slate-400">Requires 1 Admiral + ≥1 Captain</span>
+                )}
+              </div>
+              {synergy.nonPreferredCount > 0 && (
+                <div className="text-[10px] text-amber-300 pt-0.5 border-t border-white/10">
+                  {synergy.nonPreferredCount} pilot(s) in non-preferred hulls: Skills &amp; Perks inactive (Doctrines &amp; Rank remain active).
                 </div>
               )}
             </TooltipContent>

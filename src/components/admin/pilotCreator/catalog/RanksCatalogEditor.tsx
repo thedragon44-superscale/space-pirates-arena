@@ -7,12 +7,16 @@ import { Switch } from '@/components/ui/switch';
 import { TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type PilotAdminCatalogResponse,
+  type PilotBrainLayer,
+  type PilotCommandScope,
   type PilotRank,
   saveAdminPilotRank,
 } from '../../../../services/pilotAdminService';
 import { RANK_SYMBOL_OPTIONS, RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { ColorSwatchPicker } from '../../../common/color/ColorSwatchPicker';
 import {
+  BRAIN_LAYERS,
+  COMMAND_SCOPES,
   type DoctrineFilterKey,
   type StatusBanner,
   fieldLabelCls,
@@ -105,12 +109,14 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                     {r.rankOrder}. {r.displayName} ({r.abbreviation})
                   </span>
                   <span className="text-xs font-mono text-amber-300 shrink-0">
-                    {formatEnumLabel(r.brainLayer)}
+                    {formatEnumLabel(r.commandScope || r.brainLayer)}
                   </span>
                 </div>
                 <div className="text-xs text-slate-400 mt-0.5 font-mono">
-                  Squad {r.maxPerSquad} · Batt {r.maxPerBattalion ?? '∞'} · Fleet{' '}
-                  {r.maxPerFleet ?? '∞'} · CmdShip:{r.canPilotCommandShip ? 'Y' : 'N'}
+                  Sq {r.maxPerSquad === 0 ? '∞' : r.maxPerSquad} · Bn{' '}
+                  {r.maxPerBattalion == null || r.maxPerBattalion === 0 ? '∞' : r.maxPerBattalion} ·
+                  Fl {r.maxPerFleet == null || r.maxPerFleet === 0 ? '∞' : r.maxPerFleet}
+                  {r.isFlagshipOnly ? ' · Flagship Only' : r.canPilotCommandShip ? ' · CmdShip' : ''}
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
                   <button
@@ -262,17 +268,74 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
             </div>
 
             <div>
-              <Label className={fieldLabelCls}>Max / Squad</Label>
+              <Label className={fieldLabelCls}>Command Scope</Label>
+              <TacticalSelect
+                accent="amber"
+                ariaLabel="Command scope"
+                value={rankDraft.commandScope || 'self'}
+                onValueChange={(val) =>
+                  onChangeRankDraft({
+                    ...rankDraft,
+                    commandScope: val as PilotCommandScope,
+                  })
+                }
+                options={COMMAND_SCOPES.map((s) => ({
+                  value: s,
+                  label: formatEnumLabel(s),
+                }))}
+              />
+            </div>
+
+            <div>
+              <Label className={fieldLabelCls}>Max / Squad (0 = ∞)</Label>
               <TacticalNumberInput
                 value={rankDraft.maxPerSquad}
-                min={1}
+                min={0}
                 max={5}
                 integer
-                fallback={1}
+                fallback={0}
                 disabled={busy}
                 ariaLabel="Max per squad"
                 onCommit={(maxPerSquad) => onChangeRankDraft({ ...rankDraft, maxPerSquad })}
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <Label className={fieldLabelCls}>Allowed Doctrine Layers</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {BRAIN_LAYERS.map((layer: PilotBrainLayer) => {
+                  const cur = rankDraft.allowedDoctrineLayers ?? [];
+                  const active = cur.includes(layer);
+                  return (
+                    <button
+                      key={layer}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const next = active
+                          ? cur.filter((x) => x !== layer)
+                          : [...cur, layer];
+                        onChangeRankDraft({
+                          ...rankDraft,
+                          allowedDoctrineLayers: next,
+                        });
+                      }}
+                      className={`h-7 px-2.5 rounded border text-xs font-mono transition cursor-pointer ${
+                        active
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-semibold'
+                          : 'border-slate-700 bg-slate-900/70 text-slate-400 hover:border-slate-500'
+                      }`}
+                    >
+                      {formatEnumLabel(layer)}
+                    </button>
+                  );
+                })}
+                {(rankDraft.allowedDoctrineLayers ?? []).length === 0 && (
+                  <span className="text-[11px] font-mono text-slate-500 self-center ml-1">
+                    No AI doctrines (player-controlled)
+                  </span>
+                )}
+              </div>
             </div>
             <div>
               <Label className={fieldLabelCls}>Max / Battalion (blank = ∞)</Label>
@@ -312,7 +375,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                 className={monoInputCls}
               />
             </div>
-            <div className="flex flex-col gap-2.5 justify-center">
+            <div className="sm:col-span-2 flex flex-wrap gap-5 items-center">
               <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                 <Switch
                   checked={rankDraft.canPilotCommandShip}
@@ -321,6 +384,15 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   }
                 />
                 Can Pilot Command Ship
+              </label>
+              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                <Switch
+                  checked={Boolean(rankDraft.isFlagshipOnly)}
+                  onCheckedChange={(v) =>
+                    onChangeRankDraft({ ...rankDraft, isFlagshipOnly: v })
+                  }
+                />
+                Flagship-Only (Dedicated Slot)
               </label>
               <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                 <Switch

@@ -45,6 +45,7 @@ import type { PilotCreatorSubTab } from '../AdminNavDrawer';
 import { SPAPilotPacksEditor } from '../SPAPilotPacksEditor';
 import {
   MAX_ACTIVE_PILOT_SKILLS,
+  MAX_GRAND_ADMIRAL_PERKS,
   type PendingConfirmDelete,
   type PilotInspectorTab,
   type StatusBanner,
@@ -365,15 +366,27 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         .map((p) => p.perkId)
     );
 
-    setPilotDraft((prev) => ({
-      ...prev,
-      rankSlug: nextRankSlug,
-      commandShipAuxCap: allowAux ? prev.commandShipAuxCap : 0,
-      commandShipAuxUnitClass: allowAux ? prev.commandShipAuxUnitClass : '',
-      doctrineIds: prev.doctrineIds.filter((id) => legalDocIds.has(id)),
-      skillIds: prev.skillIds.filter((id) => legalSkillIds.has(id)),
-      perkIds: prev.perkIds.filter((id) => legalPerkIds.has(id)),
-    }));
+    const isNextFlagshipOnly = Boolean(
+      nextRank?.isFlagshipOnly ||
+        nextRank?.commandScope === 'flagship' ||
+        nextRank?.rankSlug === 'grand_admiral'
+    );
+    if (isNextFlagshipOnly && (inspectorTab === 'doctrines' || inspectorTab === 'skills')) {
+      setInspectorTab('perks');
+    }
+
+    setPilotDraft((prev) => {
+      const nextPerks = prev.perkIds.filter((id) => legalPerkIds.has(id));
+      return {
+        ...prev,
+        rankSlug: nextRankSlug,
+        commandShipAuxCap: allowAux ? prev.commandShipAuxCap : 0,
+        commandShipAuxUnitClass: allowAux ? prev.commandShipAuxUnitClass : '',
+        doctrineIds: prev.doctrineIds.filter((id) => legalDocIds.has(id)),
+        skillIds: prev.skillIds.filter((id) => legalSkillIds.has(id)),
+        perkIds: isNextFlagshipOnly ? nextPerks.slice(0, MAX_GRAND_ADMIRAL_PERKS) : nextPerks,
+      };
+    });
   };
 
   const handleUndoRankChange = () => {
@@ -408,11 +421,22 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   };
 
   const toggleId = (field: 'doctrineIds' | 'skillIds' | 'perkIds', id: number) => {
+    const isFlagshipOnly = Boolean(
+      selectedRank?.isFlagshipOnly ||
+        selectedRank?.commandScope === 'flagship' ||
+        selectedRank?.rankSlug === 'grand_admiral'
+    );
     setPilotDraft((prev) => {
       const exists = prev[field].includes(id);
       if (!exists && field === 'skillIds') {
         const activeLegalSkills = prev.skillIds.filter((sid) => legalSkillIdSet.has(sid)).length;
         if (activeLegalSkills >= MAX_ACTIVE_PILOT_SKILLS) {
+          return prev;
+        }
+      }
+      if (!exists && field === 'perkIds' && isFlagshipOnly) {
+        const activeLegalPerks = prev.perkIds.filter((pid) => legalPerkIdSet.has(pid)).length;
+        if (activeLegalPerks >= MAX_GRAND_ADMIRAL_PERKS) {
           return prev;
         }
       }
