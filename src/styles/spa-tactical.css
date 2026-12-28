@@ -396,6 +396,46 @@
 }
 
 /* ---------------------------------------------------------
+   VIEWPORT COCKPIT CANOPY 9-SLICE BEZEL (CockpitCanopyOverlay)
+   Reuses menu_card_frame_9slice.webp (554x876, slices 239 171 220 171)
+   scaled responsively for full-viewport perimeter framing.
+   --------------------------------------------------------- */
+.spa-canopy-bezel {
+  --canopy-side: clamp(46px, 4.4vw, 68px);
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/menu_card_frame_9slice.webp');
+  border-image-slice: 239 171 220 171;
+  border-image-width: calc(var(--canopy-side) * 1.398) var(--canopy-side) calc(var(--canopy-side) * 1.287) var(--canopy-side);
+  border-image-repeat: stretch;
+  transition: filter 75ms linear;
+}
+
+.spa-canopy-bezel-open-bottom {
+  border-image-width: calc(var(--canopy-side) * 1.398) var(--canopy-side) 0px var(--canopy-side);
+}
+
+.spa-canopy-tone-cyan {
+  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.24));
+}
+
+.spa-canopy-tone-amber {
+  filter: sepia(0.24) saturate(1.32) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.26));
+}
+
+.spa-canopy-tone-emerald {
+  filter: hue-rotate(-34deg) saturate(1.15) drop-shadow(0 0 4px rgba(34, 245, 158, 0.24));
+}
+
+.spa-canopy-tone-magenta,
+.spa-canopy-tone-danger {
+  filter: sepia(0.28) saturate(1.55) hue-rotate(128deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.28));
+}
+
+/* ---------------------------------------------------------
    SUB-INLET 9-SLICE FRAME (TelemetryWell & Nested Sub-Cards)
    Source master: 724x543 RGBA WebP (rail ~43px, slices 68 66 67 66)
    --------------------------------------------------------- */
@@ -783,6 +823,7 @@
   .spa-input-deck,
   .spa-comms-row,
   .spa-bezel-chrome,
+  .spa-canopy-bezel,
   .spa-inlet-chrome,
   .spa-btn-plate,
   .spa-nav-pill-bg,
