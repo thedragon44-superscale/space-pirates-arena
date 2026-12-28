@@ -241,6 +241,15 @@ type Unit struct {
 	FlagshipCoverPos  Vec2
 	FlagshipHasCover  bool
 	FlagshipCoverTick uint64
+
+	// Cached uint16 cosmetic wire IDs resolved once on spawn/hydration so 60Hz broadcast
+	// encoding and projectile firing never acquire global SPACache/LoreAICache locks.
+	CosmeticResolved     bool
+	CosmeticSkinWireID   uint16
+	CosmeticLiveryWireID uint16
+	CosmeticTrailWireID  uint16
+	CosmeticShieldWireID uint16
+	CosmeticKitWireID    uint16
 }
 
 type Projectile struct {

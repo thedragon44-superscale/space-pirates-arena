@@ -440,6 +440,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setMatchMenuOpen((prev) => !prev);
   }, []);
 
+  const handleOpenMatchMenu = useCallback(() => {
+    setConfirmExitMenu(false);
+    setMatchMenuOpen(true);
+  }, []);
+
   const activeLoadout = useMemo<SPAPlayerLoadout | null>(() => {
     return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || null;
   }, [selectedLoadoutSlot, loadouts]);
@@ -938,10 +943,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         deployCooldownEndMs={deployCooldown.endMs}
         deployCooldownDurationMs={deployCooldown.durationMs}
         canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-        onOpenMenu={() => {
-          setConfirmExitMenu(false);
-          setMatchMenuOpen(true);
-        }}
+        onOpenMenu={handleOpenMatchMenu}
       />
 
       {/* Host Map Picker during Finished screen */}

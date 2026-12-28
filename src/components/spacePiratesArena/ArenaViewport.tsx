@@ -189,6 +189,8 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     const resizeObserver = new ResizeObserver(syncSize);
     resizeObserver.observe(container);
 
+    let lastFrameTimeMs = 0;
+
     const renderLoop = (rafNow: number) => {
       if (destroyed) return;
       rafId = requestAnimationFrame(renderLoop);
@@ -203,9 +205,13 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
       }
 
       try {
-        const now = performance.now();
+        // Anchor simulation/interpolation clock to monotonic VSync timestamp (rafNow) to eliminate
+        // sub-frame phase jitter, while timing CPU render cost with performance.now().
+        const cpuStart = performance.now();
+        const renderNow = rafNow > lastFrameTimeMs ? rafNow : lastFrameTimeMs + 0.001;
+        lastFrameTimeMs = renderNow;
         const { frame, arenaWidth, arenaHeight } = frameBuilder.buildFrame({
-          now,
+          now: renderNow,
           renderer,
           latestSnapshot: latestStateRef.current,
           consumeLatestSnapshot,
@@ -227,7 +233,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
             left: 0,
           },
         });
-        recordArenaViewportRender(performance.now() - now);
+        recordArenaViewportRender(performance.now() - cpuStart);
       } catch (err) {
         const errNow = performance.now();
         if (errNow - lastErrLogMs > 2000) {

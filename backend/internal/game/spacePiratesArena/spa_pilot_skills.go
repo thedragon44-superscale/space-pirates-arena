@@ -74,7 +74,9 @@ func (r *ArenaRoom) DeployAdmiralAuxiliaryLocked(admiral *Unit) *Unit {
 		return nil
 	}
 	aux.OwnerAdmiralPilotID = admiral.Brain.PilotID
+	aux.CosmeticResolved = false
 	HydrateSoloEnsignBrain(aux, &r.config.PilotCatalog, admiral.Brain.AuxHPMult)
+	resolveUnitCosmeticsCached(aux, &r.seats)
 	return aux
 }
 
@@ -82,7 +84,7 @@ func (r *ArenaRoom) DeployAdmiralAuxiliaryLocked(admiral *Unit) *Unit {
 func (r *ArenaRoom) StepPilotSkills() {
 	// 1. Restore any unit whose live stats were temporarily modified by skills last tick,
 	//    reset per-tick temp accumulators, and tick passive hull regen perks.
-	skillEmitters := make([]*Unit, 0, 16)
+	skillEmitters := r.skillEmittersScratch[:0]
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.IsBase {
 			continue
@@ -102,6 +104,7 @@ func (r *ArenaRoom) StepPilotSkills() {
 			skillEmitters = append(skillEmitters, u)
 		}
 	}
+	r.skillEmittersScratch = skillEmitters
 
 	// Deterministic SeqID ordering guarantees identical outcomes when multiple skills apply ModOpSet/ModOpBool
 	if len(skillEmitters) > 1 {

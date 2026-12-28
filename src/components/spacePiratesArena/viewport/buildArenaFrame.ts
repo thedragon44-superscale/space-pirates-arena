@@ -9,6 +9,7 @@ import {
   ArenaEventKind,
   FlagshipNavMode,
   MatchPhase,
+  SPAProjectileSnapshot,
   SPAServerStateSnapshot,
   SPAUnitSnapshot,
   SeatKind,
@@ -115,15 +116,46 @@ export interface ArenaFrameBuilder {
   buildFrame(params: BuildArenaFrameParams): BuildArenaFrameResult;
 }
 
+interface ProjectileHistoryEntry {
+  timestamp: number;
+  projectiles: SPAProjectileSnapshot[];
+}
+
+function sampleProjectilesAtTime(
+  history: ProjectileHistoryEntry[],
+  targetTime: number,
+  maxExtrapMs: number
+): { list: SPAProjectileSnapshot[]; leadTicks: number } | null {
+  const len = history.length;
+  if (len === 0) return null;
+  if (targetTime <= history[0].timestamp) {
+    return { list: history[0].projectiles, leadTicks: 0 };
+  }
+  const last = history[len - 1];
+  if (targetTime >= last.timestamp) {
+    const extrapMs = Math.min(maxExtrapMs, targetTime - last.timestamp);
+    return { list: last.projectiles, leadTicks: Math.max(0, extrapMs * 0.06) };
+  }
+  // Scan backward from newest snapshots to locate the bracket [older, newer] containing targetTime
+  for (let i = len - 2; i >= 0; i--) {
+    const older = history[i];
+    if (older.timestamp <= targetTime) {
+      const dtMs = Math.min(120, targetTime - older.timestamp);
+      return { list: older.projectiles, leadTicks: Math.max(0, dtMs * 0.06) };
+    }
+  }
+  return { list: last.projectiles, leadTicks: 0 };
+}
+
 export function createArenaFrameBuilder(): ArenaFrameBuilder {
   const seenEventIds = new Set<number>();
   let activePopups: FloatingArenaPopup[] = [];
   let unitHistory: InterpolationSnapshot<SPAUnitSnapshot>[] = [];
+  let projHistory: ProjectileHistoryEntry[] = [];
   const clockTracker = new ServerClockJitterTracker();
   const combatAudio = new CombatAudioBridge();
   let lastSnapTick = -1;
   let lastRound = -1;
-  let lastSnapTime = 0;
   let lastEnvSyncVersion = -1;
   let lastEnvColorRef: Record<number, string> | null = null;
   const interpTelemetry: InterpolationTelemetryOut = { starved: false, overshootMs: 0 };
@@ -131,9 +163,9 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
   return {
     onRendererMount(): void {
       unitHistory = [];
+      projHistory = [];
       clockTracker.reset();
       lastSnapTick = -1;
-      lastSnapTime = performance.now();
       lastEnvSyncVersion = -1;
       lastEnvColorRef = null;
     },
@@ -171,6 +203,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
         seenEventIds.clear();
         activePopups = [];
         unitHistory = [];
+        projHistory = [];
         clockTracker.reset();
       } else if (snap && snap.phase === MatchPhase.Countdown && activePopups.length > 0) {
         activePopups = [];
@@ -280,13 +313,15 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
             );
             if (sample.resetHistory) {
               unitHistory = [];
+              projHistory = [];
             }
             combatAudio.ingestSnapshot(qSnap, qArenaW, mySeatIndex, now, sample.resetHistory);
             lastSnapTick = qSnap.tick;
-            lastSnapTime = sample.snapshotTs;
             unitHistory.push({ timestamp: sample.snapshotTs, units: qSnap.units });
+            projHistory.push({ timestamp: sample.snapshotTs, projectiles: qSnap.projectiles });
             if (unitHistory.length > 24) {
               unitHistory.shift();
+              projHistory.shift();
             }
           }
         } else if (snap.tick !== lastSnapTick) {
@@ -298,13 +333,15 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           );
           if (sample.resetHistory) {
             unitHistory = [];
+            projHistory = [];
           }
           combatAudio.ingestSnapshot(snap, arenaW, mySeatIndex, now, sample.resetHistory);
           lastSnapTick = snap.tick;
-          lastSnapTime = sample.snapshotTs;
           unitHistory.push({ timestamp: sample.snapshotTs, units: snap.units });
+          projHistory.push({ timestamp: sample.snapshotTs, projectiles: snap.projectiles });
           if (unitHistory.length > 24) {
             unitHistory.shift();
+            projHistory.shift();
           }
         }
         const effectiveNetcode =
@@ -319,18 +356,14 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
         );
         liveGraphicsRuntime.arrivalGapP95Ms = clockTracker.getArrivalGapP95Ms();
         liveGraphicsRuntime.effectiveRenderDelayMs = effectiveRenderDelay;
-        const ownProjLeadTicks = Math.min(
-          2.0,
-          Math.max(0, (now - Math.min(20, effectiveRenderDelay) - lastSnapTime) * 0.06)
-        );
-        const fleetProjLeadTicks = Math.min(
-          1.5,
-          Math.max(0, (now - Math.min(40, effectiveRenderDelay) - lastSnapTime) * 0.06)
-        );
 
-        // 5. Projectiles
-        for (let i = 0; i < snap.projectiles.length; i++) {
-          const p = snap.projectiles[i];
+        const flagshipDelayMs = clockTracker.getAdaptiveFlagshipDelayMs(effectiveRenderDelay);
+        const maxProjExtrapMs = Math.max(0, Math.min(120, effectiveNetcode.maxExtrapolationMs));
+
+        // 5. Projectiles — temporally synchronized with interpolated units
+        // Fleet projectiles sample at (now - effectiveRenderDelay); own piloted flagship projectiles
+        // sample at (now - flagshipDelayMs) so tracers stay locked to ship muzzles and hitboxes.
+        const pushRenderProjectile = (p: SPAProjectileSnapshot, leadTicks: number) => {
           const color = seatColors[p.seatIndex] ?? '#38bdf8';
           const kind: RenderProjectile['kind'] =
             p.projType === 'cryo'
@@ -344,13 +377,9 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               : p.projType === 'ion'
               ? 'ion'
               : 'laser';
-          const projLeadTicks =
-            manualControlEnabled && mySeatIndex >= 0 && p.seatIndex === mySeatIndex
-              ? ownProjLeadTicks
-              : fleetProjLeadTicks;
           projectiles.push({
-            x: p.pos.x + p.vel.x * projLeadTicks,
-            y: p.pos.y + p.vel.y * projLeadTicks,
+            x: p.pos.x + p.vel.x * leadTicks,
+            y: p.pos.y + p.vel.y * leadTicks,
             vx: p.vel.x,
             vy: p.vel.y,
             kind,
@@ -359,6 +388,36 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
             faction: resolveSeatFaction(p.seatIndex),
             cosmeticKitId: p.cosmeticKitId || 0,
           });
+        };
+
+        const fleetProjSample = sampleProjectilesAtTime(
+          projHistory,
+          now - effectiveRenderDelay,
+          maxProjExtrapMs
+        );
+        const useSplitOwnProj = manualControlEnabled && mySeatIndex >= 0 && flagshipDelayMs < effectiveRenderDelay - 4;
+        if (fleetProjSample) {
+          const list = fleetProjSample.list;
+          for (let i = 0; i < list.length; i++) {
+            const p = list[i];
+            if (useSplitOwnProj && p.seatIndex === mySeatIndex) continue;
+            pushRenderProjectile(p, fleetProjSample.leadTicks);
+          }
+        }
+        if (useSplitOwnProj) {
+          const ownProjSample = sampleProjectilesAtTime(
+            projHistory,
+            now - flagshipDelayMs,
+            Math.min(40, maxProjExtrapMs)
+          );
+          if (ownProjSample) {
+            const list = ownProjSample.list;
+            for (let i = 0; i < list.length; i++) {
+              const p = list[i];
+              if (p.seatIndex !== mySeatIndex) continue;
+              pushRenderProjectile(p, ownProjSample.leadTicks);
+            }
+          }
         }
 
         // 6. Units (Corner Bases + Mobile Ships)
@@ -395,8 +454,8 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           let ux = u.pos.x;
           let uy = u.pos.y;
           let uAngle = u.angle;
-          // Use low-latency broadcast-matched interpolation (24..48ms + bounded velocity dead-reckoning)
-          // for the human player's own piloted flagship so WASD/mouse steering is both responsive and stutter-free.
+          // Use starvation-free low-latency broadcast-matched interpolation for the human player's
+          // own piloted flagship so WASD/mouse steering is both responsive and stutter-free.
           if (
             isMobileFlagship &&
             manualControlEnabled &&
@@ -404,10 +463,6 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
             u.seatIndex === mySeatIndex &&
             unitHistory.length > 0
           ) {
-            const flagshipDelayMs = Math.min(
-              effectiveRenderDelay,
-              Math.max(24, Math.min(48, clockTracker.getObservedBroadcastGapMs() + 6))
-            );
             const fastPose = getInterpolatedUnitById(unitHistory, u.id, now, flagshipDelayMs);
             if (fastPose) {
               ux = fastPose.x;

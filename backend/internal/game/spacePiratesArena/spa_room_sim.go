@@ -5,7 +5,6 @@ import (
 	"math"
 	"math/rand"
 
-	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
@@ -26,7 +25,7 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	aiRuleset := r.config.Ruleset
 	aiRuleset.BasePointDefenseEnabled = rules.BasePointDefenseEnabled
 	aiRuleset.BaseSafeZoneRadius = rules.BaseSafeZoneRadius
-	StepAI(r.units, &r.seats, r.world, detached, aiRuleset, r.config.Resources, r.tick, r.onHarvestDeliveredLocked)
+	stepAIWithScratch(r.units, &r.seats, r.world, detached, aiRuleset, r.config.Resources, r.tick, r.onHarvestDeliveredLocked, r.aiScratch)
 
 	for _, u := range r.units {
 		if u.IsDestroyed {
@@ -601,23 +600,14 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
 		}
 		start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
-		shooterPilotID := u.Brain.PilotID
-		if shooterPilotID == 0 {
-			shooterPilotID = u.OwnerAdmiralPilotID
-		}
-		var shooterSeatCmdID int
-		var shooterFlagshipPilotID int
-		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-			shooterSeatCmdID = r.seats[u.SeatIndex].AICommanderID
-			shooterFlagshipPilotID = r.seats[u.SeatIndex].FlagshipPilotID
-		}
+		_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
 		r.projectiles = append(r.projectiles, &Projectile{
 			ID:                fmt.Sprintf("p%d", r.nextProjSeq),
 			OwnerID:           u.OwnerID,
 			ShooterUnitID:     u.ID,
 			SeatIndex:         u.SeatIndex,
 			ProjType:          u.ProjType,
-			CosmeticKitWireID: db.ResolveFleetUnitCosmeticKitWireID(shooterFlagshipPilotID, shooterPilotID, shooterSeatCmdID),
+			CosmeticKitWireID: kitWireID,
 			Pos:               start,
 			PrevPos:           start,
 			JustSpawned:       true,
@@ -734,15 +724,14 @@ func (r *ArenaRoom) detonateCryoLocked(p *Projectile, pos Vec2) {
 	if p.CryoRadius <= 0 {
 		return
 	}
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	r.world.SpawnCryoCloud(p.OwnerID, p.SeatIndex, pos, p.CryoRadius, p.CryoDuration, p.CryoSlow, p.Damage*tuning.CryoDamageMult)
+	r.world.SpawnCryoCloud(p.OwnerID, p.SeatIndex, pos, p.CryoRadius, p.CryoDuration, p.CryoSlow, p.Damage*r.config.Ruleset.Tuning.CryoDamageMult)
 }
 
 func (r *ArenaRoom) stepCryoDamageLocked() {
 	if len(r.world.CryoClouds) == 0 {
 		return
 	}
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
+	baseDmgMult := r.config.Ruleset.Tuning.CryoBaseDamageMult
 	for _, cl := range r.world.CryoClouds {
 		if cl.DamagePerTick <= 0 {
 			continue
@@ -761,7 +750,7 @@ func (r *ArenaRoom) stepCryoDamageLocked() {
 				if dx*dx+dy*dy <= rSq {
 					dmg := cl.DamagePerTick
 					if u.IsBase {
-						dmg *= tuning.CryoBaseDamageMult
+						dmg *= baseDmgMult
 					}
 					u.LastAttackerSeat = cl.SeatIndex
 					if isResourceHealthBase(u) {

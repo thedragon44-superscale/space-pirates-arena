@@ -52,14 +52,29 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
     step(rafNow: number, container: HTMLDivElement, canvasRect: CanvasRect | null): boolean {
       const gfxStore = useGraphicsConfigStore.getState();
       const gfxCfg = gfxStore.config;
+      const displayStore = useDisplayConfigStore.getState();
+      const resolvedDisplay = displayStore.getEffectiveConfig({
+        devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        viewportWidth: canvasRect?.width || container.clientWidth || 1280,
+        viewportHeight: canvasRect?.height || container.clientHeight || 720,
+      });
 
-      // Frame cap pacing (skip render tick when under interval threshold; bypassed during active Auto-Tune)
-      if (!tuneActive && lastRenderMs > 0) {
-        const elapsedSinceRender = rafNow - lastRenderMs;
-        if (gfxCfg.frameCap === 60 && elapsedSinceRender < 15.8) {
-          return false;
-        }
-        if (gfxCfg.frameCap === 30 && elapsedSinceRender < 32.5) {
+      // Unified FPS cap from displayConfigResolver (0 = uncapped/vsync) & legacy graphicsStore cap.
+      // Apply jitter tolerance (~14% / max 2.5ms) so native 60Hz VSync ticks arriving at 15.0-16.5ms
+      // never falsely drop a frame into a 33.3ms stutter, while 120Hz+ monitors lock cleanly 2:1 / 4:1.
+      const displayCap = resolvedDisplay.values.display.targetFpsCap;
+      const legacyCap = gfxCfg.frameCap === 'vsync' ? 0 : gfxCfg.frameCap;
+      const effectiveCap =
+        displayCap > 0 && legacyCap > 0
+          ? Math.min(displayCap, legacyCap)
+          : displayCap > 0
+          ? displayCap
+          : legacyCap;
+
+      if (!tuneActive && lastRenderMs > 0 && effectiveCap > 0) {
+        const targetIntervalMs = 1000 / effectiveCap;
+        const jitterToleranceMs = Math.min(2.5, targetIntervalMs * 0.14);
+        if (rafNow - lastRenderMs < targetIntervalMs - jitterToleranceMs) {
           return false;
         }
       }
@@ -135,19 +150,13 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
         }
       } else {
         // Dynamic Resolution Stepper driven by effectiveConfig.drs / autoResolutionScale
-        const displayStore = useDisplayConfigStore.getState();
-        const resolvedDisplay = displayStore.getEffectiveConfig({
-          devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-          viewportWidth: canvasRect?.width || container.clientWidth || 1280,
-          viewportHeight: canvasRect?.height || container.clientHeight || 720,
-        });
         const drsCfg = resolvedDisplay.values.drs;
         const drsActive =
           drsCfg.enabled ||
           resolvedDisplay.values.display.autoResolutionScale ||
           gfxCfg.dynamicResolution;
         const baseTargetScale = resolvedDisplay.values.display.resolutionScale;
-        const fpsCap = resolvedDisplay.values.display.targetFpsCap;
+        const fpsCap = effectiveCap;
 
         if (Math.abs(baseTargetScale - lastCfgScale) > 0.001) {
           lastCfgScale = baseTargetScale;

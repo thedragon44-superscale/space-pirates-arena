@@ -131,8 +131,10 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			spawned.DoctrineTargetRef = targetRef
 			if i < len(sq.PilotIDs) && sq.PilotIDs[i] > 0 {
 				spawned.Brain.PilotID = sq.PilotIDs[i]
+				spawned.CosmeticResolved = false
 				hasPilots = true
 			}
+			resolveUnitCosmeticsCached(spawned, &r.seats)
 			spawnedMembers = append(spawnedMembers, spawned)
 		}
 	}
@@ -533,6 +535,7 @@ func (r *ArenaRoom) spawnUnitLocked(
 		}
 	}
 	CaptureChassisBase(u)
+	resolveUnitCosmeticsCached(u, &r.seats)
 	r.units[u.ID] = u
 	if r.phase == SpacePiratesArena.MatchPhaseActive && !u.IsBase && u.WeightClass >= 5 && !r.first5WDeployed {
 		r.first5WDeployed = true

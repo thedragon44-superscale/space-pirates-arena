@@ -126,7 +126,9 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 				base.ExtendedStats.IsStationaryAfterDeployment = false
 				if s.FlagshipPilotID > 0 {
 					base.Brain.PilotID = s.FlagshipPilotID
+					base.CosmeticResolved = false
 					HydrateFlagshipGrandAdmiral(base, &r.config.PilotCatalog)
+					resolveUnitCosmeticsCached(base, &r.seats)
 				}
 				if base.UnifiedShield <= 0 && base.ShieldBase > 0 {
 					base.UnifiedShield = base.ShieldBase
@@ -167,7 +169,9 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 						flag.ExtendedStats.IsStationaryAfterDeployment = false
 						if s.FlagshipPilotID > 0 {
 							flag.Brain.PilotID = s.FlagshipPilotID
+							flag.CosmeticResolved = false
 							HydrateFlagshipGrandAdmiral(flag, &r.config.PilotCatalog)
+							resolveUnitCosmeticsCached(flag, &r.seats)
 						}
 						if flag.UnifiedShield <= 0 && flag.ShieldBase > 0 {
 							flag.UnifiedShield = flag.ShieldBase

@@ -835,6 +835,16 @@ interface DisplayConfigStoreState {
 const initialUserSettings =
   typeof window !== 'undefined' ? loadPlayerDisplaySettings() : {};
 
+// Module-level memo cache so 60-144Hz callers (framePacingController, buildArenaFrame, webgl2Renderer)
+// incur zero object allocations when display inputs have not changed.
+let _cachedAdminCfg: PublicDevTuningConfig | null | undefined = undefined;
+let _cachedUserSettings: PlayerDisplaySettings | undefined = undefined;
+let _cachedDrsState: DrsRuntimeState | undefined = undefined;
+let _cachedDpr = -1;
+let _cachedVw = -1;
+let _cachedVh = -1;
+let _cachedResolved: ResolvedEffectiveDisplayConfig | null = null;
+
 export const useDisplayConfigStore = create<DisplayConfigStoreState>((set, get) => ({
   adminConfig: null,
   userSettings: initialUserSettings,
@@ -916,11 +926,42 @@ export const useDisplayConfigStore = create<DisplayConfigStoreState>((set, get) 
 
   getEffectiveConfig: (overrideDeviceInfo) => {
     const state = get();
-    return resolveEffectiveDisplayConfig(
+    const info = overrideDeviceInfo ?? state.lastDeviceInfo;
+    const dpr =
+      info?.devicePixelRatio ??
+      (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const vw =
+      info?.viewportWidth ??
+      (typeof window !== 'undefined' ? window.innerWidth : 1920);
+    const vh =
+      info?.viewportHeight ??
+      (typeof window !== 'undefined' ? window.innerHeight : 1080);
+
+    if (
+      _cachedResolved !== null &&
+      _cachedAdminCfg === state.adminConfig &&
+      _cachedUserSettings === state.userSettings &&
+      _cachedDrsState === state.drsState &&
+      _cachedDpr === dpr &&
+      _cachedVw === vw &&
+      _cachedVh === vh
+    ) {
+      return _cachedResolved;
+    }
+
+    const resolved = resolveEffectiveDisplayConfig(
       state.adminConfig,
       state.userSettings,
       state.drsState,
-      overrideDeviceInfo ?? state.lastDeviceInfo
+      { devicePixelRatio: dpr, viewportWidth: vw, viewportHeight: vh }
     );
+    _cachedAdminCfg = state.adminConfig;
+    _cachedUserSettings = state.userSettings;
+    _cachedDrsState = state.drsState;
+    _cachedDpr = dpr;
+    _cachedVw = vw;
+    _cachedVh = vh;
+    _cachedResolved = resolved;
+    return resolved;
   },
 }));

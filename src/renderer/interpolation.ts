@@ -116,8 +116,10 @@ export class ServerClockJitterTracker {
     renderNowMs: number,
     trackJitter: boolean
   ): ServerClockSampleResult {
+    // Allow small positive skew (<=20ms) because rAF VSync timestamps can trail performance.now()
+    // when a WebSocket packet lands between VSync start and callback execution.
     const receiptMs =
-      wsReceiptMs > 0 && wsReceiptMs <= renderNowMs && renderNowMs - wsReceiptMs < 500
+      wsReceiptMs > 0 && wsReceiptMs <= renderNowMs + 20 && renderNowMs - wsReceiptMs < 500
         ? wsReceiptMs
         : renderNowMs;
     const serverMs = tick * SERVER_TICK_MS;
@@ -212,6 +214,19 @@ export class ServerClockJitterTracker {
   }
 
   /**
+   * Computes a starvation-free low-latency delay for the player's own piloted flagship.
+   * Always stays above one full observed broadcast interval + jitter margin so 20Hz (50ms)
+   * and 30Hz (33.3ms) rooms bracket smoothly without chronic dead-reckoning snapback.
+   */
+  public getAdaptiveFlagshipDelayMs(effectiveRenderDelayMs: number): number {
+    const safeFloor = Math.ceil(
+      this.ewmaGapMs + Math.min(18, this.ewmaJitterMs * 0.65) + 8
+    );
+    const bounded = Math.max(36, Math.min(85, safeFloor));
+    return Math.min(effectiveRenderDelayMs, bounded);
+  }
+
+  /**
    * Computes client renderDelayMs for the selected NetSmoothingMode, always clamped
    * to the authoritative PostgreSQL Dev Tuning safety bounds [minDelayMs, maxDelayMs].
    * - Fixed modes ('tight' | 'balanced' | 'high_jitter') lock immediately to their preset ms.
@@ -280,7 +295,7 @@ export class ServerClockJitterTracker {
 
     const jitterTarget = Math.max(
       Math.round(baseDelayMs),
-      Math.round(this.cachedP95GapMs * 1.25)
+      Math.round(this.cachedP95GapMs * 1.2 + this.ewmaJitterMs * 0.5)
     );
     const targetDelay = Math.min(hi, Math.max(lo, jitterTarget));
 
@@ -293,12 +308,15 @@ export class ServerClockJitterTracker {
     const dtSec = Math.min(0.25, Math.max(0, (renderNowMs - this.lastSlewNowMs) / 1000));
     this.lastSlewNowMs = renderNowMs;
 
-    const maxStep = 2.0 * dtSec;
+    // Asymmetric slew: ramp UP quickly (55ms/s, capped at 3ms/frame) so WAN jitter spikes
+    // stop causing starvation within ~1-2s, and decay DOWN gently (8ms/s) to avoid forward snaps.
     const diff = targetDelay - this.smoothedDelayMs;
     if (diff > 0) {
-      this.smoothedDelayMs += Math.min(diff, maxStep);
+      const maxUpStep = Math.min(3.0, 55.0 * dtSec);
+      this.smoothedDelayMs += Math.min(diff, maxUpStep);
     } else if (diff < 0) {
-      this.smoothedDelayMs += Math.max(diff, -maxStep);
+      const maxDownStep = Math.min(1.0, 8.0 * dtSec);
+      this.smoothedDelayMs += Math.max(diff, -maxDownStep);
     }
     this.smoothedDelayMs = Math.min(hi, Math.max(lo, this.smoothedDelayMs));
     return this.smoothedDelayMs;

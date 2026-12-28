@@ -37,9 +37,10 @@ const (
 	congestedProbeInterval        = 750 * time.Millisecond
 
 	// WebSocket transport liveness timers to evict half-open Wi-Fi / tunnel connections cleanly.
+	// 5s ping cadence keeps smoothedRttTicks fresh as WAN conditions change (2B control frame).
 	wsWriteWait        = 5 * time.Second
 	wsPongWait         = 35 * time.Second
-	wsPingInterval     = 15 * time.Second
+	wsPingInterval     = 5 * time.Second
 	wsInitialPingDelay = 1 * time.Second
 	wsReadLimit        = 64 * 1024
 
@@ -860,15 +861,9 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 						strafe /= mag
 					}
 					if r.phase == SpacePiratesArena.MatchPhaseActive {
-						changed := math.Abs(s.ManualMoveForward-fwd) > 0.01 ||
-							math.Abs(s.ManualMoveStrafe-strafe) > 0.01 ||
-							s.ManualFire != act.ManualFire
 						s.ManualMoveForward = fwd
 						s.ManualMoveStrafe = strafe
 						s.ManualFire = act.ManualFire
-						if changed {
-							r.stateDirty = true
-						}
 					} else {
 						s.ManualMoveForward = 0
 						s.ManualMoveStrafe = 0

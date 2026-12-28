@@ -1,29 +1,35 @@
 // src/components/spacePiratesArena/viewport/ArenaPerfHudOverlay.tsx
 import React, { useEffect, useState } from 'react';
+import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
 import { liveGraphicsRuntime, useGraphicsConfigStore } from '../../../config/graphicsConfig';
 
 export const ArenaPerfHudOverlay: React.FC = React.memo(() => {
-  const [snap, setSnap] = useState(() => ({
-    fps: 0,
-    avgFrameMs: 0,
-    activeScale: liveGraphicsRuntime.activeRenderScale,
-    targetScale: useGraphicsConfigStore.getState().config.renderScale,
-    p95GapMs: 0,
-    delayMs: liveGraphicsRuntime.effectiveRenderDelayMs,
-    netMode: useGraphicsConfigStore.getState().config.netSmoothing,
-  }));
+  const [snap, setSnap] = useState(() => {
+    const eff = useDisplayConfigStore.getState().getEffectiveConfig();
+    return {
+      fps: 0,
+      avgFrameMs: 0,
+      activeScale: liveGraphicsRuntime.activeRenderScale,
+      targetScale: eff.values.display.resolutionScale,
+      p95GapMs: 0,
+      delayMs: liveGraphicsRuntime.effectiveRenderDelayMs,
+      netMode: eff.values.netcode.adaptiveRenderDelay ? 'adaptive' : 'fixed',
+    };
+  });
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      const cfg = useGraphicsConfigStore.getState().config;
+      const eff = useDisplayConfigStore.getState().getEffectiveConfig();
+      const targetScale =
+        eff.values.display.resolutionScale || useGraphicsConfigStore.getState().config.renderScale;
       setSnap({
         fps: Math.round(liveGraphicsRuntime.fps),
         avgFrameMs: Math.round(liveGraphicsRuntime.avgFrameMs * 10) / 10,
         activeScale: Math.round(liveGraphicsRuntime.activeRenderScale * 100) / 100,
-        targetScale: cfg.renderScale,
+        targetScale,
         p95GapMs: Math.round(liveGraphicsRuntime.arrivalGapP95Ms),
         delayMs: Math.round(liveGraphicsRuntime.effectiveRenderDelayMs),
-        netMode: cfg.netSmoothing,
+        netMode: eff.values.netcode.adaptiveRenderDelay ? 'adaptive' : 'fixed',
       });
     }, 250);
     return () => window.clearInterval(id);

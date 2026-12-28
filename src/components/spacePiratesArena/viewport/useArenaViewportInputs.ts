@@ -75,6 +75,21 @@ export function useArenaViewportInputs({
   onRightClickDeployRef.current = onRightClickDeploy;
   const lastWheelStepMsRef = useRef<number>(0);
   const releaseFireRef = useRef<() => void>(() => {});
+  const rightButtonDownRef = useRef<boolean>(false);
+  const middleButtonDownRef = useRef<boolean>(false);
+  const pillSizeRef = useRef<{ width: number; height: number }>({ width: 96, height: 20 });
+
+  const triggerRightClickDeploy = () => {
+    if (!deployControlsRef.current || rightButtonDownRef.current) return;
+    rightButtonDownRef.current = true;
+    onRightClickDeployRef.current?.();
+  };
+
+  const triggerMiddleClickToggle = () => {
+    if (!deployControlsRef.current || middleButtonDownRef.current) return;
+    middleButtonDownRef.current = true;
+    onToggleBattalionRef.current?.();
+  };
 
   useEffect(() => {
     const releaseFire = () => {
@@ -84,21 +99,52 @@ export function useArenaViewportInputs({
         onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
       }
     };
+    const resetAllButtons = () => {
+      rightButtonDownRef.current = false;
+      middleButtonDownRef.current = false;
+      releaseFire();
+    };
     releaseFireRef.current = releaseFire;
     const handlePointerUp = (e: PointerEvent) => {
-      if (e.button === 0) releaseFire();
+      if (e.button === 2 || (e.buttons & 2) === 0) {
+        rightButtonDownRef.current = false;
+      }
+      if (e.button === 1 || (e.buttons & 4) === 0) {
+        middleButtonDownRef.current = false;
+      }
+      if (e.button === 0 || (e.buttons & 1) === 0) {
+        releaseFire();
+      }
+    };
+    const handleMouseUp = (e: MouseEvent) => {
+      if (e.button === 2) {
+        rightButtonDownRef.current = false;
+      } else if (e.button === 1) {
+        middleButtonDownRef.current = false;
+      } else if (e.button === 0) {
+        releaseFire();
+      }
+    };
+    const handleWindowContextMenu = (e: MouseEvent) => {
+      if (isFiringRef.current && deployControlsRef.current) {
+        e.preventDefault();
+      }
     };
     const handleVisibility = () => {
-      if (document.hidden) releaseFire();
+      if (document.hidden) resetAllButtons();
     };
     window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', releaseFire);
-    window.addEventListener('blur', releaseFire);
+    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('contextmenu', handleWindowContextMenu);
+    window.addEventListener('pointercancel', resetAllButtons);
+    window.addEventListener('blur', resetAllButtons);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', releaseFire);
-      window.removeEventListener('blur', releaseFire);
+      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('contextmenu', handleWindowContextMenu);
+      window.removeEventListener('pointercancel', resetAllButtons);
+      window.removeEventListener('blur', resetAllButtons);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
@@ -202,7 +248,8 @@ export function useArenaViewportInputs({
     };
   }, []);
 
-  // Position the GPU-composited squad-name pill directly via style.transform (zero React re-renders).
+  // Position the GPU-composited squad-name pill directly via style.transform (zero React re-renders,
+  // zero forced layout reflows on pointermove by using cached pill dimensions).
   const syncReticlePillPosition = () => {
     const pill = pillRef.current;
     if (!pill) return;
@@ -212,8 +259,8 @@ export function useArenaViewportInputs({
       pill.style.opacity = '0';
       return;
     }
-    const pillW = pill.offsetWidth || 96;
-    const pillH = pill.offsetHeight || 20;
+    const pillW = pillSizeRef.current.width || 96;
+    const pillH = pillSizeRef.current.height || 20;
     const margin = 8;
     const x = Math.max(margin, Math.min(rect.width - pillW - margin, ptr.x - pillW * 0.5));
     const flipAbove = ptr.y + 14 + pillH + margin > rect.height;
@@ -224,11 +271,20 @@ export function useArenaViewportInputs({
     pill.style.opacity = '1';
   };
 
-  // Re-center pill synchronously before paint if squad name/cost width or affordability changes without moving mouse.
+  // Measure and re-center pill synchronously before paint ONLY when squad label/state changes
+  // (never inside high-frequency pointermove handlers).
   useLayoutEffect(() => {
+    const pill = pillRef.current;
     if (!deployControlsEnabled || !selectedSquadName) {
-      if (pillRef.current) pillRef.current.style.opacity = '0';
+      if (pill) pill.style.opacity = '0';
       return;
+    }
+    if (pill) {
+      const w = pill.offsetWidth;
+      const h = pill.offsetHeight;
+      if (w > 0 && h > 0) {
+        pillSizeRef.current = { width: w, height: h };
+      }
     }
     syncReticlePillPosition();
   }, [
@@ -248,6 +304,19 @@ export function useArenaViewportInputs({
     if (!container) return;
 
     const updateFromPointer = (e: PointerEvent) => {
+      // Handle chorded RMB/MMB presses & releases while LMB is held (W3C Pointer Events
+      // dispatches chorded button changes as pointermove rather than a second pointerdown).
+      if ((e.buttons & 2) === 0) {
+        rightButtonDownRef.current = false;
+      } else if (e.button === 2 || isFiringRef.current) {
+        triggerRightClickDeploy();
+      }
+      if ((e.buttons & 4) === 0) {
+        middleButtonDownRef.current = false;
+      } else if (e.button === 1 || isFiringRef.current) {
+        triggerMiddleClickToggle();
+      }
+
       if (!deployControlsRef.current) {
         pointerLocalRef.current.inside = false;
         if (pillRef.current) pillRef.current.style.opacity = '0';
@@ -300,14 +369,20 @@ export function useArenaViewportInputs({
   };
 
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    // Block browser middle-click autoscroll indicator when toggling battalion with scroll wheel press
-    if (e.button === 1 && deployControlsRef.current) {
+    // Handle chorded RMB/MMB presses while LMB is held (fallback for browsers that omit
+    // chorded pointermove) and block browser middle-click autoscroll indicator.
+    if (!deployControlsRef.current) return;
+    if (e.button === 1) {
       e.preventDefault();
+      triggerMiddleClickToggle();
+    } else if (e.button === 2) {
+      e.preventDefault();
+      triggerRightClickDeploy();
     }
   };
 
   const handleCanvasAuxClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (e.button === 1 && deployControlsRef.current) {
+    if ((e.button === 1 || e.button === 2) && deployControlsRef.current) {
       e.preventDefault();
     }
   };
@@ -320,13 +395,13 @@ export function useArenaViewportInputs({
     if (e.button === 1) {
       if (!deployControlsRef.current) return;
       e.preventDefault();
-      onToggleBattalionRef.current?.();
+      triggerMiddleClickToggle();
       return;
     }
     if (e.button === 2) {
       if (!deployControlsRef.current) return;
       e.preventDefault();
-      onRightClickDeployRef.current?.();
+      triggerRightClickDeploy();
       return;
     }
     if (!manualControlRef.current || e.button !== 0) return;

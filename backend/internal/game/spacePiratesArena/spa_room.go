@@ -535,12 +535,15 @@ type ArenaRoom struct {
 	projectiles         []*Projectile
 	events              []ArenaEvent
 	commsEvents         []CommsEvent
-	sepScratch          []*Unit
-	sepRadiiScratch     []float64
-	sepInvMassScratch   []float64
-	sepMovedScratch     []bool
-	unitsBySeatScratch  [MaxSeats][]*Unit
-	stateDirty          bool
+	sepScratch           []*Unit
+	sepRadiiScratch      []float64
+	sepInvMassScratch    []float64
+	sepMovedScratch      []bool
+	unitsBySeatScratch   [MaxSeats][]*Unit
+	aiScratch            *aiTickScratch
+	skillEmittersScratch []*Unit
+	envPresentScratch    map[uint32]bool
+	stateDirty           bool
 	staticVersion       uint64
 	unitTypeTable       []string
 	unitTypeIndex       map[string]uint16
@@ -607,9 +610,12 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		roomOpen:        true,
 		phase:           SpacePiratesArena.MatchPhaseLobby,
 		winnerSeat:      -1,
-		units:           make(map[string]*Unit, 128),
-		staticVersion:   1,
-		broadcastEnvIDs: make(map[uint32]bool, 24),
+		units:                make(map[string]*Unit, 128),
+		aiScratch:            newAITickScratch(),
+		skillEmittersScratch: make([]*Unit, 0, 16),
+		envPresentScratch:    make(map[uint32]bool, 24),
+		staticVersion:        1,
+		broadcastEnvIDs:      make(map[uint32]bool, 24),
 		barkArbiter:     arbiter,
 		stopCh:          make(chan struct{}),
 	}

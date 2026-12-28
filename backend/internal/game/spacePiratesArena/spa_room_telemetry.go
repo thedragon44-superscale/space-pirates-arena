@@ -48,13 +48,16 @@ func (r *ArenaRoom) markStaticDirtyLocked() {
 }
 
 func (r *ArenaRoom) activeBroadcastDividerLocked() int {
-	hz := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning).BroadcastHz
+	hz := r.config.Ruleset.Tuning.BroadcastHz
 	if hz <= 0 {
 		hz = 30
 	}
+	if ov := r.config.Ruleset.DevTuning.ServerRoomLimits.BroadcastHzOverride; ov >= 10 && ov <= 60 && ov > hz {
+		hz = ov
+	}
 	div := int(math.Round(float64(TickRateHz) / float64(hz)))
-	if div < 2 {
-		div = 2
+	if div < 1 {
+		div = 1
 	} else if div > 6 {
 		div = 6
 	}
@@ -83,7 +86,12 @@ func (r *ArenaRoom) diffEnvObjectsLocked() (newObjs []*envphysics.ActiveEnvObjec
 		}
 		return nil, removedIDs
 	}
-	present := make(map[uint32]bool, len(r.world.Env.Objects))
+	if r.envPresentScratch == nil {
+		r.envPresentScratch = make(map[uint32]bool, len(r.world.Env.Objects))
+	} else {
+		clear(r.envPresentScratch)
+	}
+	present := r.envPresentScratch
 	for _, obj := range r.world.Env.Objects {
 		if obj == nil {
 			continue
@@ -237,8 +245,7 @@ func (r *ArenaRoom) checkDockingUnderFireTelemetryLocked() {
 	if r.tick%30 != 0 {
 		return
 	}
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
-	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
+	spawns := r.world.ResolveSeatAnchors(r.config.Ruleset.Tuning.CornerBaseMargin)
 	offloadR := r.config.Ruleset.BaseOffloadRadius
 	if offloadR <= 0 {
 		offloadR = 135.0
@@ -309,7 +316,10 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		}
 		remainingSec = float32(rem)
 	}
-	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
+	cornerBaseMargin := r.config.Ruleset.Tuning.CornerBaseMargin
+	if cornerBaseMargin < 80 {
+		cornerBaseMargin = 175
+	}
 	return ServerStateSnapshot{
 		Tick:                  r.tick,
 		RoomID:                r.roomID,
@@ -326,7 +336,7 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		HostSeatIndex:         r.hostSeat,
 		RoundNumber:           r.roundNumber,
 		AllowInstantRematch:   r.config.Ruleset.AllowInstantRematch,
-		CornerBaseMargin:      float32(tuning.CornerBaseMargin),
+		CornerBaseMargin:      float32(cornerBaseMargin),
 		World:                 r.world,
 		Units:                 r.units,
 		Projectiles:           r.projectiles,

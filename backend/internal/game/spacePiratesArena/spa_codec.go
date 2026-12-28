@@ -154,6 +154,44 @@ func ratioToBasisPoints(cur, max float64) uint16 {
 	return uint16(math.Round(r * 10000))
 }
 
+func resolveUnitCosmeticsCached(u *Unit, seats *[MaxSeats]Seat) (models.SPACosmeticLoadout, uint16) {
+	if u.CosmeticResolved {
+		return models.SPACosmeticLoadout{
+			SkinWireID:   u.CosmeticSkinWireID,
+			LiveryWireID: u.CosmeticLiveryWireID,
+			TrailWireID:  u.CosmeticTrailWireID,
+			ShieldWireID: u.CosmeticShieldWireID,
+		}, u.CosmeticKitWireID
+	}
+	var cos models.SPACosmeticLoadout
+	var seatAICmdID int
+	var seatFlagshipPilotID int
+	if seats != nil && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+		seat := seats[u.SeatIndex]
+		if seat.Occupied && seat.PlayerID > 0 {
+			cos = db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
+		}
+		if seat.Occupied && seat.AICommanderID > 0 {
+			seatAICmdID = seat.AICommanderID
+		}
+		if seat.Occupied && seat.FlagshipPilotID > 0 {
+			seatFlagshipPilotID = seat.FlagshipPilotID
+		}
+	}
+	unitPilotID := u.Brain.PilotID
+	if unitPilotID == 0 {
+		unitPilotID = u.OwnerAdmiralPilotID
+	}
+	kitWireID := db.ResolveFleetUnitCosmeticKitWireID(seatFlagshipPilotID, unitPilotID, seatAICmdID)
+	u.CosmeticSkinWireID = cos.SkinWireID
+	u.CosmeticLiveryWireID = cos.LiveryWireID
+	u.CosmeticTrailWireID = cos.TrailWireID
+	u.CosmeticShieldWireID = cos.ShieldWireID
+	u.CosmeticKitWireID = kitWireID
+	u.CosmeticResolved = true
+	return cos, kitWireID
+}
+
 func unitSeqID(u *Unit) uint32 {
 	if u.SeqID > 0 {
 		return u.SeqID
@@ -480,26 +518,7 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 			}
 
 			typeIdx := snap.UnitTypeIndex[u.UnitType]
-			var cos models.SPACosmeticLoadout
-			var seatAICmdID int
-			var seatFlagshipPilotID int
-			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-				seat := snap.Seats[u.SeatIndex]
-				if seat.Occupied && seat.PlayerID > 0 {
-					cos = db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
-				}
-				if seat.Occupied && seat.AICommanderID > 0 {
-					seatAICmdID = seat.AICommanderID
-				}
-				if seat.Occupied && seat.FlagshipPilotID > 0 {
-					seatFlagshipPilotID = seat.FlagshipPilotID
-				}
-			}
-			unitPilotID := u.Brain.PilotID
-			if unitPilotID == 0 {
-				unitPilotID = u.OwnerAdmiralPilotID
-			}
-			kitWireID := db.ResolveFleetUnitCosmeticKitWireID(seatFlagshipPilotID, unitPilotID, seatAICmdID)
+			cos, kitWireID := resolveUnitCosmeticsCached(u, &snap.Seats)
 			SpacePiratesArena.CreateSPACompactUnit(
 				b,
 				unitSeqID(u),
@@ -783,40 +802,20 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAUnitAddCargoCapacity(b, u.CargoCapacity)
 		SpacePiratesArena.SPAUnitAddCarryingStolen(b, u.CarryingStolen)
 		SpacePiratesArena.SPAUnitAddVisualPreset(b, visualPresetOff)
-		var fullSeatAICmdID int
-		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-			seat := snap.Seats[u.SeatIndex]
-			if seat.Occupied && seat.PlayerID > 0 {
-				cos := db.ResolvePlayerCosmeticLoadout(seat.PlayerID, u.UnitType)
-				if cos.SkinWireID != 0 {
-					SpacePiratesArena.SPAUnitAddCosmeticSkinId(b, cos.SkinWireID)
-				}
-				if cos.LiveryWireID != 0 {
-					SpacePiratesArena.SPAUnitAddCosmeticLiveryId(b, cos.LiveryWireID)
-				}
-				if cos.TrailWireID != 0 {
-					SpacePiratesArena.SPAUnitAddCosmeticTrailId(b, cos.TrailWireID)
-				}
-				if cos.ShieldWireID != 0 {
-					SpacePiratesArena.SPAUnitAddCosmeticShieldId(b, cos.ShieldWireID)
-				}
-			}
-			if seat.Occupied && seat.AICommanderID > 0 {
-				fullSeatAICmdID = seat.AICommanderID
-			}
+		cos, kitWireID := resolveUnitCosmeticsCached(u, &snap.Seats)
+		if cos.SkinWireID != 0 {
+			SpacePiratesArena.SPAUnitAddCosmeticSkinId(b, cos.SkinWireID)
 		}
-		var fullSeatFlagshipPilotID int
-		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
-			seat := snap.Seats[u.SeatIndex]
-			if seat.Occupied && seat.FlagshipPilotID > 0 {
-				fullSeatFlagshipPilotID = seat.FlagshipPilotID
-			}
+		if cos.LiveryWireID != 0 {
+			SpacePiratesArena.SPAUnitAddCosmeticLiveryId(b, cos.LiveryWireID)
 		}
-		fullUnitPilotID := u.Brain.PilotID
-		if fullUnitPilotID == 0 {
-			fullUnitPilotID = u.OwnerAdmiralPilotID
+		if cos.TrailWireID != 0 {
+			SpacePiratesArena.SPAUnitAddCosmeticTrailId(b, cos.TrailWireID)
 		}
-		if kitWireID := db.ResolveFleetUnitCosmeticKitWireID(fullSeatFlagshipPilotID, fullUnitPilotID, fullSeatAICmdID); kitWireID != 0 {
+		if cos.ShieldWireID != 0 {
+			SpacePiratesArena.SPAUnitAddCosmeticShieldId(b, cos.ShieldWireID)
+		}
+		if kitWireID != 0 {
 			SpacePiratesArena.SPAUnitAddCosmeticKitId(b, kitWireID)
 		}
 		c.unitOffsets = append(c.unitOffsets, SpacePiratesArena.SPAUnitEnd(b))

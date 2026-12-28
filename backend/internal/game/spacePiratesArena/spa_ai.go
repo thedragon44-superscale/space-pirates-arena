@@ -15,12 +15,79 @@ type squadKey struct {
 	squadID int32
 }
 
+// aiTickScratch holds reusable per-room maps & slices cleared between 60Hz ticks to eliminate
+// per-tick heap allocations and Go GC pauses on active Arena rooms.
+type aiTickScratch struct {
+	allUnits         []*Unit
+	unitsBySeat      [MaxSeats][]*Unit
+	squadLeaders     map[squadKey]*Unit
+	squadHarvesters  map[squadKey]*Unit
+	battalionAnchors map[squadKey]*Unit
+	rallySources     []*Unit
+	dockSquadLeader  [MaxSeats]map[int]*Unit
+	squadCruiseCap   map[squadKey]float64
+	followers        []*Unit
+	hasLeader        map[squadKey]bool
+	leaderGroups     map[squadKey][]*Unit
+}
+
+func newAITickScratch() *aiTickScratch {
+	s := &aiTickScratch{
+		allUnits:         make([]*Unit, 0, 128),
+		squadLeaders:     make(map[squadKey]*Unit, 16),
+		squadHarvesters:  make(map[squadKey]*Unit, 8),
+		battalionAnchors: make(map[squadKey]*Unit, 8),
+		rallySources:     make([]*Unit, 0, 12),
+		squadCruiseCap:   make(map[squadKey]float64, 16),
+		followers:        make([]*Unit, 0, 128),
+		hasLeader:        make(map[squadKey]bool, 16),
+		leaderGroups:     make(map[squadKey][]*Unit, 16),
+	}
+	for i := 0; i < MaxSeats; i++ {
+		s.unitsBySeat[i] = make([]*Unit, 0, 32)
+		s.dockSquadLeader[i] = make(map[int]*Unit, 8)
+	}
+	return s
+}
+
+func (s *aiTickScratch) reset() {
+	s.allUnits = s.allUnits[:0]
+	for i := 0; i < MaxSeats; i++ {
+		s.unitsBySeat[i] = s.unitsBySeat[i][:0]
+		clear(s.dockSquadLeader[i])
+	}
+	clear(s.squadLeaders)
+	clear(s.squadHarvesters)
+	clear(s.battalionAnchors)
+	s.rallySources = s.rallySources[:0]
+	clear(s.squadCruiseCap)
+	s.followers = s.followers[:0]
+	clear(s.hasLeader)
+	for k, v := range s.leaderGroups {
+		s.leaderGroups[k] = v[:0]
+	}
+}
+
 // promoteOrphanedSquadLeaders ensures every squad with living members has exactly one
 // living Squad Leader (preferring highest weight-class combat ship, then lowest SlotOffset/SeqID)
 // and compacts wingman SlotOffsets so formation geometry stays balanced after casualties.
 func promoteOrphanedSquadLeaders(allUnits []*Unit) bool {
+	return promoteOrphanedSquadLeadersWithScratch(allUnits, nil)
+}
+
+func promoteOrphanedSquadLeadersWithScratch(allUnits []*Unit, scratch *aiTickScratch) bool {
 	var groups map[squadKey][]*Unit
-	hasLeader := make(map[squadKey]bool, 16)
+	var hasLeader map[squadKey]bool
+	if scratch != nil {
+		hasLeader = scratch.hasLeader
+		groups = scratch.leaderGroups
+		clear(hasLeader)
+		for k, v := range groups {
+			groups[k] = v[:0]
+		}
+	} else {
+		hasLeader = make(map[squadKey]bool, 16)
+	}
 
 	for _, u := range allUnits {
 		if u == nil || u.IsDestroyed || u.IsBase || u.SquadID <= 0 || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
@@ -151,31 +218,47 @@ func StepAI(
 	currentTick uint64,
 	onDelivery HarvestDeliveryCallback,
 ) {
-	// Pre-index PrimaryAnchors (Flagship -> Base fallback), Squad Leaders, Dock Leaders, Battalion Anchors & Rally Emitters
-	var unitsBySeat [MaxSeats][]*Unit
-	allUnits := make([]*Unit, 0, len(units))
-	squadLeaders := make(map[squadKey]*Unit, 16)
-	squadHarvesters := make(map[squadKey]*Unit, 8)
-	battalionAnchors := make(map[squadKey]*Unit, 8)
-	rallySources := make([]*Unit, 0, 12)
-	var dockSquadLeader [MaxSeats]map[int]*Unit
-	for s := 0; s < MaxSeats; s++ {
-		dockSquadLeader[s] = make(map[int]*Unit, 8)
+	stepAIWithScratch(units, seats, world, detachedObjects, ruleset, resources, currentTick, onDelivery, nil)
+}
+
+func stepAIWithScratch(
+	units map[string]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+	detachedObjects map[uint32]bool,
+	ruleset models.SPARuleset,
+	resources map[string]models.SPAResource,
+	currentTick uint64,
+	onDelivery HarvestDeliveryCallback,
+	scratch *aiTickScratch,
+) {
+	if scratch == nil {
+		scratch = newAITickScratch()
+	} else {
+		scratch.reset()
 	}
+
+	// Pre-index PrimaryAnchors (Flagship -> Base fallback), Squad Leaders, Dock Leaders, Battalion Anchors & Rally Emitters
+	allUnits := scratch.allUnits[:0]
+	squadLeaders := scratch.squadLeaders
+	squadHarvesters := scratch.squadHarvesters
+	battalionAnchors := scratch.battalionAnchors
+	rallySources := scratch.rallySources[:0]
 
 	for _, u := range units {
 		if u == nil || u.IsDestroyed || u.SeatIndex < 0 || int(u.SeatIndex) >= MaxSeats {
 			continue
 		}
 		allUnits = append(allUnits, u)
-		unitsBySeat[u.SeatIndex] = append(unitsBySeat[u.SeatIndex], u)
+		scratch.unitsBySeat[u.SeatIndex] = append(scratch.unitsBySeat[u.SeatIndex], u)
 	}
+	scratch.allUnits = allUnits
 
 	// Self-heal orphaned squads so surviving wingmen always retain a living Squad Leader
-	promoteOrphanedSquadLeaders(allUnits)
+	promoteOrphanedSquadLeadersWithScratch(allUnits, scratch)
 
-	primaryAnchors := resolvePrimaryAnchors(units, &unitsBySeat, seats)
-	deliveryAnchors := resolveDeliveryAnchors(units, &unitsBySeat, seats, primaryAnchors)
+	primaryAnchors := resolvePrimaryAnchors(units, &scratch.unitsBySeat, seats)
+	deliveryAnchors := resolveDeliveryAnchors(units, &scratch.unitsBySeat, seats, primaryAnchors)
 
 	for _, u := range allUnits {
 		if u.SquadID > 0 && !u.IsBase {
@@ -183,8 +266,8 @@ func StepAI(
 			if u.IsSquadLeader {
 				squadLeaders[key] = u
 				if u.DockID >= 1 && u.DockID <= 8 {
-					if prev := dockSquadLeader[u.SeatIndex][u.DockID]; prev == nil || u.SquadID > prev.SquadID {
-						dockSquadLeader[u.SeatIndex][u.DockID] = u
+					if prev := scratch.dockSquadLeader[u.SeatIndex][u.DockID]; prev == nil || u.SquadID > prev.SquadID {
+						scratch.dockSquadLeader[u.SeatIndex][u.DockID] = u
 					}
 				}
 			}
@@ -202,13 +285,14 @@ func StepAI(
 			rallySources = append(rallySources, u)
 		}
 	}
+	scratch.rallySources = rallySources
 
 	// Pre-normalize tuning and map-driven seat anchors ONCE per tick
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	spawns := world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 
 	// Pre-compute wingman lag & slowest follower speed per squad for out-of-combat leader cruise pacing
-	squadCruiseCap := make(map[squadKey]float64, len(squadLeaders))
+	squadCruiseCap := scratch.squadCruiseCap
 	for _, u := range allUnits {
 		if u.IsBase || u.IsHarvester || u.SquadID <= 0 || u.IsSquadLeader {
 			continue
@@ -243,7 +327,7 @@ func StepAI(
 				continue
 			}
 			healPerTick := src.HealRatePerSec / TickRateHz
-			for _, ally := range unitsBySeat[src.SeatIndex] {
+			for _, ally := range scratch.unitsBySeat[src.SeatIndex] {
 				if ally.ID == src.ID || ally.IsBase {
 					continue
 				}
@@ -274,7 +358,7 @@ func StepAI(
 		if regenPerTick <= 0 {
 			continue
 		}
-		for _, ally := range unitsBySeat[src.SeatIndex] {
+		for _, ally := range scratch.unitsBySeat[src.SeatIndex] {
 			if ally.ID == src.ID || ally.IsBase {
 				continue
 			}
@@ -291,16 +375,16 @@ func StepAI(
 
 	// Pre-index active harvester node/cluster/drop reservations and combat target/escort spread
 	// once per tick so harvesters, raiders, and escorts distribute naturally across the map.
-	harvCtx := buildHarvesterFieldContext(&unitsBySeat, currentTick)
-	combatCtx := buildCombatFieldContext(&unitsBySeat)
+	harvCtx := buildHarvesterFieldContext(&scratch.unitsBySeat, currentTick)
+	combatCtx := buildCombatFieldContext(&scratch.unitsBySeat)
 	combatCtx.squadLeaders = squadLeaders
-	combatCtx.dockSquadLeader = dockSquadLeader
+	combatCtx.dockSquadLeader = scratch.dockSquadLeader
 	combatCtx.resources = resources
 
 	// Two-pass role-ordered stepping:
 	// Pass 1: Bases/Flagships, Harvesters, Squad Leaders, and Battalion Command Ships step FIRST so
 	// followers always read fresh current-tick leader Pos, Vel, FormationHeading, and CachedTargetID.
-	followers := make([]*Unit, 0, len(allUnits))
+	followers := scratch.followers[:0]
 	for _, u := range allUnits {
 		stepUnitShieldRegen(u, currentTick)
 		if u.IsBase {
@@ -312,10 +396,10 @@ func StepAI(
 					if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 						navMode = seats[u.SeatIndex].FlagshipNavMode
 					}
-					stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &unitsBySeat, world, ruleset, tuning, currentTick)
+					stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &scratch.unitsBySeat, world, ruleset, tuning, currentTick)
 				}
 			} else {
-				stepBaseAI(u, &unitsBySeat, world, ruleset, currentTick)
+				stepBaseAI(u, &scratch.unitsBySeat, world, ruleset, currentTick)
 			}
 			continue
 		}
@@ -330,15 +414,16 @@ func StepAI(
 			key := squadKey{seat: u.SeatIndex, squadID: u.SquadID}
 			squadHarv := squadHarvesters[key]
 			if isRepairUnit(u) {
-				stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], nil, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
+				stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], nil, units, &scratch.unitsBySeat, world, ruleset, tuning, &combatCtx)
 			} else {
-				stepCombatUnitAIWithSquad(u, nil, squadHarv, squadCruiseCap[key], nil, primaryAnchors, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
+				stepCombatUnitAIWithSquad(u, nil, squadHarv, squadCruiseCap[key], nil, primaryAnchors, spawns[u.SeatIndex], units, &scratch.unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 			}
 			updateLeaderFormationHeading(u)
 			continue
 		}
 		followers = append(followers, u)
 	}
+	scratch.followers = followers
 
 	// Pass 2: Squad Wingmen, Battalion Followers, Repair Units, and Solo Combat Ships
 	for _, u := range followers {
@@ -347,10 +432,10 @@ func StepAI(
 		squadHarv := squadHarvesters[key]
 		anchor := battalionAnchors[squadKey{seat: u.SeatIndex, squadID: u.BattalionID}]
 		if isRepairUnit(u) {
-			stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], leader, units, &unitsBySeat, world, ruleset, tuning, &combatCtx)
+			stepRepairUnitAIWithCtx(u, primaryAnchors[u.SeatIndex], spawns[u.SeatIndex], leader, units, &scratch.unitsBySeat, world, ruleset, tuning, &combatCtx)
 			continue
 		}
-		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, primaryAnchors, spawns[u.SeatIndex], units, &unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
+		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, primaryAnchors, spawns[u.SeatIndex], units, &scratch.unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 	}
 
 	// Soft local neighbor avoidance & friendly return-corridor yielding so all own-faction units

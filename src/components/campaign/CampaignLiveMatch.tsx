@@ -308,11 +308,21 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
 
   const handleFlagshipAimChange = useCallback(
     (aimX: number, aimY: number, isFiring: boolean, immediate = false) => {
-      flagshipInputRef.current.aimX = aimX;
-      flagshipInputRef.current.aimY = aimY;
-      flagshipInputRef.current.hasAim = true;
-      flagshipInputRef.current.manualFire = isFiring;
-      flushFlagshipInput(immediate);
+      const inp = flagshipInputRef.current;
+      const fireChanged = inp.manualFire !== isFiring;
+      const aimMoved =
+        !inp.hasAim ||
+        Math.abs(inp.aimX - aimX) >= 1.5 ||
+        Math.abs(inp.aimY - aimY) >= 1.5;
+      inp.aimX = aimX;
+      inp.aimY = aimY;
+      inp.hasAim = true;
+      inp.manualFire = isFiring;
+      if (immediate || fireChanged) {
+        flushFlagshipInput(true);
+      } else if (aimMoved) {
+        flushFlagshipInput(false);
+      }
     },
     [flushFlagshipInput]
   );
@@ -334,10 +344,13 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     }
     const timer = window.setInterval(() => {
       const inp = flagshipInputRef.current;
-      if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
+      if (
+        (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) &&
+        performance.now() - lastFlagshipSendMsRef.current >= 140
+      ) {
         flushFlagshipInput(true);
       }
-    }, 50);
+    }, 75);
     return () => {
       window.clearInterval(timer);
       if (flagshipTrailingTimerRef.current !== null) {

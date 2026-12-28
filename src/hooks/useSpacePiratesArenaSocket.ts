@@ -358,7 +358,9 @@ export function useSpacePiratesArenaSocket(
     const ws = wsRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
     if (typeof document !== 'undefined' && document.hidden && !force) return;
-    if (ws.bufferedAmount > 8192) return;
+    // Allow tiny (~12B) SyncAck frames headroom above routine input traffic so acks
+    // never starve behind flagship inputs and trip the server's 750ms congestion probe.
+    if (ws.bufferedAmount > 65536) return;
     const now = performance.now();
     if (!force && tick === lastAckSentTickRef.current) return;
     if (!force && now - lastAckSentMsRef.current < 45) return;
@@ -808,7 +810,7 @@ export function useSpacePiratesArenaSocket(
       const ws = wsRef.current;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       const isStopFrame = moveForward === 0 && moveStrafe === 0 && !manualFire;
-      if (!isStopFrame && ws.bufferedAmount > 8192) return;
+      if (!isStopFrame && ws.bufferedAmount > 4096) return;
       sendBinary(
         encodeSPASetFlagshipInput(moveForward, moveStrafe, aimX, aimY, hasAim, manualFire)
       );
