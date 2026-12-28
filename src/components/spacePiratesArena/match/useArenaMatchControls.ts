@@ -83,6 +83,9 @@ export function useArenaMatchControls({
   const pendingDeployRef = useRef<{ cost: number; units: number } | null>(null);
   const lastDeployMsRef = useRef<number>(0);
   const pendingDeployTimerRef = useRef<number | null>(null);
+  const mySeatRef = useRef<SPASeatSnapshot | null>(mySeat);
+  mySeatRef.current = mySeat;
+  const mySeatIndex = mySeat?.seatIndex ?? -1;
 
   const syncPendingDeployTotals = useCallback(() => {
     const now = performance.now();
@@ -187,13 +190,15 @@ export function useArenaMatchControls({
       }, 220);
 
       // Immediate 0ms optimistic deduction preview until authoritative server confirmation arrives (or 420ms safety timeout)
-      if (config && activeLoadout && mySeat && hud.phase === MatchPhase.Active) {
+      const seatForDeploy = mySeatRef.current;
+      if (config && activeLoadout && seatForDeploy && hud.phase === MatchPhase.Active) {
         const sq = activeLoadout.squads.find((s) => s.id === compId);
         if (sq && sq.units.length > 0) {
           const cost = computeSPASquadCost(sq, config.units, effectiveSquadCostMult);
           if (cost > 0) {
             pushDeployEcho(sq.name || `Squad ${sq.id}`, cost);
-            const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+            const liveSeat =
+              latestStateRef.current?.seats?.[seatForDeploy.seatIndex] ?? seatForDeploy;
             const prevCost = pendingDeployRef.current?.cost ?? 0;
             const prevUnits = pendingDeployRef.current?.units ?? 0;
             pendingQueueRef.current.push({
@@ -223,7 +228,7 @@ export function useArenaMatchControls({
       deploySquad,
       config,
       activeLoadout,
-      mySeat,
+      mySeatIndex,
       hud.phase,
       latestStateRef,
       pushDeployEcho,
@@ -333,12 +338,13 @@ export function useArenaMatchControls({
 
   const handleDeploySlotIfValid = useCallback(
     (slotId: number) => {
+      const seatForDeploy = mySeatRef.current;
       if (
         status !== 'connected' ||
         hud.phase !== MatchPhase.Active ||
         isOverlayOpen ||
         !activeLoadout ||
-        !mySeat
+        !seatForDeploy
       ) {
         return;
       }
@@ -355,7 +361,8 @@ export function useArenaMatchControls({
       const cost = config
         ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
         : 0;
-      const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+      const liveSeat =
+        latestStateRef.current?.seats?.[seatForDeploy.seatIndex] ?? seatForDeploy;
       if (
         liveSeat.eliminated ||
         !liveSeat.baseAlive ||
@@ -382,7 +389,7 @@ export function useArenaMatchControls({
       hud.maxActiveUnitsPerSeat,
       isOverlayOpen,
       activeLoadout,
-      mySeat,
+      mySeatIndex,
       config,
       latestStateRef,
       deployLocksOnFlagshipLoss,

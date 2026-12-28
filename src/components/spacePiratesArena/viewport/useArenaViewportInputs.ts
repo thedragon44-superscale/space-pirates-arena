@@ -98,6 +98,7 @@ export function useArenaViewportInputs({
   const joyStickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const joyAngleRef = useRef<number>(0);
   const joyHasAngleRef = useRef<boolean>(false);
+  const lastControlledUnitIdRef = useRef<string>('');
   const lastProjOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const aimDirtyRef = useRef<boolean>(false);
   const aimRafIdRef = useRef<number>(0);
@@ -162,14 +163,18 @@ export function useArenaViewportInputs({
     const snap = latestStateRef.current;
     const seatIdx = mySeatIndexRef.current;
     if (!snap || seatIdx < 0) return null;
+    // Prioritize explicitly piloted ships first (Practice SOLO/SQUAD & click-to-pilot FULL_FLEET)
     return (
+      snap.units.find((u) => u.seatIndex === seatIdx && Boolean(u.manualControl)) ??
       snap.units.find(
         (u) =>
           u.seatIndex === seatIdx &&
           (u.unitType === 'flagship' ||
             u.unitType === 'battalion_command_ship' ||
             u.isCommandShip)
-      ) ?? snap.units.find((u) => u.seatIndex === seatIdx && u.isBase) ?? null
+      ) ??
+      snap.units.find((u) => u.seatIndex === seatIdx && u.isBase) ??
+      null
     );
   };
 
@@ -178,6 +183,7 @@ export function useArenaViewportInputs({
     y: number;
     arenaW: number;
     arenaH: number;
+    unitId: string;
     found: boolean;
   } => {
     const pose = flagshipPoseRef?.current;
@@ -187,6 +193,7 @@ export function useArenaViewportInputs({
         y: pose.y,
         arenaW: pose.arenaWidth > 0 ? pose.arenaWidth : 3200,
         arenaH: pose.arenaHeight > 0 ? pose.arenaHeight : 1800,
+        unitId: pose.unitId ?? '',
         found: true,
       };
     }
@@ -195,13 +202,25 @@ export function useArenaViewportInputs({
     const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
     const ship = getPlayerFlagshipUnit();
     if (ship) {
-      return { x: ship.pos.x, y: ship.pos.y, arenaW, arenaH, found: true };
+      return { x: ship.pos.x, y: ship.pos.y, arenaW, arenaH, unitId: ship.id, found: true };
     }
-    return { x: arenaW * 0.5, y: arenaH * 0.5, arenaW, arenaH, found: false };
+    return { x: arenaW * 0.5, y: arenaH * 0.5, arenaW, arenaH, unitId: '', found: false };
+  };
+
+  const syncControlledUnitIdentity = (originUnitId: string): boolean => {
+    if (!originUnitId || originUnitId === lastControlledUnitIdRef.current) return false;
+    lastControlledUnitIdRef.current = originUnitId;
+    joyHasAngleRef.current = false;
+    joyStickRef.current = { x: 0, y: 0 };
+    lastAimRef.current.valid = false;
+    return true;
   };
 
   const projectHeadingToWorldTarget = (angleRad: number): { x: number; y: number } => {
-    const { x: originX, y: originY, arenaW, arenaH } = resolveFlagshipWorldOrigin();
+    const { x: originX, y: originY, arenaW, arenaH, unitId } = resolveFlagshipWorldOrigin();
+    if (unitId) {
+      lastControlledUnitIdRef.current = unitId;
+    }
     lastProjOriginRef.current = { x: originX, y: originY };
     // Stay strictly inside backend [-ArenaWidth, 2*ArenaWidth] x [-ArenaHeight, 2*ArenaHeight]
     // so diagonal headings never distort against server aim bounds.
@@ -213,6 +232,8 @@ export function useArenaViewportInputs({
   };
 
   const emitCurrentJoystickAim = (isFiring: boolean, immediate: boolean) => {
+    const origin = resolveFlagshipWorldOrigin();
+    syncControlledUnitIdentity(origin.unitId);
     if (!joyHasAngleRef.current) {
       const ship = getPlayerFlagshipUnit();
       if (!ship) return;
@@ -483,15 +504,22 @@ export function useArenaViewportInputs({
       lastAimRef.current.valid = false;
       joyHasAngleRef.current = false;
       joyStickRef.current = { x: 0, y: 0 };
+      lastControlledUnitIdRef.current = '';
       return;
     }
 
     // Periodically refresh projected world aim point as the Flagship flies so heading never drifts
     // (continues running while radial is open so ship holds course while selecting a squad).
     const refreshId = window.setInterval(() => {
-      if (!manualControlRef.current || !joyHasAngleRef.current) return;
+      if (!manualControlRef.current) return;
       const origin = resolveFlagshipWorldOrigin();
       if (!origin.found) return;
+      if (syncControlledUnitIdentity(origin.unitId)) {
+        // Switched piloted ship (e.g. Practice 1-5 hot-swap): hold new ship's heading until mouse moves.
+        lastProjOriginRef.current = { x: origin.x, y: origin.y };
+        return;
+      }
+      if (!joyHasAngleRef.current) return;
       const moved = Math.hypot(
         origin.x - lastProjOriginRef.current.x,
         origin.y - lastProjOriginRef.current.y

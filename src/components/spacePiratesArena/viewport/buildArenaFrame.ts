@@ -1,6 +1,9 @@
 // src/components/spacePiratesArena/viewport/buildArenaFrame.ts
 import { CARDINAL_SEATS, getDefaultCornerAnchors } from '../../../config/arenaSeats';
-import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
+import {
+  type AdminDevNetcodeConfig,
+  useDisplayConfigStore,
+} from '../../../config/displayConfigResolver';
 import { liveGraphicsRuntime } from '../../../config/graphicsConfig';
 import { getSeatPaletteColors, useSettingsStore } from '../../../config/settingsStore';
 import { CombatAudioBridge } from '../../../audio/combatAudioBridge';
@@ -98,6 +101,7 @@ export interface FlagshipWorldPose {
   arenaWidth: number;
   arenaHeight: number;
   valid: boolean;
+  unitId?: string;
 }
 
 export interface BuildArenaFrameParams {
@@ -111,6 +115,7 @@ export interface BuildArenaFrameParams {
   mySeatIndex: number;
   manualControlEnabled: boolean;
   flagshipPoseOut?: FlagshipWorldPose;
+  netcodeConfig?: AdminDevNetcodeConfig;
 }
 
 export interface BuildArenaFrameResult {
@@ -194,9 +199,11 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
       mySeatIndex,
       manualControlEnabled,
       flagshipPoseOut,
+      netcodeConfig,
     }: BuildArenaFrameParams): BuildArenaFrameResult {
       if (flagshipPoseOut) {
         flagshipPoseOut.valid = false;
+        flagshipPoseOut.unitId = undefined;
       }
       const queued = consumeQueuedSnapshots ? consumeQueuedSnapshots() : null;
       const snap =
@@ -359,7 +366,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           }
         }
         const effectiveNetcode =
-          useDisplayConfigStore.getState().getEffectiveConfig().values.netcode;
+          netcodeConfig ?? useDisplayConfigStore.getState().getEffectiveConfig().values.netcode;
         const adaptiveRenderDelay = effectiveNetcode.adaptiveRenderDelay;
         const effectiveRenderDelay = clockTracker.getResolvedRenderDelayMs(
           effectiveNetcode.renderDelayMs,
@@ -372,11 +379,28 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
         liveGraphicsRuntime.effectiveRenderDelayMs = effectiveRenderDelay;
 
         const flagshipDelayMs = clockTracker.getAdaptiveFlagshipDelayMs(effectiveRenderDelay);
+        const flagshipExtrapMs = Math.max(
+          20,
+          Math.min(40, Math.round(effectiveNetcode.maxExtrapolationMs * 0.65))
+        );
         const maxProjExtrapMs = Math.max(0, Math.min(120, effectiveNetcode.maxExtrapolationMs));
 
-        // 5. Projectiles — temporally synchronized with interpolated units
-        // Fleet projectiles sample at (now - effectiveRenderDelay); own piloted flagship projectiles
-        // sample at (now - flagshipDelayMs) so tracers stay locked to ship muzzles and hitboxes.
+        // 5. Projectiles — temporally synchronized with interpolated units.
+        // Only split own-seat projectiles onto the low-latency flagshipDelayMs timeline when the
+        // player has no other non-harvester allied ships on that seat; otherwise keep all fleet
+        // projectiles on unified effectiveRenderDelay so AI squad shots never spawn ahead of ships.
+        let hasOtherAlliedShooters = false;
+        if (manualControlEnabled && mySeatIndex >= 0) {
+          for (let i = 0; i < snap.units.length; i++) {
+            const u = snap.units[i];
+            if (u.seatIndex !== mySeatIndex || u.isHarvester) continue;
+            const isPilotedShip = Boolean(u.manualControl) || (u.isBase && u.unitType === 'flagship');
+            if (!isPilotedShip) {
+              hasOtherAlliedShooters = true;
+              break;
+            }
+          }
+        }
         const pushRenderProjectile = (p: SPAProjectileSnapshot, leadTicks: number) => {
           const color = seatColors[p.seatIndex] ?? '#38bdf8';
           const kind: RenderProjectile['kind'] =
@@ -409,7 +433,11 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           now - effectiveRenderDelay,
           maxProjExtrapMs
         );
-        const useSplitOwnProj = manualControlEnabled && mySeatIndex >= 0 && flagshipDelayMs < effectiveRenderDelay - 4;
+        const useSplitOwnProj =
+          manualControlEnabled &&
+          mySeatIndex >= 0 &&
+          !hasOtherAlliedShooters &&
+          flagshipDelayMs < effectiveRenderDelay - 4;
         if (fleetProjSample) {
           const list = fleetProjSample.list;
           for (let i = 0; i < list.length; i++) {
@@ -480,7 +508,13 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
             u.seatIndex === mySeatIndex &&
             unitHistory.length > 0
           ) {
-            const fastPose = getInterpolatedUnitById(unitHistory, u.id, now, flagshipDelayMs);
+            const fastPose = getInterpolatedUnitById(
+              unitHistory,
+              u.id,
+              now,
+              flagshipDelayMs,
+              flagshipExtrapMs
+            );
             if (fastPose) {
               ux = fastPose.x;
               uy = fastPose.y;
@@ -494,6 +528,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               flagshipPoseOut.arenaWidth = arenaW;
               flagshipPoseOut.arenaHeight = arenaH;
               flagshipPoseOut.valid = true;
+              flagshipPoseOut.unitId = u.id;
               trackedManualFound = true;
               trackedFlagshipFound = true;
             } else if (!trackedManualFound) {
@@ -507,6 +542,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
                 flagshipPoseOut.arenaWidth = arenaW;
                 flagshipPoseOut.arenaHeight = arenaH;
                 flagshipPoseOut.valid = true;
+                flagshipPoseOut.unitId = u.id;
                 if (isOwnFlagship) {
                   trackedFlagshipFound = true;
                 }

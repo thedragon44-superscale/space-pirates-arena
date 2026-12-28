@@ -697,6 +697,7 @@ export function useSpacePiratesArenaSocket(
               const ingested = decodeSPAServerState(dropped.buffer, stateCacheRef.current);
               if (ingested) {
                 recordWsDecodedTick(ingested.tick);
+                sendSyncAck(ingested.tick, false);
                 latestStateRef.current = ingested;
                 dispatchNewComms(ingested);
                 dispatchServerEvents(ingested);

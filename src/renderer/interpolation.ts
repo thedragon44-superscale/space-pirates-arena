@@ -215,14 +215,15 @@ export class ServerClockJitterTracker {
 
   /**
    * Computes a starvation-free low-latency delay for the player's own piloted flagship.
-   * Always stays above one full observed broadcast interval + jitter margin so 20Hz (50ms)
-   * and 30Hz (33.3ms) rooms bracket smoothly without chronic dead-reckoning snapback.
+   * Tracks both observed broadcast interval and rolling p95 arrival gap so LAN stays tight
+   * (~36-55ms) while WAN/tunnel jitter spikes expand cleanly up to 140ms without snapback.
    */
   public getAdaptiveFlagshipDelayMs(effectiveRenderDelayMs: number): number {
-    const safeFloor = Math.ceil(
-      this.ewmaGapMs + Math.min(18, this.ewmaJitterMs * 0.65) + 8
-    );
-    const bounded = Math.max(36, Math.min(85, safeFloor));
+    const ewmaFloor =
+      this.ewmaGapMs + Math.min(24, this.ewmaJitterMs * 0.75) + 8;
+    const p95Floor = this.cachedP95GapMs * 0.92 + 6;
+    const safeFloor = Math.ceil(Math.max(ewmaFloor, p95Floor));
+    const bounded = Math.max(36, Math.min(140, safeFloor));
     return Math.min(effectiveRenderDelayMs, bounded);
   }
 

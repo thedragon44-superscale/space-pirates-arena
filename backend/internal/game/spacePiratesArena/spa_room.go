@@ -159,15 +159,26 @@ func sanitizeRoomID(raw string) string {
 // When hostPlayerID > 0, the host cannot be transferred and disconnecting closes the room.
 func CreateRoomForHost(roomID, matchMode string, hostPlayerID int, hostUsername string) *ArenaRoom {
 	roomsMu.Lock()
-	defer roomsMu.Unlock()
 	if room, ok := activeRooms[roomID]; ok && !room.stopped {
+		roomsMu.Unlock()
 		return room
 	}
+	roomsMu.Unlock()
+
+	// Construct room and hydrate initial map world outside roomsMu so PostgreSQL reads never block other rooms.
 	room := NewArenaRoom(roomID, matchMode, db.SnapshotSPAConfig())
 	room.hostPlayerID = hostPlayerID
 	room.hostUsername = strings.TrimSpace(hostUsername)
-	go room.Run()
+
+	roomsMu.Lock()
+	if existing, ok := activeRooms[roomID]; ok && !existing.stopped {
+		roomsMu.Unlock()
+		return existing
+	}
 	activeRooms[roomID] = room
+	roomsMu.Unlock()
+
+	go room.Run()
 	log.Printf("⚔️ Spawned Space Pirate's Arena room %q (%s, host=%d)", roomID, matchMode, hostPlayerID)
 	return room
 }

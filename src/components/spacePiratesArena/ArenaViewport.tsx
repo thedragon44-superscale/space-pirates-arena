@@ -242,6 +242,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
           mySeatIndex: mySeatIndexRef.current,
           manualControlEnabled: manualControlRef.current,
           flagshipPoseOut: flagshipPoseRef.current,
+          netcodeConfig: framePacing.getLastResolvedDisplay()?.values.netcode,
         });
 
         renderer.render(frame, {

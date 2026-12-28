@@ -161,6 +161,12 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     const deployLocksOnFlagshipLoss = Boolean(
       activeGameMode?.rules.spawnFlagship && activeGameMode.rules.flagshipLossLocksDeploy
     );
+    const effectiveSquadCostMult =
+      (config?.ruleset.squadCostMultiplier ?? 1) * (activeGameMode?.rules.unitCostMult ?? 1);
+    const effectiveDeployCooldownTicks = Math.round(
+      (config?.ruleset.deployCooldownTicks ?? 0) *
+        (activeGameMode?.rules.deployCooldownMult ?? 1)
+    );
     const seatCanAct =
       status === 'connected' && !!mySeat && !mySeat.eliminated && mySeat.baseAlive;
     const seatCanDeploy =
@@ -192,7 +198,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
           return;
         }
 
-        const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+        const cooldownTicks = effectiveDeployCooldownTicks;
         if (cooldownTicks > 0 && lastDeployMsRef?.current) {
           const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
           if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
@@ -206,7 +212,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         if (!sq || sq.units.length === 0) return;
 
         const cost = config
-          ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+          ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
           : 0;
         const liveSeat = latestStateRef?.current?.seats?.[mySeat.seatIndex] ?? mySeat;
         if (
@@ -245,6 +251,8 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       pendingDeployRef,
       lastDeployMsRef,
       deployLocksOnFlagshipLoss,
+      effectiveSquadCostMult,
+      effectiveDeployCooldownTicks,
       hud.maxActiveUnitsPerSeat,
       onDeploySquad,
       onDeployBlocked,

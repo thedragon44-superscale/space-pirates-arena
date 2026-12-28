@@ -10,6 +10,10 @@ import (
 )
 
 func (r *ArenaRoom) rebuildUnitTypeTableLocked() {
+	r.rebuildUnitTypeTableChangedLocked()
+}
+
+func (r *ArenaRoom) rebuildUnitTypeTableChangedLocked() bool {
 	keys := make([]string, 0, len(r.config.Units)+2)
 	seen := make(map[string]bool, len(r.config.Units)+2)
 	for cls := range r.config.Units {
@@ -19,11 +23,21 @@ func (r *ArenaRoom) rebuildUnitTypeTableLocked() {
 		}
 	}
 	sort.Strings(keys)
+	changed := len(keys) != len(r.unitTypeTable)
+	if !changed {
+		for i, cls := range keys {
+			if r.unitTypeTable[i] != cls {
+				changed = true
+				break
+			}
+		}
+	}
 	r.unitTypeTable = keys
 	r.unitTypeIndex = make(map[string]uint16, len(keys))
 	for i, cls := range keys {
 		r.unitTypeIndex[cls] = uint16(i)
 	}
+	return changed
 }
 
 func (r *ArenaRoom) ensureUnitTypeIndexedLocked(unitClass string) {

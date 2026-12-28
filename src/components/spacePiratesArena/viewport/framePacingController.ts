@@ -1,5 +1,8 @@
 // src/components/spacePiratesArena/viewport/framePacingController.ts
-import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
+import {
+  type ResolvedEffectiveDisplayConfig,
+  useDisplayConfigStore,
+} from '../../../config/displayConfigResolver';
 import {
   type RenderScale,
   liveGraphicsRuntime,
@@ -22,6 +25,7 @@ export interface FramePacingController {
    * Returns false when the current RAF tick should be skipped due to 30/60 FPS cap.
    */
   step(rafNow: number, container: HTMLDivElement, canvasRect: CanvasRect | null): boolean;
+  getLastResolvedDisplay(): ResolvedEffectiveDisplayConfig | null;
   cancelOnUnmount(): void;
 }
 
@@ -45,6 +49,7 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
   let tuneBestScale: RenderScale | null = null;
   let tuneBestAvgMs = 999;
   let tunePrevScale: RenderScale = initialScale;
+  let lastResolvedDisplay: ResolvedEffectiveDisplayConfig | null = null;
 
   liveGraphicsRuntime.activeRenderScale = initialScale;
 
@@ -59,6 +64,7 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
         viewportHeight: canvasRect?.height || container.clientHeight || 720,
       };
       const resolvedDisplay = displayStore.getEffectiveConfig(deviceInfo);
+      lastResolvedDisplay = resolvedDisplay;
 
       // Unified FPS cap from displayConfigResolver (0 = uncapped/vsync) & legacy graphicsStore cap.
       // Honor explicit user override in displayStore directly (0 = VSync uncapped); otherwise honor
@@ -267,6 +273,10 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
       }
 
       return true;
+    },
+
+    getLastResolvedDisplay(): ResolvedEffectiveDisplayConfig | null {
+      return lastResolvedDisplay;
     },
 
     cancelOnUnmount(): void {

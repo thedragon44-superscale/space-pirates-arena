@@ -534,17 +534,10 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		}
 		delete(r.clients, client)
 		isDisconnectingHost := r.hostPlayerID > 0 && r.hostClient == client
-		retainPvEHostGrace := isDisconnectingHost && r.matchMode == "pve" && len(r.clients) == 0
-		if r.matchMode == ModePractice && len(r.clients) == 0 {
-			// Practice Mode tears down cleanly on disconnect with zero forfeit penalties
-			r.hostClient = nil
-			for i := 0; i < MaxSeats; i++ {
-				if r.seatConn[i] == client {
-					r.seatConn[i] = nil
-				}
-			}
-		} else if retainPvEHostGrace {
-			// Keep solo PvE room & host seat alive during transient WS drops; reapIfStillEmpty reclaims after grace.
+		retainSoloHostGrace := isDisconnectingHost && (r.matchMode == "pve" || r.matchMode == ModePractice) && len(r.clients) == 0
+		if retainSoloHostGrace {
+			// Keep solo PvE / Practice room & host seat alive during transient WS drops;
+			// reapIfStillEmpty reclaims after pveHostReconnectGraceTicks (15s), while CloseRoom tears down immediately.
 			r.hostClient = nil
 			for i := 0; i < MaxSeats; i++ {
 				if r.seatConn[i] == client {
@@ -552,6 +545,14 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 				}
 			}
 			r.emptyTicks = 0
+		} else if r.matchMode == ModePractice && len(r.clients) == 0 {
+			// Unowned Practice room tears down cleanly on disconnect with zero forfeit penalties
+			r.hostClient = nil
+			for i := 0; i < MaxSeats; i++ {
+				if r.seatConn[i] == client {
+					r.seatConn[i] = nil
+				}
+			}
 		} else if seatIdx := r.findSeatByClientLocked(client); seatIdx >= 0 {
 			r.vacateSeatLocked(seatIdx, "disconnect")
 			if r.phase == SpacePiratesArena.MatchPhaseLobby {
@@ -562,10 +563,10 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		var evicted []*arenaClient
 		var shouldStop bool
 		closeReason := "empty"
-		if isDisconnectingHost && !retainPvEHostGrace {
+		if isDisconnectingHost && !retainSoloHostGrace {
 			closeReason = "host_left"
 			evicted, shouldStop = r.closeRoomLocked()
-		} else if !retainPvEHostGrace {
+		} else if !retainSoloHostGrace {
 			humans := 0
 			for i := 0; i < MaxSeats; i++ {
 				if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindHuman {
@@ -954,6 +955,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		isPractice := r.IsPracticeModeLocked()
 		cfgSnap := r.config
+		curMapID := r.mapID
 		r.mu.Unlock()
 		if !isPractice {
 			return
@@ -965,9 +967,15 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			configReloaded = true
 		}
 		cfg := *act.PracticeConfig
+		var prebuiltMapID int
+		var prebuiltWorld *WorldState
 		if mapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && mapID > 0 {
 			if !db.CanPlayerAccessMap(client.authPlayerID, mapID) {
 				cfg.MapID = ""
+			} else if mapID != curMapID {
+				// Hydrate Arena/Theatre map world outside r.mu so PostgreSQL queries never stall the 60Hz tick.
+				prebuiltMapID = mapID
+				prebuiltWorld = NewWorldStateForArenaMap(mapID, cfgSnap.Ruleset.ArenaWidth, cfgSnap.Ruleset.ArenaHeight, cfgSnap.Resources)
 			}
 		}
 		var resolvedLoadout *models.SPAPlayerLoadout
@@ -994,7 +1002,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 				r.rebuildUnitTypeTableLocked()
 			}
 			r.seatConn[practicePlayerSeat] = client
-			r.InitPracticeLocked(client.authPlayerID, client.authUsername, cfg, resolvedLoadout, resolvedSlot, false)
+			r.InitPracticeWithWorldLocked(client.authPlayerID, client.authUsername, cfg, resolvedLoadout, resolvedSlot, false, prebuiltMapID, prebuiltWorld)
 		}
 		r.mu.Unlock()
 
@@ -1005,6 +1013,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		isPractice := r.IsPracticeModeLocked()
 		cfgSnap := r.config
+		curMapID := r.mapID
 		r.mu.Unlock()
 		if !isPractice {
 			return
@@ -1021,11 +1030,16 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		var swapLoadout *models.SPAPlayerLoadout
 		var swapSlot uint8
+		var prebuiltMapID int
+		var prebuiltWorld *WorldState
 		if cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT && cmd.RoomConfig != nil {
 			rc := *cmd.RoomConfig
 			if mapID, err := strconv.Atoi(strings.TrimSpace(rc.MapID)); err == nil && mapID > 0 {
 				if !db.CanPlayerAccessMap(client.authPlayerID, mapID) {
 					rc.MapID = ""
+				} else if mapID != curMapID {
+					prebuiltMapID = mapID
+					prebuiltWorld = NewWorldStateForArenaMap(mapID, cfgSnap.Ruleset.ArenaWidth, cfgSnap.Ruleset.ArenaHeight, cfgSnap.Resources)
 				}
 			}
 			if slotNum, err := strconv.Atoi(strings.TrimSpace(rc.FleetPresetID)); err == nil && slotNum >= 1 && slotNum <= 5 {
@@ -1040,12 +1054,18 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Lock()
 		if r.IsPracticeModeLocked() {
 			if configReloaded {
+				prevMaxUnits := r.effectiveMaxUnitsLocked()
+				prevMaxRes := r.effectiveMaxResourceMeterLocked()
 				r.config = cfgSnap
-				r.rebuildUnitTypeTableLocked()
-				r.markStaticDirtyLocked()
+				typeTableChanged := r.rebuildUnitTypeTableChangedLocked()
+				// Avoid forcing a Full Sync + client GPU env rebuild on routine SPAWN_WAVE / RESET_PLAYER
+				// unless static metadata (unitTypeTable or room caps) actually changed.
+				if typeTableChanged || prevMaxUnits != r.effectiveMaxUnitsLocked() || prevMaxRes != r.effectiveMaxResourceMeterLocked() {
+					r.markStaticDirtyLocked()
+				}
 			}
 			r.seatConn[practicePlayerSeat] = client
-			r.HandlePracticeCommandLocked(client.authPlayerID, client.authUsername, cmd, swapLoadout, swapSlot)
+			r.HandlePracticeCommandWithWorldLocked(client.authPlayerID, client.authUsername, cmd, swapLoadout, swapSlot, prebuiltMapID, prebuiltWorld)
 		}
 		r.mu.Unlock()
 	}

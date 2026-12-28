@@ -38,7 +38,7 @@ func (r *ArenaRoom) ensurePracticeCtrlLocked() *practice.Controller {
 
 // InitPracticeLocked initializes (or re-initializes via SWAP_LOADOUT) a Practice Mode room
 // without touching matchmaking, ready checks, economy/wallet tables, or match history.
-// Any PostgreSQL loadout fetch MUST occur outside the room lock before calling this method.
+// Any PostgreSQL loadout/map fetch MUST occur outside the room lock before calling InitPracticeWithWorldLocked.
 func (r *ArenaRoom) InitPracticeLocked(
 	playerID int,
 	username string,
@@ -47,12 +47,31 @@ func (r *ArenaRoom) InitPracticeLocked(
 	resolvedSlot uint8,
 	preserveSimToggles bool,
 ) {
+	r.InitPracticeWithWorldLocked(playerID, username, cfg, resolvedLoadout, resolvedSlot, preserveSimToggles, 0, nil)
+}
+
+// InitPracticeWithWorldLocked initializes a Practice Mode room using an optional pre-hydrated
+// WorldState built outside r.mu so map switches never run PostgreSQL queries under the 60Hz tick lock.
+func (r *ArenaRoom) InitPracticeWithWorldLocked(
+	playerID int,
+	username string,
+	cfg PracticeRoomConfig,
+	resolvedLoadout *models.SPAPlayerLoadout,
+	resolvedSlot uint8,
+	preserveSimToggles bool,
+	prebuiltMapID int,
+	prebuiltWorld *WorldState,
+) {
 	ctrl := r.ensurePracticeCtrlLocked()
 
 	// Optional map switch (supports both Arena and Theatre maps from Universal Map Builder)
 	if parsedMapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && parsedMapID > 0 && parsedMapID != r.mapID {
 		r.mapID = parsedMapID
-		r.world = NewWorldStateForArenaMap(parsedMapID, r.config.Ruleset.ArenaWidth, r.config.Ruleset.ArenaHeight, r.config.Resources)
+		if prebuiltWorld != nil && prebuiltMapID == parsedMapID {
+			r.world = prebuiltWorld
+		} else {
+			r.world = NewWorldStateForArenaMap(parsedMapID, r.config.Ruleset.ArenaWidth, r.config.Ruleset.ArenaHeight, r.config.Resources)
+		}
 		r.broadcastEnvIDs = make(map[uint32]bool, 24)
 	}
 
@@ -375,6 +394,20 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 	swapLoadout *models.SPAPlayerLoadout,
 	swapSlot uint8,
 ) {
+	r.HandlePracticeCommandWithWorldLocked(playerID, username, cmd, swapLoadout, swapSlot, 0, nil)
+}
+
+// HandlePracticeCommandWithWorldLocked applies a live PracticeCommand using an optional off-lock
+// pre-hydrated WorldState for SWAP_LOADOUT map changes.
+func (r *ArenaRoom) HandlePracticeCommandWithWorldLocked(
+	playerID int,
+	username string,
+	cmd PracticeCommand,
+	swapLoadout *models.SPAPlayerLoadout,
+	swapSlot uint8,
+	prebuiltMapID int,
+	prebuiltWorld *WorldState,
+) {
 	if !r.IsPracticeModeLocked() {
 		return
 	}
@@ -431,7 +464,7 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 
 	case SpacePiratesArena.PracticeActionSWAP_LOADOUT:
 		if cmd.RoomConfig != nil {
-			r.InitPracticeLocked(playerID, username, *cmd.RoomConfig, swapLoadout, swapSlot, true)
+			r.InitPracticeWithWorldLocked(playerID, username, *cmd.RoomConfig, swapLoadout, swapSlot, true, prebuiltMapID, prebuiltWorld)
 		}
 
 	case SpacePiratesArena.PracticeActionSET_SQUAD_DOCTRINE:
@@ -462,6 +495,10 @@ func (r *ArenaRoom) swapPracticeControlledEntityLocked(targetEntityID uint32) {
 	}
 	target.ManualControl = true
 	ctrl.SetControlledEntity(target.SeqID)
+	// Clear stale aim/fire from the previously piloted unit so the new ship never snaps toward an old target vector.
+	s := &r.seats[practicePlayerSeat]
+	s.ManualHasAim = false
+	s.ManualFire = false
 
 	if ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD && !ctrl.EnforceChainOfCommand && target.SquadID == ctrl.ActiveSquadID {
 		wingSlot := 1
