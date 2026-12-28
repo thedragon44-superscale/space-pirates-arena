@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/practice/PracticeFleetDockerPanel.tsx
 // Live editable Fleet Docker embedded inside the Universal Practice / Admin Lab Pause Menu.
 // Reuses canonical FleetDockCard + PilotEnlistmentModal and adds 1-click Save + Live Practice Deploy.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Anchor,
   Play,
@@ -142,6 +142,8 @@ export const PracticeFleetDockerPanel: React.FC<PracticeFleetDockerPanelProps> =
     return init;
   });
   const [dirtySlots, setDirtySlots] = useState<Set<number>>(() => new Set());
+  const dirtySlotsRef = useRef(dirtySlots);
+  dirtySlotsRef.current = dirtySlots;
   const [saving, setSaving] = useState(false);
   const [statusToast, setStatusToast] = useState<FleetDockStatusToast | null>(null);
   const [pickingTarget, setPickingTarget] = useState<PilotEnlistmentTarget | null>(null);
@@ -161,7 +163,7 @@ export const PracticeFleetDockerPanel: React.FC<PracticeFleetDockerPanelProps> =
       setDraftsBySlot((prev) => {
         const next = { ...prev };
         for (const s of LOADOUT_SLOTS) {
-          if (!dirtySlots.has(s)) {
+          if (!dirtySlotsRef.current.has(s)) {
             next[s] = buildSlotDraft(s, loadouts.find((l) => l.slotIndex === s), slots);
           }
         }

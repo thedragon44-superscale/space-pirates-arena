@@ -66,6 +66,9 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 }
 
 func (r *ArenaRoom) stepPassiveCapitalLocked() {
+	if r.IsPracticeModeLocked() {
+		return
+	}
 	rate := r.effectiveRulesLocked(r.activeGameModeLocked()).PassiveCapitalPerSec
 	if rate <= 0 || r.phase != SpacePiratesArena.MatchPhaseActive {
 		return
@@ -92,6 +95,9 @@ func (r *ArenaRoom) stepPassiveCapitalLocked() {
 }
 
 func (r *ArenaRoom) checkCapitalVictoryForSeatLocked(seatIdx int8) bool {
+	if r.IsPracticeModeLocked() {
+		return false
+	}
 	if r.phase != SpacePiratesArena.MatchPhaseActive || seatIdx < 0 || int(seatIdx) >= MaxSeats {
 		return false
 	}
@@ -170,7 +176,7 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 		}
 	}
 
-	if r.effectiveWinConditionsLocked(r.activeGameModeLocked()).EnableCapitalVictory && s.ResourceMax > 0 {
+	if !r.IsPracticeModeLocked() && r.effectiveWinConditionsLocked(r.activeGameModeLocked()).EnableCapitalVictory && s.ResourceMax > 0 {
 		pct := float64(s.ResourceCurrent) / float64(s.ResourceMax)
 		if pct >= 0.9 && !s.Milestone90Sent {
 			s.Milestone90Sent, s.Milestone75Sent = true, true
@@ -1077,7 +1083,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 				u.SalvoRemaining = 0
 				continue
 			}
-			if u.AmmoRemaining > 0 && !r.PracticeInfAmmoLocked() {
+			if u.AmmoRemaining > 0 && !(r.PracticeInfAmmoLocked() && u.SeatIndex == practicePlayerSeat) {
 				u.AmmoRemaining--
 			}
 			launchAngle := u.Angle
@@ -1142,7 +1148,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		if cd < 1 {
 			cd = 1
 		}
-		if u.AmmoRemaining > 0 && !r.PracticeInfAmmoLocked() {
+		if u.AmmoRemaining > 0 && !(r.PracticeInfAmmoLocked() && u.SeatIndex == practicePlayerSeat) {
 			u.AmmoRemaining--
 		}
 		if u.ExtendedStats.DecloakOnActionFlag {
@@ -2060,7 +2066,7 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 				}
 				if s.BaseUnitID == u.ID {
 					s.BaseAlive = false
-				} else if modeRules.FlagshipLossDefersToBase && s.BaseAlive {
+				} else if !r.IsPracticeModeLocked() && modeRules.FlagshipLossDefersToBase && s.BaseAlive {
 					// Flagship lost while Base stands: remaining fleet defers to Base defense; deploys locked.
 					r.deferFleetToBaseDefenseLocked(u.SeatIndex)
 					s.TelemetryTicks.BaseUnderAttackTick = r.tick

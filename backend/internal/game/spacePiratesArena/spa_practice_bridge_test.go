@@ -429,3 +429,111 @@ func TestPracticeLiveConfigHotReload(t *testing.T) {
 		t.Fatalf("expected live respawned solo ship to reflect hot-reloaded stats (hull=315, dmg=123), got %+v", solo)
 	}
 }
+
+func TestPracticeFullFleetIsolationFlagshipRespawnAndEnemyAmmo(t *testing.T) {
+	cfg := makePracticeTestConfig()
+	cfg.GameModes = []models.SPAGameMode{
+		{
+			ModeKey:   "base_defense",
+			IsEnabled: true,
+			Rules: models.SPAGameModeRules{
+				PassiveCapitalPerSec:     600,
+				FlagshipLossDefersToBase: true,
+				SpawnBase:                true,
+				SpawnFlagship:            true,
+			},
+			WinConditions: models.SPAGameModeWinConditions{
+				EnableCapitalVictory: true,
+			},
+		},
+	}
+
+	room := NewArenaRoom("practice-isolation-1", ModePractice, cfg)
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	room.gameModeKey = "base_defense"
+
+	loadout := models.SPAPlayerLoadout{
+		SlotIndex: 1,
+		Name:      "Fleet",
+		Squads: []models.SPASquadComp{
+			{ID: 1, Name: "Alpha", Units: []string{"viper_interceptor"}},
+		},
+	}
+	room.InitPracticeLocked(11, "Commander", PracticeRoomConfig{
+		DeployScope:           SpacePiratesArena.PracticeDeployScopeFULL_FLEET,
+		FleetPresetID:         "1",
+		InitialControlSlotIdx: -1,
+		EnforceChainOfCommand: true,
+	}, &loadout, 1, false)
+
+	// 1. Capital victory must never trigger in Practice Mode (passive, direct check, or harvest)
+	room.seats[practicePlayerSeat].ResourceCurrent = room.seats[practicePlayerSeat].ResourceMax
+	room.stepPassiveCapitalLocked()
+	if room.checkCapitalVictoryForSeatLocked(practicePlayerSeat) {
+		t.Fatalf("expected checkCapitalVictoryForSeatLocked to return false in Practice Mode")
+	}
+	room.onHarvestDeliveredLocked(practicePlayerSeat, 500, false, SpacePiratesArena.ResourceTypeMetal, Vec2{X: 100, Y: 100})
+	if room.phase != SpacePiratesArena.MatchPhaseActive {
+		t.Fatalf("expected Practice Mode to stay Active after harvest at max capital, got %v", room.phase)
+	}
+
+	// 2. Flagship auto-respawns after 2s regardless of SurvivalMode/SurvivalScope/ManualControl and marks static dirty
+	room.HandlePracticeCommandLocked(11, "Commander", PracticeCommand{
+		Action:       SpacePiratesArena.PracticeActionSET_SURVIVAL_MODE,
+		SurvivalMode: SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR,
+	}, nil, 0)
+	room.HandlePracticeCommandLocked(11, "Commander", PracticeCommand{
+		Action:        SpacePiratesArena.PracticeActionSET_SURVIVAL_SCOPE,
+		SurvivalScope: SpacePiratesArena.PracticeSurvivalScopePLAYER_ONLY,
+	}, nil, 0)
+
+	flag := room.units[room.seats[practicePlayerSeat].FlagshipUnitID]
+	if flag == nil {
+		t.Fatalf("expected flagship to be alive")
+	}
+	flag.IsDestroyed = true
+	room.cleanupDestroyedLocked()
+
+	if len(room.practiceCtrl.PendingRespawns) != 1 || !room.practiceCtrl.PendingRespawns[0].IsFlagship {
+		t.Fatalf("expected flagship respawn queued regardless of SurvivalMode/SurvivalScope, got %+v", room.practiceCtrl.PendingRespawns)
+	}
+	if room.seats[practicePlayerSeat].FlagshipAlive {
+		t.Fatalf("expected FlagshipAlive=false immediately after destruction")
+	}
+
+	beforeStaticVer := room.staticVersion
+	for i := 0; i < int(practice.AutoRespawnTicks)+2; i++ {
+		room.tick++
+		room.StepPracticeLocked()
+	}
+	if !room.seats[practicePlayerSeat].FlagshipAlive {
+		t.Fatalf("expected FlagshipAlive=true after AutoRespawnTicks")
+	}
+	if room.staticVersion <= beforeStaticVer {
+		t.Fatalf("expected markStaticDirtyLocked (staticVersion increment) on flagship respawn, got %d <= %d", room.staticVersion, beforeStaticVer)
+	}
+
+	// 3. InfAmmo applies only to player seat, not enemy wave units
+	room.HandlePracticeCommandLocked(11, "Commander", PracticeCommand{
+		Action:    SpacePiratesArena.PracticeActionSET_INF_AMMO,
+		FlagValue: true,
+	}, nil, 0)
+	pShip := room.spawnUnitLocked(practicePlayerSeat, "viper_interceptor", Vec2{X: 400, Y: 400}, 10, 1, true, "wedge", "nearest_threat", 0)
+	eShip := room.spawnUnitLocked(practiceEnemySeat, "viper_interceptor", Vec2{X: 800, Y: 400}, 11, 1, true, "wedge", "nearest_threat", 0)
+	pShip.AmmoRemaining = 5
+	pShip.Cooldown = 0
+	pShip.IsFiring = true
+	eShip.AmmoRemaining = 5
+	eShip.Cooldown = 0
+	eShip.IsFiring = true
+
+	room.stepWeaponsLocked()
+
+	if pShip.AmmoRemaining != 5 {
+		t.Fatalf("expected player ammo to remain 5 with InfAmmo enabled, got %d", pShip.AmmoRemaining)
+	}
+	if eShip.AmmoRemaining != 4 {
+		t.Fatalf("expected enemy ammo to decrement to 4 even with InfAmmo enabled, got %d", eShip.AmmoRemaining)
+	}
+}

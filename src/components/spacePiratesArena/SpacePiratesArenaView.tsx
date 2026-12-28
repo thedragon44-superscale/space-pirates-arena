@@ -114,7 +114,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
 
   const [roomId, setRoomId] = useState<string>('');
-  const [matchMode, setMatchMode] = useState<'pve' | 'pvp' | 'practice'>('pve');
+  const [matchMode, setMatchMode] = useState<'pve' | 'pvp' | 'practice'>(() =>
+    initialAdminPracticeLab && __ENABLE_ADMIN_TOOLS__ && isHouseAdminRole(player.role)
+      ? 'practice'
+      : 'pve'
+  );
   const [practiceStagingOpen, setPracticeStagingOpen] = useState<boolean>(false);
   const [practiceLaunching, setPracticeLaunching] = useState<boolean>(false);
   const [practiceLaunchError, setPracticeLaunchError] = useState<string | null>(null);
@@ -481,6 +485,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     if (roomClosedReason) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
+      pendingPracticeConfigRef.current = null;
+      setPracticeLaunching(false);
     }
   }, [roomClosedReason, stopOwnedMatchBgm]);
 
@@ -990,26 +996,34 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }
 
   if (hud.phase === MatchPhase.Lobby) {
-    if (matchMode === 'practice') {
-      return (
-        <div className="relative w-full h-full">
-          <ArenaLoadingScreen />
-          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2">
-            <ChamferButton
-              type="button"
-              variant="telemetry"
-              size="sm"
-              onClick={() => {
-                pendingPracticeConfigRef.current = null;
-                setPracticeLaunching(false);
-                setPracticeStagingOpen(true);
-              }}
-            >
-              <span>Back to Practice Staging</span>
-            </ChamferButton>
+    if (
+      matchMode === 'practice' ||
+      initialAdminPracticeLab ||
+      practiceLaunching ||
+      pendingPracticeConfigRef.current
+    ) {
+      if (!initialAdminPracticeLab && !adminPracticeLabMode) {
+        return (
+          <div className="relative w-full h-full">
+            <ArenaLoadingScreen />
+            <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2">
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="sm"
+                onClick={() => {
+                  pendingPracticeConfigRef.current = null;
+                  setPracticeLaunching(false);
+                  setPracticeStagingOpen(true);
+                }}
+              >
+                <span>Back to Practice Staging</span>
+              </ChamferButton>
+            </div>
           </div>
-        </div>
-      );
+        );
+      }
+      return <ArenaLoadingScreen />;
     }
     return (
       <>
@@ -1131,6 +1145,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             onClickWorldPoint={
               matchMode === 'practice' ? handlePracticeClickWorldPoint : undefined
             }
+            hideControlsRibbon={matchMode === 'practice'}
           />
         </div>
 
@@ -1165,7 +1180,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           )}
 
           {/* Finished Victory & In-Place Rematch Overlay */}
-          {hud.phase === MatchPhase.Finished && (
+          {hud.phase === MatchPhase.Finished && matchMode !== 'practice' && (
             <ArenaVictoryOverlay
               hud={hud}
               mySeat={mySeat}
@@ -1186,7 +1201,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           )}
         </div>
 
-        {onOpenAdmin && hud.phase === MatchPhase.Finished && (
+        {onOpenAdmin && hud.phase === MatchPhase.Finished && matchMode !== 'practice' && (
           <TooltipProvider delay={150}>
             <Tooltip>
               <TooltipTrigger

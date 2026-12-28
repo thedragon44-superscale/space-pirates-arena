@@ -6,12 +6,14 @@ export interface ArenaReticleOverlayProps {
   deployControlsEnabled: boolean;
   manualControlEnabled?: boolean;
   selectedSquadLocked: boolean;
+  hideControlsRibbon?: boolean;
 }
 
 export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
   deployControlsEnabled,
   manualControlEnabled = false,
   selectedSquadLocked,
+  hideControlsRibbon = false,
 }) => {
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -28,7 +30,7 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
       )}
 
       {/* Dismissible Bottom-Center Controls Ribbon */}
-      {showMatchControlsRibbon && deployControlsEnabled && (
+      {!hideControlsRibbon && showMatchControlsRibbon && deployControlsEnabled && (
         <div className="pointer-events-none absolute bottom-2.5 inset-x-0 z-10 flex justify-center px-3">
           <div className="inline-flex items-center gap-2 bg-[#0c0e14] border-2 border-[#2b3040] px-2.5 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] text-[#9aa3b5] uppercase tracking-wide">
             <span className="truncate">

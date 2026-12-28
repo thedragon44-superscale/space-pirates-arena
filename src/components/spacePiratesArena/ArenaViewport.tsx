@@ -67,6 +67,8 @@ export interface ArenaViewportProps {
   deployErrorFlashNonce?: number;
   /** Optional world-space left-click callback when direct manual piloting is inactive (e.g. Practice click-to-pilot) */
   onClickWorldPoint?: (worldX: number, worldY: number) => void;
+  /** Suppress the bottom controls ribbon overlay (e.g. in Practice Mode) */
+  hideControlsRibbon?: boolean;
 }
 
 const EMPTY_RADIAL_SLOTS: readonly RadialSquadSlotViewModel[] = [];
@@ -92,6 +94,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   recentDeploySlot = null,
   deployErrorFlashNonce = 0,
   onClickWorldPoint,
+  hideControlsRibbon = false,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -334,6 +337,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         deployControlsEnabled={deployControlsEnabled}
         manualControlEnabled={manualControlEnabled}
         selectedSquadLocked={selectedSquadLocked}
+        hideControlsRibbon={hideControlsRibbon}
       />
 
       {/* Directional Single-Bezel Squad Deployment Selector (Hold RMB) */}

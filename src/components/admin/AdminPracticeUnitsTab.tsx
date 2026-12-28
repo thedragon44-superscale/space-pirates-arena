@@ -45,6 +45,12 @@ export const AdminPracticeUnitsTab: React.FC<AdminPracticeUnitsTabProps> = ({
   );
   const [dirtyCount, setDirtyCount] = useState<number>(0);
 
+  useEffect(() => {
+    if (initialSelectedUnitClass) {
+      setSelectedUnitClass(initialSelectedUnitClass);
+    }
+  }, [initialSelectedUnitClass]);
+
   const loadAdminConfig = useCallback(async () => {
     setLoading(true);
     setError(null);

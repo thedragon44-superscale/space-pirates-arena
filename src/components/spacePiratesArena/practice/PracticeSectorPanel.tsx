@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/practice/PracticeSectorPanel.tsx
 // Reusable Practice Deployment Scope & Universal Map Builder Sector Configurator.
 // Used inside both the Practice Pause Menu (live SWAP_LOADOUT) and PracticeLobbyView staging.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Layers,
@@ -366,16 +366,21 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
     );
   };
 
+  const onDraftSummaryChangeRef = useRef(onDraftSummaryChange);
+  onDraftSummaryChangeRef.current = onDraftSummaryChange;
+  const triggerApplyRef = useRef(triggerApply);
+  triggerApplyRef.current = triggerApply;
+
   // Notify parent staging footer when embedded in PracticeLobbyView
   useEffect(() => {
-    onDraftSummaryChange?.({
+    onDraftSummaryChangeRef.current?.({
       scope,
       squadCount: squadSlots.length,
       selectedMap,
       canApply,
-      triggerApply,
+      triggerApply: () => triggerApplyRef.current(),
     });
-  });
+  }, [scope, squadSlots.length, selectedMap, canApply]);
 
   const scopeTabs = useMemo(
     () => [

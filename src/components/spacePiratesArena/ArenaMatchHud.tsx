@@ -2,7 +2,7 @@
 // Universal Top-Right Live HUD Trigger Pill + Full-Tactical-Parity Live Pause Menu.
 // Houses standard Arena/Campaign Telemetry, Comms & Audio tabs, plus the unified
 // Practice Mode & Admin Practice Unit-Config Lab workbench tabs when matchMode === 'practice'.
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import {
   Activity,
@@ -276,6 +276,43 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     const [editingUnitClass, setEditingUnitClass] = useState<string | null>(null);
     const [inspectingPilotId, setInspectingPilotId] = useState<number | null>(null);
     const [adminAllUnits, setAdminAllUnits] = useState<Record<string, SPAUnitConfig> | null>(null);
+
+    const resolvedMySeatIndex =
+      mySeat?.seatIndex ??
+      hud.seats.find((s) => s && s.kind === SeatKind.Human && s.playerId === player.id)
+        ?.seatIndex ??
+      0;
+
+    const livePilotedUnitClass = useMemo<string | null>(() => {
+      const liveUnits = latestStateRef?.current?.units ?? [];
+      const controlledId = hud.practiceTelemetry?.controlledEntityId ?? 0;
+      if (controlledId > 0) {
+        const byId = liveUnits.find((u) => {
+          const numericId = u.id.startsWith('a') ? Number(u.id.slice(1)) : Number(u.id);
+          return numericId === controlledId;
+        });
+        if (byId?.unitType) return byId.unitType;
+      }
+      const manualUnit = liveUnits.find(
+        (u) => u.manualControl && u.seatIndex === resolvedMySeatIndex
+      );
+      if (manualUnit?.unitType) return manualUnit.unitType;
+      return activePracticeConfig?.soloUnitTemplateId ?? null;
+    }, [
+      open,
+      hud.practiceTelemetry?.controlledEntityId,
+      activePracticeConfig?.soloUnitTemplateId,
+      resolvedMySeatIndex,
+      latestStateRef,
+    ]);
+
+    const prevOpenRef = useRef<boolean>(open);
+    useEffect(() => {
+      if (!prevOpenRef.current && open && livePilotedUnitClass) {
+        setEditingUnitClass(livePilotedUnitClass);
+      }
+      prevOpenRef.current = open;
+    }, [open, livePilotedUnitClass]);
 
     const audioMuted = useSettingsStore((s) => s.audioMuted);
     const sfxVolume = useSettingsStore((s) => s.sfxVolume);
@@ -1100,7 +1137,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       >
                         <LazyAdminPracticeUnitsTab
                           dialogOpen={open}
-                          initialSelectedUnitClass={editingUnitClass}
+                          initialSelectedUnitClass={editingUnitClass ?? livePilotedUnitClass}
                           onPilotUnitLive={handlePilotSoloUnit}
                           onSpawnEnemyUnit={handleSpawnEnemyUnit}
                           onUnitsConfigSaved={async () => {
@@ -1119,7 +1156,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                     <PracticeUnitLibraryPanel
                       config={config}
                       allUnits={isAdminLabActive ? adminAllUnits : null}
-                      activeUnitClass={activePracticeConfig?.soloUnitTemplateId ?? null}
+                      activeUnitClass={livePilotedUnitClass}
                       onPilotSoloUnit={handlePilotSoloUnit}
                       onSpawnEnemyUnit={handleSpawnEnemyUnit}
                       onEditUnitConfig={isAdminLabActive ? handleEditUnitFromLibrary : undefined}
@@ -1145,7 +1182,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       config={config}
                       loadouts={loadouts}
                       initialPilotId={inspectingPilotId}
-                      activeUnitClass={activePracticeConfig?.soloUnitTemplateId ?? null}
+                      activeUnitClass={livePilotedUnitClass}
                       onTestPilotSolo={handleTestPilotSolo}
                     />
                   )}

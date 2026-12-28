@@ -875,8 +875,10 @@ func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
 	}
 
 	wasManual := ctrl.ClearDestroyedFriendly(u.SeqID, u.PracticeSlotIdx, u.ManualControl)
-	if ctrl.SurvivalMode == SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN &&
-		ctrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, wasManual) {
+	isFlagship := u.IsBase && u.UnitType == "flagship"
+	if isFlagship ||
+		(ctrl.SurvivalMode == SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN &&
+			ctrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, wasManual)) {
 		spawnPos := u.PracticeSpawnPos
 		if spawnPos.X == 0 && spawnPos.Y == 0 {
 			spawnPos = r.seats[practicePlayerSeat].SpawnPos
@@ -890,7 +892,7 @@ func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
 			BattalionID:       u.BattalionID,
 			DockID:            u.DockID,
 			IsLeader:          u.IsSquadLeader,
-			IsFlagship:        u.IsBase && u.UnitType == "flagship",
+			IsFlagship:        isFlagship,
 			Formation:         u.Formation,
 			Doctrine:          u.Doctrine,
 			DoctrineTargetRef: u.DoctrineTargetRef,
@@ -920,6 +922,7 @@ func (r *ArenaRoom) StepPracticeLocked() {
 				if u != nil {
 					r.seats[practicePlayerSeat].BaseUnitID = u.ID
 					r.seats[practicePlayerSeat].BaseAlive = true
+					r.markStaticDirtyLocked()
 				}
 			} else {
 				u = r.spawnUnitLocked(practicePlayerSeat, pr.UnitClass, pos, pr.SquadID, pr.BattalionID, pr.IsLeader, pr.Formation, pr.Doctrine, pr.SlotOffset)
