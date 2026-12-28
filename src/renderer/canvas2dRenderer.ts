@@ -1418,6 +1418,36 @@ export class Canvas2DRenderer implements ViewportRenderer {
         ctx.moveTo(p.x, p.y);
         ctx.lineTo(p.x - vx * 1.4, p.y - vy * 1.4);
         ctx.stroke();
+      } else if (p.kind === 'ion') {
+        ctx.globalAlpha = 0.9;
+        ctx.drawImage(getGlowSprite('violet'), p.x - 16, p.y - 16, 32, 32);
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 6.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#f3e8ff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'rotary') {
+        ctx.globalAlpha = 0.82;
+        ctx.drawImage(glowSprite, p.x - 10, p.y - 10, 20, 20);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - vx * 0.85, p.y - vy * 0.85);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#fef3c7';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - vx * 0.5, p.y - vy * 0.5);
+        ctx.stroke();
       } else {
         ctx.globalAlpha = 0.85;
         ctx.drawImage(glowSprite, p.x - 13, p.y - 13, 26, 26);

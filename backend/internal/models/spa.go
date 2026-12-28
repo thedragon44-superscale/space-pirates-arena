@@ -408,14 +408,14 @@ func DefaultSPAUnitExtendedStats() SPAUnitExtendedStats {
 		AccelerationCurve:             1.0,
 		BrakingThrustPower:            2.0,
 		InertialDamping:               1.0,
-		MaxRange:                      600.0,
-		EngagementRangeCap:            600.0,
+		MaxRange:                      0,
+		EngagementRangeCap:            0,
 		InitialOrdnanceCapacity:       -1,
 		TurretTraverseSpeed:           15.0,
 		MaxThermalCapacity:            100.0,
 		ThermalDissipationRate:        10.0,
 		PowerGridAllocationWeight:     1.0,
-		WeaponPayloadType:             "kinetic_laser",
+		WeaponPayloadType:             "",
 		PayloadConfig:                 map[string]interface{}{},
 		VisionRange:                   600,
 		SensorRange:                   500.0,
@@ -544,9 +544,6 @@ func NormalizeSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats 
 	if s.PowerGridAllocationWeight < 0 {
 		s.PowerGridAllocationWeight = 0
 	}
-	if s.WeaponPayloadType == "" {
-		s.WeaponPayloadType = "kinetic_laser"
-	}
 	if s.VisionRange < 0 {
 		s.VisionRange = 0
 	}
@@ -599,6 +596,20 @@ func NormalizeSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats 
 		s.WarpCanisterCapacity = 0
 	}
 	return CloneSPAUnitExtendedStats(s)
+}
+
+// NormalizeSPAProjType coerces a unit's projectile archetype to one of the 6 canonical
+// FlatBuffers ProjKind values ("laser", "rotary", "ion", "railgun", "torpedo", "cryo") or "none".
+func NormalizeSPAProjType(raw string, canFire bool) string {
+	if !canFire {
+		return "none"
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "laser", "rotary", "ion", "railgun", "torpedo", "cryo":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "laser"
+	}
 }
 
 // SPAUnitConfig mirrors the PostgreSQL spa_unit_configs table.

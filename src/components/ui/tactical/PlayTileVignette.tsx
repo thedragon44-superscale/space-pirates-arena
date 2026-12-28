@@ -1,10 +1,9 @@
 // src/components/ui/tactical/PlayTileVignette.tsx
 // Live-engine visual vignettes for the Cockpit PLAY Hub cards using actual unit sprites
-// from the PostgreSQL unit roster (with graceful slug fallbacks) + pure CSS/SVG VFX.
+// from the sprite registry + pure CSS/SVG VFX.
 // Zero extra WebGL contexts. Zero backdrop-filter.
-import React, { useMemo } from 'react';
+import React from 'react';
 import { cn } from '@/lib/utils';
-import { useUnitTemplates } from '@/hooks/useUnitTemplates';
 import { getUnitDisplayRotationDeg, getUnitSpriteAssetUrl } from './UnitSpriteShowcase';
 
 export type PlayTileVignetteVariant = 'arena' | 'campaign' | 'mapstudio';
@@ -16,15 +15,7 @@ export interface PlayTileVignetteProps {
   className?: string;
 }
 
-function pickRosterSlug(
-  templateKeys: ReadonlySet<string>,
-  preferredOrder: readonly string[]
-): string {
-  for (const slug of preferredOrder) {
-    if (templateKeys.has(slug) && getUnitSpriteAssetUrl(slug)) {
-      return slug;
-    }
-  }
+function pickSpriteSlug(preferredOrder: readonly string[]): string {
   for (const slug of preferredOrder) {
     if (getUnitSpriteAssetUrl(slug)) {
       return slug;
@@ -33,26 +24,23 @@ function pickRosterSlug(
   return 'flagship';
 }
 
+const RESOLVED_VIGNETTE_SPRITES = {
+  flagship: pickSpriteSlug(['flagship', 'battalion_command_ship', 'warp_frigate']),
+  interceptor: pickSpriteSlug(['viper_interceptor', 'ion_interceptor', 'recon_probe']),
+  corvette: pickSpriteSlug(['lancer_corvette', 'plasma_skimmer', 'assault_gunship']),
+  opposingLead: pickSpriteSlug(['assault_gunship', 'warp_frigate']),
+  opposingHeavy: pickSpriteSlug(['plasma_skimmer', 'torpedo_bomber']),
+  lightScale: pickSpriteSlug(['viper_interceptor', 'recon_probe']),
+  midScale: pickSpriteSlug(['lancer_corvette', 'assault_gunship']),
+  heavyScale: pickSpriteSlug(['flagship', 'warp_frigate']),
+} as const;
+
 export const PlayTileVignette: React.FC<PlayTileVignetteProps> = ({
   variant,
   accent,
   className,
 }) => {
-  const { templates } = useUnitTemplates();
-
-  const resolvedSprites = useMemo(() => {
-    const keys = new Set(Object.keys(templates));
-    return {
-      flagship: pickRosterSlug(keys, ['flagship', 'battalion_command_ship', 'warp_frigate']),
-      interceptor: pickRosterSlug(keys, ['viper_interceptor', 'ion_interceptor', 'recon_probe']),
-      corvette: pickRosterSlug(keys, ['lancer_corvette', 'plasma_skimmer', 'assault_gunship']),
-      opposingLead: pickRosterSlug(keys, ['assault_frigate', 'assault_gunship', 'warp_frigate']),
-      opposingHeavy: pickRosterSlug(keys, ['plasma_destroyer', 'plasma_skimmer', 'torpedo_bomber']),
-      lightScale: pickRosterSlug(keys, ['viper_interceptor', 'recon_probe']),
-      midScale: pickRosterSlug(keys, ['lancer_corvette', 'assault_gunship']),
-      heavyScale: pickRosterSlug(keys, ['flagship', 'warp_frigate']),
-    };
-  }, [templates]);
+  const resolvedSprites = RESOLVED_VIGNETTE_SPRITES;
 
   const effectiveAccent = accent ?? (variant === 'campaign' ? 'amber' : 'cyan');
   const accentHex =

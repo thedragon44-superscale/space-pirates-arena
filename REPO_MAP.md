@@ -16,7 +16,7 @@
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
 - **Migrations:** `migrations/001_*.sql` → `059_game_mode_builder_upgrade.sql` (next migration: `060_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
-  - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `template_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
+  - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
   - Pilots, Lore & Campaign: `pilot_admin_handlers.go`, `pilot_ccg_handlers.go`, `pilot_player_handlers.go`, `lore_ai_handlers.go`, `campaign_handlers.go`
   - Media, Narrative, Env, Store & UI: `media_service.go`, `narrative_assets_handlers.go`, `narrative_audio_optimize.go`, `narrative_storage.go`, `env_handlers.go`, `store_handlers.go`, `login_showcase_handlers.go`
@@ -41,8 +41,8 @@
   - `config/`: `arenaSeats.ts`, `displayConfigResolver.ts`, `graphicsConfig.ts`, `settingsStore.ts`, `shellStore.ts`, `storeCartStore.ts`
   - `stores/`: `useAdminAudioStore.ts`, `useCommsUiStore.ts`, `useMediaLibraryStore.ts`
 - **Hooks, Parsers, Constants & Types:**
-  - `hooks/`: `useSpacePiratesArenaSocket.ts`, `useMatchTelemetryStream.ts`, `useServerConfig.ts`, `useUnitTemplates.ts`, `useFullscreenGate.ts`
-  - `parsers/spacePiratesArenaCodec.ts`, `constants/variableDocs.ts`, `types/unitConfig.ts`
+  - `hooks/`: `useSpacePiratesArenaSocket.ts`, `useMatchTelemetryStream.ts`, `useServerConfig.ts`, `useFullscreenGate.ts`
+  - `parsers/spacePiratesArenaCodec.ts`, `constants/variableDocs.ts`
   - `generated/`: FlatBuffers TS bindings (`space-pirates-arena/`, `space_pirates_arena*.ts`)
 - **Utilities (`utils/`):** `assetAlphaProcessor.ts`, `colorUtils.ts`, `envRenderer.ts`, `fullscreen.ts`, `groupingColors.ts`, `imageOptimize.ts`, `mediaUrl.ts`, `pilotFleetValidation.ts`, `unitFormatting.ts`, `unitStatModifiers.ts`
 

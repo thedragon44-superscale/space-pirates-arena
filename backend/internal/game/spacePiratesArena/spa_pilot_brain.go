@@ -166,9 +166,13 @@ func (b *PilotBrainRuntime) EffectiveRangeMult() float64 {
 }
 
 func snapshotUnitStats(u *Unit) UnitChassisBase {
-	maxAmmo := u.AmmoRemaining
+	maxAmmo := u.MaxAmmo
 	if maxAmmo == 0 {
-		maxAmmo = -1
+		if u.AmmoRemaining > 0 {
+			maxAmmo = u.AmmoRemaining
+		} else {
+			maxAmmo = -1
+		}
 	}
 	return UnitChassisBase{
 		Speed:               u.Speed,
@@ -207,6 +211,10 @@ func restoreUnitFromSnapshot(u *Unit, b *UnitChassisBase) {
 	u.OptimalRange = b.OptimalRange
 	u.ProjType = b.ProjType
 	u.CanFire = b.CanFire
+	u.MaxAmmo = b.MaxAmmo
+	if u.MaxAmmo > 0 && u.AmmoRemaining > u.MaxAmmo {
+		u.AmmoRemaining = u.MaxAmmo
+	}
 	u.ShieldBase = b.ShieldBase
 	u.HullBase = b.HullBase
 	u.ShieldRegenRate = b.ShieldRegenRate

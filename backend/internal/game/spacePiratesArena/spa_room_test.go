@@ -2035,19 +2035,36 @@ func TestRangeCapsAggroWeightAndRetreatMorale(t *testing.T) {
 	base0 := r.spawnUnitLocked(0, "corner_base", Vec2{X: 200, Y: 200}, 0, 0, false, "", "base_point_defense", 0)
 	u := r.spawnUnitLocked(0, "viper_interceptor", Vec2{X: 900, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)
 
-	// EngagementRangeCap caps effective firing range to 300px
-	if got := unitEffectiveFireRange(u); math.Abs(got-300.0) > 1e-6 {
+	// ProjectileRange is the single authoritative firing & ballistic range (legacy EngagementRangeCap / MaxRange do not clip it)
+	if got := unitEffectiveFireRange(u); math.Abs(got-700.0) > 1e-6 {
 		r.mu.Unlock()
-		t.Fatalf("expected effective fire range 300, got %.1f", got)
+		t.Fatalf("expected effective fire range 700, got %.1f", got)
 	}
-	// MaxRange caps ballistic projectile life to ceil(400/20)=20 ticks
 	u.Cooldown = 0
 	u.IsFiring = true
 	r.stepWeaponsLocked()
-	if len(r.projectiles) != 1 || r.projectiles[0].Life != 20 {
+	if len(r.projectiles) != 1 || r.projectiles[0].Life != 35 {
 		r.mu.Unlock()
-		t.Fatalf("expected MaxRange=400 to yield projectile life=20, got projs=%d life=%d", len(r.projectiles), r.projectiles[0].Life)
+		t.Fatalf("expected ProjectileRange=700 to yield projectile life=35, got projs=%d life=%d", len(r.projectiles), r.projectiles[0].Life)
 	}
+
+	// Canonical ammo & projType guards: -1/0 MaxAmmo means unlimited (ignoring InitialOrdnanceCapacity), and projType="none" never fires
+	unlimitedCfg := sniperCfg
+	unlimitedCfg.MaxAmmo = -1
+	unlimitedCfg.ExtendedStats.InitialOrdnanceCapacity = 12
+	if got := resolveInitialAmmo(unlimitedCfg); got != -1 {
+		r.mu.Unlock()
+		t.Fatalf("expected MaxAmmo=-1 to ignore InitialOrdnanceCapacity and stay unlimited (-1), got %d", got)
+	}
+	u.ProjType = "none"
+	u.Cooldown = 0
+	u.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 1 || u.IsFiring {
+		r.mu.Unlock()
+		t.Fatalf("expected projType=\"none\" to suppress firing, got projs=%d isFiring=%v", len(r.projectiles), u.IsFiring)
+	}
+	u.ProjType = "laser"
 
 	// AggroThreatWeight: further high-threat unit beats closer normal unit
 	lowThreat := r.spawnUnitLocked(1, "viper_interceptor", Vec2{X: 1100, Y: 900}, 0, 0, false, "", "skirmish_seek", 0)

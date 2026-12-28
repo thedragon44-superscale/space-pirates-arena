@@ -1,8 +1,6 @@
 import {
-  type SPUnitTemplateSummary,
   type SPAUnitConfig,
   type SPAUnitExtendedStats,
-  SPA_WEAPON_PAYLOAD_TYPES,
   defaultSPACompatibleDoctrines,
   defaultSPAUnitExtendedStats,
   getDefaultArenaUnitSizePx,
@@ -57,15 +55,7 @@ export const PROJ_TYPE_OPTIONS: readonly UnitSelectOpt[] = [
   { value: 'none', label: 'None', dotColor: '#64748b' },
 ];
 
-export const PAYLOAD_TYPE_OPTIONS: readonly UnitSelectOpt[] = SPA_WEAPON_PAYLOAD_TYPES.map(
-  (opt) => ({
-    value: opt,
-    label: opt,
-    dotColor: opt === 'none' ? '#64748b' : '#fbbf24',
-  })
-);
-
-// Unified Ctrl+K & dirty-tab mapping covering all core SPAUnitConfig and all 64 SPAUnitExtendedStats fields
+// Unified Ctrl+K & dirty-tab mapping covering all active SPAUnitConfig and SPAUnitExtendedStats fields
 export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   // Tab 1: Identity & AI
   'units.displayName': 'identity',
@@ -100,7 +90,6 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   // Tab 3: Weapons & Thermal
   'units.canFire': 'weapons',
   'units.projType': 'weapons',
-  'units.ext.weaponPayloadType': 'weapons',
   'units.damagePerShot': 'weapons',
   'units.maxCooldown': 'weapons',
   'units.projectileSpeed': 'weapons',
@@ -111,21 +100,11 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.cryoDurationSeconds': 'weapons',
   'units.cryoSlowFactor': 'weapons',
   'units.ext.shieldPenetrationFactor': 'weapons',
-  'units.ext.maxRange': 'weapons',
-  'units.ext.engagementRangeCap': 'weapons',
-  'units.ext.initialOrdnanceCapacity': 'weapons',
-  'units.ext.turretTraverseSpeed': 'weapons',
   'units.ext.weaponDispersionBloom': 'weapons',
   'units.ext.projectileTrackingCapability': 'weapons',
   'units.ext.frontQuadrantWeaponInterlock': 'weapons',
   'units.ext.sustainedFireLimitSeconds': 'weapons',
   'units.ext.barrelCoolingDurationSeconds': 'weapons',
-  'units.ext.burstSalvoCooldown': 'weapons',
-  'units.ext.beamRaycastDuration': 'weapons',
-  'units.ext.maxThermalCapacity': 'weapons',
-  'units.ext.thermalDissipationRate': 'weapons',
-  'units.ext.powerGridAllocationWeight': 'weapons',
-  'units.ext.payloadConfig': 'weapons',
 
   // Tab 4: Flight & Handling
   'units.speed': 'flight',
@@ -343,9 +322,7 @@ export function computeUnitMetrics(u: SPAUnitConfig): UnitDerivedMetrics {
   const dpsPer100 = !u.isBase && cost > 0 ? (burstDps / cost) * 100 : 0;
 
   const optimalRange = u.canFire ? Math.max(0, u.optimalRange || 0) : 0;
-  const weaponRange = u.canFire
-    ? Math.max(Math.max(0, u.projectileRange || 0), Math.max(0, ext.maxRange || 0))
-    : 0;
+  const weaponRange = u.canFire ? Math.max(0, u.projectileRange || 0) : 0;
   const visionRange = Math.max(0, ext.visionRange || 0);
   const sensorRange = Math.max(0, ext.sensorRange || 0);
   const outRangesSensors = u.canFire && weaponRange > 0 && weaponRange > sensorRange;
@@ -381,32 +358,54 @@ export function formatNumberCompact(val: number, maxDecimals = 2): string {
   return Number(val.toFixed(maxDecimals)).toString();
 }
 
-export function buildNewUnitFromTemplate(
-  unitClass: string,
-  tmpl?: SPUnitTemplateSummary
-): SPAUnitConfig {
-  const weight = Math.max(1, Math.min(5, Math.round(tmpl?.weightClass || 2)));
+const DEFAULT_HULL_WEIGHT_CLASS: Record<string, number> = {
+  viper_interceptor: 1,
+  recon_probe: 1,
+  phantom_transport: 1,
+  ion_interceptor: 1,
+  mining_barge: 2,
+  supply_tender: 2,
+  plasma_skimmer: 2,
+  grav_extractor: 2,
+  assault_gunship: 3,
+  command_escort: 3,
+  aegis_repair: 3,
+  vortex_minelayer: 3,
+  lancer_corvette: 4,
+  cryo_flak: 4,
+  specter_jammer: 4,
+  gun_emplacement: 4,
+  aegis_wall: 5,
+  torpedo_bomber: 5,
+  warp_frigate: 5,
+  battalion_command_ship: 5,
+  flagship: 5,
+};
+
+export function getDefaultHullWeightClass(unitClass: string): number {
+  return DEFAULT_HULL_WEIGHT_CLASS[unitClass] ?? 2;
+}
+
+export function buildNewUnitFromHullClass(unitClass: string): SPAUnitConfig {
+  const weight = getDefaultHullWeightClass(unitClass);
   const isHarvester =
     unitClass === 'mining_barge' ||
     unitClass === 'plasma_skimmer' ||
     unitClass === 'grav_extractor';
   const isRepair = unitClass === 'aegis_repair';
   const isCryo = unitClass === 'cryo_flak';
+  const isStationary = unitClass === 'gun_emplacement';
+  const isCommand = unitClass === 'battalion_command_ship' || unitClass === 'flagship';
 
-  const rawTurn = tmpl?.turnRate || 0.1;
-  const turnRate = Number((rawTurn > 0.8 ? rawTurn / 60 : rawTurn).toFixed(3));
-  const speed = Number(Math.min(4.5, Math.max(1.0, (tmpl?.speed || 1.5) * 1.6)).toFixed(2));
-  const projRange = isHarvester
-    ? 0
-    : Math.min(900, Math.max(320, Math.round(tmpl?.projectileRange || 420)));
-  const optRange = isHarvester
-    ? 0
-    : Math.min(
-        Math.round(projRange * 0.88),
-        Math.round(
-          tmpl?.optimalRange && tmpl.optimalRange > 0 ? tmpl.optimalRange : projRange * 0.68
-        )
-      );
+  const turnRate = Number(Math.max(0.05, 0.14 - (weight - 1) * 0.02).toFixed(3));
+  const speed = isStationary ? 0 : Number(Math.max(1.7, 3.6 - (weight - 1) * 0.42).toFixed(2));
+  const projRange = isHarvester ? 0 : 380 + weight * 40;
+  const optRange = isHarvester ? 0 : Math.round(projRange * 0.7);
+
+  const ext = defaultSPAUnitExtendedStats();
+  if (isStationary) {
+    ext.isStationaryAfterDeployment = true;
+  }
 
   return {
     unitClass,
@@ -414,13 +413,13 @@ export function buildNewUnitFromTemplate(
     roleTag: isHarvester ? 'Harvester' : isRepair ? 'Field Support' : 'Combat',
     weightClass: weight,
     unitSizePx: getDefaultArenaUnitSizePx(unitClass, false, weight),
-    resourceCost: weight * 50,
+    resourceCost: weight * 20,
     isBase: false,
     unifiedVitals: false,
     isHarvester,
-    isCommandShip: unitClass === 'battalion_command_ship' || unitClass === 'flagship',
+    isCommandShip: isCommand,
     cargoCapacity: isHarvester ? 240 : 0,
-    harvestRatePerSec: isHarvester ? 35 : 0,
+    harvestRatePerSec: isHarvester ? 30 : 0,
     aiBehavior: isHarvester
       ? 'harvester_gather_return'
       : isRepair
@@ -430,28 +429,26 @@ export function buildNewUnitFromTemplate(
       : 'skirmish_seek',
     projType: isHarvester ? 'none' : isCryo ? 'cryo' : 'laser',
     canFire: !isHarvester,
-    shieldBase: Math.round(tmpl?.shieldBase || weight * 75),
-    hullBase: Math.round(tmpl?.hullBase || weight * 80),
+    shieldBase: Math.round(weight * 100),
+    hullBase: Math.round(weight * 100),
     shieldRegenRate: 0,
     shieldRegenDelaySec: 6,
     healRatePerSec: isRepair ? 90 : 0,
     maxHealSupply: isRepair ? -1 : 0,
     speed,
     turnRate,
-    damagePerShot: isHarvester ? 0 : Math.max(12, Math.round((tmpl?.dps || 25) * 0.8)),
-    maxCooldown: isHarvester ? 60 : Math.max(8, Math.round(tmpl?.maxCooldown || 14)),
-    projectileSpeed: isHarvester
-      ? 0
-      : Math.min(32, Math.max(12, Math.round(tmpl?.projectileSpeed || 20))),
+    damagePerShot: isHarvester ? 0 : Math.round(16 + weight * 12),
+    maxCooldown: isHarvester ? 60 : Math.round(10 + weight * 4),
+    projectileSpeed: isHarvester ? 0 : 20,
     projectileRange: projRange,
     optimalRange: optRange,
     maxAmmo: -1,
     cryoRadius: isCryo ? 90 : 0,
     cryoDurationSeconds: isCryo ? 5.5 : 0,
     cryoSlowFactor: isCryo ? 0.45 : 0,
-    rallyAuraRadius: isRepair ? 210 : 0,
+    rallyAuraRadius: isRepair || isCommand ? 210 : 0,
     isEnabled: true,
     compatibleDoctrines: defaultSPACompatibleDoctrines(false, isHarvester, isRepair ? 90 : 0),
-    extendedStats: defaultSPAUnitExtendedStats(),
+    extendedStats: ext,
   };
 }

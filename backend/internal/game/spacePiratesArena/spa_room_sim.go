@@ -563,9 +563,6 @@ func resolveInitialAmmo(cfg models.SPAUnitConfig) int {
 	if cfg.MaxAmmo > 0 {
 		return cfg.MaxAmmo
 	}
-	if cfg.ExtendedStats.InitialOrdnanceCapacity > 0 {
-		return cfg.ExtendedStats.InitialOrdnanceCapacity
-	}
 	return -1
 }
 
@@ -590,6 +587,10 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			continue
 		}
 		if !u.IsFiring || u.ProjectileSpeed <= 0 {
+			continue
+		}
+		if u.ProjType == "" || u.ProjType == "none" {
+			u.IsFiring = false
 			continue
 		}
 		if u.AmmoRemaining == 0 {
@@ -650,9 +651,6 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		muzzle := UnitHitboxRadius(u) * 0.9
 		life := 60
 		ballisticRange := u.ProjectileRange
-		if u.ExtendedStats.MaxRange > 0 && (ballisticRange <= 0 || u.ExtendedStats.MaxRange < ballisticRange) {
-			ballisticRange = u.ExtendedStats.MaxRange
-		}
 		if u.ProjectileSpeed > 0 && ballisticRange > 0 {
 			life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
 		}

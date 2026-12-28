@@ -176,9 +176,6 @@ func unitEffectiveFireRange(u *Unit) float64 {
 	if fireRange <= 0 {
 		fireRange = 420.0
 	}
-	if u.ExtendedStats.EngagementRangeCap > 0 && u.ExtendedStats.EngagementRangeCap < fireRange {
-		fireRange = u.ExtendedStats.EngagementRangeCap
-	}
 	return fireRange
 }
 

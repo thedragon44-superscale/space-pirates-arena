@@ -71,8 +71,6 @@ var unitStatVarRegistry = []UnitStatVarMeta{
 	{VarKey: "canFire", Label: "Weapons Enabled", ShortLabel: "Can Fire", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "boolean", DefaultOp: "bool"},
 	// --- Weapons & Thermal (Extended — wired in 60Hz sim) ---
 	{VarKey: "ext.shieldPenetrationFactor", Label: "Shield Penetration", ShortLabel: "Shield Pen.", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "flat", Unit: "0..1"},
-	{VarKey: "ext.maxRange", Label: "Max Firing Range", ShortLabel: "Max Range", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "px"},
-	{VarKey: "ext.engagementRangeCap", Label: "Engagement Range Cap", ShortLabel: "Engage Cap", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "px"},
 	{VarKey: "ext.weaponDispersionBloom", Label: "Weapon Dispersion Bloom", ShortLabel: "Dispersion", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "deg", LowerIsBetter: true},
 	{VarKey: "ext.projectileTrackingCapability", Label: "Projectile Tracking", ShortLabel: "Tracking", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "flat", Unit: "pts"},
 	{VarKey: "ext.sustainedFireLimitSeconds", Label: "Sustained Fire Limit", ShortLabel: "Fire Limit", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "sec"},
@@ -170,12 +168,21 @@ func ValidateAndNormalizeUnitModifiers(mods []UnitStatModifier, contextKind stri
 		return nil, fmt.Errorf("a %s may have at most 16 variable modifiers", contextKind)
 	}
 	out := make([]UnitStatModifier, 0, len(mods))
+	seenKeys := make(map[string]bool, len(mods))
 	for i, m := range mods {
 		key := strings.TrimSpace(m.VarKey)
+		// Auto-migrate legacy redundant range caps onto canonical projectileRange
+		if key == "ext.maxRange" || key == "ext.engagementRangeCap" {
+			key = "projectileRange"
+			if seenKeys[key] {
+				continue
+			}
+		}
 		meta, ok := unitStatVarByKey[key]
 		if !ok {
 			return nil, fmt.Errorf("modifier #%d: unknown unit variable %q", i+1, key)
 		}
+		seenKeys[key] = true
 		if contextKind == "skill" && meta.PerkOnly {
 			return nil, fmt.Errorf("modifier #%d: %q is only valid on perks", i+1, key)
 		}

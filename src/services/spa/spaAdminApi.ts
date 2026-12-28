@@ -18,7 +18,6 @@ import {
   type SPAResource,
   type SPARuleset,
   type SPAUnitConfig,
-  type SPUnitTemplateSummary,
 } from './spaTypes';
 
 // --- SPACE PIRATE'S ARENA ADMIN TYPES & API (HOUSE_ADMIN ONLY) ---
@@ -30,7 +29,6 @@ export interface SPAAdminConfigResponse {
   resources: Record<string, SPAResource>;
   aiPresets: SPAAIPreset[];
   gameModes?: SPAGameMode[];
-  unitTemplates: Record<string, SPUnitTemplateSummary>;
   devTuning: AdminDevTuningConfig;
 }
 
@@ -177,7 +175,6 @@ export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
     resources: data.resources || {},
     aiPresets: Array.isArray(data.aiPresets) ? data.aiPresets : [],
     gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
-    unitTemplates: data.unitTemplates || {},
     devTuning,
   };
 }

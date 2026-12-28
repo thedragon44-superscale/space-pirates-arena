@@ -242,6 +242,10 @@ func LoadSPAConfigCache() error {
 		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
 			u.UnitSizePx = models.MaxSPAUnitSizePx
 		}
+		u.ProjType = models.NormalizeSPAProjType(u.ProjType, u.CanFire)
+		if u.MaxAmmo <= 0 {
+			u.MaxAmmo = -1
+		}
 		u.CompatibleDoctrines = []string{}
 		if len(compatRaw) > 0 {
 			_ = json.Unmarshal(compatRaw, &u.CompatibleDoctrines)
@@ -1661,7 +1665,7 @@ func DeleteSPAResource(resourceKey string) error {
 	return LoadSPAConfigCache()
 }
 
-// NormalizeSPAUnitConfig fills missing (<= 0) stats from unit_templates while preserving Arena's own stats.
+// NormalizeSPAUnitConfig normalizes and clamps Space Pirate's Arena unit configuration fields.
 func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	u.UnitClass = strings.TrimSpace(u.UnitClass)
 	if strings.TrimSpace(u.DisplayName) == "" {
@@ -1680,13 +1684,8 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 		}
 	}
 
-	tmpl, hasTmpl := GetTemplate(u.UnitClass)
 	if u.WeightClass < 1 || u.WeightClass > 10 {
-		if hasTmpl && tmpl.WeightClass >= 1 && tmpl.WeightClass <= 10 {
-			u.WeightClass = tmpl.WeightClass
-		} else {
-			u.WeightClass = 1
-		}
+		u.WeightClass = 1
 	}
 	if u.UnitSizePx <= 0 || math.IsNaN(u.UnitSizePx) || math.IsInf(u.UnitSizePx, 0) {
 		u.UnitSizePx = models.DefaultSPAUnitSizePx(u.UnitClass, u.IsBase, u.WeightClass)
@@ -1720,28 +1719,16 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	}
 	u.ExtendedStats = models.NormalizeSPAUnitExtendedStats(u.ExtendedStats)
 	if u.HullBase <= 0 {
-		if hasTmpl && tmpl.HullBase > 0 {
-			u.HullBase = tmpl.HullBase
-		} else {
-			u.HullBase = 100.0
-		}
+		u.HullBase = 100.0
 	}
 	if u.Speed < 0 {
 		u.Speed = 0
 	}
 	if (!u.IsBase || u.UnitClass == "flagship") && u.Speed == 0 {
-		if hasTmpl && tmpl.Speed > 0 {
-			u.Speed = math.Min(4.5, math.Max(0.8, tmpl.Speed*1.8))
-		} else {
-			u.Speed = 2.0
-		}
+		u.Speed = 2.0
 	}
 	if u.TurnRate <= 0 {
-		if hasTmpl && tmpl.TurnRate > 0 {
-			u.TurnRate = tmpl.TurnRate
-		} else {
-			u.TurnRate = 0.1
-		}
+		u.TurnRate = 0.1
 	}
 	if u.TurnRate > 0.8 {
 		u.TurnRate = u.TurnRate / 60.0
@@ -1749,13 +1736,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	if u.MaxCooldown < 1 {
 		u.MaxCooldown = 15
 	}
-	if strings.TrimSpace(u.ProjType) == "" {
-		if u.CanFire {
-			u.ProjType = "laser"
-		} else {
-			u.ProjType = "none"
-		}
-	}
+	u.ProjType = models.NormalizeSPAProjType(u.ProjType, u.CanFire)
 	if u.CanFire {
 		if u.ProjectileSpeed <= 0 {
 			u.ProjectileSpeed = 18.0
@@ -1767,7 +1748,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 			u.OptimalRange = math.Round(u.ProjectileRange * 0.7)
 		}
 	}
-	if u.MaxAmmo == 0 {
+	if u.MaxAmmo <= 0 {
 		u.MaxAmmo = -1
 	}
 	if u.IsHarvester {

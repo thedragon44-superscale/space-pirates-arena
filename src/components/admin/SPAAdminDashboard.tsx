@@ -890,7 +890,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                   <SpacePiratesArenaUnitsEditor
                     units={spaAdminConfig.units}
-                    unitTemplates={spaAdminConfig.unitTemplates}
                     resources={spaAdminConfig.resources}
                     defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
                     dialogOpen={rulesPreviewOpen || navDrawerOpen}

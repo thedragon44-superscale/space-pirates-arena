@@ -222,23 +222,15 @@ func AdminGetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 			allUnits[k] = db.NormalizeSPAUnitConfig(v)
 		}
 
-		db.TemplatesMu.RLock()
-		templates := make(map[string]models.FleetUnit, len(db.Templates))
-		for k, v := range db.Templates {
-			templates[k] = v
-		}
-		db.TemplatesMu.RUnlock()
-
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"ruleset":       snap.Ruleset,
-			"rulesets":      db.SnapshotAllSPARulesets(),
-			"units":         allUnits,
-			"resources":     snap.Resources,
-			"aiPresets":     snap.AIPresets,
-			"gameModes":     snap.GameModes,
-			"unitTemplates": templates,
-			"devTuning":     snap.Ruleset.DevTuning,
+			"ruleset":   snap.Ruleset,
+			"rulesets":  db.SnapshotAllSPARulesets(),
+			"units":     allUnits,
+			"resources": snap.Resources,
+			"aiPresets": snap.AIPresets,
+			"gameModes": snap.GameModes,
+			"devTuning": snap.Ruleset.DevTuning,
 		})
 
 	case "PATCH":

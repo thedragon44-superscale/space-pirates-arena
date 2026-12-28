@@ -524,6 +524,7 @@ func (r *ArenaRoom) spawnUnitLocked(
 	r.nextUnitSeq++
 	r.ensureUnitTypeIndexedLocked(unitClass)
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
+	initAmmo := resolveInitialAmmo(cfg)
 	u := &Unit{
 		SeqID:               uint32(r.nextUnitSeq),
 		ID:                  fmt.Sprintf("a%d", r.nextUnitSeq),
@@ -561,10 +562,11 @@ func (r *ArenaRoom) spawnUnitLocked(
 		ProjectileSpeed:     cfg.ProjectileSpeed,
 		ProjectileRange:     cfg.ProjectileRange,
 		OptimalRange:        cfg.OptimalRange,
-		ProjType:            cfg.ProjType,
+		ProjType:            models.NormalizeSPAProjType(cfg.ProjType, cfg.CanFire),
 		CanFire:             cfg.CanFire,
 		AblativeRemaining:   math.Max(0, cfg.ExtendedStats.AblativePlatingDurability),
-		AmmoRemaining:       resolveInitialAmmo(cfg),
+		MaxAmmo:             initAmmo,
+		AmmoRemaining:       initAmmo,
 		LastAttackerSeat:    -1,
 		CryoRadius:          cfg.CryoRadius,
 		CryoDuration:        int(math.Round(cfg.CryoDurationSeconds * TickRateHz)),

@@ -1,20 +1,6 @@
 // src/services/spa/spaTypes.ts
 import type { PublicDevTuningConfig } from '../../config/displayConfigResolver';
 
-export interface SPUnitTemplateSummary {
-  type?: string;
-  weightClass?: number;
-  shieldBase?: number;
-  hullBase?: number;
-  speed?: number;
-  turnRate?: number;
-  dps?: number;
-  maxCooldown?: number;
-  projectileSpeed?: number;
-  projectileRange?: number;
-  optimalRange?: number;
-}
-
 // --- SPACE PIRATE'S ARENA TYPES (1:1 with backend/internal/models/spa.go) ---
 
 export type SPASquadFormation =
@@ -346,24 +332,6 @@ export function computeArenaUnitHitboxRadius(
   return Number((unitSizePx * FACTION_RING_HALF_FACTOR + pad).toFixed(1));
 }
 
-export const SPA_WEAPON_PAYLOAD_TYPES = [
-  'none',
-  'kinetic_laser',
-  'kinetic_rotary',
-  'ion_pulse',
-  'railgun_slug',
-  'torpedo_explosive',
-  'cryo_flak_shell',
-  'graviton_mine',
-  'heavy_artillery',
-  'beam_raycast',
-  'sabotage_pulse',
-  'repair_nanite_beam',
-  'umbrella_shield_emitter',
-  'extraction_beam',
-  'resupply_tether',
-] as const;
-
 export interface SPAUnitExtendedStats {
   // Armor & Quadrant Vitals
   armorMitigation: number;
@@ -388,24 +356,25 @@ export interface SPAUnitExtendedStats {
   inertialDamping: number;
   aftQuadrantPropulsionPenalty: boolean;
 
-  // Weapons, Ballistics, Thermal & Power
-  maxRange: number;
-  engagementRangeCap: number;
-  initialOrdnanceCapacity: number;
-  turretTraverseSpeed: number;
+  // Weapons, Ballistics & Thermal (live in 60Hz sim)
   weaponDispersionBloom: number;
   projectileTrackingCapability: number;
   shieldPenetrationFactor: number;
   frontQuadrantWeaponInterlock: boolean;
   sustainedFireLimitSeconds: number;
   barrelCoolingDurationSeconds: number;
-  burstSalvoCooldown: number;
-  beamRaycastDuration: number;
-  maxThermalCapacity: number;
-  thermalDissipationRate: number;
-  powerGridAllocationWeight: number;
-  weaponPayloadType: string;
-  payloadConfig: Record<string, unknown>;
+  // Legacy unwired weapon JSONB fields kept optional for non-destructive DB deserialization
+  maxRange?: number;
+  engagementRangeCap?: number;
+  initialOrdnanceCapacity?: number;
+  turretTraverseSpeed?: number;
+  burstSalvoCooldown?: number;
+  beamRaycastDuration?: number;
+  maxThermalCapacity?: number;
+  thermalDissipationRate?: number;
+  powerGridAllocationWeight?: number;
+  weaponPayloadType?: string;
+  payloadConfig?: Record<string, unknown>;
 
   // Sensors, Radar, Stealth & AI Control
   visionRange: number;
@@ -463,23 +432,12 @@ export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
     inertialDamping: 1,
     aftQuadrantPropulsionPenalty: false,
 
-    maxRange: 600,
-    engagementRangeCap: 600,
-    initialOrdnanceCapacity: -1,
-    turretTraverseSpeed: 15,
     weaponDispersionBloom: 0,
     projectileTrackingCapability: 0,
     shieldPenetrationFactor: 0,
     frontQuadrantWeaponInterlock: false,
     sustainedFireLimitSeconds: 0,
     barrelCoolingDurationSeconds: 0,
-    burstSalvoCooldown: 0,
-    beamRaycastDuration: 0,
-    maxThermalCapacity: 100,
-    thermalDissipationRate: 10,
-    powerGridAllocationWeight: 1,
-    weaponPayloadType: 'kinetic_laser',
-    payloadConfig: {},
 
     visionRange: 600,
     sensorRange: 500,

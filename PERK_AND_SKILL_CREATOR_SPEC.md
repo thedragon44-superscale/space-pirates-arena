@@ -49,7 +49,7 @@ Skills are **trigger-dependent active abilities** (`effectType` is always normal
 | `radius` | Effect Radius (px) | `number` | `>= 0` (UI step `10`) | Shown in UI only when `scopeType` is `radius_allies`, `radius_enemies`, or `battalion` (also optionally caps `single_target` if `> 0`). Set `0` otherwise. |
 | `thresholdPct` | Trigger Threshold (0..1) | `number` | `0.0..1.0` (UI step `0.05`) | Shown in UI only for `on_low_shield`, `on_low_hull`, `on_ally_low_hp` (default `0.35`). Set `0` for all other triggers. |
 | `isEnabled` | Enabled In Game | `boolean` | Default `true` | Must be `true` to appear in pilot pickers and simulate |
-| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **59** skill-eligible variables (cannot use `perkOnly` keys) |
+| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **57** skill-eligible variables (cannot use `perkOnly` keys) |
 
 ### All 19 Server-Authoritative Skill Triggers (`triggerType`)
 
@@ -112,7 +112,7 @@ Perks are **always-on passive bonuses** baked onto units at spawn and recomputed
 | `requiresPreferredClass` | Preferred Hull Gate | `boolean` | **Always `true`** (locked in UI) | Emitting/owning pilot must fly `preferredUnitClass` |
 | `requiresFullChain` | Requires Fleet Chain of Command | `boolean` | Default `false` | When `true`, perk activates only while seat has living AI Admiral + `>= 1` living Captain |
 | `isEnabled` | Enabled In Game | `boolean` | Default `true` | Must be `true` to appear in pickers and simulate |
-| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **60** perk-eligible variables (cannot use `skillOnly` keys) |
+| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **58** perk-eligible variables (cannot use `skillOnly` keys) |
 
 ### All 5 Perk Categories (`perkCategory`)
 
@@ -164,9 +164,9 @@ Both Skills and Perks express their gameplay effects as an array of **1 to 16** 
 
 ---
 
-## 5. Complete Registry of All 63 Live Tunable Variables
+## 5. Complete Registry of All 61 Live Tunable Variables
 
-Summary: **63 total** = **59 eligible for Skills** (all except 4 `perkOnly`) | **60 eligible for Perks** (all except 3 `skillOnly`).
+Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | **58 eligible for Perks** (all except 3 `skillOnly`).
 
 ### 5.1 Vitals & Armor (`vitals` — 10 variables)
 
@@ -183,7 +183,7 @@ Summary: **63 total** = **59 eligible for Skills** (all except 4 `perkOnly`) | *
 | `ext.ablativePlatingDurability` | Ablative Plating Durability | `number` | `flat` | `HP` (`>= 0`) | Higher = Buff | **Perk Only** | Sacrificial outer armor pool absorbed before core hull takes damage (initialized at spawn). |
 | `ext.rearHullBoostScalingEnabled` | Rear Hull Boost Scaling | `boolean` | `bool` | `true/false` | Neutral | Both | Scales engine boost output proportionally with remaining rear hull integrity. |
 
-### 5.2 Weapons & Thermal (`weapons` — 19 variables)
+### 5.2 Weapons & Thermal (`weapons` — 17 variables)
 
 | `varKey` | Label | Type | Default Op | Unit / Clamp | Polarity | Availability | Class Scope & Gameplay Impact |
 |---|---|---|---|---|---|---|---|
@@ -199,8 +199,6 @@ Summary: **63 total** = **59 eligible for Skills** (all except 4 `perkOnly`) | *
 | `cryoSlowFactor` | Cryo Slow Factor | `number` | `flat` | `0..1` | Higher = Buff | Both | **Cryo weapons only:** Speed slow strength applied inside Cryo clouds (clamped by ruleset `cryoMinSpeedFloor`). |
 | `canFire` | Weapons Enabled | `boolean` | `bool` | `true/false` | Neutral | Both | Enables or disables firing (`false` acts as a weapon silence/EMP disarm when used on enemy-scoped skills). |
 | `ext.shieldPenetrationFactor` | Shield Penetration | `number` | `flat` | `0..1` | Higher = Buff | Both | **Armed ships:** Fraction of damage that pierces shields directly onto hull. |
-| `ext.maxRange` | Max Firing Range | `number` | `percent` | `px` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Extended ballistic maximum range envelope. |
-| `ext.engagementRangeCap` | Engagement Range Cap | `number` | `percent` | `px` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Hard max distance at which AI initiates weapon fire. |
 | `ext.weaponDispersionBloom` | Weapon Dispersion Bloom | `number` | `percent` | `deg` (`>= 0`) | **Lower = Buff** | Both | **Armed ships:** Angular shot spread under rapid fire. Negative value tightens accuracy; positive value disrupts enemy aim. |
 | `ext.projectileTrackingCapability` | Projectile Tracking | `number` | `flat` | `pts` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Homing/guidance authority of projectiles against agile targets. |
 | `ext.sustainedFireLimitSeconds` | Sustained Fire Limit | `number` | `percent` | `sec` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Continuous firing time before barrels overheat. |

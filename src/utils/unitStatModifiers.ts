@@ -37,8 +37,6 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'canFire', label: 'Weapons Enabled', shortLabel: 'Can Fire', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'boolean', defaultOp: 'bool' },
   // Weapons & Thermal (Extended — wired in 60Hz sim)
   { varKey: 'ext.shieldPenetrationFactor', label: 'Shield Penetration', shortLabel: 'Shield Pen.', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
-  { varKey: 'ext.maxRange', label: 'Max Firing Range', shortLabel: 'Max Range', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'px' },
-  { varKey: 'ext.engagementRangeCap', label: 'Engagement Range Cap', shortLabel: 'Engage Cap', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'px' },
   { varKey: 'ext.weaponDispersionBloom', label: 'Weapon Dispersion Bloom', shortLabel: 'Dispersion', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'deg', lowerIsBetter: true },
   { varKey: 'ext.projectileTrackingCapability', label: 'Projectile Tracking', shortLabel: 'Tracking', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: 'pts' },
   { varKey: 'ext.sustainedFireLimitSeconds', label: 'Sustained Fire Limit', shortLabel: 'Fire Limit', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec' },

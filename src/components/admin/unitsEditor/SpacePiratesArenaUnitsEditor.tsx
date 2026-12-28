@@ -9,13 +9,13 @@ import {
 } from '../../../services/pilotAdminService';
 import {
   type SPAResource,
-  type SPUnitTemplateSummary,
   type SPAUnitConfig,
   type SPAUnitExtendedStats,
   adminDeleteSPAUnit,
   adminSaveSPAUnit,
   resolveArenaUnitSizePx,
 } from '../../../services/spaService';
+import { UNIT_ASSET_FILENAMES } from '../../../renderer/spriteRegistry';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import { useConfigFieldHighlight, useVariableInfoStore } from '../../common/VariableInfoModal';
 import { UnitSizeScaleModal } from '../UnitSizeScaleModal';
@@ -26,8 +26,9 @@ import {
   type RosterFilter,
   type UnitSelectOpt,
   type UnitSubTab,
-  buildNewUnitFromTemplate,
+  buildNewUnitFromHullClass,
   computeUnitMetrics,
+  getDefaultHullWeightClass,
   getDirtyFieldIds,
   mergeExtStats,
   unitExposesField,
@@ -43,7 +44,6 @@ import { UnitLogisticsTab } from './tabs/UnitLogisticsTab';
 
 export interface SpacePiratesArenaUnitsEditorProps {
   units: Record<string, SPAUnitConfig>;
-  unitTemplates: Record<string, SPUnitTemplateSummary>;
   resources?: Record<string, SPAResource>;
   defaultArenaMapId?: number;
   dialogOpen?: boolean;
@@ -56,7 +56,6 @@ export interface SpacePiratesArenaUnitsEditorProps {
 
 export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditorProps> = ({
   units,
-  unitTemplates,
   resources,
   defaultArenaMapId = 0,
   dialogOpen = false,
@@ -340,19 +339,19 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   ]);
 
   const templateOptions = useMemo<UnitSelectOpt[]>(() => {
-    return Object.keys(unitTemplates)
+    return Object.keys(UNIT_ASSET_FILENAMES)
       .sort()
       .map((key) => {
-        const tmpl = unitTemplates[key];
         const exists = Boolean(units[key]);
+        const weight = units[key]?.weightClass || getDefaultHullWeightClass(key);
         return {
           value: key,
           label: formatUnitClassName(key),
-          badge: tmpl?.weightClass ? `${tmpl.weightClass}W` : undefined,
+          badge: `${weight}W`,
           meta: exists ? 'Added' : undefined,
         };
       });
-  }, [unitTemplates, units]);
+  }, [units]);
 
   const activeTemplateKey = selectedTemplate || templateOptions[0]?.value || '';
 
@@ -426,7 +425,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       return;
     }
 
-    const newUnit = buildNewUnitFromTemplate(activeTemplateKey, unitTemplates[activeTemplateKey]);
+    const newUnit = buildNewUnitFromHullClass(activeTemplateKey);
 
     setBusyKey('add');
     setErrorMsg(null);
@@ -747,7 +746,6 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     savedExt={savedExt}
                     patchDraft={patchDraft}
                     patchExtDraft={patchExtDraft}
-                    onJsonValidity={handleJsonValidity}
                   />
                 )}
 

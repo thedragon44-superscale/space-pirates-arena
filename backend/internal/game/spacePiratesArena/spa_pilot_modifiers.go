@@ -71,6 +71,11 @@ func applyPassiveModifiersToUnit(u *Unit, mods []models.UnitStatModifier, isInit
 	clampUnitTuningBounds(u)
 	clampAndSyncUnitVitals(u, isInitialSpawn)
 	if isInitialSpawn {
+		if u.MaxAmmo > 0 {
+			u.AmmoRemaining = u.MaxAmmo
+		} else if u.MaxAmmo < 0 {
+			u.AmmoRemaining = -1
+		}
 		if u.MaxHealSupply > 0 {
 			u.RepairSupplyMax = u.MaxHealSupply
 			u.RepairSupply = u.MaxHealSupply
@@ -78,6 +83,8 @@ func applyPassiveModifiersToUnit(u *Unit, mods []models.UnitStatModifier, isInit
 		if u.ExtendedStats.AblativePlatingDurability > 0 {
 			u.AblativeRemaining = u.ExtendedStats.AblativePlatingDurability
 		}
+	} else if u.MaxAmmo > 0 && u.AmmoRemaining > u.MaxAmmo {
+		u.AmmoRemaining = u.MaxAmmo
 	}
 	u.BakedBase = snapshotUnitStats(u)
 }
@@ -174,8 +181,11 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 	case "optimalRange":
 		applyFloatMod(&u.OptimalRange, base.OptimalRange, m)
 	case "maxAmmo":
-		if u.AmmoRemaining >= 0 {
-			applyIntMod(&u.AmmoRemaining, base.MaxAmmo, m)
+		if u.MaxAmmo > 0 {
+			applyIntMod(&u.MaxAmmo, base.MaxAmmo, m)
+			if u.MaxAmmo < 1 {
+				u.MaxAmmo = 1
+			}
 		}
 	case "cryoRadius":
 		applyFloatMod(&u.CryoRadius, base.CryoRadius, m)
@@ -195,10 +205,8 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 	// --- Weapons & Thermal (Extended — wired in 60Hz sim) ---
 	case "ext.shieldPenetrationFactor":
 		applyFloatMod(&ext.ShieldPenetrationFactor, bExt.ShieldPenetrationFactor, m)
-	case "ext.maxRange":
-		applyFloatMod(&ext.MaxRange, bExt.MaxRange, m)
-	case "ext.engagementRangeCap":
-		applyFloatMod(&ext.EngagementRangeCap, bExt.EngagementRangeCap, m)
+	case "ext.maxRange", "ext.engagementRangeCap":
+		applyFloatMod(&u.ProjectileRange, base.ProjectileRange, m)
 	case "ext.weaponDispersionBloom":
 		applyFloatMod(&ext.WeaponDispersionBloom, bExt.WeaponDispersionBloom, m)
 	case "ext.projectileTrackingCapability":

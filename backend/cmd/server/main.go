@@ -197,16 +197,6 @@ func main() {
 	http.HandleFunc("/api/comms/invites/", api.CommsInvitesSubpathHandler)
 	http.HandleFunc("/api/comms/reactions", api.CommsReactionsHandler)
 
-	// --- MASTER UNIT TEMPLATES (Used by SPA Admin Units Editor) ---
-
-	http.HandleFunc("/api/templates", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "POST" {
-			api.SaveTemplateHandler(w, r)
-		} else {
-			api.GetTemplatesHandler(w, r)
-		}
-	})
-
 	listenAddr := strings.TrimSpace(os.Getenv("SERVER_ADDR"))
 	if listenAddr == "" {
 		port := strings.TrimSpace(os.Getenv("PORT"))

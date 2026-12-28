@@ -209,6 +209,7 @@ type Unit struct {
 	ProjType           string
 	CanFire            bool
 	AblativeRemaining  float64
+	MaxAmmo            int
 	AmmoRemaining      int
 	SustainedFireTicks int
 	ThermalCoolTicks   int

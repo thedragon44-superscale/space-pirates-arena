@@ -1,10 +1,9 @@
 import React from 'react';
 import { TacticalSelect } from '@/components/admin/ui';
 import type { SPAUnitConfig, SPAUnitExtendedStats } from '../../../../services/spaService';
-import { PAYLOAD_TYPE_OPTIONS, PROJ_TYPE_OPTIONS } from '../unitsEditorUtils';
+import { PROJ_TYPE_OPTIONS } from '../unitsEditorUtils';
 import {
   StatGenericBox,
-  StatJsonField,
   StatSliderField,
   StatSwitchField,
   SubsystemCard,
@@ -17,7 +16,6 @@ export interface UnitWeaponsTabProps {
   savedExt: SPAUnitExtendedStats;
   patchDraft: (u: SPAUnitConfig, patch: Partial<SPAUnitConfig>) => void;
   patchExtDraft: (u: SPAUnitConfig, extPatch: Partial<SPAUnitExtendedStats>) => void;
-  onJsonValidity: (fieldId: string, valid: boolean) => void;
 }
 
 export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
@@ -27,7 +25,6 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
   savedExt,
   patchDraft,
   patchExtDraft,
-  onJsonValidity,
 }) => (
   <>
     <SubsystemCard
@@ -59,57 +56,34 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
         }
       />
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <StatGenericBox
-          fieldId="units.projType"
-          label="Projectile Archetype"
-          labelClassName="text-sky-300"
-          isDirty={activeDraft.projType !== selectedUnit.projType}
-          onRevert={() => patchDraft(selectedUnit, { projType: selectedUnit.projType })}
-        >
-          <TacticalSelect
-            compact
-            value={activeDraft.projType || 'none'}
-            options={PROJ_TYPE_OPTIONS}
-            disabled={!activeDraft.canFire}
-            ariaLabel={`${activeDraft.displayName} Projectile Type`}
-            onValueChange={(val) => {
-              const patch: Partial<SPAUnitConfig> = {
-                projType: val,
-                canFire: val !== 'none',
-              };
-              if (val === 'cryo') {
-                if (activeDraft.cryoRadius <= 0) patch.cryoRadius = 90;
-                if (activeDraft.cryoDurationSeconds <= 0) patch.cryoDurationSeconds = 5.5;
-                if (activeDraft.cryoSlowFactor <= 0) patch.cryoSlowFactor = 0.45;
-              }
-              patchDraft(selectedUnit, patch);
-            }}
-            triggerClassName="border-sky-400/35 text-sky-100"
-          />
-        </StatGenericBox>
-
-        <StatGenericBox
-          fieldId="units.ext.weaponPayloadType"
-          label="Weapon Payload"
-          labelClassName="text-amber-300"
-          isDirty={activeExt.weaponPayloadType !== savedExt.weaponPayloadType}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              weaponPayloadType: savedExt.weaponPayloadType,
-            })
-          }
-        >
-          <TacticalSelect
-            compact
-            value={activeExt.weaponPayloadType || 'kinetic_laser'}
-            options={PAYLOAD_TYPE_OPTIONS}
-            ariaLabel={`${activeDraft.displayName} Weapon Payload Type`}
-            onValueChange={(val) => patchExtDraft(selectedUnit, { weaponPayloadType: val })}
-            triggerClassName="border-amber-400/35 text-amber-100"
-          />
-        </StatGenericBox>
-      </div>
+      <StatGenericBox
+        fieldId="units.projType"
+        label="Projectile Archetype"
+        labelClassName="text-sky-300"
+        isDirty={activeDraft.projType !== selectedUnit.projType}
+        onRevert={() => patchDraft(selectedUnit, { projType: selectedUnit.projType })}
+      >
+        <TacticalSelect
+          compact
+          value={activeDraft.projType || 'none'}
+          options={PROJ_TYPE_OPTIONS}
+          disabled={!activeDraft.canFire}
+          ariaLabel={`${activeDraft.displayName} Projectile Type`}
+          onValueChange={(val) => {
+            const patch: Partial<SPAUnitConfig> = {
+              projType: val,
+              canFire: val !== 'none',
+            };
+            if (val === 'cryo') {
+              if (activeDraft.cryoRadius <= 0) patch.cryoRadius = 90;
+              if (activeDraft.cryoDurationSeconds <= 0) patch.cryoDurationSeconds = 5.5;
+              if (activeDraft.cryoSlowFactor <= 0) patch.cryoSlowFactor = 0.45;
+            }
+            patchDraft(selectedUnit, patch);
+          }}
+          triggerClassName="border-sky-400/35 text-sky-100"
+        />
+      </StatGenericBox>
 
       <StatSliderField
         fieldId="units.damagePerShot"
@@ -191,7 +165,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
         label="Max Ammunition"
         value={activeDraft.maxAmmo}
         savedValue={selectedUnit.maxAmmo}
-        min={0}
+        min={1}
         max={500}
         step={1}
         integer
@@ -263,7 +237,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
     <div className="flex flex-col gap-4">
       <SubsystemCard
         title="Ballistics & Penetration"
-        subtitle="Ordnance, Tracking & Interlocks"
+        subtitle="Penetration, Tracking & Interlocks"
         accentClass="bg-[var(--spa-amber)]"
         disabledBanner={
           !activeDraft.canFire
@@ -286,70 +260,6 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
           onRevert={() =>
             patchExtDraft(selectedUnit, {
               shieldPenetrationFactor: savedExt.shieldPenetrationFactor,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.maxRange"
-          label="Extended Max Range"
-          value={activeExt.maxRange}
-          savedValue={savedExt.maxRange}
-          min={0}
-          max={2400}
-          step={20}
-          integer
-          unit="px"
-          onChange={(v) => patchExtDraft(selectedUnit, { maxRange: v })}
-          onRevert={() => patchExtDraft(selectedUnit, { maxRange: savedExt.maxRange })}
-        />
-        <StatSliderField
-          fieldId="units.ext.engagementRangeCap"
-          label="Engagement Range Cap"
-          value={activeExt.engagementRangeCap}
-          savedValue={savedExt.engagementRangeCap}
-          min={0}
-          max={2400}
-          step={20}
-          integer
-          unit="px"
-          onChange={(v) => patchExtDraft(selectedUnit, { engagementRangeCap: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              engagementRangeCap: savedExt.engagementRangeCap,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.initialOrdnanceCapacity"
-          label="Initial Ordnance Capacity"
-          value={activeExt.initialOrdnanceCapacity}
-          savedValue={savedExt.initialOrdnanceCapacity}
-          min={0}
-          max={500}
-          step={1}
-          integer
-          allowUnlimited
-          unlimitedResetValue={20}
-          onChange={(v) => patchExtDraft(selectedUnit, { initialOrdnanceCapacity: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              initialOrdnanceCapacity: savedExt.initialOrdnanceCapacity,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.turretTraverseSpeed"
-          label="Turret Traverse Speed"
-          value={activeExt.turretTraverseSpeed}
-          savedValue={savedExt.turretTraverseSpeed}
-          min={0}
-          max={180}
-          step={1}
-          unit="°/s"
-          onChange={(v) => patchExtDraft(selectedUnit, { turretTraverseSpeed: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              turretTraverseSpeed: savedExt.turretTraverseSpeed,
             })
           }
         />
@@ -400,12 +310,12 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
       </SubsystemCard>
 
       <SubsystemCard
-        title="Thermal & Power Grid"
-        subtitle="Heat Cycle, Burst & Reactor Load"
+        title="Thermal Overheat Cycle"
+        subtitle="Sustained Fire & Barrel Cooling"
         accentClass="bg-[var(--spa-danger)]"
         disabledBanner={
           !activeDraft.canFire
-            ? 'UNARMED HULL — ENABLE "CAN FIRE" TO ACTIVATE THERMAL GRID'
+            ? 'UNARMED HULL — ENABLE "CAN FIRE" TO ACTIVATE THERMAL CYCLE'
             : undefined
         }
       >
@@ -441,104 +351,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
             })
           }
         />
-        <StatSliderField
-          fieldId="units.ext.burstSalvoCooldown"
-          label="Burst Salvo Cooldown"
-          value={activeExt.burstSalvoCooldown}
-          savedValue={savedExt.burstSalvoCooldown}
-          min={0}
-          max={120}
-          step={1}
-          unit="t"
-          onChange={(v) => patchExtDraft(selectedUnit, { burstSalvoCooldown: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              burstSalvoCooldown: savedExt.burstSalvoCooldown,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.beamRaycastDuration"
-          label="Beam Raycast Duration"
-          value={activeExt.beamRaycastDuration}
-          savedValue={savedExt.beamRaycastDuration}
-          min={0}
-          max={10}
-          step={0.1}
-          unit="s"
-          onChange={(v) => patchExtDraft(selectedUnit, { beamRaycastDuration: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              beamRaycastDuration: savedExt.beamRaycastDuration,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.maxThermalCapacity"
-          label="Max Thermal Capacity"
-          value={activeExt.maxThermalCapacity}
-          savedValue={savedExt.maxThermalCapacity}
-          min={0}
-          max={1000}
-          step={10}
-          onChange={(v) => patchExtDraft(selectedUnit, { maxThermalCapacity: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              maxThermalCapacity: savedExt.maxThermalCapacity,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.thermalDissipationRate"
-          label="Thermal Dissipation Rate"
-          value={activeExt.thermalDissipationRate}
-          savedValue={savedExt.thermalDissipationRate}
-          min={0}
-          max={200}
-          step={1}
-          unit="/s"
-          onChange={(v) => patchExtDraft(selectedUnit, { thermalDissipationRate: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              thermalDissipationRate: savedExt.thermalDissipationRate,
-            })
-          }
-        />
-        <StatSliderField
-          fieldId="units.ext.powerGridAllocationWeight"
-          label="Power Grid Allocation Weight"
-          value={activeExt.powerGridAllocationWeight}
-          savedValue={savedExt.powerGridAllocationWeight}
-          min={0}
-          max={10}
-          step={0.05}
-          unit="W"
-          onChange={(v) => patchExtDraft(selectedUnit, { powerGridAllocationWeight: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              powerGridAllocationWeight: savedExt.powerGridAllocationWeight,
-            })
-          }
-        />
       </SubsystemCard>
     </div>
-
-    <SubsystemCard
-      title="Weapon Payload Configuration (JSONB)"
-      subtitle="extended_stats.payload_config"
-      accentClass="bg-amber-400"
-      fullWidth
-    >
-      <StatJsonField
-        fieldId="units.ext.payloadConfig"
-        label="Payload Config"
-        unitKey={selectedUnit.unitClass}
-        value={activeExt.payloadConfig}
-        savedValue={savedExt.payloadConfig}
-        onValidityChange={onJsonValidity}
-        onChange={(v) => patchExtDraft(selectedUnit, { payloadConfig: v })}
-        onRevert={() => patchExtDraft(selectedUnit, { payloadConfig: savedExt.payloadConfig })}
-      />
-    </SubsystemCard>
   </>
 );

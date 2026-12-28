@@ -66,7 +66,6 @@ import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
 import { useFullscreenGate } from './hooks/useFullscreenGate';
-import { ensureUnitTemplatesLoaded } from './hooks/useUnitTemplates';
 
 export type { MapBuilderTab };
 
@@ -289,11 +288,10 @@ export default function App() {
     };
   }, [clearFsError, exitFullscreen]);
 
-  // Pre-warm shared PostgreSQL unit templates & connect persistent Fleet Comms WS uplink once per session
+  // Connect persistent Fleet Comms WS uplink once per session
   const signedInPlayerId = player?.id ?? null;
   useEffect(() => {
     if (signedInPlayerId !== null) {
-      void ensureUnitTemplatesLoaded();
       useCommsRealtimeStore.getState().connect(signedInPlayerId);
       return () => {
         useCommsRealtimeStore.getState().disconnect();
