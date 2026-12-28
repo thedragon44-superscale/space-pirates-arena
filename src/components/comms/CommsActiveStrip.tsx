@@ -28,20 +28,20 @@ const PRESENCE_SORT_PRIORITY: Record<string, number> = {
   dnd: 4,
 };
 
-function presenceRingClass(state: string): string {
+function presenceBorderClass(state: string): string {
   switch (state) {
     case 'in_lobby':
-      return 'ring-cyan-400';
+      return 'border-[var(--spa-cyan)] text-[var(--spa-cyan-hot)]';
     case 'in_match':
-      return 'ring-violet-400';
+      return 'border-violet-400 text-violet-200';
     case 'online':
-      return 'ring-emerald-400';
+      return 'border-[var(--spa-emerald)] text-[var(--spa-text-primary)]';
     case 'away':
-      return 'ring-amber-400';
+      return 'border-[var(--spa-amber)] text-[var(--spa-amber-hot)]';
     case 'dnd':
-      return 'ring-rose-500';
+      return 'border-[var(--spa-danger)] text-rose-200';
     default:
-      return 'ring-slate-700';
+      return 'border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]';
   }
 }
 
@@ -74,14 +74,17 @@ export const CommsActiveStrip: React.FC<CommsActiveStripProps> = ({
 
   return (
     <TooltipProvider delay={150}>
-      <div className="shrink-0 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.68)]">
+      <div className="shrink-0 spa-comms-rail-divider bg-[var(--spa-bg-obsidian)]">
         <div className="px-2.5 pt-2 flex items-center justify-between">
-          <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-slate-400">
-            Active Now · {activeFriends.length}
+          <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
+            Active Squadmates
+          </span>
+          <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-emerald)] border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)]">
+            {activeFriends.length}
           </span>
         </div>
 
-        <div className="flex items-end gap-2.5 overflow-x-auto px-2.5 pt-4 pb-2.5">
+        <div className="flex items-end gap-2 overflow-x-auto px-2.5 pt-4 pb-2.5">
           {activeFriends.map(({ friend, state, customStatus }) => {
             const initial = (friend.username || '?').slice(0, 1).toUpperCase();
             return (
@@ -101,37 +104,39 @@ export const CommsActiveStrip: React.FC<CommsActiveStripProps> = ({
                     />
                   }
                 >
-                  {/* Instagram-style overlapping note pill */}
+                  {/* Hard-edged chamfered callout tag for custom status */}
                   {customStatus && (
-                    <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-10 max-w-[72px] truncate px-1.5 py-0.5 rounded-full bg-[#0f172a] border border-slate-700/90 text-[9px] font-mono text-slate-200 shadow-md leading-tight pointer-events-none">
+                    <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 z-10 max-w-[74px] truncate px-1.5 py-0.5 spa-chamfer-sm bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-primary)] shadow-[var(--spa-shadow-hard)] leading-tight pointer-events-none">
                       {customStatus}
                     </span>
                   )}
 
-                  {/* 44px Circular Avatar with live presence ring */}
+                  {/* 42px Chamfered Tactical Emblem with high-contrast presence border */}
                   <div
                     className={cn(
-                      'relative size-[44px] rounded-full ring-2 ring-offset-2 ring-offset-[#050911] bg-slate-900 flex items-center justify-center font-display text-sm font-bold text-slate-100 transition-transform duration-150 group-hover:scale-105',
-                      presenceRingClass(state)
+                      'relative size-[42px] spa-chamfer-sm border-2 bg-[var(--spa-surface-well)] flex items-center justify-center font-display text-sm font-bold spa-snap group-hover:bg-[var(--spa-surface-bulkhead)]',
+                      presenceBorderClass(state)
                     )}
                   >
                     <span>{initial}</span>
                     <PresenceDot
                       state={state}
                       size="sm"
-                      className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[#050911]"
+                      className="absolute bottom-0.5 right-0.5 ring-2 ring-[var(--spa-bg-obsidian)]"
                     />
                   </div>
 
-                  <span className="w-full truncate text-center font-mono text-[10px] text-slate-300 group-hover:text-cyan-200">
+                  <span className="w-full truncate text-center font-mono text-[10px] text-[var(--spa-text-secondary)] group-hover:text-[var(--spa-cyan-hot)] spa-snap">
                     {friend.username}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent side="bottom" className="max-w-[220px] font-mono text-[10px]">
-                  <div className="font-bold text-slate-100">{friend.username}</div>
-                  <div className="text-cyan-300">{formatPresenceLabel(state)}</div>
+                  <div className="font-bold text-[var(--spa-text-primary)]">{friend.username}</div>
+                  <div className="text-[var(--spa-cyan-hot)]">{formatPresenceLabel(state)}</div>
                   {customStatus && (
-                    <div className="mt-0.5 text-slate-300 break-words">&ldquo;{customStatus}&rdquo;</div>
+                    <div className="mt-0.5 text-[var(--spa-text-secondary)] break-words">
+                      &ldquo;{customStatus}&rdquo;
+                    </div>
                   )}
                 </TooltipContent>
               </Tooltip>

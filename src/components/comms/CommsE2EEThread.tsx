@@ -610,11 +610,11 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
       {!peerActiveKey && !loadingE2EE && (
-        <div className="shrink-0 px-3.5 py-2 border-b border-amber-500/35 bg-amber-950/25 flex items-center justify-between gap-2 text-[11px] font-mono text-amber-200">
+        <div className="shrink-0 px-3.5 py-2 spa-comms-rail-divider spa-comms-signal-amber bg-[var(--spa-amber-dim)] flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--spa-amber-hot)]">
           <span className="flex items-center gap-1.5 truncate">
-            <ShieldAlert className="size-3.5 shrink-0 text-amber-400" />
+            <ShieldAlert className="size-3.5 shrink-0 text-[var(--spa-amber)]" />
             <span className="truncate">
               {peerName} has not opted into E2EE yet — switch to Standard TLS to chat now.
             </span>
@@ -622,7 +622,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
           <button
             type="button"
             onClick={onSwitchToStandard}
-            className="shrink-0 px-2 py-0.5 rounded border border-cyan-500/50 bg-cyan-950/40 text-cyan-200 hover:bg-cyan-900/50 text-[10px] cursor-pointer"
+            className="shrink-0 px-2 py-0.5 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan-hot)] hover:bg-[rgba(0,229,255,0.22)] text-[10px] uppercase spa-snap cursor-pointer"
           >
             Switch to Standard
           </button>
@@ -673,7 +673,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
             return (
               <React.Fragment key={m.id || m.clientMsgId}>
                 {showTimeDivider && (
-                  <div className="self-center my-3 px-2.5 py-0.5 rounded-full bg-slate-900/70 border border-slate-800/80 font-mono text-[9px] uppercase tracking-wider text-slate-500 select-none">
+                  <div className="self-center my-3 px-2.5 py-0.5 spa-comms-chip border-[var(--spa-border-emerald)] text-[9px] uppercase tracking-[0.14em] text-[var(--spa-emerald)] select-none">
                     {formatMessageDividerLabel(m.createdAt)}
                   </div>
                 )}
@@ -743,7 +743,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
       </ScrollArea>
 
       {threadError && (
-        <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+        <div className="mx-3 mb-2 px-3 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-xs text-rose-200 flex items-center justify-between">
           <span>{threadError}</span>
           <button type="button" onClick={() => setThreadError(null)} className="cursor-pointer">
             <X className="size-3" />
@@ -752,17 +752,17 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
       )}
 
       {e2eeReplyTo && (
-        <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-emerald-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+        <div className="mx-3 mt-1 px-2.5 py-1.5 spa-surface-well spa-comms-signal-emerald flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--spa-text-primary)]">
           <div className="min-w-0 truncate">
-            <span className="text-emerald-300 mr-1">
+            <span className="text-[var(--spa-emerald)] mr-1">
               Replying to {e2eeReplyTo.senderId === player.id ? 'yourself' : peerName}:
             </span>
-            <span className="text-slate-400">{e2eeReplyTo.plaintext}</span>
+            <span className="text-[var(--spa-text-secondary)]">{e2eeReplyTo.plaintext}</span>
           </div>
           <button
             type="button"
             onClick={() => setE2eeReplyTo(null)}
-            className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+            className="text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer shrink-0"
           >
             <X className="size-3.5" />
           </button>
@@ -771,7 +771,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
 
       <form
         onSubmit={(e) => void handleSendE2EE(e)}
-        className="shrink-0 p-3 border-t border-emerald-500/25 bg-[rgba(7,12,22,0.92)] flex items-center gap-2"
+        className="shrink-0 p-2.5 border-t border-[var(--spa-border-emerald)] bg-[var(--spa-bg-deck)] flex items-center gap-2"
       >
         <Input
           value={draftText}
@@ -789,7 +789,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
               ? `Send E2EE secret message to ${peerName}...`
               : `${peerName} hasn't opted into E2EE — switch to Standard above.`
           }
-          className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+          className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
         />
         <ChamferButton
           type="submit"

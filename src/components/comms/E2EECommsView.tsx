@@ -4,8 +4,7 @@
 //   - Pane 2 (Center, flex-1): Unified 56px Header + Standard/Party/Group Thread or Opt-In E2EE Secret Thread
 //   - Pane 3 (Right, 272px collapsible): CommsContextInspector (DM Intel / Party Squad Roster / Group Roster)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, MessageSquare, Wifi, WifiOff, X } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { ArrowLeft, Lock, MessageSquare, Radio, Shield, Users, Wifi, WifiOff, X } from 'lucide-react';
 import { ChamferButton, SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '../../config';
@@ -626,14 +625,28 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
       ? presenceMap[activeTarget.peerId]?.effectiveState ?? activePeerInfo?.presenceStatus
       : undefined;
 
+  const activeSignalAccent: 'cyan' | 'amber' | 'emerald' =
+    activeTarget?.kind === 'party'
+      ? 'amber'
+      : activeTarget?.kind === 'dm' && activeTarget.mode === 'e2ee'
+        ? 'emerald'
+        : 'cyan';
+
+  const activeStripClass =
+    activeSignalAccent === 'amber'
+      ? 'spa-comms-strip-amber'
+      : activeSignalAccent === 'emerald'
+        ? 'spa-comms-strip-emerald'
+        : 'spa-comms-strip-cyan';
+
   return (
-    <div className="relative h-full w-full flex flex-col overflow-hidden bg-[#05070d]">
+    <div className="relative h-full w-full flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
       {!drawerMode && <MenuSpaceBackdrop accentTint="cyan" />}
 
       {/* Standalone Full-Page Header Bar (hidden inside FleetCommsModal) */}
       {!drawerMode && (
         <SecondaryWorkbenchBar
-          accent="cyan"
+          accent={activeSignalAccent}
           left={
             <>
               <ChamferButton type="button" variant="ghost" size="xs" onClick={onExit}>
@@ -641,26 +654,68 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                 <span>{exitLabel}</span>
               </ChamferButton>
               <div className="flex items-center gap-2 min-w-0">
-                <MessageSquare className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-                <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                <Radio
+                  className={cn(
+                    'size-3.5 shrink-0',
+                    activeSignalAccent === 'amber'
+                      ? 'text-[var(--spa-amber)]'
+                      : activeSignalAccent === 'emerald'
+                        ? 'text-[var(--spa-emerald)]'
+                        : 'text-[var(--spa-cyan)]'
+                  )}
+                />
+                <span className="font-display text-xs sm:text-sm font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)] truncate">
                   Fleet Comms
+                </span>
+                <span className="hidden sm:inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase text-[var(--spa-text-secondary)]">
+                  Ctrl+K
                 </span>
               </div>
             </>
           }
           right={
-            <Badge
-              variant="outline"
-              className={cn(
-                'h-6 rounded-none font-mono text-[10px] uppercase px-2 py-0 flex items-center gap-1',
-                wsConnected
-                  ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
-                  : 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+            <div className="flex items-center gap-1.5">
+              {activeTarget && (
+                <span
+                  className={cn(
+                    'hidden sm:inline-flex spa-comms-chip h-6 px-2 text-[10px] uppercase',
+                    activeSignalAccent === 'amber'
+                      ? 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+                      : activeSignalAccent === 'emerald'
+                        ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                        : 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)]'
+                  )}
+                >
+                  {activeTarget.kind === 'party' ? (
+                    <Users className="size-3" />
+                  ) : activeTarget.kind === 'dm' && activeTarget.mode === 'e2ee' ? (
+                    <Lock className="size-3" />
+                  ) : (
+                    <Shield className="size-3" />
+                  )}
+                  <span>
+                    {activeTarget.kind === 'party'
+                      ? 'Party'
+                      : activeTarget.kind === 'group'
+                        ? 'Group TLS'
+                        : activeTarget.mode === 'e2ee'
+                          ? 'E2EE'
+                          : 'Std TLS'}
+                  </span>
+                </span>
               )}
-            >
-              {wsConnected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
-              <span>{wsConnected ? 'Live' : 'Sync'}</span>
-            </Badge>
+              <span
+                className={cn(
+                  'inline-flex spa-comms-chip h-6 px-2 text-[10px] uppercase',
+                  wsConnected
+                    ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                    : 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+                )}
+              >
+                {wsConnected ? <Wifi className="size-3" /> : <WifiOff className="size-3" />}
+                <span>{wsConnected ? 'Live' : 'Sync'}</span>
+              </span>
+            </div>
           }
         />
       )}
@@ -702,20 +757,29 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         />
 
         {/* PANE 2: Center Thread Pane (flex-1) */}
-        <section className="flex-1 min-w-0 flex flex-col bg-[rgba(4,7,14,0.82)] overflow-hidden">
+        <section
+          className={cn(
+            'flex-1 min-w-0 flex flex-col bg-[var(--spa-bg-obsidian)] overflow-hidden',
+            activeTarget && activeStripClass
+          )}
+        >
           {!activeTarget ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-slate-400">
-              <div className="size-12 rounded-full border border-cyan-500/35 bg-cyan-950/25 flex items-center justify-center text-[var(--spa-cyan)]">
-                <MessageSquare className="size-5" />
+            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+              <div className="spa-surface-well spa-chamfer-md px-6 py-5 max-w-sm flex flex-col items-center gap-3 border border-[var(--spa-border-dim)]">
+                <div className="size-11 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] flex items-center justify-center text-[var(--spa-cyan)]">
+                  <MessageSquare className="size-5" />
+                </div>
+                <div className="font-display text-xs font-bold uppercase tracking-[0.18em] text-[var(--spa-text-primary)]">
+                  Fleet Comms Standby
+                </div>
+                <p className="text-[11px] font-mono text-[var(--spa-text-secondary)] leading-relaxed">
+                  Select a channel from the left rail, ping a squadmate, or press{' '}
+                  <span className="spa-comms-chip px-1 py-0.5 text-[10px] text-[var(--spa-cyan-hot)]">
+                    Ctrl+K
+                  </span>{' '}
+                  to transmit over Standard TLS or opt-in E2EE.
+                </p>
               </div>
-              <div className="font-display text-sm uppercase tracking-[0.14em] text-slate-200">
-                Fleet Comms Ready
-              </div>
-              <p className="text-xs font-mono max-w-sm text-slate-500 leading-relaxed">
-                Select a conversation on the left, click an active friend, or press{' '}
-                <span className="text-cyan-300">Ctrl+K</span> to message any commander over
-                Standard TLS or opt-in E2EE.
-              </p>
             </div>
           ) : (
             <>
@@ -724,7 +788,9 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                 activeTarget={activeTarget}
                 title={activeHeaderTitle}
                 subtitle={activeHeaderSubtitle}
+                rankTitle={activeTarget.kind === 'dm' ? activePeerInfo?.rankTitle : undefined}
                 liveDmPresence={liveDmPresence}
+                wsConnected={wsConnected}
                 drawerMode={drawerMode}
                 inspectorOpen={inspectorOpen}
                 onToggleInspector={toggleInspector}
@@ -740,14 +806,15 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
               />
 
               {workspaceError && (
-                <div className="mx-4 mt-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
-                  <span>{workspaceError}</span>
+                <div className="mx-3 mt-2 px-3 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-[11px] text-rose-200 flex items-center justify-between gap-2">
+                  <span className="truncate">{workspaceError}</span>
                   <button
                     type="button"
                     onClick={() => setWorkspaceError(null)}
-                    className="cursor-pointer"
+                    aria-label="Dismiss error"
+                    className="text-rose-300 hover:text-rose-100 spa-snap cursor-pointer shrink-0"
                   >
-                    <X className="size-3" />
+                    <X className="size-3.5" />
                   </button>
                 </div>
               )}

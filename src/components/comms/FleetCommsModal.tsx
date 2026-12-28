@@ -3,8 +3,9 @@
 // Stays mounted at z-40 (zero unmount of Arena Lobby / Map Builder) and toggles visibility via CSS.
 // Uses a flat translucent scrim (zero backdrop-filter) to preserve WebGL2 canvas performance.
 import React, { useEffect, useState } from 'react';
-import { Radio, X } from 'lucide-react';
+import { Hash, Lock, Radio, Shield, Users, Wifi, WifiOff, X } from 'lucide-react';
 import type { PlayerSession } from '../../services/walletService';
+import { useCommsRealtimeStore } from '../../services/commsSocialService';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
 import { E2EECommsView } from './E2EECommsView';
 import { TacticalFrame } from '@/components/ui/tactical';
@@ -37,9 +38,45 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
   onJoinArenaRoom,
 }) => {
   const modalOpen = useCommsUiStore((s) => s.modalOpen);
+  const activeTarget = useCommsUiStore((s) => s.activeTarget);
   const closeModal = useCommsUiStore((s) => s.closeModal);
   const openModal = useCommsUiStore((s) => s.openModal);
   const requestSearchFocus = useCommsUiStore((s) => s.requestSearchFocus);
+  const wsConnected = useCommsRealtimeStore((s) => s.wsConnected);
+
+  const signalAccent: 'cyan' | 'amber' | 'emerald' =
+    activeTarget?.kind === 'party'
+      ? 'amber'
+      : activeTarget?.kind === 'dm' && activeTarget.mode === 'e2ee'
+        ? 'emerald'
+        : 'cyan';
+
+  const modeChip =
+    activeTarget?.kind === 'party'
+      ? {
+          label: 'PARTY',
+          Icon: Users,
+          cls: 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]',
+        }
+      : activeTarget?.kind === 'group'
+        ? {
+            label: 'GROUP TLS',
+            Icon: Hash,
+            cls: 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)]',
+          }
+        : activeTarget?.kind === 'dm' && activeTarget.mode === 'e2ee'
+          ? {
+              label: 'E2EE',
+              Icon: Lock,
+              cls: 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]',
+            }
+          : activeTarget?.kind === 'dm'
+            ? {
+                label: 'STD TLS',
+                Icon: Shield,
+                cls: 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)]',
+              }
+            : null;
 
   const visible = modalOpen && !disabled;
   // Lazy-mount E2EECommsView on first open for the active player, then keep mounted for instant re-open.
@@ -87,7 +124,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
       aria-hidden={!visible}
       data-comms-modal="true"
       className={cn(
-        'fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 transition-opacity duration-150',
+        'fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-4 spa-snap',
         visible
           ? 'opacity-100 pointer-events-auto visible'
           : 'opacity-0 pointer-events-none invisible'
@@ -97,21 +134,52 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
       <div
         aria-hidden="true"
         onClick={closeModal}
-        className="fixed inset-0 bg-black/75"
+        className="fixed inset-0 bg-black/78"
       />
 
-      {/* Centered Tactical Bulkhead Shell (inherits frame_corner_bracket, panel_header_plate, surface_micro_texture) */}
+      {/* Centered Tactical Bulkhead Shell */}
       <TacticalFrame
         variant="bulkhead"
         chamfer="lg"
-        accent="cyan"
+        accent={signalAccent}
         headerLeft={
           <div className="flex items-center gap-2 min-w-0 select-none">
-            <Radio className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-            <span className="truncate">Fleet Comms</span>
-            <span className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[9px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)] border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
+            <Radio
+              className={cn(
+                'size-3.5 shrink-0',
+                signalAccent === 'amber'
+                  ? 'text-[var(--spa-amber)]'
+                  : signalAccent === 'emerald'
+                    ? 'text-[var(--spa-emerald)]'
+                    : 'text-[var(--spa-cyan)]'
+              )}
+            />
+            <span className="truncate tracking-[0.14em]">Fleet Comms</span>
+            <span className="hidden sm:inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--spa-text-secondary)]">
               Ctrl+K
             </span>
+            <span
+              className={cn(
+                'inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider',
+                wsConnected
+                  ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                  : 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+              )}
+            >
+              {wsConnected ? <Wifi className="size-2.5" /> : <WifiOff className="size-2.5" />}
+              <span>{wsConnected ? 'Live' : 'Sync'}</span>
+            </span>
+            {modeChip && (
+              <span
+                className={cn(
+                  'hidden md:inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider',
+                  modeChip.cls
+                )}
+              >
+                <modeChip.Icon className="size-2.5" />
+                <span>{modeChip.label}</span>
+              </span>
+            )}
           </div>
         }
         headerRight={
@@ -125,11 +193,12 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
           </button>
         }
         style={{
-          maxWidth: 'min(var(--spa-layout-modal-max-w, 1140px), 92vw)',
-          maxHeight: 'min(var(--spa-layout-modal-max-h, 820px), 84vh)',
-          transform: visible ? 'scale(var(--spa-layout-modal-scale, 1))' : 'scale(0.985)',
+          maxWidth: 'min(var(--spa-layout-modal-max-w, 1140px), 94vw)',
+          maxHeight: 'min(var(--spa-layout-modal-max-h, 820px), 86vh)',
+          transform: visible ? 'scale(var(--spa-layout-modal-scale, 1))' : 'scale(0.99)',
+          boxShadow: 'var(--spa-shadow-hard-lg)',
         }}
-        className="relative z-10 w-[92vw] h-[82vh] shadow-[0_24px_68px_rgba(0,0,0,0.9)] transition-transform duration-150"
+        className="relative z-10 w-[94vw] h-[84vh] spa-snap"
         contentClassName="overflow-hidden"
       >
         {/* Modal Body */}

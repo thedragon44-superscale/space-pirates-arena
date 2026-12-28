@@ -1,6 +1,6 @@
 // src/components/comms/CommsVaultDialogs.tsx
 import React from 'react';
-import { KeyRound, ShieldCheck, Unlock } from 'lucide-react';
+import { KeyRound, Lock, ShieldCheck, Unlock } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -12,6 +12,57 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import type { E2EEVaultController } from './useE2EEVault';
+
+function formatVaultStatusLabel(status: E2EEVaultController['vaultStatus']): string {
+  switch (status) {
+    case 'ready':
+      return 'UNLOCKED';
+    case 'needs_unlock':
+      return 'LOCKED';
+    case 'needs_setup':
+      return 'UNINITIALIZED';
+    case 'error':
+      return 'SYNC ERROR';
+    default:
+      return 'SYNCING';
+  }
+}
+
+const VaultEpochReadout: React.FC<{ vault: E2EEVaultController }> = ({ vault }) => {
+  const localEpochCount = vault.localKeysRef.current.size;
+  const activeVer = vault.serverActiveKey?.keyVersion;
+  const archivedCount = vault.serverHistoricalKeys.length;
+  const statusLabel = formatVaultStatusLabel(vault.vaultStatus);
+
+  return (
+    <div className="spa-surface-well spa-comms-signal-emerald p-2.5 grid grid-cols-3 gap-2 border border-[var(--spa-border-emerald)]">
+      <div className="min-w-0">
+        <div className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+          Key Status
+        </div>
+        <div className="spa-tabular text-[11px] font-bold text-[var(--spa-emerald)] truncate mt-0.5">
+          {statusLabel}
+        </div>
+      </div>
+      <div className="min-w-0 border-l border-[var(--spa-border-dim)] pl-2">
+        <div className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+          Active Epoch
+        </div>
+        <div className="spa-tabular text-[11px] font-bold text-[var(--spa-text-primary)] truncate mt-0.5">
+          {activeVer ? `v${activeVer}` : 'NONE'}
+        </div>
+      </div>
+      <div className="min-w-0 border-l border-[var(--spa-border-dim)] pl-2">
+        <div className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+          Local / Hist
+        </div>
+        <div className="spa-tabular text-[11px] font-bold text-[var(--spa-text-primary)] truncate mt-0.5">
+          {localEpochCount} / {archivedCount}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export interface CommsVaultCardProps {
   vault: E2EEVaultController;
@@ -43,21 +94,23 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
       chamfer="lg"
       accent="emerald"
       className={inModal ? 'w-full' : 'w-full max-w-md'}
-      contentClassName="p-5 gap-4"
+      contentClassName="p-5 gap-3.5"
     >
-      <div className="flex items-center gap-2.5 border-b border-[var(--spa-border-dim)] pb-3 pr-6">
-        {vaultStatus === 'needs_setup' ? (
-          <KeyRound className="size-5 text-emerald-400 shrink-0" />
-        ) : (
-          <Unlock className="size-5 text-amber-400 shrink-0" />
-        )}
-        <div>
-          <h2 className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
+      <div className="flex items-center gap-2.5 spa-comms-rail-divider pb-3 pr-6">
+        <div className="size-9 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] flex items-center justify-center shrink-0">
+          {vaultStatus === 'needs_setup' ? (
+            <KeyRound className="size-4 text-[var(--spa-emerald)]" />
+          ) : (
+            <Unlock className="size-4 text-[var(--spa-emerald)]" />
+          )}
+        </div>
+        <div className="min-w-0">
+          <h2 className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)]">
             {vaultStatus === 'needs_setup'
               ? 'Opt In to E2EE Secret DMs'
               : 'Unlock E2EE Key Vault'}
           </h2>
-          <p className="text-[11px] font-mono text-slate-400">
+          <p className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
             {vaultStatus === 'needs_setup'
               ? 'Create a Recovery Passphrase/PIN independent of your login password.'
               : 'Enter your Recovery Passphrase/PIN to unwrap your private key on this device.'}
@@ -65,16 +118,19 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
         </div>
       </div>
 
-      <TelemetryWell tone="cyan" compact>
-        <p className="text-[11px] font-mono text-slate-300 leading-relaxed">
-          Standard (TLS) DMs, Friends, Party Chat, and Group Chats work without this vault. Opting
-          in enables <strong>zero-knowledge client-side E2EE</strong> (ECDH P-256 + AES-256-GCM)
-          for Secret DM threads.
+      <VaultEpochReadout vault={vault} />
+
+      <TelemetryWell tone="emerald" compact>
+        <p className="text-[11px] font-mono text-[var(--spa-text-secondary)] leading-relaxed">
+          Standard (TLS) DMs, Friends, Party Chat, and Group Chats remain active without this
+          vault. Opting in enables{' '}
+          <strong className="text-[var(--spa-emerald)]">zero-knowledge client-side E2EE</strong>{' '}
+          (ECDH P-256 + AES-256-GCM) for Secret DM threads.
         </p>
       </TelemetryWell>
 
       {vaultError && (
-        <div className="px-3 py-2 rounded border border-rose-500/50 bg-rose-950/40 font-mono text-xs text-rose-200">
+        <div className="px-3 py-2 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-xs text-rose-200">
           {vaultError}
         </div>
       )}
@@ -95,7 +151,7 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
         }}
       >
         <div className="flex flex-col gap-1">
-          <Label className="text-[10px] font-mono uppercase text-slate-400">
+          <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">
             Recovery Passphrase / PIN (min 6 chars)
           </Label>
           <Input
@@ -104,13 +160,13 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
             placeholder="Enter Recovery Passphrase..."
-            className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+            className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
           />
         </div>
 
         {vaultStatus === 'needs_setup' && (
           <div className="flex flex-col gap-1">
-            <Label className="text-[10px] font-mono uppercase text-slate-400">
+            <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">
               Confirm Recovery Passphrase / PIN
             </Label>
             <Input
@@ -119,7 +175,7 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
               value={pinConfirm}
               onChange={(e) => setPinConfirm(e.target.value)}
               placeholder="Re-enter Recovery Passphrase..."
-              className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+              className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
             />
           </div>
         )}
@@ -138,7 +194,7 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
             <button
               type="button"
               onClick={resetToSetup}
-              className="text-[11px] font-mono text-slate-400 hover:text-amber-300 underline cursor-pointer pt-1"
+              className="text-[11px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] underline spa-snap cursor-pointer pt-1"
             >
               Forgot Recovery Passphrase? Generate a new key epoch (older E2EE messages stay locked)
             </button>
@@ -174,17 +230,27 @@ export const CommsVaultModal: React.FC<CommsVaultModalProps> = ({
             variant="bulkhead"
             chamfer="lg"
             accent="emerald"
-            contentClassName="p-5 gap-3"
+            contentClassName="p-5 gap-3.5"
           >
-            <div className="flex items-center gap-2 border-b border-[var(--spa-border-dim)] pb-2">
-              <ShieldCheck className="size-5 text-emerald-400" />
-              <span className="font-display text-sm font-bold uppercase text-slate-100">
-                E2EE Key Vault Active (v{vault.serverActiveKey?.keyVersion ?? 1})
+            <div className="flex items-center justify-between gap-2 spa-comms-rail-divider pb-2.5 pr-6">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck className="size-5 text-[var(--spa-emerald)] shrink-0" />
+                <span className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                  E2EE Key Vault Active
+                </span>
+              </div>
+              <span className="spa-comms-chip px-1.5 py-0.5 border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[9px] font-bold text-[var(--spa-emerald)] shrink-0">
+                <Lock className="size-2.5" />
+                <span>v{vault.serverActiveKey?.keyVersion ?? 1}</span>
               </span>
             </div>
-            <p className="text-xs font-mono text-slate-300 leading-relaxed">
-              Your non-extractable ECDH P-256 identity key is unlocked on this device. You can
-              freely switch between Standard TLS DMs and Opt-In E2EE Secret DMs in any thread.
+
+            <VaultEpochReadout vault={vault} />
+
+            <p className="text-xs font-mono text-[var(--spa-text-secondary)] leading-relaxed">
+              Your non-extractable <span className="text-[var(--spa-emerald)]">ECDH P-256</span>{' '}
+              identity key is unlocked on this device. Switch freely between Standard TLS DMs and
+              Opt-In E2EE Secret DMs in any thread.
             </p>
           </TacticalFrame>
         ) : (
@@ -217,24 +283,36 @@ export const CommsSafetyNumberDialog: React.FC<CommsSafetyNumberDialogProps> = (
           accent="emerald"
           contentClassName="p-5 gap-4"
         >
-          <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-emerald-300 flex items-center gap-1.5">
+          <DialogHeader className="spa-comms-rail-divider pb-3 pr-8">
+            <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-emerald)] flex items-center gap-1.5">
               <ShieldCheck className="size-3.5" />
               <span>Out-of-Band MITM Verification</span>
             </DialogDescription>
-            <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
+            <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
               Safety Number with {peerName}
             </DialogTitle>
           </DialogHeader>
 
-          <p className="text-xs font-mono text-slate-400 leading-relaxed">
-            Compare these 12 verification blocks with <strong>{peerName}</strong>. If they match
-            identically, your ECDH P-256 public keys have not been substituted.
+          <p className="text-xs font-mono text-[var(--spa-text-secondary)] leading-relaxed">
+            Compare these 12 verification blocks with{' '}
+            <strong className="text-[var(--spa-text-primary)]">{peerName}</strong>. Matching blocks
+            confirm your <span className="text-[var(--spa-emerald)]">ECDH P-256</span> public keys
+            have not been substituted.
           </p>
 
-          <div className="grid grid-cols-3 gap-2 spa-surface-well spa-chamfer-sm p-3 border border-emerald-500/35 font-mono text-sm font-bold text-emerald-200 text-center tracking-widest">
+          <div className="grid grid-cols-3 gap-1.5 spa-surface-well spa-comms-signal-emerald p-3 border border-[var(--spa-border-emerald)]">
             {safetyBlocks.map((blk, i) => (
-              <span key={i}>{blk}</span>
+              <div
+                key={i}
+                className="px-2 py-1.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-center"
+              >
+                <div className="spa-tabular text-[8px] text-[var(--spa-text-muted)]">
+                  {String(i + 1).padStart(2, '0')}
+                </div>
+                <div className="spa-tabular text-xs font-bold text-[var(--spa-emerald)] tracking-widest">
+                  {blk}
+                </div>
+              </div>
             ))}
           </div>
         </TacticalFrame>

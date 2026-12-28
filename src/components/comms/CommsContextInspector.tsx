@@ -22,7 +22,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChamferButton } from '@/components/ui/tactical';
@@ -177,58 +176,69 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
     const initial = username.slice(0, 1).toUpperCase();
 
     return (
-      <aside className="w-[272px] shrink-0 border-l border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.94)] flex flex-col min-h-0">
-        <div className="shrink-0 h-14 px-3.5 border-b border-[var(--spa-border-dim)] flex items-center justify-between">
-          <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-slate-300">
+      <aside className="w-[272px] shrink-0 border-l border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-col min-h-0">
+        <div
+          className={cn(
+            'shrink-0 h-14 px-3.5 spa-comms-rail-divider bg-[var(--spa-surface-bulkhead)] flex items-center justify-between',
+            target.mode === 'e2ee' ? 'spa-comms-signal-emerald' : 'spa-comms-signal-cyan'
+          )}
+        >
+          <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)]">
             Commander Intel
           </span>
-          <Badge
-            variant="outline"
+          <span
             className={cn(
-              'text-[9px] font-mono rounded-none',
+              'spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase',
               target.mode === 'e2ee'
-                ? 'border-emerald-500/50 text-emerald-300'
-                : 'border-cyan-500/40 text-cyan-300'
+                ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                : 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)]'
             )}
           >
             {target.mode === 'e2ee' ? 'E2EE' : 'TLS'}
-          </Badge>
+          </span>
         </div>
 
         <ScrollArea className="flex-1 min-h-0">
-          <div className="p-4 flex flex-col gap-4">
-            {/* Commander Identity */}
-            <div className="flex flex-col items-center text-center gap-2">
-              <div className="relative size-14 rounded-full bg-slate-900 border border-slate-700 flex items-center justify-center font-display text-lg font-bold text-cyan-100">
+          <div className="p-3 flex flex-col gap-3">
+            {/* Commander Identity Well */}
+            <div className="spa-surface-well p-3 flex flex-col items-center text-center gap-2">
+              <div
+                className={cn(
+                  'relative size-14 spa-chamfer-sm bg-[var(--spa-bg-deck)] border-2 flex items-center justify-center font-display text-lg font-bold',
+                  target.mode === 'e2ee'
+                    ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                    : 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)]'
+                )}
+              >
                 <span>{initial}</span>
                 <PresenceDot
                   state={livePresence}
                   size="md"
-                  className="absolute bottom-0 right-0 ring-2 ring-[#050911]"
+                  className="absolute bottom-0.5 right-0.5 ring-2 ring-[var(--spa-bg-deck)]"
                 />
               </div>
               <div className="min-w-0 w-full">
-                <div className="font-display text-sm font-bold uppercase tracking-wider text-slate-100 truncate">
+                <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
                   {username}
                 </div>
                 {rankTitle && (
-                  <div className="font-mono text-[10px] text-amber-300/90 mt-0.5 truncate">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[var(--spa-amber-hot)] mt-0.5 truncate">
                     {rankTitle}
                   </div>
                 )}
-                <div className="font-mono text-[10px] text-slate-400 mt-0.5">
+                <div className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-0.5">
                   {formatPresenceLabel(livePresence)}
                 </div>
               </div>
               {customStatus && (
-                <div className="w-full px-2.5 py-1.5 spa-surface-well spa-chamfer-sm border border-[var(--spa-border-dim)] font-mono text-[11px] text-slate-300 break-words">
+                <div className="w-full px-2.5 py-1.5 bg-[var(--spa-bg-deck)] spa-chamfer-sm border border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-text-secondary)] break-words">
                   &ldquo;{customStatus}&rdquo;
                 </div>
               )}
             </div>
 
             {error && (
-              <div className="px-2.5 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-[10px] text-rose-200 flex items-center justify-between gap-1">
+              <div className="px-2.5 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-[10px] text-rose-200 flex items-center justify-between gap-1">
                 <span className="truncate">{error}</span>
                 <button type="button" onClick={() => setError(null)} className="cursor-pointer">
                   <X className="size-3" />
@@ -236,20 +246,20 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
               </div>
             )}
 
-            {/* Encryption Mode Switch */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
-              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-slate-400">
+            {/* Encryption Mode Section */}
+            <div className="spa-surface-well p-2.5 flex flex-col gap-2">
+              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
                 Channel Encryption
               </span>
-              <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-950 border border-slate-800 spa-chamfer-sm">
+              <div className="grid grid-cols-2 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
                 <button
                   type="button"
                   onClick={() => onSwitchDmMode('standard')}
                   className={cn(
-                    'flex items-center justify-center gap-1 py-1.5 font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                    'flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
                     target.mode === 'standard'
-                      ? 'bg-[rgba(0,229,255,0.18)] text-cyan-200 font-bold'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                      : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                   )}
                 >
                   <Shield className="size-3" />
@@ -259,10 +269,10 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                   type="button"
                   onClick={() => onSwitchDmMode('e2ee')}
                   className={cn(
-                    'flex items-center justify-center gap-1 py-1.5 font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                    'flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
                     target.mode === 'e2ee'
-                      ? 'bg-[rgba(16,185,129,0.2)] text-emerald-200 font-bold'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-bold'
+                      : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                   )}
                 >
                   <Lock className="size-3" />
@@ -276,17 +286,17 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                 size="xs"
                 disabled={!canVerifySafetyNumber}
                 onClick={onOpenSafetyNumber}
-                className="w-full justify-center mt-1"
+                className="w-full justify-center"
               >
-                <ShieldCheck className="size-3.5" />
+                <ShieldCheck className="size-3.5 text-[var(--spa-emerald)]" />
                 <span>Verify Safety Number</span>
               </ChamferButton>
             </div>
 
             {/* Channel & Social Controls */}
-            <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
-              <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-slate-400">
-                Controls
+            <div className="spa-surface-well p-2.5 flex flex-col gap-1.5">
+              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)] mb-0.5">
+                Channel &amp; Social
               </span>
 
               {channelId && (
@@ -301,17 +311,17 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onChannelMutatedRef.current()
                     ).catch(() => setIsMuted(!next));
                   }}
-                  className="w-full flex items-center justify-between px-2.5 py-2 spa-chamfer-sm border border-slate-800 bg-slate-950/75 hover:border-amber-400/50 text-xs font-mono text-slate-200 cursor-pointer"
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-amber)] text-[11px] font-mono text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
                     {isMuted ? (
-                      <BellOff className="size-3.5 text-amber-400" />
+                      <BellOff className="size-3.5 text-[var(--spa-amber)]" />
                     ) : (
-                      <Bell className="size-3.5 text-slate-400" />
+                      <Bell className="size-3.5 text-[var(--spa-text-secondary)]" />
                     )}
                     <span>{isMuted ? 'Unmute Channel' : 'Mute Channel'}</span>
                   </span>
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-[9px] uppercase text-[var(--spa-text-muted)]">
                     {isMuted ? 'Muted' : 'Active'}
                   </span>
                 </button>
@@ -327,7 +337,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onSocialMutatedRef.current()
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-slate-800 bg-slate-950/75 hover:border-amber-400/50 text-xs font-mono text-amber-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-amber)] text-[11px] font-mono text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
                 >
                   <UserMinus className="size-3.5" />
                   <span>Remove Friend</span>
@@ -342,7 +352,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onSocialMutatedRef.current()
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-emerald-500/45 bg-emerald-950/35 hover:bg-emerald-900/40 text-xs font-mono text-emerald-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] hover:bg-[rgba(34,245,158,0.22)] text-[11px] font-mono text-[var(--spa-emerald)] spa-snap cursor-pointer"
                 >
                   <Check className="size-3.5" />
                   <span>Accept Friend Request</span>
@@ -357,7 +367,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onSocialMutatedRef.current()
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-slate-800 bg-slate-950/75 text-xs font-mono text-slate-300 hover:text-amber-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[11px] font-mono text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
                 >
                   <X className="size-3.5" />
                   <span>Cancel Friend Request</span>
@@ -372,7 +382,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onSocialMutatedRef.current()
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-cyan-500/40 bg-cyan-950/30 hover:bg-cyan-900/40 text-xs font-mono text-cyan-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] hover:bg-[rgba(0,229,255,0.22)] text-[11px] font-mono text-[var(--spa-cyan-hot)] spa-snap cursor-pointer"
                 >
                   <UserPlus className="size-3.5" />
                   <span>Add Friend</span>
@@ -389,9 +399,9 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       () => onSocialMutatedRef.current()
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-slate-700 bg-slate-950/80 hover:border-cyan-400/50 text-xs font-mono text-slate-200 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-cyan)] text-[11px] font-mono text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 >
-                  <ShieldOff className="size-3.5 text-cyan-400" />
+                  <ShieldOff className="size-3.5 text-[var(--spa-cyan)]" />
                   <span>Unblock Commander</span>
                 </button>
               ) : (
@@ -407,7 +417,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                       }
                     )
                   }
-                  className="w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border border-rose-500/35 bg-rose-950/20 hover:bg-rose-950/45 text-xs font-mono text-rose-300 cursor-pointer"
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.24)] text-[11px] font-mono text-rose-200 spa-snap cursor-pointer"
                 >
                   <Ban className="size-3.5" />
                   <span>Block Commander</span>
@@ -432,51 +442,69 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
   const readyCount = members.filter((m) => m.isReady).length;
 
   return (
-    <aside className="w-[272px] shrink-0 border-l border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.94)] flex flex-col min-h-0">
-      <div className="shrink-0 h-14 px-3.5 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
+    <aside className="w-[272px] shrink-0 border-l border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-col min-h-0">
+      <div
+        className={cn(
+          'shrink-0 h-14 px-3.5 spa-comms-rail-divider bg-[var(--spa-surface-bulkhead)] flex items-center justify-between gap-2',
+          isParty ? 'spa-comms-signal-amber' : 'spa-comms-signal-cyan'
+        )}
+      >
         <div className="flex items-center gap-2 min-w-0">
           {isParty ? (
-            <Users className="size-4 text-amber-400 shrink-0" />
+            <Users className="size-4 text-[var(--spa-amber)] shrink-0" />
           ) : (
-            <Hash className="size-4 text-cyan-400 shrink-0" />
+            <Hash className="size-4 text-[var(--spa-cyan)] shrink-0" />
           )}
-          <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-slate-200 truncate">
+          <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)] truncate">
             {isParty ? 'Battle Party' : 'Group Intel'}
           </span>
         </div>
         {activeChannel && (
-          <Badge
-            variant="outline"
+          <span
             className={cn(
-              'text-[9px] font-mono rounded-none shrink-0',
+              'spa-comms-chip px-1.5 py-0.5 text-[9px] shrink-0',
               isParty
-                ? 'border-amber-500/45 text-amber-300'
-                : 'border-cyan-500/45 text-cyan-300'
+                ? 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+                : 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)]'
             )}
           >
             {isParty
               ? `${activeChannel.memberCount}/${activeChannel.maxMembers}`
               : `${activeChannel.memberCount}`}
-          </Badge>
+          </span>
         )}
       </div>
 
       <ScrollArea className="flex-1 min-h-0">
-        <div className="p-3.5 flex flex-col gap-3.5">
-          {/* Channel Title */}
-          <div className="spa-surface-well spa-chamfer-sm p-2.5 border border-[var(--spa-border-dim)]">
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-slate-100 truncate">
-              {activeChannel?.name || (isParty ? 'Battle Party' : 'Group Channel')}
+        <div className="p-3 flex flex-col gap-3">
+          {/* Channel Telemetry Well */}
+          <div
+            className={cn(
+              'spa-surface-well p-2.5 flex flex-col gap-1.5',
+              isParty ? 'spa-comms-signal-amber' : 'spa-comms-signal-cyan'
+            )}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+                {activeChannel?.name || (isParty ? 'Battle Party' : 'Group Channel')}
+              </div>
+              {isParty && (
+                <span className="spa-comms-chip px-1.5 py-0.5 border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[9px] font-bold text-[var(--spa-emerald)] shrink-0">
+                  {readyCount}/{members.length || activeChannel?.memberCount || 0} RDY
+                </span>
+              )}
             </div>
-            <div className="font-mono text-[10px] text-slate-400 mt-0.5">
+            <div className="spa-tabular text-[10px] text-[var(--spa-text-secondary)]">
               {isParty
-                ? `${readyCount}/${members.length || activeChannel?.memberCount || 0} Squad Ready`
-                : `${members.length || activeChannel?.memberCount || 0} Commanders`}
+                ? isLeader
+                  ? 'Role: Squad Leader · Tactical Uplink'
+                  : 'Role: Squad Member · Tactical Uplink'
+                : `${members.length || activeChannel?.memberCount || 0} Commanders Active`}
             </div>
           </div>
 
           {error && (
-            <div className="px-2.5 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-[10px] text-rose-200 flex items-center justify-between gap-1">
+            <div className="px-2.5 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-[10px] text-rose-200 flex items-center justify-between gap-1">
               <span className="truncate">{error}</span>
               <button type="button" onClick={() => setError(null)} className="cursor-pointer">
                 <X className="size-3" />
@@ -515,19 +543,19 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
           {activeChannel && (
             <div className="flex items-center gap-1.5">
               <Popover open={inviteOpen} onOpenChange={setInviteOpen}>
-                <PopoverTrigger className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[rgba(0,229,255,0.12)] hover:bg-[rgba(0,229,255,0.2)] font-mono text-[11px] text-cyan-200 cursor-pointer">
+                <PopoverTrigger className="flex-1 inline-flex items-center justify-center gap-1.5 h-8 px-2.5 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] hover:bg-[rgba(0,229,255,0.22)] font-mono text-[11px] text-[var(--spa-cyan-hot)] spa-snap cursor-pointer">
                   <UserPlus className="size-3.5" />
                   <span>{isParty ? 'Invite Friends' : 'Add Member'}</span>
                 </PopoverTrigger>
                 <PopoverContent
                   align="end"
-                  className="w-60 p-2.5 gap-2 border border-cyan-500/45"
+                  className="w-60 p-2.5 gap-2 spa-surface-bulkhead border border-[var(--spa-border-cyan)]"
                 >
-                  <div className="font-display text-xs font-bold uppercase text-cyan-200">
+                  <div className="font-display text-xs font-bold uppercase text-[var(--spa-cyan-hot)]">
                     {isParty ? 'Invite Friend to Party' : 'Add Friend to Group'}
                   </div>
                   {invitableFriends.length === 0 ? (
-                    <div className="font-mono text-[11px] text-slate-500 py-2">
+                    <div className="font-mono text-[11px] text-[var(--spa-text-muted)] py-2">
                       No available friends to invite.
                     </div>
                   ) : (
@@ -540,7 +568,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                             setInviteOpen(false);
                             void runAction(() => inviteToChannel(activeChannel.id, f.playerId));
                           }}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-950/85 hover:bg-cyan-950/50 border border-slate-800 hover:border-cyan-500/40 text-xs font-mono text-slate-200 cursor-pointer"
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 spa-surface-well hover:bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] text-xs font-mono text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                         >
                           <span className="flex items-center gap-1.5 truncate">
                             <PresenceDot
@@ -550,7 +578,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                             />
                             <span className="truncate">{f.username}</span>
                           </span>
-                          <UserPlus className="size-3 text-cyan-400 shrink-0" />
+                          <UserPlus className="size-3 text-[var(--spa-cyan)] shrink-0" />
                         </button>
                       ))}
                     </div>
@@ -571,10 +599,10 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                     ).catch(() => setIsMuted(!next));
                   }}
                   title={isMuted ? 'Unmute Group' : 'Mute Group'}
-                  className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/60 text-slate-300 cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] text-[var(--spa-text-secondary)] spa-snap cursor-pointer shrink-0"
                 >
                   {isMuted ? (
-                    <BellOff className="size-3.5 text-amber-400" />
+                    <BellOff className="size-3.5 text-[var(--spa-amber)]" />
                   ) : (
                     <Bell className="size-3.5" />
                   )}
@@ -583,90 +611,107 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
             </div>
           )}
 
-          {/* Roster */}
-          <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
-            <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-slate-400">
-              {isParty ? 'Squad Roster' : 'Members'} ({members.length})
-            </span>
+          {/* Recessed Squad / Group Roster Well */}
+          <div className="spa-surface-well p-2.5 flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
+                {isParty ? 'Squad Roster' : 'Members'}
+              </span>
+              <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-text-secondary)]">
+                {members.length}
+              </span>
+            </div>
 
             <div className="flex flex-col gap-1">
               {members.map((m) => {
                 const liveState =
                   presenceMap[m.playerId]?.effectiveState ?? m.presenceStatus;
+                const canLeadAct = isParty && isLeader && m.playerId !== playerId && activeChannel;
                 return (
                   <div
                     key={m.playerId}
                     className={cn(
-                      'px-2.5 py-1.5 spa-chamfer-sm border flex items-center justify-between gap-1.5',
+                      'px-2 py-1.5 border flex flex-col gap-1',
                       isParty && m.isReady
-                        ? 'bg-emerald-950/30 border-emerald-500/45'
-                        : 'bg-slate-950/75 border-slate-800/90'
+                        ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] spa-comms-signal-emerald'
+                        : 'bg-[var(--spa-bg-deck)] border-[var(--spa-border-dim)]'
                     )}
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <PresenceDot state={liveState} />
-                      {m.role === 'leader' && (
-                        <Crown className="size-3 text-amber-400 shrink-0" />
-                      )}
-                      <span className="font-mono text-[11px] text-slate-100 truncate">
-                        {m.username}
-                      </span>
-                    </div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <PresenceDot state={liveState} />
+                        {m.role === 'leader' && (
+                          <Crown className="size-3 text-[var(--spa-amber)] shrink-0" />
+                        )}
+                        <span className="font-mono text-[11px] text-[var(--spa-text-primary)] truncate">
+                          {m.username}
+                        </span>
+                      </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isParty && m.isReady && (
-                        <span className="px-1 py-0 rounded bg-emerald-500/20 font-mono text-[9px] font-bold text-emerald-300">
-                          RDY
+                      {isParty && (
+                        <span
+                          className={cn(
+                            'spa-comms-chip px-1 py-0.5 text-[8px] font-bold uppercase shrink-0',
+                            m.isReady
+                              ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                              : 'text-[var(--spa-text-muted)]'
+                          )}
+                        >
+                          {m.isReady ? 'RDY' : 'WAIT'}
                         </span>
                       )}
-                      {isParty && isLeader && m.playerId !== playerId && activeChannel && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void runAction(
-                                () => promoteChannelLeader(activeChannel.id, m.playerId),
-                                async () => {
-                                  await refreshDetail();
-                                  onChannelMutatedRef.current();
-                                }
-                              )
-                            }
-                            title="Promote to Party Leader"
-                            className="p-0.5 text-slate-400 hover:text-amber-300 cursor-pointer"
-                          >
-                            <Crown className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void runAction(
-                                () => kickChannelMember(activeChannel.id, m.playerId),
-                                async () => {
-                                  await refreshDetail();
-                                  onChannelMutatedRef.current();
-                                }
-                              )
-                            }
-                            title="Kick from Party"
-                            className="p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
-                          >
-                            <UserX className="size-3" />
-                          </button>
-                        </>
-                      )}
                     </div>
+
+                    {/* Explicit Leader Action Bar Separation */}
+                    {canLeadAct && (
+                      <div className="flex items-center justify-end gap-1 pt-1 border-t border-[var(--spa-border-dim)]/70">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(
+                              () => promoteChannelLeader(activeChannel.id, m.playerId),
+                              async () => {
+                                await refreshDetail();
+                                onChannelMutatedRef.current();
+                              }
+                            )
+                          }
+                          title="Promote to Party Leader"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] hover:bg-[rgba(255,176,0,0.22)] font-mono text-[9px] uppercase text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+                        >
+                          <Crown className="size-2.5" />
+                          <span>Promote</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void runAction(
+                              () => kickChannelMember(activeChannel.id, m.playerId),
+                              async () => {
+                                await refreshDetail();
+                                onChannelMutatedRef.current();
+                              }
+                            )
+                          }
+                          title="Kick from Party"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.24)] font-mono text-[9px] uppercase text-rose-200 spa-snap cursor-pointer"
+                        >
+                          <UserX className="size-2.5" />
+                          <span>Kick</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}
             </div>
           </div>
 
-          {/* Leave / Disband */}
+          {/* Dedicated Danger Action: Leave / Disband */}
           {activeChannel && (
-            <div className="pt-2 border-t border-[var(--spa-border-dim)]">
+            <div className="spa-surface-well spa-comms-signal-danger p-2">
               <button
                 type="button"
                 disabled={busy}
@@ -676,7 +721,7 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                     () => onChannelLeftRef.current()
                   )
                 }
-                className="w-full flex items-center justify-center gap-1.5 px-3 py-2 spa-chamfer-sm border border-rose-500/40 bg-rose-950/25 hover:bg-rose-950/50 font-mono text-xs text-rose-300 cursor-pointer"
+                className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.24)] font-mono text-[11px] uppercase tracking-wider text-rose-200 spa-snap cursor-pointer"
               >
                 <LogOut className="size-3.5" />
                 <span>

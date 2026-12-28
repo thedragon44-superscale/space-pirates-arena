@@ -409,9 +409,9 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
   };
 
   return (
-    <aside className="w-[310px] shrink-0 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.94)] flex flex-col min-h-0">
+    <aside className="w-[310px] shrink-0 border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-col min-h-0">
       {/* Top Utility Bar */}
-      <div className="shrink-0 h-11 px-2.5 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center justify-between gap-2">
+      <div className="shrink-0 h-11 px-2.5 spa-comms-rail-divider bg-[var(--spa-surface-bulkhead)] flex items-center justify-between gap-2">
         <CommsPresencePopover
           hasLocalE2EE={vaultReady}
           onOpenE2EESetup={onOpenE2EESetup}
@@ -429,27 +429,27 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
             className={cn(
               'relative inline-flex items-center justify-center size-7 spa-chamfer-sm border spa-snap cursor-pointer',
               leftPaneMode === 'directory'
-                ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
-                : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-slate-300 hover:border-[var(--spa-border-cyan)] hover:text-cyan-200'
+                ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan-hot)]'
+                : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan-hot)]'
             )}
           >
             <Users className="size-3.5" />
             {friendsOverview.incomingRequests.length > 0 && (
-              <span className="absolute -top-1 -right-1 size-2 rounded-full bg-[var(--spa-emerald)]" />
+              <span className="absolute -top-0.5 -right-0.5 size-2 rounded-[1px] bg-[var(--spa-emerald)] spa-comms-alert-pulse" />
             )}
           </button>
 
           {/* Create Group / Start Party Popover */}
           <Popover open={createMenuOpen} onOpenChange={setCreateMenuOpen}>
             <PopoverTrigger
-              className="inline-flex items-center justify-center size-7 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-cyan)] text-slate-300 hover:text-cyan-200 spa-snap cursor-pointer"
+              className="inline-flex items-center justify-center size-7 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-cyan)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan-hot)] spa-snap cursor-pointer"
               title="Create Group or Start Party"
             >
               <Plus className="size-3.5" />
             </PopoverTrigger>
             <PopoverContent
               align="end"
-              className="w-52 p-1.5 gap-1 border border-[var(--spa-border-cyan)]"
+              className="w-52 p-1.5 gap-1 spa-surface-bulkhead border border-[var(--spa-border-cyan)]"
             >
               <button
                 type="button"
@@ -459,9 +459,9 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                   setSelectedMemberIds([]);
                   setCreateGroupOpen(true);
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm hover:bg-[rgba(0,229,255,0.12)] text-left font-mono text-xs text-slate-100 cursor-pointer"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm hover:bg-[var(--spa-cyan-dim)] text-left font-mono text-xs text-[var(--spa-text-primary)] spa-snap cursor-pointer"
               >
-                <Hash className="size-3.5 text-cyan-400 shrink-0" />
+                <Hash className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
                 <span>Create Group Chat</span>
               </button>
               <button
@@ -475,9 +475,9 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     setCreatePartyOpen(true);
                   }
                 }}
-                className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm hover:bg-[rgba(255,157,0,0.14)] text-left font-mono text-xs text-slate-100 cursor-pointer"
+                className="w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm hover:bg-[var(--spa-amber-dim)] text-left font-mono text-xs text-[var(--spa-text-primary)] spa-snap cursor-pointer"
               >
-                <Users className="size-3.5 text-amber-400 shrink-0" />
+                <Users className="size-3.5 text-[var(--spa-amber)] shrink-0" />
                 <span>{activeParty ? 'Open Active Party' : 'Start Battle Party'}</span>
               </button>
             </PopoverContent>
@@ -488,16 +488,16 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
       {/* Directory Mode */}
       {leftPaneMode === 'directory' ? (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-          <div className="shrink-0 px-2.5 py-2 border-b border-[var(--spa-border-dim)] bg-[rgba(9,15,28,0.85)] flex items-center justify-between gap-2">
+          <div className="shrink-0 px-2.5 py-2 spa-comms-rail-divider bg-[var(--spa-bg-obsidian)] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setLeftPaneMode('inbox')}
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-cyan-300 hover:text-cyan-100 cursor-pointer"
+              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--spa-cyan-hot)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
             >
               <ArrowLeft className="size-3.5" />
               <span>Back to Inbox</span>
             </button>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
+            <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--spa-text-secondary)]">
               Directory
             </span>
           </div>
@@ -518,22 +518,22 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
         /* Unified Inbox Mode */
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Unified Search Bar */}
-          <div className="shrink-0 p-2.5 border-b border-[var(--spa-border-dim)]">
+          <div className="shrink-0 p-2 spa-comms-rail-divider bg-[var(--spa-bg-deck)]">
             <div className="relative">
-              <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search chats or commanders..."
-                className="h-8 pl-8 pr-7 text-xs font-mono bg-slate-950/90 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)]"
+                className="h-8 pl-8 pr-7 text-xs font-mono spa-input-deck"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -542,10 +542,54 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
           </div>
 
           {railError && (
-            <div className="mx-2.5 mt-2 px-2.5 py-1 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-[10px] text-rose-200 flex items-center justify-between gap-2">
+            <div className="mx-2 mt-2 px-2.5 py-1 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-[10px] text-rose-200 flex items-center justify-between gap-2">
               <span className="truncate">{railError}</span>
-              <button type="button" onClick={() => setRailError(null)} className="cursor-pointer">
+              <button
+                type="button"
+                onClick={() => setRailError(null)}
+                className="cursor-pointer shrink-0"
+              >
                 <X className="size-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Squad-First Hierarchy: Pinned Battle Party Card */}
+          {showPinnedParty && activeParty && (
+            <div className="shrink-0 p-2 spa-comms-rail-divider bg-[var(--spa-bg-obsidian)]">
+              <button
+                type="button"
+                onClick={() => onSelectChannel('party', activeParty)}
+                className={cn(
+                  'w-full text-left px-2.5 py-2 spa-chamfer-sm spa-comms-row spa-comms-signal-amber border flex items-center gap-2.5 cursor-pointer',
+                  activeTarget?.kind === 'party' && activeTarget.channelId === activeParty.id
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-text-primary)]'
+                    : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-text-primary)]'
+                )}
+              >
+                <div className="size-8 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] flex items-center justify-center text-[var(--spa-amber)] shrink-0">
+                  <Users className="size-4" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] truncate">
+                      {activeParty.name}
+                    </span>
+                    <span className="spa-comms-chip px-1.5 py-0.5 border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[9px] font-bold text-[var(--spa-emerald)] shrink-0">
+                      {partyReadyCount}/{partyTotalCount} RDY
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--spa-amber)]/85 truncate">
+                      Pinned Squad · Party
+                    </span>
+                    {activeParty.unreadCount > 0 && (
+                      <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-amber)] text-[#05070d] text-[9px] leading-none shrink-0">
+                        {activeParty.unreadCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </button>
             </div>
           )}
@@ -560,113 +604,78 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
             />
           )}
 
-          {/* Filter Chips */}
-          <div className="shrink-0 px-2.5 py-2 border-b border-[var(--spa-border-dim)] flex items-center gap-1">
-            {(
-              [
-                ['all', 'All'],
-                ['unread', 'Unread'],
-                ['party', 'Party'],
-                ['groups', 'Groups'],
-              ] as Array<[InboxFilter, string]>
-            ).map(([key, label]) => {
-              const active = inboxFilter === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setInboxFilter(key)}
-                  className={cn(
-                    'flex-1 py-1 spa-chamfer-sm border font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
-                    active
-                      ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
-                      : 'bg-slate-950/70 border-slate-800/90 text-slate-400 hover:text-slate-200 hover:border-slate-600'
-                  )}
-                >
-                  {label}
-                </button>
-              );
-            })}
+          {/* Chamfered Filter Tabs */}
+          <div className="shrink-0 px-2 py-1.5 spa-comms-rail-divider bg-[var(--spa-bg-deck)]">
+            <div className="grid grid-cols-4 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
+              {(
+                [
+                  ['all', 'All'],
+                  ['unread', 'Unread'],
+                  ['party', 'Party'],
+                  ['groups', 'Groups'],
+                ] as Array<[InboxFilter, string]>
+              ).map(([key, label]) => {
+                const active = inboxFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setInboxFilter(key)}
+                    aria-pressed={active}
+                    className={cn(
+                      'py-1 spa-chamfer-sm border font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
+                      active
+                        ? key === 'party'
+                          ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold'
+                          : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                        : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Pinned Active Battle Party Row */}
-          {showPinnedParty && activeParty && (
-            <div className="shrink-0 p-2 border-b border-amber-500/30 bg-amber-950/15">
-              <button
-                type="button"
-                onClick={() => onSelectChannel('party', activeParty)}
-                className={cn(
-                  'w-full text-left px-2.5 py-2 spa-chamfer-sm border flex items-center gap-2.5 cursor-pointer spa-snap',
-                  activeTarget?.kind === 'party' && activeTarget.channelId === activeParty.id
-                    ? 'bg-amber-500/20 border-amber-400 text-amber-100'
-                    : 'bg-slate-950/80 border-amber-500/40 hover:border-amber-400/80 text-slate-100'
-                )}
-              >
-                <div className="size-9 rounded-full bg-amber-500/20 border border-amber-400/60 flex items-center justify-center text-amber-300 shrink-0">
-                  <Users className="size-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="font-display text-xs font-bold uppercase tracking-wider text-amber-200 truncate">
-                      {activeParty.name}
-                    </span>
-                    <span className="px-1.5 py-0 rounded bg-emerald-500/20 border border-emerald-500/40 font-mono text-[9px] text-emerald-300 shrink-0">
-                      {partyReadyCount}/{partyTotalCount} Ready
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-1 mt-0.5">
-                    <span className="font-mono text-[10px] text-amber-300/80 truncate">
-                      Active Battle Party
-                    </span>
-                    {activeParty.unreadCount > 0 && (
-                      <span className="px-1.5 py-0 rounded-full bg-amber-400 text-slate-950 font-mono text-[9px] font-bold shrink-0">
-                        {activeParty.unreadCount}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            </div>
-          )}
-
-          {/* Collapsible Requests Banner (Friend Requests + Party/Group Invites) */}
+          {/* Collapsible Requests Drawer (Friend Requests + Party/Group Invites) */}
           {totalRequests > 0 && (
-            <div className="shrink-0 border-b border-emerald-500/30 bg-emerald-950/15">
+            <div className="shrink-0 spa-comms-rail-divider spa-comms-signal-emerald bg-[var(--spa-bg-obsidian)]">
               <button
                 type="button"
                 onClick={() => setRequestsExpanded((v) => !v)}
-                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-emerald-950/30"
+                className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--spa-emerald-dim)] spa-snap"
               >
-                <span className="flex items-center gap-2 font-mono text-[11px] font-semibold text-emerald-200">
-                  <Bell className="size-3.5 text-emerald-400 shrink-0" />
+                <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider font-semibold text-[var(--spa-emerald)]">
+                  <Bell className="size-3 shrink-0" />
                   <span>Requests &amp; Invites</span>
                 </span>
                 <span className="flex items-center gap-1.5">
-                  <span className="px-1.5 py-0 rounded-full bg-emerald-400 text-slate-950 font-mono text-[9px] font-bold">
+                  <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-emerald)] text-[#05070d] text-[9px] leading-none">
                     {totalRequests}
                   </span>
                   {requestsExpanded ? (
-                    <ChevronDown className="size-3.5 text-emerald-300" />
+                    <ChevronDown className="size-3.5 text-[var(--spa-emerald)]" />
                   ) : (
-                    <ChevronRight className="size-3.5 text-emerald-300" />
+                    <ChevronRight className="size-3.5 text-[var(--spa-emerald)]" />
                   )}
                 </span>
               </button>
 
               {requestsExpanded && (
-                <div className="px-2.5 pb-2.5 flex flex-col gap-1.5 max-h-52 overflow-y-auto">
+                <div className="px-2 pb-2 flex flex-col gap-1 max-h-52 overflow-y-auto">
                   {friendsOverview.incomingRequests.map((req) => {
                     const key = `fr:${req.playerId}`;
                     return (
                       <div
                         key={key}
-                        className="px-2 py-1.5 rounded border border-emerald-500/35 bg-slate-950/85 flex items-center justify-between gap-1.5"
+                        className="px-2 py-1.5 spa-surface-well border border-[var(--spa-border-emerald)] flex items-center justify-between gap-1.5"
                       >
                         <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-slate-100 truncate">
+                          <div className="text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
                             {req.username}
                           </div>
-                          <div className="text-[9px] font-mono text-emerald-300">
+                          <div className="text-[9px] font-mono uppercase text-[var(--spa-emerald)]">
                             Friend request
                           </div>
                         </div>
@@ -679,7 +688,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                                 acceptFriendRequest(req.playerId)
                               )
                             }
-                            className="p-1 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/35 cursor-pointer"
+                            className="p-1 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:bg-[rgba(34,245,158,0.24)] spa-snap cursor-pointer"
                             title="Accept"
                           >
                             <Check className="size-3" />
@@ -692,7 +701,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                                 declineOrCancelFriendRequest(req.playerId)
                               )
                             }
-                            className="p-1 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-rose-300 cursor-pointer"
+                            className="p-1 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
                             title="Decline"
                           >
                             <X className="size-3" />
@@ -707,13 +716,13 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     return (
                       <div
                         key={key}
-                        className="px-2 py-1.5 rounded border border-amber-500/35 bg-slate-950/85 flex items-center justify-between gap-1.5"
+                        className="px-2 py-1.5 spa-surface-well border border-[var(--spa-border-amber)] flex items-center justify-between gap-1.5"
                       >
                         <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-slate-100 truncate">
+                          <div className="text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
                             {inv.channelName}
                           </div>
-                          <div className="text-[9px] font-mono text-amber-300 truncate">
+                          <div className="text-[9px] font-mono text-[var(--spa-amber-hot)] truncate">
                             {inv.channelKind === 'party' ? 'Party' : 'Group'} · from{' '}
                             {inv.inviterUsername}
                           </div>
@@ -723,7 +732,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                             type="button"
                             disabled={busyActionKey === key}
                             onClick={() => void handleAcceptChannelInvite(inv)}
-                            className="p-1 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                            className="p-1 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] hover:bg-[rgba(255,176,0,0.24)] spa-snap cursor-pointer"
                             title="Join"
                           >
                             <Check className="size-3" />
@@ -736,7 +745,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                                 respondToChannelInvite(inv.id, false)
                               )
                             }
-                            className="p-1 rounded bg-slate-900 border border-slate-700 text-slate-400 hover:text-rose-300 cursor-pointer"
+                            className="p-1 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
                             title="Decline"
                           >
                             <X className="size-3" />
@@ -752,12 +761,14 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
 
           {/* Unified Chronological Thread List + Inline Directory Search */}
           <ScrollArea className="flex-1 min-h-0">
-            <div className="p-2 flex flex-col gap-1">
+            <div className="p-1.5 flex flex-col gap-1">
               {/* Party filter empty CTA */}
               {inboxFilter === 'party' && !activeParty && (
                 <div className="py-8 px-3 text-center flex flex-col items-center gap-2.5">
-                  <Users className="size-7 text-amber-400/60" />
-                  <div className="font-mono text-xs text-slate-400">
+                  <div className="size-9 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] flex items-center justify-center text-[var(--spa-amber)]">
+                    <Users className="size-4" />
+                  </div>
+                  <div className="font-mono text-xs text-[var(--spa-text-secondary)]">
                     Not in a Battle Party yet.
                   </div>
                   <ChamferButton
@@ -777,6 +788,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                 if (item.kind === 'dm') {
                   const isActive =
                     activeTarget?.kind === 'dm' && activeTarget.peerId === item.peerId;
+                  const isE2ee = item.latestMode === 'e2ee';
                   const initial = (item.title || '?').slice(0, 1).toUpperCase();
                   return (
                     <button
@@ -792,20 +804,27 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                         })
                       }
                       className={cn(
-                        'w-full text-left px-2.5 py-2 spa-chamfer-sm border flex items-center gap-2.5 cursor-pointer spa-snap',
+                        'w-full text-left px-2.5 py-2 spa-comms-row border flex items-center gap-2.5 cursor-pointer',
                         isActive
-                          ? item.latestMode === 'e2ee'
-                            ? 'bg-[rgba(16,185,129,0.16)] border-[var(--spa-emerald)]'
-                            : 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
-                          : 'bg-[rgba(8,12,22,0.55)] border-transparent hover:border-[var(--spa-border-dim)] hover:bg-[rgba(12,18,32,0.75)]'
+                          ? isE2ee
+                            ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] spa-comms-signal-emerald'
+                            : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] spa-comms-signal-cyan'
+                          : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]/55 hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-bulkhead)]'
                       )}
                     >
-                      <div className="relative size-9 rounded-full bg-slate-900 border border-slate-700/80 flex items-center justify-center font-display text-xs font-bold text-slate-200 shrink-0">
+                      <div
+                        className={cn(
+                          'relative size-8 spa-chamfer-sm bg-[var(--spa-bg-deck)] border flex items-center justify-center font-display text-xs font-bold shrink-0',
+                          isE2ee
+                            ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                            : 'border-[var(--spa-border-dim)] text-[var(--spa-text-primary)]'
+                        )}
+                      >
                         <span>{initial}</span>
                         <PresenceDot
                           state={item.presence}
                           size="sm"
-                          className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[#050911]"
+                          className="absolute -bottom-0.5 -right-0.5 ring-2 ring-[var(--spa-bg-deck)]"
                         />
                       </div>
 
@@ -816,31 +835,38 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                               className={cn(
                                 'text-xs truncate',
                                 item.unreadCount > 0
-                                  ? 'font-bold text-white'
-                                  : 'font-semibold text-slate-100'
+                                  ? 'font-bold text-[var(--spa-text-primary)]'
+                                  : 'font-semibold text-slate-200'
                               )}
                             >
                               {item.title}
                             </span>
-                            {item.latestMode === 'e2ee' && (
-                              <Lock className="size-2.5 text-emerald-400 shrink-0" />
+                            {isE2ee && (
+                              <Lock className="size-2.5 text-[var(--spa-emerald)] shrink-0" />
                             )}
                           </span>
-                          <span className="font-mono text-[9px] text-slate-500 shrink-0">
+                          <span className="spa-tabular text-[9px] text-[var(--spa-text-muted)] shrink-0">
                             {formatShortTime(item.lastMessageAt)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-1.5 mt-0.5">
                           <span
                             className={cn(
-                              'font-mono text-[11px] truncate',
-                              item.unreadCount > 0 ? 'text-slate-200' : 'text-slate-400'
+                              'font-mono text-[10px] truncate',
+                              item.unreadCount > 0
+                                ? 'text-[var(--spa-text-primary)]'
+                                : 'text-[var(--spa-text-secondary)]'
                             )}
                           >
                             {item.preview}
                           </span>
                           {item.unreadCount > 0 && (
-                            <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold shrink-0">
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse text-[#05070d] text-[9px] leading-none shrink-0',
+                                isE2ee ? 'bg-[var(--spa-emerald)]' : 'bg-[var(--spa-cyan)]'
+                              )}
+                            >
                               {item.unreadCount > 99 ? '99+' : item.unreadCount}
                             </span>
                           )}
@@ -859,14 +885,14 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     type="button"
                     onClick={() => onSelectChannel('group', item.channel)}
                     className={cn(
-                      'w-full text-left px-2.5 py-2 spa-chamfer-sm border flex items-center gap-2.5 cursor-pointer spa-snap',
+                      'w-full text-left px-2.5 py-2 spa-comms-row border flex items-center gap-2.5 cursor-pointer',
                       isActive
-                        ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
-                        : 'bg-[rgba(8,12,22,0.55)] border-transparent hover:border-[var(--spa-border-dim)] hover:bg-[rgba(12,18,32,0.75)]'
+                        ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] spa-comms-signal-cyan'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]/55 hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-bulkhead)]'
                     )}
                   >
-                    <div className="size-9 rounded-full bg-cyan-950/50 border border-cyan-500/40 flex items-center justify-center text-cyan-300 shrink-0">
-                      <Hash className="size-4" />
+                    <div className="size-8 spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
+                      <Hash className="size-3.5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-1.5">
@@ -874,22 +900,22 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                           className={cn(
                             'text-xs truncate',
                             item.unreadCount > 0
-                              ? 'font-bold text-white'
-                              : 'font-semibold text-slate-100'
+                              ? 'font-bold text-[var(--spa-text-primary)]'
+                              : 'font-semibold text-slate-200'
                           )}
                         >
                           {item.title}
                         </span>
-                        <span className="font-mono text-[9px] text-slate-500 shrink-0">
+                        <span className="spa-tabular text-[9px] text-[var(--spa-text-muted)] shrink-0">
                           {formatShortTime(item.lastMessageAt)}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                        <span className="font-mono text-[11px] text-slate-400 truncate">
+                        <span className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
                           {item.preview}
                         </span>
                         {item.unreadCount > 0 && (
-                          <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold shrink-0">
+                          <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-cyan)] text-[#05070d] text-[9px] leading-none shrink-0">
                             {item.unreadCount > 99 ? '99+' : item.unreadCount}
                           </span>
                         )}
@@ -903,7 +929,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
               {inboxFilter !== 'party' &&
                 filteredFeed.length === 0 &&
                 searchQuery.trim().length < 2 && (
-                  <div className="py-10 px-4 text-center flex flex-col items-center gap-2 text-slate-500">
+                  <div className="py-10 px-4 text-center flex flex-col items-center gap-2 text-[var(--spa-text-muted)]">
                     <MessageSquare className="size-6 opacity-55" />
                     <div className="font-mono text-[11px] leading-relaxed">
                       {inboxFilter === 'unread'
@@ -918,7 +944,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
               {/* Inline Fleet Directory Search Results (query.length >= 2) */}
               {searchQuery.trim().length >= 2 && (
                 <div className="pt-2 mt-1 border-t border-[var(--spa-border-dim)] flex flex-col gap-1">
-                  <div className="px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-cyan-300">
+                  <div className="px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--spa-cyan-hot)] spa-tabular">
                     {searchingRemote
                       ? 'Scanning Fleet Directory...'
                       : `Fleet Directory (${remoteUsers.length})`}
@@ -930,7 +956,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     return (
                       <div
                         key={u.playerId}
-                        className="px-2 py-1.5 spa-chamfer-sm border border-slate-800/90 hover:border-cyan-500/40 bg-slate-950/75 flex items-center justify-between gap-1.5"
+                        className="px-2 py-1.5 spa-surface-well border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] flex items-center justify-between gap-1.5 spa-snap"
                       >
                         <button
                           type="button"
@@ -947,10 +973,10 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                         >
                           <PresenceDot state={liveState} />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-slate-100 truncate">
+                            <div className="text-xs font-semibold text-[var(--spa-text-primary)] truncate">
                               {u.username}
                             </div>
-                            <div className="text-[10px] font-mono text-slate-400 truncate">
+                            <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                               {u.rankTitle || 'Commander'}
                             </div>
                           </div>
@@ -967,7 +993,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                                 )
                               }
                               title="Send Friend Request"
-                              className="p-1.5 rounded border border-cyan-500/40 bg-cyan-950/40 text-cyan-300 hover:bg-cyan-900/50 cursor-pointer"
+                              className="p-1.5 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan-hot)] hover:bg-[rgba(0,229,255,0.22)] spa-snap cursor-pointer"
                             >
                               <UserPlus className="size-3" />
                             </button>
@@ -984,7 +1010,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                               });
                             }}
                             title="Start Direct Message"
-                            className="p-1.5 rounded border border-slate-700 bg-slate-900 text-slate-200 hover:border-cyan-400 hover:text-cyan-200 cursor-pointer"
+                            className="p-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan-hot)] spa-snap cursor-pointer"
                           >
                             <MessageSquare className="size-3" />
                           </button>
@@ -993,7 +1019,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     );
                   })}
                   {!searchingRemote && remoteUsers.length === 0 && (
-                    <div className="py-4 text-center font-mono text-[11px] text-slate-500">
+                    <div className="py-4 text-center font-mono text-[11px] text-[var(--spa-text-muted)]">
                       No commanders found for &ldquo;{searchQuery.trim()}&rdquo;.
                     </div>
                   )}
@@ -1032,7 +1058,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                   maxLength={80}
                   onChange={(e) => setGroupName(e.target.value)}
                   placeholder="Corsair Vanguard, Fleet Command..."
-                  className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                  className="h-9 text-xs font-mono spa-input-deck"
                 />
               </div>
 
@@ -1117,7 +1143,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                   maxLength={60}
                   onChange={(e) => setPartyName(e.target.value)}
                   placeholder="Strike Squad"
-                  className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                  className="h-9 text-xs font-mono spa-input-deck"
                 />
               </div>
 

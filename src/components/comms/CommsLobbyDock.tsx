@@ -209,7 +209,18 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
       {dockedThreads.map((dock) => {
         const target = dock.target;
         const isDm = target.kind === 'dm';
+        const isParty = target.kind === 'party';
         const isE2ee = target.kind === 'dm' && target.mode === 'e2ee';
+        const accentBorderClass = isParty
+          ? 'border-[var(--spa-border-amber)]'
+          : isE2ee
+            ? 'border-[var(--spa-border-emerald)]'
+            : 'border-[var(--spa-border-cyan)]';
+        const accentStripClass = isParty
+          ? 'spa-comms-strip-amber'
+          : isE2ee
+            ? 'spa-comms-strip-emerald'
+            : 'spa-comms-strip-cyan';
         const peerPresence =
           target.kind === 'dm' ? presenceMap[target.peerId]?.effectiveState : undefined;
         const resolvedChannel: CommsChannelSummary | undefined =
@@ -225,7 +236,11 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
           return (
             <div
               key={dock.id}
-              className="pointer-events-auto w-[230px] h-[42px] bg-[var(--spa-bg-deck)] border border-[rgba(0,229,255,0.34)] shadow-[0_10px_28px_rgba(0,0,0,0.8)] flex items-center justify-between gap-1.5 px-2.5 select-none transition-colors duration-150 hover:border-[var(--spa-border-cyan)]"
+              className={cn(
+                'pointer-events-auto w-[238px] h-[42px] spa-comms-dock-shell spa-snap flex items-center justify-between gap-1.5 px-2.5 select-none',
+                accentStripClass,
+                unread > 0 ? accentBorderClass : 'hover:border-[var(--spa-border-cyan)]'
+              )}
             >
               <button
                 type="button"
@@ -235,17 +250,17 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
               >
                 {isDm ? (
                   <PresenceDot state={peerPresence} size="sm" />
-                ) : dock.target.kind === 'party' ? (
-                  <Users className="size-3.5 text-amber-300 shrink-0" />
+                ) : isParty ? (
+                  <Users className="size-3.5 text-[var(--spa-amber)] shrink-0" />
                 ) : (
-                  <Hash className="size-3.5 text-cyan-300 shrink-0" />
+                  <Hash className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
                 )}
                 <span className="font-mono text-[11px] font-semibold text-[var(--spa-text-primary)] truncate">
                   {dock.title}
                 </span>
-                {isE2ee && <Lock className="size-3 text-emerald-400 shrink-0" />}
+                {isE2ee && <Lock className="size-3 text-[var(--spa-emerald)] shrink-0" />}
                 {unread > 0 && (
-                  <span className="ml-auto px-1.5 py-0 rounded-full bg-[var(--spa-emerald)] text-[#05070d] font-mono text-[9px] font-bold leading-4 animate-pulse shrink-0">
+                  <span className="ml-auto px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-emerald)] text-[#05070d] text-[9px] leading-none shrink-0">
                     {unread}
                   </span>
                 )}
@@ -257,7 +272,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onClick={() => expandFromDock(dock.id)}
                   aria-label={`Expand ${dock.title} to Fleet Comms Modal`}
                   title="Expand to Modal"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
+                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                 >
                   <ArrowUpRight className="size-3.5" />
                 </button>
@@ -266,7 +281,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onClick={() => closeDockThread(dock.id)}
                   aria-label={`Close ${dock.title}`}
                   title="Close"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer"
+                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -279,16 +294,29 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
           <section
             key={dock.id}
             aria-label={`Docked chat: ${dock.title}`}
-            className="pointer-events-auto w-[320px] h-[400px] flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)] border border-[rgba(0,229,255,0.34)] shadow-[0_18px_46px_rgba(0,0,0,0.88)]"
+            className={cn(
+              'pointer-events-auto w-[324px] h-[404px] flex flex-col overflow-hidden spa-comms-dock-shell',
+              accentBorderClass,
+              accentStripClass
+            )}
           >
-            {/* Compact 40px Header */}
-            <header className="shrink-0 h-10 px-2.5 bg-[var(--spa-bg-deck)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none">
+            {/* Compact 40px Bulkhead Header */}
+            <header className="shrink-0 h-10 px-2.5 spa-surface-bulkhead-fill spa-comms-rail-divider flex items-center justify-between gap-2 select-none">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="relative size-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-display text-[10px] font-bold text-cyan-200 shrink-0">
-                  {dock.target.kind === 'party' ? (
-                    <Users className="size-3 text-amber-300" />
+                <div
+                  className={cn(
+                    'relative size-6 spa-chamfer-sm bg-[var(--spa-surface-well)] border flex items-center justify-center font-display text-[10px] font-bold shrink-0',
+                    isParty
+                      ? 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                      : isE2ee
+                        ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                        : 'border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)]'
+                  )}
+                >
+                  {isParty ? (
+                    <Users className="size-3 text-[var(--spa-amber)]" />
                   ) : dock.target.kind === 'group' ? (
-                    <Hash className="size-3 text-cyan-300" />
+                    <Hash className="size-3 text-[var(--spa-cyan)]" />
                   ) : (
                     initial
                   )}
@@ -304,7 +332,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   <span className="font-mono text-xs font-semibold text-[var(--spa-text-primary)] truncate">
                     {dock.title}
                   </span>
-                  {isE2ee && <Lock className="size-3 text-emerald-400 shrink-0" />}
+                  {isE2ee && <Lock className="size-3 text-[var(--spa-emerald)] shrink-0" />}
                 </div>
               </div>
 
@@ -314,7 +342,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onClick={() => expandFromDock(dock.id)}
                   aria-label="Expand to Modal"
                   title="Expand to Modal"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
+                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                 >
                   <ArrowUpRight className="size-3.5" />
                 </button>
@@ -323,7 +351,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onClick={() => toggleDockMinimize(dock.id)}
                   aria-label="Minimize"
                   title="Minimize"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-amber-300 cursor-pointer"
+                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
                 >
                   <Minus className="size-3.5" />
                 </button>
@@ -332,7 +360,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onClick={() => closeDockThread(dock.id)}
                   aria-label="Close"
                   title="Close"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] cursor-pointer"
+                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -340,24 +368,24 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
             </header>
 
             {/* Body */}
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
               {isE2ee ? (
                 <div className="flex-1 flex flex-col items-center justify-center p-5 text-center gap-3">
-                  <div className="size-10 rounded-full border border-emerald-500/40 bg-emerald-950/30 flex items-center justify-center text-emerald-300">
+                  <div className="size-10 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] flex items-center justify-center text-[var(--spa-emerald)]">
                     <Lock className="size-4" />
                   </div>
                   <div className="space-y-1">
-                    <div className="font-display text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    <div className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
                       Encrypted Channel
                     </div>
-                    <p className="font-mono text-[11px] text-slate-400 leading-relaxed">
+                    <p className="font-mono text-[11px] text-[var(--spa-text-secondary)] leading-relaxed">
                       Expand to Fleet Comms Modal to decrypt and reply over E2EE.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => expandFromDock(dock.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[rgba(16,232,152,0.14)] hover:bg-[rgba(16,232,152,0.22)] font-mono text-[11px] text-[var(--spa-emerald)] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] hover:bg-[rgba(34,245,158,0.22)] font-mono text-[11px] uppercase tracking-wider text-[var(--spa-emerald)] spa-snap cursor-pointer"
                   >
                     <ArrowUpRight className="size-3.5" />
                     <span>Expand to Modal</span>
@@ -373,7 +401,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   onJoinArenaRoom={onJoinArenaRoom}
                 />
               ) : (
-                <div className="flex-1 flex items-center justify-center p-4 text-center font-mono text-[11px] text-slate-400">
+                <div className="flex-1 flex items-center justify-center p-4 text-center font-mono text-[11px] text-[var(--spa-text-secondary)]">
                   {resolving ? 'Linking channel...' : 'Channel unavailable.'}
                 </div>
               )}

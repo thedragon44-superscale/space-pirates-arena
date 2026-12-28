@@ -59,7 +59,7 @@ export const PresenceDot: React.FC<{
   <span
     title={formatPresenceLabel(state)}
     className={cn(
-      'inline-block rounded-full shrink-0',
+      'inline-block rounded-[1px] shrink-0',
       size === 'sm' ? 'size-2' : 'size-2.5',
       presenceDotClass(state),
       className
@@ -128,13 +128,23 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
         <Settings2 className="size-3 opacity-75" />
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-72 p-3 gap-3 border border-[var(--spa-border-cyan)]">
-        <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
-          <span className="font-display text-xs font-bold uppercase tracking-wider text-slate-100">
-            Status & Privacy
+      <PopoverContent
+        align="end"
+        className="w-72 p-3 gap-3 spa-surface-bulkhead border border-[var(--spa-border-cyan)]"
+      >
+        <div className="flex items-center justify-between spa-comms-rail-divider pb-2">
+          <span className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)]">
+            Status &amp; Privacy
           </span>
-          <span className="text-[10px] font-mono text-slate-400">
-            {wsConnected ? 'Live' : 'Reconnecting'}
+          <span
+            className={cn(
+              'spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase',
+              wsConnected
+                ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)]'
+                : 'border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)]'
+            )}
+          >
+            {wsConnected ? 'Live' : 'Sync'}
           </span>
         </div>
 
@@ -151,13 +161,13 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
                 className={cn(
                   'flex items-center gap-1.5 px-2 py-1.5 spa-chamfer-sm border text-[11px] font-mono cursor-pointer spa-snap',
                   active
-                    ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)] text-slate-100'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-600'
+                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-text-primary)]'
+                    : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)]'
                 )}
               >
-                <span className={cn('size-2 rounded-full shrink-0', opt.dot)} />
+                <span className={cn('size-2 rounded-[1px] shrink-0', opt.dot)} />
                 <span className="truncate">{opt.label}</span>
-                {active && <Check className="size-3 ml-auto text-cyan-400 shrink-0" />}
+                {active && <Check className="size-3 ml-auto text-[var(--spa-cyan)] shrink-0" />}
               </button>
             );
           })}
@@ -171,14 +181,16 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
             void applyPatch({ customStatus: customDraft });
           }}
         >
-          <Label className="text-[10px] font-mono uppercase text-slate-400">Custom Status</Label>
+          <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)]">
+            Custom Status
+          </Label>
           <div className="flex items-center gap-1.5">
             <Input
               value={customDraft}
               maxLength={140}
               onChange={(e) => setCustomDraft(e.target.value)}
               placeholder="LFG 2v2, trading pilots..."
-              className="h-7 text-[11px] font-mono bg-slate-950 border-slate-700"
+              className="h-7 text-[11px] font-mono spa-input-deck"
             />
             <ChamferButton type="submit" variant="telemetry" size="xs" disabled={saving}>
               Save
@@ -187,12 +199,12 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
         </form>
 
         {/* DM Privacy */}
-        <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--spa-border-dim)]">
-          <Label className="text-[10px] font-mono uppercase text-slate-400 flex items-center gap-1">
-            <Shield className="size-3 text-cyan-400" />
+        <div className="flex flex-col gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
+          <Label className="text-[10px] font-mono uppercase text-[var(--spa-text-secondary)] flex items-center gap-1">
+            <Shield className="size-3 text-[var(--spa-cyan)]" />
             <span>Direct Messages From</span>
           </Label>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
             {(['everyone', 'friends_only'] as const).map((mode) => (
               <button
                 key={mode}
@@ -200,10 +212,10 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
                 disabled={saving}
                 onClick={() => void applyPatch({ dmPrivacy: mode })}
                 className={cn(
-                  'px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer',
+                  'px-2 py-1 border text-[10px] font-mono uppercase cursor-pointer spa-snap',
                   currentPrivacy === mode
-                    ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)] text-cyan-200'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-600'
+                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                    : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
                 {mode === 'everyone' ? 'Everyone' : 'Friends Only'}
@@ -213,13 +225,13 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
         </div>
 
         {/* Opt-In E2EE Status */}
-        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--spa-border-dim)]">
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--spa-border-dim)]">
           <div className="min-w-0">
-            <div className="text-[10px] font-mono uppercase text-emerald-300 flex items-center gap-1">
+            <div className="text-[10px] font-mono uppercase text-[var(--spa-emerald)] flex items-center gap-1">
               <Lock className="size-3" />
               <span>Opt-In E2EE Secret DMs</span>
             </div>
-            <div className="text-[10px] font-mono text-slate-500 truncate">
+            <div className="text-[10px] font-mono text-[var(--spa-text-muted)] truncate">
               {hasLocalE2EE ? 'Key Vault Unlocked' : 'Standard TLS active · E2EE optional'}
             </div>
           </div>

@@ -45,6 +45,7 @@
   --spa-shadow-hard-lg: 4px 4px 0px #000000;
   --spa-shadow-focus-cyan: 2px 2px 0px var(--spa-cyan);
   --spa-shadow-focus-amber: 2px 2px 0px var(--spa-amber);
+  --spa-shadow-focus-emerald: 2px 2px 0px var(--spa-emerald);
 
   /* Typography (100% locally bundled via @fontsource) */
   --spa-font-display: 'Orbitron', 'Chakra Petch', sans-serif;
@@ -631,10 +632,156 @@
   filter: sepia(0.35) saturate(1.85) hue-rotate(132deg) brightness(1.2) drop-shadow(0 0 4px rgba(255, 46, 122, 0.45));
 }
 
+/* ---------------------------------------------------------
+   FLEET COMMS — COD / BROADCAST TELEMETRY UTILITIES
+   Opaque bulkhead shells, hard-offset depth, <= 80ms snaps, zero backdrop-filter.
+   --------------------------------------------------------- */
+.spa-comms-shell {
+  background-color: var(--spa-bg-deck);
+  border: 1px solid var(--spa-border-dim);
+  box-shadow: var(--spa-shadow-hard);
+}
+
+.spa-comms-dock-shell {
+  background-color: var(--spa-bg-deck);
+  border: 1px solid var(--spa-border-dim);
+  box-shadow: var(--spa-shadow-hard-lg);
+}
+
+.spa-comms-signal-cyan {
+  box-shadow: inset 3px 0 0 var(--spa-cyan);
+}
+
+.spa-comms-signal-amber {
+  box-shadow: inset 3px 0 0 var(--spa-amber);
+}
+
+.spa-comms-signal-emerald {
+  box-shadow: inset 3px 0 0 var(--spa-emerald);
+}
+
+.spa-comms-signal-danger {
+  box-shadow: inset 3px 0 0 var(--spa-danger);
+}
+
+.spa-comms-strip-cyan {
+  border-top: 2px solid var(--spa-cyan);
+}
+
+.spa-comms-strip-amber {
+  border-top: 2px solid var(--spa-amber);
+}
+
+.spa-comms-strip-emerald {
+  border-top: 2px solid var(--spa-emerald);
+}
+
+.spa-comms-rail-divider {
+  border-bottom: 1px solid rgba(43, 48, 64, 0.9);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+}
+
+.spa-comms-row {
+  position: relative;
+  transition-property: color, background-color, border-color, box-shadow;
+  transition-duration: 75ms;
+  transition-timing-function: linear;
+}
+
+.spa-comms-segment-bar {
+  background-color: var(--spa-surface-well);
+  border: 1px solid var(--spa-border-dim);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.72);
+}
+
+.spa-comms-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--spa-font-mono);
+  font-variant-numeric: tabular-nums;
+  background-color: var(--spa-surface-well);
+  border: 1px solid var(--spa-border-dim);
+  line-height: 1;
+}
+
+.spa-comms-unread-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--spa-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  clip-path: polygon(
+    4px 0, 100% 0, 100% calc(100% - 4px),
+    calc(100% - 4px) 100%, 0 100%, 0 4px
+  );
+}
+
+/* Cluster-aware tactical message callouts (sharp edges + subtle 6px outer corner bevel) */
+.spa-comms-callout-mine-single {
+  border-radius: 2px;
+  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
+}
+
+.spa-comms-callout-mine-first {
+  border-radius: 2px 2px 0 2px;
+  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
+}
+
+.spa-comms-callout-mine-middle {
+  border-radius: 2px 0 0 2px;
+}
+
+.spa-comms-callout-mine-last {
+  border-radius: 2px 0 2px 2px;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 6px 100%, 0 calc(100% - 6px));
+}
+
+.spa-comms-callout-peer-single {
+  border-radius: 2px;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+
+.spa-comms-callout-peer-first {
+  border-radius: 2px 2px 2px 0;
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+
+.spa-comms-callout-peer-middle {
+  border-radius: 0 2px 2px 0;
+}
+
+.spa-comms-callout-peer-last {
+  border-radius: 0 2px 2px 2px;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+}
+
+.spa-comms-input-e2ee:focus,
+.spa-comms-input-e2ee:focus-within {
+  border-color: var(--spa-emerald);
+  box-shadow: var(--spa-shadow-focus-emerald);
+}
+
+/* Reserved strictly for unread badges and failed-delivery retry cues (never shells/headers) */
+@keyframes spa-comms-alert-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
+.spa-comms-alert-pulse {
+  animation: spa-comms-alert-pulse 1.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spa-snap,
   .spa-btn-deck,
   .spa-input-deck,
+  .spa-comms-row,
   .spa-bezel-chrome,
   .spa-inlet-chrome,
   .spa-btn-plate,
@@ -650,5 +797,8 @@
   }
   .spa-cooldown-bar {
     animation-duration: 0ms !important;
+  }
+  .spa-comms-alert-pulse {
+    animation: none !important;
   }
 }

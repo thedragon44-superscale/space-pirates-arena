@@ -116,7 +116,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             return (
               <div
                 key={slotNum}
-                className={`h-7 pl-2 pr-1.5 relative bg-[#08090e] opacity-40 rounded-none border-2 flex items-center justify-between gap-1 text-[9px] font-mono ${
+                className={`${embedded ? 'h-6' : 'h-7'} pl-2 pr-1.5 relative bg-[#08090e] opacity-40 rounded-none border flex items-center justify-between gap-1 text-[9px] font-mono ${
                   isBlackBordered
                     ? 'border-[#06070a] ring-1 ring-inset ring-[#2b3040]'
                     : 'border-dashed border-[#2b3040]'
@@ -164,7 +164,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onDeploySquad(sq.id);
                 }
               }}
-              className="h-7 relative w-full pl-2 pr-1.5 rounded-none border-2 inline-flex items-center justify-between gap-1 spa-snap cursor-pointer disabled:cursor-not-allowed active:translate-x-[1px] active:translate-y-[1px] hover:brightness-115"
+              className={`${embedded ? 'h-6 border' : 'h-7 border-2'} relative w-full pl-2 pr-1.5 rounded-none inline-flex items-center justify-between gap-1 spa-snap cursor-pointer disabled:cursor-not-allowed active:translate-x-[1px] active:translate-y-[1px] hover:brightness-115`}
               style={{
                 backgroundColor: justDeployed
                   ? `${color.hex}44`
@@ -273,9 +273,9 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
         }
       >
         {/* Header: BAT I / ⇧ / BAT II + 2px Linear Cooldown Sweep Bar */}
-        <div className="mb-1.5">
-          <div className="flex items-center justify-between gap-2 pb-1 text-[10px] font-mono leading-none">
-            <div className="flex items-center gap-1.5 uppercase tracking-[0.12em]">
+        <div className="mb-1">
+          <div className="flex items-center justify-between gap-1.5 pb-1 text-[9px] font-mono leading-none">
+            <div className="flex items-center gap-1 uppercase tracking-[0.1em]">
               <button
                 type="button"
                 onClick={(e) => {
@@ -283,11 +283,21 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onToggleBattalion?.();
                 }}
                 title="Toggle active battalion (Middle-Click / Shift)"
-                className={`font-bold spa-snap cursor-pointer hover:text-[#00e5ff] ${
-                  activeBattalion === 1 ? 'text-[#00e5ff]' : 'text-[#5c6475]'
+                className={`relative h-5 px-2.5 inline-flex items-center font-bold spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] ${
+                  activeBattalion === 1
+                    ? 'text-[var(--spa-cyan)]'
+                    : 'text-[#6c7589] hover:text-[#f4f5f0]'
                 }`}
               >
-                BAT I
+                <span
+                  aria-hidden="true"
+                  className={
+                    activeBattalion === 1
+                      ? 'spa-nav-pill-bg spa-nav-pill-bg-sm brightness-125 drop-shadow-[0_0_4px_rgba(0,229,255,0.45)]'
+                      : 'spa-nav-pill-bg spa-nav-pill-bg-sm opacity-55'
+                  }
+                />
+                <span className="relative z-10">BAT I</span>
               </button>
               <button
                 type="button"
@@ -296,7 +306,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onToggleBattalion?.();
                 }}
                 title="Toggle active battalion (Middle-Click / Shift)"
-                className="px-1 py-0.5 border border-[#2b3040] bg-[#08090e] text-[8px] font-bold text-[#9aa3b5] hover:border-[#00e5ff] hover:text-[#00e5ff] spa-snap cursor-pointer"
+                className="size-5 spa-icon-bezel-btn text-[8px] font-bold text-[#9aa3b5] hover:text-[#00e5ff] cursor-pointer"
               >
                 ⇧
               </button>
@@ -307,11 +317,21 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onToggleBattalion?.();
                 }}
                 title="Toggle active battalion (Middle-Click / Shift)"
-                className={`font-bold spa-snap cursor-pointer hover:text-[#00e5ff] ${
-                  activeBattalion === 2 ? 'text-[#00e5ff]' : 'text-[#5c6475]'
+                className={`relative h-5 px-2.5 inline-flex items-center font-bold spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] ${
+                  activeBattalion === 2
+                    ? 'text-[var(--spa-cyan)]'
+                    : 'text-[#6c7589] hover:text-[#f4f5f0]'
                 }`}
               >
-                BAT II
+                <span
+                  aria-hidden="true"
+                  className={
+                    activeBattalion === 2
+                      ? 'spa-nav-pill-bg spa-nav-pill-bg-sm brightness-125 drop-shadow-[0_0_4px_rgba(0,229,255,0.45)]'
+                      : 'spa-nav-pill-bg spa-nav-pill-bg-sm opacity-55'
+                  }
+                />
+                <span className="relative z-10">BAT II</span>
               </button>
             </div>
 
@@ -328,8 +348,8 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 </span>
               </div>
             ) : (
-              <span className="text-[9px] font-mono uppercase tracking-wider text-[#5c6475]">
-                [DEPLOY]
+              <span className="text-[8px] font-mono uppercase tracking-wider text-[#6c7589]">
+                [1–4 / R-CLK]
               </span>
             )}
           </div>

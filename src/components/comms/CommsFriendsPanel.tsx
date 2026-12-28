@@ -158,16 +158,21 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
   const visibleFriends = subTab === 'online' ? onlineFriends : overview.friends;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[rgba(4,7,14,0.78)]">
+    <div className="flex-1 min-h-0 flex flex-col bg-[var(--spa-bg-obsidian)]">
       {/* Top Bar: Sub-tabs + Add Commander Search */}
       <div
         className={cn(
-          'shrink-0 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex flex-col gap-2',
+          'shrink-0 spa-comms-rail-divider bg-[var(--spa-bg-deck)] flex flex-col gap-2',
           compact ? 'p-2' : 'p-3 gap-2.5'
         )}
       >
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <div className={cn('flex items-center gap-1', compact && 'flex-wrap w-full')}>
+          <div
+            className={cn(
+              'grid grid-cols-4 gap-0.5 p-0.5 spa-comms-segment-bar spa-chamfer-sm',
+              compact && 'w-full'
+            )}
+          >
             {(
               [
                 ['online', compact ? `On (${onlineFriends.length})` : `Online (${onlineFriends.length})`],
@@ -181,11 +186,11 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                 type="button"
                 onClick={() => setSubTab(key)}
                 className={cn(
-                  'spa-chamfer-sm border font-mono uppercase cursor-pointer spa-snap',
-                  compact ? 'px-1.5 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[11px]',
+                  'spa-chamfer-sm border font-mono spa-tabular uppercase cursor-pointer spa-snap text-center truncate',
+                  compact ? 'px-1 py-1 text-[9px]' : 'px-2.5 py-1 text-[10px]',
                   subTab === key
-                    ? 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-cyan)] text-cyan-200'
-                    : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:border-slate-600'
+                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                    : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
                 {label}
@@ -194,18 +199,18 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
           </div>
 
           <div className={cn('relative', compact ? 'w-full' : 'w-full sm:w-64')}>
-            <Search className="size-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Find commander to add or DM..."
-              className="h-8 pl-8 pr-7 text-xs font-mono bg-slate-950 border-slate-700"
+              className="h-8 pl-8 pr-7 text-xs font-mono spa-input-deck"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
               >
                 <X className="size-3.5" />
               </button>
@@ -214,21 +219,21 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
         </div>
 
         {feedback && (
-          <div className="px-2.5 py-1.5 rounded border border-cyan-500/40 bg-cyan-950/40 font-mono text-[11px] text-cyan-200 flex items-center justify-between">
-            <span>{feedback}</span>
-            <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer">
+          <div className="px-2.5 py-1.5 spa-surface-well spa-comms-signal-cyan border border-[var(--spa-border-cyan)] font-mono text-[10px] text-[var(--spa-cyan-hot)] flex items-center justify-between gap-2">
+            <span className="truncate">{feedback}</span>
+            <button type="button" onClick={() => setFeedback(null)} className="cursor-pointer shrink-0">
               <X className="size-3" />
             </button>
           </div>
         )}
       </div>
 
-      <ScrollArea className="flex-1 min-h-0 p-3">
-        <div className="max-w-4xl mx-auto flex flex-col gap-2">
+      <ScrollArea className="flex-1 min-h-0 p-2.5">
+        <div className="max-w-4xl mx-auto flex flex-col gap-1.5">
           {/* Directory Search Results */}
           {searchQuery.trim() ? (
             <>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 px-1">
+              <div className="text-[9px] font-mono spa-tabular uppercase tracking-[0.16em] text-[var(--spa-cyan-hot)] px-1">
                 {searching ? 'Scanning Fleet Directory...' : `Directory Results (${searchResults.length})`}
               </div>
               {searchResults.map((u) => {
@@ -236,7 +241,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                 return (
                   <div
                     key={u.playerId}
-                    className="p-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[rgba(10,16,28,0.8)] flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 spa-surface-well spa-comms-row border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <PresenceDot state={pState} size="md" />
@@ -363,7 +368,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                 return (
                   <div
                     key={f.playerId}
-                    className="p-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[rgba(10,16,28,0.82)] flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 spa-surface-well spa-comms-row border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <PresenceDot state={pState} size="md" />

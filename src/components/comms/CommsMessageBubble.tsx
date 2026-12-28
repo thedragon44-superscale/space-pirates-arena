@@ -120,11 +120,17 @@ export function formatMessageDividerLabel(iso: string): string {
   return `${dateStr} · ${timeStr}`;
 }
 
-function getBubbleRadiusClass(mine: boolean, pos: BubbleClusterPosition): string {
-  if (pos === 'single') return 'rounded-2xl';
-  if (pos === 'first') return mine ? 'rounded-2xl rounded-br-md' : 'rounded-2xl rounded-bl-md';
-  if (pos === 'middle') return mine ? 'rounded-2xl rounded-r-md' : 'rounded-2xl rounded-l-md';
-  return mine ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl rounded-tl-md';
+function getBubbleCalloutClass(mine: boolean, pos: BubbleClusterPosition): string {
+  if (mine) {
+    if (pos === 'single') return 'spa-comms-callout-mine-single';
+    if (pos === 'first') return 'spa-comms-callout-mine-first';
+    if (pos === 'middle') return 'spa-comms-callout-mine-middle';
+    return 'spa-comms-callout-mine-last';
+  }
+  if (pos === 'single') return 'spa-comms-callout-peer-single';
+  if (pos === 'first') return 'spa-comms-callout-peer-first';
+  if (pos === 'middle') return 'spa-comms-callout-peer-middle';
+  return 'spa-comms-callout-peer-last';
 }
 
 export const CommsTypingBubble: React.FC<{
@@ -143,10 +149,10 @@ export const CommsTypingBubble: React.FC<{
         title={label}
         aria-label={label}
         className={cn(
-          'inline-flex items-center gap-1 px-3 py-2 rounded-2xl rounded-bl-md border',
+          'inline-flex items-center gap-1 px-2.5 py-2 spa-comms-callout-peer-single border border-l-2',
           encrypted
-            ? 'bg-emerald-950/35 border-emerald-500/35'
-            : 'bg-[rgba(15,23,42,0.88)] border-[var(--spa-border-dim)]'
+            ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] border-l-[var(--spa-emerald)]'
+            : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] border-l-[var(--spa-cyan)]'
         )}
       >
         {[0, 180, 360].map((delay) => (
@@ -154,13 +160,13 @@ export const CommsTypingBubble: React.FC<{
             key={delay}
             style={{ animationDelay: `${delay}ms`, animationDuration: '1.2s' }}
             className={cn(
-              'size-1.5 rounded-full animate-pulse',
-              encrypted ? 'bg-emerald-300' : 'bg-cyan-300'
+              'size-1.5 rounded-[1px] animate-pulse',
+              encrypted ? 'bg-[var(--spa-emerald)]' : 'bg-[var(--spa-cyan)]'
             )}
           />
         ))}
       </div>
-      <span className="font-mono text-[10px] text-slate-500 truncate max-w-[180px]">
+      <span className="font-mono text-[10px] text-[var(--spa-text-muted)] truncate max-w-[180px]">
         {label}
       </span>
     </div>
@@ -234,7 +240,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
 
   if (msgType === 'system') {
     return (
-      <div className="self-center my-2 px-3 py-0.5 rounded-full bg-slate-900/75 border border-slate-800 text-[10px] font-mono text-slate-400">
+      <div className="self-center my-2 px-2.5 py-1 spa-comms-chip text-[10px] uppercase tracking-wider text-[var(--spa-text-secondary)]">
         {body}
       </div>
     );
@@ -297,7 +303,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
       {showSenderName && !mine && senderName && isFirstInCluster && (
         <span
           className={cn(
-            'text-[10px] font-mono font-semibold text-cyan-300 mb-0.5',
+            'text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-cyan-hot)] mb-0.5',
             showPeerAvatar ? 'pl-8' : 'px-1'
           )}
         >
@@ -309,11 +315,21 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
       {replyPreview && !isDeleted && (
         <div
           className={cn(
-            'mb-1 px-2.5 py-1 rounded-lg border-l-2 border-cyan-400/70 bg-slate-900/70 text-[10px] font-mono text-slate-400 max-w-full truncate',
+            'mb-1 px-2.5 py-1 spa-surface-well border-l-2 text-[10px] font-mono text-[var(--spa-text-secondary)] max-w-full truncate',
+            isEncrypted ? 'border-l-[var(--spa-emerald)]' : 'border-l-[var(--spa-cyan)]',
             mine ? 'self-end' : showPeerAvatar ? 'self-start ml-7' : 'self-start'
           )}
         >
-          {replySenderName && <span className="text-cyan-300 mr-1">{replySenderName}:</span>}
+          {replySenderName && (
+            <span
+              className={cn(
+                'mr-1 font-semibold',
+                isEncrypted ? 'text-[var(--spa-emerald)]' : 'text-[var(--spa-cyan-hot)]'
+              )}
+            >
+              {replySenderName}:
+            </span>
+          )}
           <span>{replyPreview}</span>
         </div>
       )}
@@ -325,7 +341,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
             {isLastInCluster ? (
               <div
                 title={senderName}
-                className="size-6 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center font-display text-[10px] font-bold text-cyan-200 select-none"
+                className="size-6 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] flex items-center justify-center font-display text-[10px] font-bold text-[var(--spa-cyan-hot)] select-none"
               >
                 {peerInitial}
               </div>
@@ -335,7 +351,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
           </div>
         )}
 
-        {/* Main Bubble */}
+        {/* Main Tactical Callout Bubble */}
         <div
           title={exactTimeLabel}
           onDoubleClick={(e) => {
@@ -345,18 +361,22 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
             onReact('❤️');
           }}
           className={cn(
-            'border text-xs leading-relaxed break-words whitespace-pre-wrap transition-opacity duration-150',
-            inviteMeta?.roomId ? 'p-0 overflow-hidden' : 'px-3 py-1.5',
-            getBubbleRadiusClass(mine, clusterPosition),
+            'border text-xs leading-relaxed break-words whitespace-pre-wrap spa-snap',
+            inviteMeta?.roomId
+              ? 'p-0 overflow-hidden rounded-none border-[var(--spa-border-amber)] shadow-[var(--spa-shadow-hard)]'
+              : cn('px-3 py-1.5', getBubbleCalloutClass(mine, clusterPosition)),
+            !inviteMeta?.roomId && (mine ? 'border-r-2' : 'border-l-2'),
             isDeleted || decryptionError
-              ? 'bg-slate-900/65 border-slate-800 text-slate-500 italic font-mono'
-              : mine
-                ? isEncrypted
-                  ? 'bg-[rgba(16,185,129,0.18)] border-[var(--spa-border-emerald)] text-slate-100'
-                  : 'bg-[rgba(0,229,255,0.16)] border-[var(--spa-border-cyan)] text-slate-100'
-                : 'bg-[rgba(15,23,42,0.9)] border-[var(--spa-border-dim)] text-slate-100',
+              ? 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] italic font-mono'
+              : inviteMeta?.roomId
+                ? 'bg-[var(--spa-bg-deck)] text-[var(--spa-text-primary)]'
+                : mine
+                  ? isEncrypted
+                    ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] border-r-[var(--spa-emerald)] text-[var(--spa-text-primary)]'
+                    : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] border-r-[var(--spa-cyan)] text-[var(--spa-text-primary)]'
+                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] border-l-[var(--spa-text-muted)] text-[var(--spa-text-primary)]',
             isSending && 'opacity-70',
-            isFailed && 'border-rose-500/65 opacity-85'
+            isFailed && 'border-[var(--spa-border-danger)] border-r-[var(--spa-danger)] opacity-90'
           )}
         >
           {isDeleted ? (
@@ -377,12 +397,15 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                     setEditDraft(body);
                   }
                 }}
-                className="h-7 text-xs font-mono bg-slate-950 border-slate-700"
+                className={cn(
+                  'h-7 text-xs font-mono spa-input-deck',
+                  isEncrypted && 'spa-comms-input-e2ee'
+                )}
               />
               <button
                 type="submit"
                 disabled={savingEdit || !editDraft.trim()}
-                className="p-1 text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                className="p-1 text-[var(--spa-emerald)] hover:text-emerald-200 spa-snap cursor-pointer"
                 title="Save edit"
               >
                 <Check className="size-3.5" />
@@ -393,24 +416,24 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                   setEditing(false);
                   setEditDraft(body);
                 }}
-                className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+                className="p-1 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 title="Cancel edit"
               >
                 <X className="size-3.5" />
               </button>
             </form>
           ) : inviteMeta?.roomId ? (
-            /* Rich Tactical Arena Lobby Invite Card */
-            <div className="flex flex-col min-w-[235px] max-w-[300px] bg-[rgba(7,12,22,0.96)]">
-              <div className="px-3 py-1.5 bg-amber-500/15 border-b border-amber-500/35 flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-amber-300">
+            /* High-Contrast Tactical Arena Lobby Invite Card with Hazard-Hatch Header */
+            <div className="flex flex-col min-w-[240px] max-w-[304px] bg-[var(--spa-bg-deck)]">
+              <div className="px-3 py-1.5 spa-hazard-hatch bg-[var(--spa-amber-dim)] border-b border-[var(--spa-border-amber)] flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
                   <Rocket className="size-3 shrink-0" />
                   <span>Arena Lobby Invite</span>
                 </span>
                 {inviteMeta.modeName && (
                   <Badge
                     variant="outline"
-                    className="h-4 px-1.5 rounded-none font-mono text-[9px] border-amber-400/50 text-amber-200 bg-amber-950/40"
+                    className="h-4 px-1.5 rounded-none font-mono text-[9px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-bg-obsidian)]"
                   >
                     {inviteMeta.modeName}
                   </Badge>
@@ -418,14 +441,14 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
               </div>
 
               <div className="px-3 py-2.5 flex flex-col gap-2">
-                <div className="text-xs text-slate-100 leading-snug">{body}</div>
-                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-slate-950/90 border border-slate-800">
+                <div className="text-xs text-[var(--spa-text-primary)] leading-snug">{body}</div>
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 spa-surface-well border border-[var(--spa-border-dim)]">
                   <div className="min-w-0 font-mono">
-                    <div className="text-[11px] font-bold text-amber-200 truncate">
+                    <div className="text-[11px] font-bold text-[var(--spa-amber-hot)] spa-tabular truncate">
                       Room {inviteMeta.roomId}
                     </div>
                     {inviteMeta.mapName && (
-                      <div className="text-[10px] text-slate-400 truncate">
+                      <div className="text-[10px] text-[var(--spa-text-secondary)] truncate">
                         {inviteMeta.mapName}
                       </div>
                     )}
@@ -447,15 +470,17 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
             <span>
               {body}
               {editedAt && !isDeleted && (
-                <span className="ml-1.5 text-[9px] font-mono text-slate-400/80">(edited)</span>
+                <span className="ml-1.5 text-[9px] font-mono text-[var(--spa-text-muted)]">
+                  (edited)
+                </span>
               )}
             </span>
           )}
         </div>
 
-        {/* Floating Hover Action Pill (3 Quick Reacts + Picker + Reply + Overflow Menu) */}
+        {/* Floating Hover Tactical Action Bar */}
         {canInteract && (
-          <div className="self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 flex items-center gap-0.5 rounded-full bg-[#09101e]/95 border border-slate-700/80 px-1 py-0.5 shadow-lg shrink-0">
+          <div className="self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 spa-snap flex items-center gap-0.5 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] px-1 py-0.5 shadow-[var(--spa-shadow-hard)] shrink-0">
             {onReact && (
               <>
                 {QUICK_PILL_EMOJIS.map((em) => (
@@ -463,7 +488,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                     key={em}
                     type="button"
                     onClick={() => onReact(em)}
-                    className="size-6 flex items-center justify-center rounded-full hover:bg-slate-800 text-xs cursor-pointer"
+                    className="size-6 flex items-center justify-center hover:bg-[var(--spa-surface-bulkhead)] text-xs spa-snap cursor-pointer"
                     title={`React ${em}`}
                   >
                     {em}
@@ -471,14 +496,14 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                 ))}
                 <Popover open={emojiOpen} onOpenChange={setEmojiOpen}>
                   <PopoverTrigger
-                    className="size-6 flex items-center justify-center rounded-full text-slate-400 hover:text-amber-300 hover:bg-slate-800 cursor-pointer"
+                    className="size-6 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:bg-[var(--spa-surface-bulkhead)] spa-snap cursor-pointer"
                     title="More reactions"
                   >
                     <Plus className="size-3" />
                   </PopoverTrigger>
                   <PopoverContent
                     side="top"
-                    className="w-auto p-1.5 flex-row gap-1 border border-slate-700"
+                    className="w-auto p-1.5 flex-row gap-1 spa-surface-bulkhead border border-[var(--spa-border-dim)]"
                   >
                     {ALL_QUICK_EMOJIS.map((em) => (
                       <button
@@ -488,7 +513,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                           setEmojiOpen(false);
                           onReact(em);
                         }}
-                        className="size-7 flex items-center justify-center rounded hover:bg-slate-800 text-sm cursor-pointer"
+                        className="size-7 flex items-center justify-center hover:bg-[var(--spa-bg-deck)] text-sm spa-snap cursor-pointer"
                       >
                         {em}
                       </button>
@@ -502,7 +527,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
               <button
                 type="button"
                 onClick={onReply}
-                className="size-6 flex items-center justify-center rounded-full text-slate-400 hover:text-cyan-300 hover:bg-slate-800 cursor-pointer"
+                className="size-6 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan-hot)] hover:bg-[var(--spa-surface-bulkhead)] spa-snap cursor-pointer"
                 title="Reply"
               >
                 <CornerUpLeft className="size-3" />
@@ -512,7 +537,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
             {hasOwnMenu && (
               <Popover open={moreOpen} onOpenChange={setMoreOpen}>
                 <PopoverTrigger
-                  className="size-6 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-pointer"
+                  className="size-6 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:bg-[var(--spa-surface-bulkhead)] spa-snap cursor-pointer"
                   title="Message options"
                 >
                   <MoreHorizontal className="size-3.5" />
@@ -520,7 +545,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                 <PopoverContent
                   side="top"
                   align={mine ? 'end' : 'start'}
-                  className="w-32 p-1 gap-0.5 border border-slate-700"
+                  className="w-32 p-1 gap-0.5 spa-surface-bulkhead border border-[var(--spa-border-dim)]"
                 >
                   {onEdit && !decryptionError && msgType === 'text' && (
                     <button
@@ -530,9 +555,9 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                         setEditDraft(body);
                         setEditing(true);
                       }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-800 font-mono text-[11px] text-slate-200 cursor-pointer"
+                      className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--spa-cyan-dim)] font-mono text-[11px] text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                     >
-                      <Pencil className="size-3 text-cyan-300" />
+                      <Pencil className="size-3 text-[var(--spa-cyan)]" />
                       <span>Edit</span>
                     </button>
                   )}
@@ -543,7 +568,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                         setMoreOpen(false);
                         void onDelete();
                       }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-rose-950/60 font-mono text-[11px] text-rose-300 cursor-pointer"
+                      className="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-[var(--spa-danger-dim)] font-mono text-[11px] text-rose-200 spa-snap cursor-pointer"
                     >
                       <Trash2 className="size-3" />
                       <span>Unsend</span>
@@ -557,7 +582,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
 
         {/* Subtle Hover Exact Time */}
         {exactTimeLabel && !editing && (
-          <span className="self-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 font-mono text-[9px] text-slate-500 select-none shrink-0 pointer-events-none">
+          <span className="self-center opacity-0 group-hover:opacity-100 spa-snap spa-tabular text-[9px] text-[var(--spa-text-muted)] select-none shrink-0 pointer-events-none">
             {exactTimeLabel}
           </span>
         )}
@@ -577,10 +602,12 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
               type="button"
               onClick={() => onReact?.(rx.emoji)}
               className={cn(
-                'inline-flex items-center gap-1 px-1.5 py-0 rounded-full border text-[10px] font-mono cursor-pointer spa-snap',
+                'inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border text-[10px] spa-tabular cursor-pointer spa-snap',
                 rx.meReacted
-                  ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-200'
-                  : 'bg-slate-900/85 border-slate-700 text-slate-300 hover:border-slate-500'
+                  ? isEncrypted
+                    ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                    : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)]'
+                  : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)]'
               )}
             >
               <span>{rx.emoji}</span>
@@ -592,13 +619,14 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
 
       {/* Optimistic Sending / Failed + 1-Click Retry Status */}
       {isFailed && (
-        <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-rose-300">
+        <div className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-rose-300">
+          <span className="inline-block size-1.5 rounded-[1px] bg-[var(--spa-danger)] spa-comms-alert-pulse" />
           <span>Not delivered</span>
           {onRetry && (
             <button
               type="button"
               onClick={onRetry}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-rose-500/50 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 cursor-pointer"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.28)] text-rose-200 spa-snap cursor-pointer"
             >
               <RotateCcw className="size-2.5" />
               <span>Retry</span>
@@ -607,14 +635,19 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
         </div>
       )}
 
-      {/* Mini Peer Avatar Read Receipts (14px x 14px) */}
+      {/* Mini Peer Avatar Read Receipts (14px x 14px chamfered square tags) */}
       {mine && readByPeers && readByPeers.length > 0 && (
         <div className="mt-1 flex items-center justify-end gap-0.5">
           {readByPeers.map((peer, i) => (
             <span
               key={peer.playerId ?? `${peer.username}-${i}`}
               title={`Seen by ${peer.username}`}
-              className="size-[14px] rounded-full bg-cyan-950 border border-cyan-400/70 flex items-center justify-center font-display text-[8px] font-bold text-cyan-200 select-none"
+              className={cn(
+                'size-[14px] rounded-[2px] border flex items-center justify-center font-display text-[8px] font-bold select-none',
+                isEncrypted
+                  ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
+                  : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)]'
+              )}
             >
               {(peer.username || '?').slice(0, 1).toUpperCase()}
             </span>

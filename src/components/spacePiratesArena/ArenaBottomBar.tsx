@@ -35,6 +35,13 @@ import {
   SPAConfigSnapshot,
   SPAPlayerLoadout,
 } from '../../services/spaService';
+import { TacticalFrame } from '@/components/ui/tactical';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { ArenaCommandCard } from './ArenaCommandCard';
 
 export interface ArenaBottomBarProps {
@@ -189,583 +196,588 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
         resolvedMySeat.activeHarvesterCount === 0
     );
 
+    // Yield cleanly on match finish so Victory Overlay & Live Balance CTA own the viewport
+    if (hud.phase === MatchPhase.Finished) {
+      return null;
+    }
+
+    const myBaseVaultPct = (() => {
+      if (!resolvedMySeat || !isDualAssetMode) return 0;
+      const liveBaseUnit = latestStateRef?.current?.units?.find(
+        (u) =>
+          u.isBase &&
+          u.unitType !== 'flagship' &&
+          u.seatIndex === resolvedMySeat.seatIndex
+      );
+      const usesCapital = activeGameMode ? activeGameMode.rules.baseHealthIsResource : true;
+      if (!resolvedMySeat.baseAlive) return 0;
+      if (usesCapital && resolvedMySeat.resourceMax > 0) {
+        return Math.max(
+          0,
+          Math.min(100, Math.round((resolvedMySeat.resourceCurrent / resolvedMySeat.resourceMax) * 100))
+        );
+      }
+      if (liveBaseUnit && liveBaseUnit.hullBase > 0) {
+        return Math.max(
+          0,
+          Math.min(100, Math.round((liveBaseUnit.unifiedHull / liveBaseUnit.hullBase) * 100))
+        );
+      }
+      return resolvedMySeat.baseAlive ? 100 : 0;
+    })();
+    const dualUsesCapital = activeGameMode ? activeGameMode.rules.baseHealthIsResource : true;
+
+    const opponentGridClass =
+      opponentSeats.length === 1
+        ? 'grid-cols-1'
+        : opponentSeats.length === 2
+        ? 'grid-cols-2'
+        : 'grid-cols-3';
+
+    const visibleTelemetryEvents = telemetryEvents.slice(0, 2);
+
     return (
-      <aside
-        aria-label="Match Broadcast Sidebar"
-        className={`w-[284px] xl:w-[308px] shrink-0 h-full bg-[#0c0e14] text-[#f4f5f0] flex flex-col select-none z-30 ${
-          effectiveDockSide === 'left'
-            ? 'border-r-2 border-[#2b3040]'
-            : 'border-l-2 border-[#2b3040]'
-        }`}
-      >
-        {/* ZONE 1 — Broadcast Clock & Utility Header */}
-        <div className="shrink-0 p-2.5 border-b-2 border-[#2b3040] bg-[#12141c]">
-          {/* Row 1: Link Square + Bold 22px Clock + Mode / Mission Badge */}
-          <div className="flex items-center justify-between gap-2 min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                title={`Link Status: ${status.toUpperCase()}`}
-                className={`inline-block size-2.5 shrink-0 border border-[#06070a] ${
-                  status === 'connected' ? 'bg-[#22f59e]' : 'bg-[#ffb000]'
-                }`}
-              />
-              <div
-                className={`inline-flex items-center gap-1.5 font-mono font-extrabold text-[22px] leading-none spa-tabular ${
-                  timerUrgent
-                    ? 'text-[#ff3b5c]'
-                    : hasTimeLimit
-                    ? 'text-[#ffb000]'
-                    : 'text-[#00e5ff]'
-                }`}
-              >
-                {hasTimeLimit && <Clock className="size-4 shrink-0" />}
-                <span>{timerStr}</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0 min-w-0">
-              {missionLabel ? (
-                <span className="px-1.5 py-0.5 bg-[#08090e] border-2 border-[#22f59e] text-[#22f59e] font-mono text-[9px] font-bold uppercase tracking-wider max-w-[136px] truncate">
-                  {missionLabel}
-                </span>
-              ) : (
-                <span
-                  className={
-                    hud.skirmishMode === SkirmishMode.FlagshipBattle
-                      ? 'px-1.5 py-0.5 bg-[#08090e] border-2 border-[#ffb000] text-[#ffb000] font-mono text-[9px] font-bold uppercase tracking-wider'
-                      : 'px-1.5 py-0.5 bg-[#08090e] border-2 border-[#00e5ff] text-[#00e5ff] font-mono text-[9px] font-bold uppercase tracking-wider'
-                  }
-                >
-                  {hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'FLAGSHIP' : 'BASE DEF'}
-                </span>
-              )}
-              {!resolvedMySeat && (
-                <span className="px-1.5 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[9px] font-extrabold uppercase">
-                  OBS
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Row 2: Toonami Utility Buttons (No Field Manual) */}
-          <div className="mt-2 flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label={
-                matchDialogueEnabled
-                  ? 'Disable Mid-Battle Dialogue & Comms Voice'
-                  : 'Enable Mid-Battle Dialogue & Comms Voice'
-              }
-              title={matchDialogueEnabled ? 'Comms Voice: ON' : 'Comms Voice: OFF'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setSetting('matchDialogueEnabled', !matchDialogueEnabled);
-              }}
-              className={`h-7 px-1.5 rounded-none spa-btn-deck inline-flex items-center justify-center gap-1 font-mono text-[9px] font-bold uppercase cursor-pointer ${
-                matchDialogueEnabled
-                  ? 'bg-[#08090e] border-[#22f59e] text-[#22f59e]'
-                  : 'bg-[#08090e] border-[#2b3040] text-[#5c6475] hover:border-[#f4f5f0] hover:text-[#f4f5f0]'
-              }`}
-            >
-              {matchDialogueEnabled ? (
-                <MessageSquare className="size-3 shrink-0" />
-              ) : (
-                <MessageSquareOff className="size-3 shrink-0" />
-              )}
-              <span>[VOICE]</span>
-            </button>
-
-            <button
-              type="button"
-              aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
-              title={audioMuted ? 'Audio: MUTED' : 'Audio: ON'}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setSetting('audioMuted', !audioMuted);
-              }}
-              className={`h-7 px-1.5 rounded-none spa-btn-deck inline-flex items-center justify-center gap-1 font-mono text-[9px] font-bold uppercase cursor-pointer ${
-                audioMuted
-                  ? 'bg-[#08090e] border-[#ff3b5c] text-[#ff3b5c]'
-                  : 'bg-[#08090e] border-[#2b3040] text-[#9aa3b5] hover:border-[#f4f5f0] hover:text-[#f4f5f0]'
-              }`}
-            >
-              {audioMuted ? (
-                <VolumeX className="size-3 shrink-0" />
-              ) : (
-                <Volume2 className="size-3 shrink-0" />
-              )}
-              <span>[AUDIO]</span>
-            </button>
-
-            {canAccessDiagnostics && (
-              <button
-                type="button"
-                aria-label="Toggle Live Diagnostic Telemetry"
-                title={diagnosticsOpen ? 'Hide Diagnostics' : 'Live Diagnostics'}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  toggleDiagnostics();
-                }}
-                className={`h-7 px-1.5 rounded-none spa-btn-deck inline-flex items-center justify-center gap-1 font-mono text-[9px] font-bold uppercase cursor-pointer ${
-                  diagnosticsOpen
-                    ? 'bg-[#08090e] border-[#00e5ff] text-[#00e5ff]'
-                    : 'bg-[#08090e] border-[#2b3040] text-[#9aa3b5] hover:border-[#00e5ff] hover:text-[#00e5ff]'
-                }`}
-              >
-                <Activity className="size-3 shrink-0" />
-                <span>[DIAG]</span>
-              </button>
-            )}
-
-            {hud.phase !== MatchPhase.Finished && (
-              <button
-                type="button"
-                aria-label="Open Tactical Command Menu (Esc)"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onOpenMenu();
-                }}
-                className="h-7 px-2 ml-auto rounded-none spa-btn-deck bg-[#08090e] border-[#f4f5f0] text-[#f4f5f0] hover:border-[#00e5ff] hover:text-[#00e5ff] inline-flex items-center justify-center gap-1 font-mono text-[9px] font-extrabold uppercase cursor-pointer"
-              >
-                <Menu className="size-3 shrink-0" />
-                <span>[ESC MENU]</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* ZONE 2 — Conditional Capital Victory Race Track */}
-        {hasBankEconomy && capitalRaceGoal > 0 && (
-          <div className="shrink-0 px-2.5 py-1.5 border-b-2 border-[#2b3040] bg-[#06070a]">
-            <div className="flex items-center justify-between text-[9px] font-mono leading-none">
-              <span className="font-bold uppercase tracking-wider text-[#9aa3b5]">
-                [CAPITAL RACE]
-              </span>
-              <span className="font-bold text-[#ffb000] spa-tabular">
-                ${capitalRaceGoal.toLocaleString()}
-              </span>
-            </div>
-            <div
-              className="relative h-2 mt-1.5 bg-[#08090e] border border-[#2b3040] overflow-hidden"
-              style={{ backgroundImage: SEGMENTED_METER_BG }}
-            >
-              {activeSeats.map((seat) => {
-                if (seat.eliminated || seat.resourceMax <= 0) return null;
-                const seatColor = seatColors[seat.seatIndex] ?? '#00e5ff';
-                const currentPct = Math.max(
-                  0,
-                  Math.min(100, (seat.resourceCurrent / seat.resourceMax) * 100)
-                );
-                const projectedPct = Math.max(
-                  currentPct,
-                  Math.min(
-                    100,
-                    ((seat.resourceCurrent + Math.max(0, seat.inTransitCargo)) /
-                      seat.resourceMax) *
-                      100
-                  )
-                );
-                const hasGhost = seat.inTransitCargo > 0 && projectedPct > currentPct;
-                return (
-                  <React.Fragment key={seat.seatIndex}>
-                    {hasGhost && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-y-0 w-[4px] -ml-[2px] opacity-45"
-                        style={{
-                          left: `${projectedPct}%`,
-                          backgroundColor: seatColor,
-                        }}
-                      />
-                    )}
-                    <span
-                      title={`S${seat.seatIndex + 1} ${seat.username}: $${seat.resourceCurrent.toLocaleString()}`}
-                      className="absolute inset-y-0 w-[5px] -ml-[2.5px] border-x border-[#06070a]"
-                      style={{
-                        left: `${currentPct}%`,
-                        backgroundColor: seatColor,
-                      }}
-                    />
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* ZONE 3 — Your Seat Telemetry Core */}
-        {resolvedMySeat && (
-          <div className="shrink-0 relative bg-[#08090e] border-b-2 border-[#2b3040] pl-3.5 pr-2.5 py-2">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-              style={{
-                backgroundColor: resolvedMySeat.eliminated ? '#ff3b5c' : mySeatColor,
-              }}
-            />
-
-            {/* Header: [S{n}] + Username + [YOU] + Series Wins */}
-            <div className="flex items-center justify-between gap-1.5">
+      <TooltipProvider delay={150}>
+        <aside
+          aria-label="Tactical Match Telemetry HUD"
+          onMouseDown={(e) => e.stopPropagation()}
+          onWheel={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.stopPropagation()}
+          className={`fixed top-3 z-20 w-[356px] xl:w-[376px] max-w-[calc(100vw-24px)] select-none ${
+            effectiveDockSide === 'left' ? 'left-3' : 'right-3'
+          }`}
+        >
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="md"
+            accent="cyan"
+            className="w-full shadow-[0_14px_40px_rgba(0,0,0,0.88)]"
+            contentClassName="flex flex-col gap-1.5 p-2 bg-[#070a12]/95 text-[#f4f5f0]"
+          >
+            {/* ZONE 1 — Compact Header Strip (Clock + Mode Badge + 1:1 Utility Icon Bezels) */}
+            <div className="relative shrink-0 px-2 py-1 bg-[#0b101b] border border-[#2b3040]/90 flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 min-w-0">
                 <span
-                  className="px-1 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
-                  style={{
-                    backgroundColor: resolvedMySeat.eliminated ? '#ff3b5c' : mySeatColor,
-                  }}
+                  title={`Link Status: ${status.toUpperCase()}`}
+                  className={`inline-block size-2 shrink-0 border border-[#06070a] ${
+                    status === 'connected' ? 'bg-[#22f59e]' : 'bg-[#ffb000]'
+                  }`}
+                />
+                <div
+                  className={`inline-flex items-center gap-1 font-mono font-extrabold text-[18px] leading-none spa-tabular ${
+                    timerUrgent
+                      ? 'text-[#ff3b5c]'
+                      : hasTimeLimit
+                      ? 'text-[#ffb000]'
+                      : 'text-[#00e5ff]'
+                  }`}
                 >
-                  [S{resolvedMySeat.seatIndex + 1}]
-                </span>
-                <span className="font-mono text-[11px] font-bold uppercase tracking-wide truncate text-[#f4f5f0] leading-none">
-                  {resolvedMySeat.username || `COMMANDER ${resolvedMySeat.seatIndex + 1}`}
-                </span>
-              </div>
+                  {hasTimeLimit && <Clock className="size-3.5 shrink-0" />}
+                  <span>{timerStr}</span>
+                </div>
 
-              <div className="flex items-center gap-1 shrink-0">
-                {resolvedMySeat.seriesWins > 0 && (
-                  <span className="px-1 py-0.5 bg-[#12141c] border border-[#ffb000] text-[#ffb000] font-mono text-[9px] font-bold leading-none spa-tabular">
-                    ★{resolvedMySeat.seriesWins}
+                {missionLabel ? (
+                  <span className="px-1.5 py-0.5 bg-[#060910] border border-[#22f59e]/75 text-[#22f59e] font-mono text-[8px] font-bold uppercase tracking-wider max-w-[96px] truncate">
+                    {missionLabel}
+                  </span>
+                ) : (
+                  <span
+                    className={
+                      hud.skirmishMode === SkirmishMode.FlagshipBattle
+                        ? 'px-1.5 py-0.5 bg-[#060910] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold uppercase tracking-wider shrink-0'
+                        : 'px-1.5 py-0.5 bg-[#060910] border border-[#00e5ff]/80 text-[#00e5ff] font-mono text-[8px] font-bold uppercase tracking-wider shrink-0'
+                    }
+                  >
+                    {hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'FLAGSHIP' : 'BASE DEF'}
                   </span>
                 )}
-                <span
-                  className="px-1 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none"
-                  style={{ backgroundColor: mySeatColor }}
-                >
-                  [YOU]
-                </span>
+
+                {!resolvedMySeat && (
+                  <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold uppercase shrink-0">
+                    OBS
+                  </span>
+                )}
+              </div>
+
+              {/* Compact Square Utility Icon Bezels */}
+              <div className="flex items-center gap-1 shrink-0">
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={
+                          matchDialogueEnabled
+                            ? 'Disable Mid-Battle Dialogue & Comms Voice'
+                            : 'Enable Mid-Battle Dialogue & Comms Voice'
+                        }
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          setSetting('matchDialogueEnabled', !matchDialogueEnabled);
+                        }}
+                        className={`size-7 spa-icon-bezel-btn cursor-pointer ${
+                          matchDialogueEnabled
+                            ? 'spa-icon-bezel-active-emerald text-[#22f59e]'
+                            : 'text-[#6c7589] hover:text-[#f4f5f0]'
+                        }`}
+                      />
+                    }
+                  >
+                    {matchDialogueEnabled ? (
+                      <MessageSquare className="size-3.5" />
+                    ) : (
+                      <MessageSquareOff className="size-3.5" />
+                    )}
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    {matchDialogueEnabled ? 'Comms Voice: ON' : 'Comms Voice: OFF'}
+                  </TooltipContent>
+                </Tooltip>
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          setSetting('audioMuted', !audioMuted);
+                        }}
+                        className={`size-7 spa-icon-bezel-btn cursor-pointer ${
+                          audioMuted
+                            ? 'spa-icon-bezel-active-danger text-[#ff3b5c]'
+                            : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
+                        }`}
+                      />
+                    }
+                  >
+                    {audioMuted ? (
+                      <VolumeX className="size-3.5" />
+                    ) : (
+                      <Volume2 className="size-3.5" />
+                    )}
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    {audioMuted ? 'Audio: MUTED' : 'Audio: ON'}
+                  </TooltipContent>
+                </Tooltip>
+
+                {canAccessDiagnostics && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <button
+                          type="button"
+                          aria-label="Toggle Live Diagnostic Telemetry"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            toggleDiagnostics();
+                          }}
+                          className={`size-7 spa-icon-bezel-btn cursor-pointer ${
+                            diagnosticsOpen
+                              ? 'text-[#00e5ff] brightness-125'
+                              : 'text-[#9aa3b5] hover:text-[#00e5ff]'
+                          }`}
+                        />
+                      }
+                    >
+                      <Activity className="size-3.5" />
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="font-mono text-[10px]">
+                      {diagnosticsOpen ? 'Hide Diagnostics' : 'Live Diagnostics'}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
+
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Open Tactical Command Menu (Esc)"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          onOpenMenu();
+                        }}
+                        className="size-7 spa-icon-bezel-btn spa-icon-bezel-active-amber text-[#fff3d1] hover:text-white cursor-pointer"
+                      />
+                    }
+                  >
+                    <Menu className="size-3.5" />
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    Tactical Menu (ESC)
+                  </TooltipContent>
+                </Tooltip>
               </div>
             </div>
 
-            {resolvedMySeat.eliminated ? (
-              <div className="mt-2 py-1.5 text-center bg-[#06070a] spa-hazard-hatch-danger border-2 border-[#ff3b5c] text-[#ff3b5c] font-mono text-[10px] font-extrabold uppercase tracking-wider">
-                [{formatEliminationLabel(resolvedMySeat.eliminationReason)}]
-              </div>
-            ) : (
-              <div className="mt-1.5 flex flex-col gap-1.5">
-                {/* Conditional Bank Balance */}
-                {resolvedMySeat.resourceMax > 0 && (
-                  <div className="flex items-baseline justify-between gap-2 leading-none">
-                    <div className="flex items-baseline gap-1 min-w-0 spa-tabular">
-                      <span className="font-mono text-[16px] font-extrabold text-[#ffb000]">
-                        ${resolvedMySeat.resourceCurrent.toLocaleString()}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#9aa3b5]">
-                        / ${resolvedMySeat.resourceMax.toLocaleString()}
-                      </span>
-                    </div>
-                    {resolvedMySeat.inTransitCargo > 0 && (
-                      <span className="px-1 py-0.5 bg-[#06070a] border border-[#22f59e] text-[#22f59e] font-mono text-[9px] font-bold spa-tabular shrink-0">
-                        +${resolvedMySeat.inTransitCargo.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* Shield Health & Hull Health (8px Segmented Toonami Bars; dual Base + Flagship in Base Defense) */}
-                <div className="flex flex-col gap-1">
-                  <div>
-                    <div className="flex items-center justify-between font-mono text-[10px] leading-none mb-0.5 spa-tabular">
-                      <span className="text-[#00e5ff] font-bold">
-                        {isDualAssetMode ? 'FLAGSHIP SHIELD' : 'SHIELD'}
-                      </span>
-                      <span className="text-[#f4f5f0] font-bold">{myBaseShPct}%</span>
-                    </div>
-                    <div
-                      className="h-2 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                      style={{ backgroundImage: SEGMENTED_METER_BG }}
-                    >
-                      <div
-                        className="h-full bg-[#00e5ff]"
-                        style={{ width: `${myBaseShPct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between font-mono text-[10px] leading-none mb-0.5 spa-tabular">
-                      <span className="text-[#22f59e] font-bold">
-                        {myShowFlagshipVitals ? 'FLAGSHIP HULL' : 'BASE HULL'}
-                      </span>
-                      <span className="text-[#f4f5f0] font-bold">{myBaseHpPct}%</span>
-                    </div>
-                    <div
-                      className="h-2 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                      style={{ backgroundImage: SEGMENTED_METER_BG }}
-                    >
-                      <div
-                        className="h-full bg-[#22f59e]"
-                        style={{ width: `${myBaseHpPct}%` }}
-                      />
-                    </div>
-                  </div>
-
-                  {isDualAssetMode && (() => {
-                    const liveBaseUnit = latestStateRef?.current?.units?.find(
-                      (u) =>
-                        u.isBase &&
-                        u.unitType !== 'flagship' &&
-                        u.seatIndex === resolvedMySeat.seatIndex
-                    );
-                    const usesCapital = activeGameMode ? activeGameMode.rules.baseHealthIsResource : true;
-                    const basePct = !resolvedMySeat.baseAlive
-                      ? 0
-                      : usesCapital && resolvedMySeat.resourceMax > 0
-                      ? Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            Math.round(
-                              (resolvedMySeat.resourceCurrent / resolvedMySeat.resourceMax) * 100
-                            )
-                          )
-                        )
-                      : liveBaseUnit && liveBaseUnit.hullBase > 0
-                      ? Math.max(
-                          0,
-                          Math.min(
-                            100,
-                            Math.round((liveBaseUnit.unifiedHull / liveBaseUnit.hullBase) * 100)
-                          )
-                        )
-                      : resolvedMySeat.baseAlive
-                      ? 100
-                      : 0;
-                    return (
-                      <div>
-                        <div className="flex items-center justify-between font-mono text-[10px] leading-none mb-0.5 spa-tabular">
-                          <span className="text-[#ffb000] font-bold">
-                            {usesCapital ? 'BASE VAULT' : 'BASE HULL'}
-                          </span>
-                          <span className="text-[#f4f5f0] font-bold">{basePct}%</span>
-                        </div>
-                        <div
-                          className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                          style={{ backgroundImage: SEGMENTED_METER_BG }}
-                        >
-                          <div
-                            className="h-full bg-[#ffb000]"
-                            style={{ width: `${basePct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })()}
+            {/* ZONE 2 — Slim Capital Victory Race Track */}
+            {hasBankEconomy && capitalRaceGoal > 0 && (
+              <div className="shrink-0 px-2 py-1 bg-[#060910] border border-[#2b3040]/85">
+                <div className="flex items-center justify-between text-[8px] font-mono leading-none">
+                  <span className="font-bold uppercase tracking-wider text-[#9aa3b5]">
+                    [CAPITAL RACE]
+                  </span>
+                  <span className="font-bold text-[#ffb000] spa-tabular">
+                    GOAL ${capitalRaceGoal.toLocaleString()}
+                  </span>
                 </div>
-
-                {/* Fleet Telemetry Row */}
-                <div className="flex items-center justify-between pt-1 border-t border-[#2b3040] font-mono text-[10px] spa-tabular leading-none text-[#9aa3b5]">
-                  <span>
-                    SHIPS{' '}
-                    <strong className="text-[#f4f5f0]">{resolvedMySeat.activeUnitCount}</strong>/
-                    {maxActiveUnitsPerSeat}
-                  </span>
-                  {myHarvesterStalled ? (
-                    <span className="px-1 py-0.5 bg-[#ffb000] text-[#06070a] font-extrabold text-[9px] leading-none">
-                      [0 HARV]
-                    </span>
-                  ) : (
-                    <span>
-                      HARV{' '}
-                      <strong className="text-[#ffb000]">
-                        {resolvedMySeat.activeHarvesterCount}
-                      </strong>
-                    </span>
-                  )}
-                  <span>
-                    KILLS <strong className="text-[#00e5ff]">{resolvedMySeat.kills}</strong>
-                  </span>
+                <div
+                  className="relative h-1.5 mt-1 bg-[#08090e] border border-[#2b3040] overflow-hidden"
+                  style={{ backgroundImage: SEGMENTED_METER_BG }}
+                >
+                  {activeSeats.map((seat) => {
+                    if (seat.eliminated || seat.resourceMax <= 0) return null;
+                    const seatColor = seatColors[seat.seatIndex] ?? '#00e5ff';
+                    const currentPct = Math.max(
+                      0,
+                      Math.min(100, (seat.resourceCurrent / seat.resourceMax) * 100)
+                    );
+                    const projectedPct = Math.max(
+                      currentPct,
+                      Math.min(
+                        100,
+                        ((seat.resourceCurrent + Math.max(0, seat.inTransitCargo)) /
+                          seat.resourceMax) *
+                          100
+                      )
+                    );
+                    const hasGhost = seat.inTransitCargo > 0 && projectedPct > currentPct;
+                    return (
+                      <React.Fragment key={seat.seatIndex}>
+                        {hasGhost && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-0 w-[4px] -ml-[2px] opacity-45"
+                            style={{
+                              left: `${projectedPct}%`,
+                              backgroundColor: seatColor,
+                            }}
+                          />
+                        )}
+                        <span
+                          title={`S${seat.seatIndex + 1} ${seat.username}: $${seat.resourceCurrent.toLocaleString()}`}
+                          className="absolute inset-y-0 w-[5px] -ml-[2.5px] border-x border-[#06070a]"
+                          style={{
+                            left: `${currentPct}%`,
+                            backgroundColor: seatColor,
+                          }}
+                        />
+                      </React.Fragment>
+                    );
+                  })}
                 </div>
               </div>
             )}
-          </div>
-        )}
 
-        {/* ZONE 4 — Battalion Command Deck */}
-        {resolvedMySeat && (
-          <div className="shrink-0 p-2 border-b-2 border-[#2b3040] bg-[#0c0e14]">
-            <ArenaCommandCard
-              embedded
-              status={status}
-              hud={hud}
-              mySeat={resolvedMySeat}
-              config={config}
-              activeLoadout={activeLoadout}
-              onDeploySquad={onDeploySquad}
-              activeBattalion={activeBattalion}
-              selectedSquadSlot={selectedSquadSlot}
-              onToggleBattalion={onToggleBattalion}
-              recentDeploySlot={recentDeploySlot}
-              deployCooldownEndMs={deployCooldownEndMs}
-              deployCooldownDurationMs={deployCooldownDurationMs}
-            />
-          </div>
-        )}
-
-        {/* ZONE 5 — Stacked Opponent Seat HUD */}
-        {opponentSeats.length > 0 && (
-          <div className="shrink-0 p-2 border-b-2 border-[#2b3040] bg-[#0c0e14] flex flex-col gap-1.5">
-            {opponentSeats.map((seat) => {
-              const idx = seat.seatIndex;
-              const color = seatColors[idx] ?? '#00e5ff';
-              const resPct =
-                seat.resourceMax > 0
-                  ? Math.min(100, Math.round((seat.resourceCurrent / seat.resourceMax) * 100))
-                  : 0;
-              const shPct =
-                seat.baseShieldMax > 0
-                  ? Math.max(0, Math.min(100, Math.round((seat.baseShield / seat.baseShieldMax) * 100)))
-                  : 0;
-              const hpPct =
-                seat.baseHullMax > 0
-                  ? Math.max(0, Math.min(100, Math.round((seat.baseHull / seat.baseHullMax) * 100)))
-                  : 0;
-              const nearCapitalGoal = seat.resourceMax > 0 && resPct >= 75;
-
-              return (
-                <div
-                  key={idx}
-                  className={`relative bg-[#08090e] border-2 pl-2.5 pr-2 py-1.5 ${
-                    seat.eliminated
-                      ? 'border-[#ff3b5c]/70 opacity-75'
-                      : nearCapitalGoal
-                      ? 'border-[#ffb000]'
-                      : 'border-[#2b3040]'
-                  }`}
-                >
+            {/* ZONE 3 — Your Seat Telemetry Core (Sub-Inlet Framed) */}
+            {resolvedMySeat && (
+              <div className="relative shrink-0 p-[4px]">
+                <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-chrome-compact" />
+                <div className="relative z-10 bg-[#080b13] pl-2.5 pr-2 py-1.5">
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-                    style={{ backgroundColor: seat.eliminated ? '#ff3b5c' : color }}
+                    style={{
+                      backgroundColor: resolvedMySeat.eliminated ? '#ff3b5c' : mySeatColor,
+                    }}
                   />
 
-                  {/* Top Row: [S{n}] + Commander Name + Conditional Bank Balance */}
+                  {/* Top Row: [S#] Commander + Wins (Left) | Bank Balance + Cargo (Right) */}
                   <div className="flex items-center justify-between gap-1.5 leading-none">
-                    <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center gap-1 min-w-0">
                       <span
-                        className="px-1 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
-                        style={{ backgroundColor: seat.eliminated ? '#ff3b5c' : color }}
+                        className="px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
+                        style={{
+                          backgroundColor: resolvedMySeat.eliminated ? '#ff3b5c' : mySeatColor,
+                        }}
                       >
-                        [S{idx + 1}]
+                        S{resolvedMySeat.seatIndex + 1}
                       </span>
-                      <span className="font-mono text-[10px] font-bold uppercase truncate text-[#f4f5f0]">
-                        {seat.username || `COMMANDER ${idx + 1}`}
+                      <span className="font-mono text-[10px] font-bold uppercase tracking-wide truncate text-[#f4f5f0]">
+                        {resolvedMySeat.username || `COMMANDER ${resolvedMySeat.seatIndex + 1}`}
                       </span>
+                      {resolvedMySeat.seriesWins > 0 && (
+                        <span className="px-1 py-0.5 bg-[#12141c] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold leading-none spa-tabular shrink-0">
+                          ★{resolvedMySeat.seriesWins}
+                        </span>
+                      )}
                     </div>
 
-                    {seat.resourceMax > 0 && !seat.eliminated && (
-                      <span
-                        className={`font-mono text-[10px] font-extrabold spa-tabular shrink-0 ${
-                          nearCapitalGoal
-                            ? 'px-1 py-0.5 bg-[#ffb000] text-[#06070a]'
-                            : 'text-[#ffb000]'
-                        }`}
-                      >
-                        ${seat.resourceCurrent.toLocaleString()}
-                      </span>
+                    {!resolvedMySeat.eliminated && resolvedMySeat.resourceMax > 0 && (
+                      <div className="flex items-baseline gap-1 shrink-0 spa-tabular">
+                        <span className="font-mono text-[13px] font-extrabold text-[#ffb000]">
+                          ${resolvedMySeat.resourceCurrent.toLocaleString()}
+                        </span>
+                        {resolvedMySeat.inTransitCargo > 0 && (
+                          <span className="px-1 py-0.5 bg-[#06070a] border border-[#22f59e]/80 text-[#22f59e] font-mono text-[8px] font-bold">
+                            +${resolvedMySeat.inTransitCargo.toLocaleString()}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  {seat.eliminated ? (
-                    <div className="mt-1 py-0.5 text-center bg-[#06070a] border border-[#ff3b5c] text-[#ff3b5c] font-mono text-[9px] font-extrabold uppercase tracking-wider">
-                      [{formatEliminationLabel(seat.eliminationReason)}]
+                  {resolvedMySeat.eliminated ? (
+                    <div className="mt-1.5 py-1 text-center bg-[#06070a] spa-hazard-hatch-danger border border-[#ff3b5c] text-[#ff3b5c] font-mono text-[9px] font-extrabold uppercase tracking-wider">
+                      [{formatEliminationLabel(resolvedMySeat.eliminationReason)}]
                     </div>
                   ) : (
-                    <div className="mt-1 grid grid-cols-2 gap-1.5">
-                      <div>
-                        <div className="flex items-center justify-between font-mono text-[9px] leading-none mb-0.5 spa-tabular">
-                          <span className="text-[#00e5ff] font-bold">SHD</span>
-                          <span className="text-[#f4f5f0]">{shPct}%</span>
-                        </div>
-                        <div
-                          className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                          style={{ backgroundImage: SEGMENTED_METER_BG }}
-                        >
+                    <>
+                      {/* Horizontal Side-by-Side Vitals Row (SHD / HULL / BASE VAULT) */}
+                      <div
+                        className={`mt-1.5 grid gap-1.5 ${
+                          isDualAssetMode ? 'grid-cols-3' : 'grid-cols-2'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                            <span className="text-[#00e5ff] font-bold">SHD</span>
+                            <span className="text-[#f4f5f0] font-bold">{myBaseShPct}%</span>
+                          </div>
                           <div
-                            className="h-full bg-[#00e5ff]"
-                            style={{ width: `${shPct}%` }}
-                          />
+                            className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                            style={{ backgroundImage: SEGMENTED_METER_BG }}
+                          >
+                            <div
+                              className="h-full bg-[#00e5ff]"
+                              style={{ width: `${myBaseShPct}%` }}
+                            />
+                          </div>
                         </div>
+
+                        <div>
+                          <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                            <span className="text-[#22f59e] font-bold">
+                              {myShowFlagshipVitals ? 'FLAG' : 'HULL'}
+                            </span>
+                            <span className="text-[#f4f5f0] font-bold">{myBaseHpPct}%</span>
+                          </div>
+                          <div
+                            className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                            style={{ backgroundImage: SEGMENTED_METER_BG }}
+                          >
+                            <div
+                              className="h-full bg-[#22f59e]"
+                              style={{ width: `${myBaseHpPct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {isDualAssetMode && (
+                          <div>
+                            <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                              <span className="text-[#ffb000] font-bold">
+                                {dualUsesCapital ? 'VAULT' : 'BASE'}
+                              </span>
+                              <span className="text-[#f4f5f0] font-bold">{myBaseVaultPct}%</span>
+                            </div>
+                            <div
+                              className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                              style={{ backgroundImage: SEGMENTED_METER_BG }}
+                            >
+                              <div
+                                className="h-full bg-[#ffb000]"
+                                style={{ width: `${myBaseVaultPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
 
-                      <div>
-                        <div className="flex items-center justify-between font-mono text-[9px] leading-none mb-0.5 spa-tabular">
-                          <span className="text-[#22f59e] font-bold">HULL</span>
-                          <span className="text-[#f4f5f0]">{hpPct}%</span>
-                        </div>
-                        <div
-                          className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                          style={{ backgroundImage: SEGMENTED_METER_BG }}
-                        >
-                          <div
-                            className="h-full bg-[#22f59e]"
-                            style={{ width: `${hpPct}%` }}
-                          />
-                        </div>
+                      {/* Micro Fleet Telemetry Row */}
+                      <div className="mt-1.5 flex items-center justify-between pt-1 border-t border-[#2b3040]/80 font-mono text-[9px] spa-tabular leading-none text-[#9aa3b5]">
+                        <span>
+                          SHIPS{' '}
+                          <strong className="text-[#f4f5f0]">{resolvedMySeat.activeUnitCount}</strong>/
+                          {maxActiveUnitsPerSeat}
+                        </span>
+                        {myHarvesterStalled ? (
+                          <span className="px-1 py-0.5 bg-[#ffb000] text-[#06070a] font-extrabold text-[8px] leading-none">
+                            [0 HARV]
+                          </span>
+                        ) : (
+                          <span>
+                            HARV{' '}
+                            <strong className="text-[#ffb000]">
+                              {resolvedMySeat.activeHarvesterCount}
+                            </strong>
+                          </span>
+                        )}
+                        <span>
+                          KILLS <strong className="text-[#00e5ff]">{resolvedMySeat.kills}</strong>
+                        </span>
                       </div>
-                    </div>
+                    </>
                   )}
                 </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ZONE 6 — Docked Faction Telemetry Stream (Strict Top-Down FIFO, No Scrollbars) */}
-        <div className="flex-1 min-h-0 flex flex-col bg-[#06070a]">
-          <div className="h-6 px-2.5 border-b border-[#2b3040] bg-[#0c0e14] flex items-center justify-between shrink-0 font-mono text-[9px] uppercase tracking-wider">
-            <span className="font-bold text-[#9aa3b5]">[TELEMETRY STREAM]</span>
-            <span className="font-bold text-[#00e5ff]">
-              {resolvedMySeat ? '[FACTION]' : '[ALL SEATS]'}
-            </span>
-          </div>
-
-          <div className="flex-1 min-h-0 overflow-hidden px-2 py-1.5 flex flex-col gap-1">
-            {telemetryEvents.length === 0 ? (
-              <div className="font-mono text-[9px] uppercase tracking-wider text-[#5c6475] py-1">
-                [LINK ACTIVE · AWAITING EVENTS]
               </div>
-            ) : (
-              telemetryEvents.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="flex items-center gap-1.5 min-w-0 leading-tight"
-                >
-                  <span className="font-mono text-[10px] spa-tabular text-[#5c6475] shrink-0">
-                    {entry.timestamp}
-                  </span>
-
-                  {entry.seatIndex !== null && (
-                    <span
-                      className="px-1 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
-                      style={{
-                        backgroundColor: seatColors[entry.seatIndex] ?? '#00e5ff',
-                      }}
-                    >
-                      [S{entry.seatIndex + 1}]
-                    </span>
-                  )}
-
-                  <span
-                    className="px-1 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0"
-                    style={{ backgroundColor: TELEMETRY_TONE_BG[entry.tone] }}
-                  >
-                    [{entry.tag}]
-                  </span>
-
-                  <span className="font-mono text-[10px] text-[#f4f5f0] uppercase truncate flex-1 min-w-0">
-                    {entry.message}
-                  </span>
-
-                  {entry.repeatCount > 1 && (
-                    <span className="px-1 py-0.5 bg-[#12141c] border border-[#2b3040] font-mono text-[9px] font-bold text-[#ffb000] leading-none shrink-0 spa-tabular">
-                      ×{entry.repeatCount}
-                    </span>
-                  )}
-                </div>
-              ))
             )}
-          </div>
-        </div>
-      </aside>
+
+            {/* ZONE 4 — Compact 4×2 Battalion Command Deck */}
+            {resolvedMySeat && (
+              <div className="shrink-0 p-1.5 bg-[#060910] border border-[#2b3040]/85">
+                <ArenaCommandCard
+                  embedded
+                  status={status}
+                  hud={hud}
+                  mySeat={resolvedMySeat}
+                  config={config}
+                  activeLoadout={activeLoadout}
+                  onDeploySquad={onDeploySquad}
+                  activeBattalion={activeBattalion}
+                  selectedSquadSlot={selectedSquadSlot}
+                  onToggleBattalion={onToggleBattalion}
+                  recentDeploySlot={recentDeploySlot}
+                  deployCooldownEndMs={deployCooldownEndMs}
+                  deployCooldownDurationMs={deployCooldownDurationMs}
+                />
+              </div>
+            )}
+
+            {/* ZONE 5 — Compact Horizontal Opponent Strip */}
+            {opponentSeats.length > 0 && (
+              <div className={`shrink-0 grid ${opponentGridClass} gap-1`}>
+                {opponentSeats.map((seat) => {
+                  const idx = seat.seatIndex;
+                  const color = seatColors[idx] ?? '#00e5ff';
+                  const resPct =
+                    seat.resourceMax > 0
+                      ? Math.min(100, Math.round((seat.resourceCurrent / seat.resourceMax) * 100))
+                      : 0;
+                  const shPct =
+                    seat.baseShieldMax > 0
+                      ? Math.max(0, Math.min(100, Math.round((seat.baseShield / seat.baseShieldMax) * 100)))
+                      : 0;
+                  const hpPct =
+                    seat.baseHullMax > 0
+                      ? Math.max(0, Math.min(100, Math.round((seat.baseHull / seat.baseHullMax) * 100)))
+                      : 0;
+                  const nearCapitalGoal = seat.resourceMax > 0 && resPct >= 75;
+
+                  return (
+                    <div
+                      key={idx}
+                      className={`relative bg-[#080b13] border pl-2 pr-1.5 py-1 min-w-0 ${
+                        seat.eliminated
+                          ? 'border-[#ff3b5c]/70 opacity-70'
+                          : nearCapitalGoal
+                          ? 'border-[#ffb000]'
+                          : 'border-[#2b3040]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-[2px]"
+                        style={{ backgroundColor: seat.eliminated ? '#ff3b5c' : color }}
+                      />
+
+                      <div className="flex items-center justify-between gap-1 leading-none">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span
+                            className="px-1 py-0.5 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
+                            style={{ backgroundColor: seat.eliminated ? '#ff3b5c' : color }}
+                          >
+                            S{idx + 1}
+                          </span>
+                          <span className="font-mono text-[9px] font-bold uppercase truncate text-[#f4f5f0]">
+                            {seat.username || `CMD ${idx + 1}`}
+                          </span>
+                        </div>
+                        {seat.resourceMax > 0 && !seat.eliminated && (
+                          <span
+                            className={`font-mono text-[9px] font-extrabold spa-tabular shrink-0 ${
+                              nearCapitalGoal
+                                ? 'px-0.5 bg-[#ffb000] text-[#06070a]'
+                                : 'text-[#ffb000]'
+                            }`}
+                          >
+                            ${seat.resourceCurrent.toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+
+                      {seat.eliminated ? (
+                        <div className="mt-1 py-0.5 text-center bg-[#06070a] border border-[#ff3b5c]/80 text-[#ff3b5c] font-mono text-[8px] font-extrabold uppercase truncate">
+                          {formatEliminationLabel(seat.eliminationReason)}
+                        </div>
+                      ) : (
+                        <div className="mt-1 grid grid-cols-2 gap-1">
+                          <div
+                            title={`Shield ${shPct}%`}
+                            className="h-1 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                          >
+                            <div className="h-full bg-[#00e5ff]" style={{ width: `${shPct}%` }} />
+                          </div>
+                          <div
+                            title={`Hull ${hpPct}%`}
+                            className="h-1 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                          >
+                            <div className="h-full bg-[#22f59e]" style={{ width: `${hpPct}%` }} />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* ZONE 6 — Ultra-Compact 2-Line Live Telemetry Ticker (Zero Scrollbars) */}
+            <div className="shrink-0 bg-[#05070c] border border-[#2b3040]/80 px-2 py-1 flex flex-col gap-0.5 overflow-hidden">
+              {visibleTelemetryEvents.length === 0 ? (
+                <div className="flex items-center justify-between font-mono text-[8px] uppercase tracking-wider text-[#5c6475]">
+                  <span>[TELEMETRY LINK ACTIVE]</span>
+                  <span className="text-[#00e5ff]">
+                    {resolvedMySeat ? '[FACTION]' : '[ALL]'}
+                  </span>
+                </div>
+              ) : (
+                visibleTelemetryEvents.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-center gap-1 min-w-0 leading-tight"
+                  >
+                    <span className="font-mono text-[8px] spa-tabular text-[#5c6475] shrink-0">
+                      {entry.timestamp}
+                    </span>
+
+                    {entry.seatIndex !== null && (
+                      <span
+                        className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
+                        style={{
+                          backgroundColor: seatColors[entry.seatIndex] ?? '#00e5ff',
+                        }}
+                      >
+                        S{entry.seatIndex + 1}
+                      </span>
+                    )}
+
+                    <span
+                      className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0"
+                      style={{ backgroundColor: TELEMETRY_TONE_BG[entry.tone] }}
+                    >
+                      {entry.tag}
+                    </span>
+
+                    <span className="font-mono text-[9px] text-[#f4f5f0] uppercase truncate flex-1 min-w-0">
+                      {entry.message}
+                    </span>
+
+                    {entry.repeatCount > 1 && (
+                      <span className="px-1 py-0 bg-[#12141c] border border-[#2b3040] font-mono text-[8px] font-bold text-[#ffb000] leading-none shrink-0 spa-tabular">
+                        ×{entry.repeatCount}
+                      </span>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </TacticalFrame>
+        </aside>
+      </TooltipProvider>
     );
   }
 );

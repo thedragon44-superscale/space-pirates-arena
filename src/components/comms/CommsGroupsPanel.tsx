@@ -154,9 +154,9 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
   return (
     <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
       {/* Left Sidebar: Group List */}
-      <aside className="md:col-span-4 lg:col-span-3 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.85)] flex flex-col min-h-0">
-        <div className="p-2.5 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
+      <aside className="md:col-span-4 lg:col-span-3 border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-col min-h-0">
+        <div className="p-2.5 spa-comms-rail-divider bg-[var(--spa-surface-bulkhead)] flex items-center justify-between gap-2">
+          <span className="font-mono spa-tabular text-[10px] uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
             Group Channels ({groups.length})
           </span>
           <ChamferButton type="button" variant="primary" size="xs" onClick={openCreateModal}>
@@ -166,11 +166,13 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
         </div>
 
         <ScrollArea className="flex-1 min-h-0">
-          <div className="p-2 flex flex-col gap-1">
+          <div className="p-1.5 flex flex-col gap-1">
             {loading ? (
-              <div className="py-8 text-center font-mono text-xs text-slate-500">Loading...</div>
+              <div className="py-8 text-center font-mono text-xs text-[var(--spa-text-muted)]">
+                Loading...
+              </div>
             ) : groups.length === 0 ? (
-              <div className="py-10 px-3 text-center flex flex-col items-center gap-2 text-slate-500">
+              <div className="py-10 px-3 text-center flex flex-col items-center gap-2 text-[var(--spa-text-muted)]">
                 <Hash className="size-6 opacity-60" />
                 <div className="text-xs font-mono">
                   No group channels yet. Create one to chat with your squadron or crew.
@@ -185,29 +187,29 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
                     type="button"
                     onClick={() => setSelectedGroup(g)}
                     className={cn(
-                      'w-full text-left p-2.5 spa-chamfer-sm border flex flex-col gap-1 cursor-pointer spa-snap',
+                      'w-full text-left p-2.5 spa-comms-row border flex flex-col gap-1 cursor-pointer',
                       active
-                        ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)]'
-                        : 'bg-[rgba(8,12,22,0.65)] border-transparent hover:border-[var(--spa-border-dim)]'
+                        ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] spa-comms-signal-cyan'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]/60 hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-bulkhead)]'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-100 truncate flex items-center gap-1">
-                        <Hash className="size-3 text-cyan-400 shrink-0" />
+                      <span className="text-xs font-bold text-[var(--spa-text-primary)] truncate flex items-center gap-1">
+                        <Hash className="size-3 text-[var(--spa-cyan)] shrink-0" />
                         <span className="truncate">{g.name}</span>
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {g.unreadCount > 0 && (
-                          <span className="px-1.5 py-0 rounded-full bg-[var(--spa-cyan)] text-slate-950 font-mono text-[9px] font-bold">
+                          <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-cyan)] text-[#05070d] text-[9px] leading-none">
                             {g.unreadCount}
                           </span>
                         )}
-                        <span className="text-[9px] font-mono text-slate-500">
+                        <span className="spa-tabular text-[9px] text-[var(--spa-text-muted)]">
                           {g.memberCount}
                         </span>
                       </div>
                     </div>
-                    <div className="text-[11px] font-mono text-slate-400 truncate">
+                    <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                       {g.lastMessage
                         ? g.lastMessage.deletedAt
                           ? 'Message unsent'
@@ -223,9 +225,9 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
       </aside>
 
       {/* Right Pane: Active Group Chat */}
-      <section className="md:col-span-8 lg:col-span-9 flex flex-col min-h-0 bg-[rgba(4,7,14,0.72)]">
+      <section className="md:col-span-8 lg:col-span-9 flex flex-col min-h-0 bg-[var(--spa-bg-obsidian)]">
         {error && (
-          <div className="mx-3 mt-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+          <div className="mx-3 mt-2 px-3 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-xs text-rose-200 flex items-center justify-between">
             <span>{error}</span>
             <button type="button" onClick={() => setError(null)} className="cursor-pointer">
               <X className="size-3" />
@@ -356,7 +358,7 @@ export const CommsGroupsPanel: React.FC<CommsGroupsPanelProps> = ({
                   maxLength={80}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Corsair Vanguard, Fleet Command..."
-                  className="h-9 text-xs font-mono bg-slate-950 border-slate-700"
+                  className="h-9 text-xs font-mono spa-input-deck"
                 />
               </div>
 

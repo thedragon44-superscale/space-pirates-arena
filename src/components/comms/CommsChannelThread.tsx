@@ -476,10 +476,10 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   const typingList = Object.values(typingUsers);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[rgba(4,7,14,0.72)]">
+    <div className="flex-1 min-h-0 flex flex-col bg-[var(--spa-bg-obsidian)]">
       {/* Header */}
       {!hideHeader && (
-        <div className="shrink-0 px-4 py-2.5 border-b border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.9)] flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-4 py-2.5 spa-comms-rail-divider bg-[var(--spa-bg-deck)] flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2.5">
             {channel.kind === 'dm' && <PresenceDot state={peerLivePresence} size="md" />}
             <div className="min-w-0">
@@ -623,7 +623,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
             return (
               <React.Fragment key={m.id || m.clientMsgId}>
                 {showTimeDivider && (
-                  <div className="self-center my-3 px-2.5 py-0.5 rounded-full bg-slate-900/70 border border-slate-800/80 font-mono text-[9px] uppercase tracking-wider text-slate-500 select-none">
+                  <div className="self-center my-3 px-2.5 py-0.5 spa-comms-chip text-[9px] uppercase tracking-[0.14em] text-[var(--spa-text-muted)] select-none">
                     {formatMessageDividerLabel(m.createdAt)}
                   </div>
                 )}
@@ -692,7 +692,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
       </ScrollArea>
 
       {error && (
-        <div className="mx-4 mb-2 px-3 py-1.5 rounded border border-rose-500/45 bg-rose-950/40 font-mono text-xs text-rose-200 flex items-center justify-between">
+        <div className="mx-3 mb-2 px-3 py-1.5 spa-surface-well spa-comms-signal-danger border border-[var(--spa-border-danger)] font-mono text-xs text-rose-200 flex items-center justify-between">
           <span>{error}</span>
           <button type="button" onClick={() => setError(null)} className="cursor-pointer">
             <X className="size-3" />
@@ -702,17 +702,17 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
 
       {/* Reply Quote Bar */}
       {replyTo && (
-        <div className="mx-3 mt-1 px-2.5 py-1.5 bg-slate-900/90 border-l-2 border-cyan-400 flex items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+        <div className="mx-3 mt-1 px-2.5 py-1.5 spa-surface-well spa-comms-signal-cyan flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--spa-text-primary)]">
           <div className="min-w-0 truncate">
-            <span className="text-cyan-300 mr-1">
+            <span className="text-[var(--spa-cyan-hot)] mr-1">
               Replying to {replyTo.senderUsername || 'message'}:
             </span>
-            <span className="text-slate-400">{replyTo.body}</span>
+            <span className="text-[var(--spa-text-secondary)]">{replyTo.body}</span>
           </div>
           <button
             type="button"
             onClick={() => setReplyTo(null)}
-            className="text-slate-400 hover:text-white cursor-pointer shrink-0"
+            className="text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer shrink-0"
           >
             <X className="size-3.5" />
           </button>
@@ -724,8 +724,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
         onSubmit={(e) => void handleSubmit(e)}
         className={
           compactMode
-            ? 'shrink-0 p-2 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-1.5'
-            : 'shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[rgba(7,12,22,0.92)] flex items-center gap-2'
+            ? 'shrink-0 p-2 border-t border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center gap-1.5'
+            : 'shrink-0 p-2.5 border-t border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center gap-2'
         }
       >
         {/* Arena Lobby Invite Popover */}
@@ -734,75 +734,91 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
             onClick={openLobbyInvitePicker}
             className={
               compactMode
-                ? 'inline-flex items-center justify-center size-8 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0'
-                : 'inline-flex items-center justify-center size-9 spa-chamfer-sm border border-slate-700 bg-slate-950 hover:border-amber-400/70 text-amber-300 cursor-pointer shrink-0'
+                ? 'inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-snap cursor-pointer shrink-0'
+                : 'inline-flex items-center justify-center size-9 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-snap cursor-pointer shrink-0'
             }
             title="Send Arena Lobby Invite"
           >
             <Rocket className={compactMode ? 'size-3.5' : 'size-4'} />
           </PopoverTrigger>
-          <PopoverContent side="top" align="start" className="w-72 p-3 gap-2.5 border border-amber-500/40">
-            <div className="font-display text-xs font-bold uppercase tracking-wider text-amber-300">
-              Send Arena Room Invite
+          <PopoverContent
+            side="top"
+            align="start"
+            className="w-72 p-0 overflow-hidden spa-surface-bulkhead border border-[var(--spa-border-amber)]"
+          >
+            <div className="px-3 py-2 spa-hazard-hatch border-b border-[var(--spa-border-amber)] bg-[var(--spa-bg-deck)] flex items-center justify-between">
+              <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
+                Send Arena Room Invite
+              </span>
+              <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-amber-hot)] border-[var(--spa-border-amber)]">
+                {rooms.length} OPEN
+              </span>
             </div>
-            {loadingRooms ? (
-              <div className="text-[11px] font-mono text-slate-400 py-2">Scanning open lobbies...</div>
-            ) : rooms.length > 0 ? (
-              <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
-                {rooms.map((rm) => (
-                  <button
-                    key={rm.roomId}
-                    type="button"
-                    onClick={() => {
-                      setLobbyPopoverOpen(false);
-                      void dispatchMessage(
-                        `Join my Arena lobby (${rm.roomId})!`,
-                        'lobby_invite',
-                        {
-                          roomId: rm.roomId,
-                          modeName: rm.matchMode?.toUpperCase() || 'PVP',
-                          mapName: rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined,
-                        }
-                      );
-                    }}
-                    className="text-left px-2 py-1.5 spa-chamfer-sm border border-slate-800 hover:border-amber-400/60 bg-slate-950/80 cursor-pointer"
-                  >
-                    <div className="text-xs font-mono font-bold text-amber-200">
-                      Room {rm.roomId} ({rm.humanCount}/{rm.humanCount + rm.aiCount + rm.openSlots})
-                    </div>
-                    <div className="text-[10px] font-mono text-slate-400 truncate">
-                      {rm.matchMode?.toUpperCase() || 'PVP'} · {rm.hostUsername || 'Open Lobby'}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="text-[11px] font-mono text-slate-500">
-                No active public rooms found. Enter a Room ID below:
-              </div>
-            )}
+            <div className="p-2.5 flex flex-col gap-2">
+              {loadingRooms ? (
+                <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] py-2">
+                  Scanning open lobbies...
+                </div>
+              ) : rooms.length > 0 ? (
+                <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                  {rooms.map((rm) => (
+                    <button
+                      key={rm.roomId}
+                      type="button"
+                      onClick={() => {
+                        setLobbyPopoverOpen(false);
+                        void dispatchMessage(
+                          `Join my Arena lobby (${rm.roomId})!`,
+                          'lobby_invite',
+                          {
+                            roomId: rm.roomId,
+                            modeName: rm.matchMode?.toUpperCase() || 'PVP',
+                            mapName: rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined,
+                          }
+                        );
+                      }}
+                      className="text-left px-2.5 py-1.5 spa-comms-row spa-surface-well border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold text-[var(--spa-amber-hot)]">
+                        <span className="truncate">Room {rm.roomId}</span>
+                        <span className="spa-tabular text-[10px] text-[var(--spa-text-secondary)] shrink-0">
+                          {rm.humanCount}/{rm.humanCount + rm.aiCount + rm.openSlots}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
+                        {rm.matchMode?.toUpperCase() || 'PVP'} · {rm.hostUsername || 'Open Lobby'}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-[11px] font-mono text-[var(--spa-text-muted)]">
+                  No active public rooms found. Enter a Room ID below:
+                </div>
+              )}
 
-            <div className="flex items-center gap-1.5 pt-1 border-t border-slate-800">
-              <Input
-                value={manualRoomId}
-                onChange={(e) => setManualRoomId(e.target.value)}
-                placeholder="Room ID..."
-                className="h-7 text-xs font-mono bg-slate-950 border-slate-700"
-              />
-              <ChamferButton
-                type="button"
-                variant="primary"
-                size="xs"
-                disabled={!manualRoomId.trim()}
-                onClick={() => {
-                  const rid = manualRoomId.trim();
-                  setManualRoomId('');
-                  setLobbyPopoverOpen(false);
-                  void dispatchMessage(`Join Arena Room ${rid}!`, 'lobby_invite', { roomId: rid });
-                }}
-              >
-                Send
-              </ChamferButton>
+              <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
+                <Input
+                  value={manualRoomId}
+                  onChange={(e) => setManualRoomId(e.target.value)}
+                  placeholder="Room ID..."
+                  className="h-7 text-xs font-mono spa-input-deck"
+                />
+                <ChamferButton
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={!manualRoomId.trim()}
+                  onClick={() => {
+                    const rid = manualRoomId.trim();
+                    setManualRoomId('');
+                    setLobbyPopoverOpen(false);
+                    void dispatchMessage(`Join Arena Room ${rid}!`, 'lobby_invite', { roomId: rid });
+                  }}
+                >
+                  Send
+                </ChamferButton>
+              </div>
             </div>
           </PopoverContent>
         </Popover>
@@ -827,8 +843,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           }
           className={
             compactMode
-              ? 'h-8 text-xs font-mono bg-slate-950 border-slate-700'
-              : 'h-9 text-xs font-mono bg-slate-950 border-slate-700'
+              ? 'h-8 text-xs font-mono spa-input-deck'
+              : 'h-9 text-xs font-mono spa-input-deck'
           }
         />
         <ChamferButton
