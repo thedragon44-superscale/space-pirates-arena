@@ -171,6 +171,9 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       status === 'connected' && !!mySeat && !mySeat.eliminated && mySeat.baseAlive;
     const seatCanDeploy =
       seatCanAct && !(deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
+    const isDuelFormat =
+      activeGameMode?.rules.matchFormat === 'solo_duel' ||
+      activeGameMode?.rules.matchFormat === 'squad_duel';
     const seatCanPilot =
       manualFlagshipEnabled &&
       status === 'connected' &&
@@ -179,6 +182,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       (hud.phase === MatchPhase.Countdown
         ? mySeat.flagshipAlive || mySeat.baseAlive
         : mySeat.flagshipAlive ||
+          isDuelFormat ||
           (hud.matchMode === 'practice' && (hud.practiceTelemetry?.controlledEntityId ?? 0) > 0));
 
     // 1. Squad deploy shortcuts (Digit1–4 deploy active battalion; Digit5–8 directly deploy Battalion II slots 5–8)
