@@ -13,6 +13,7 @@ import {
   SPAPlayerLoadout,
   computeSPASquadCost,
 } from '../../../services/spaService';
+import { buildRadialSquadSlots } from '../viewport/ArenaRadialDeployWheel';
 
 export interface UseArenaMatchControlsParams {
   status: SPAConnectionStatus;
@@ -244,6 +245,12 @@ export function useArenaMatchControls({
     [activeLoadout]
   );
 
+  const handleSelectSquadSlot = useCallback((slotId: number) => {
+    if (slotId < 1 || slotId > 8) return;
+    setActiveBattalion(slotId > 4 ? 2 : 1);
+    setSelectedSquadRow((slotId - 1) % 4);
+  }, []);
+
   const handleToggleBattalion = useCallback(() => {
     setActiveBattalion((prevBat) => {
       const nextBat: 1 | 2 = prevBat === 1 ? 2 : 1;
@@ -312,65 +319,71 @@ export function useArenaMatchControls({
         !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
     );
 
-  const handleRightClickDeploy = useCallback(() => {
-    if (
-      status !== 'connected' ||
-      hud.phase !== MatchPhase.Active ||
-      isOverlayOpen ||
-      !activeLoadout ||
-      !mySeat
-    ) {
-      return;
-    }
-    const cooldownTicks = effectiveDeployCooldownTicks;
-    if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
-      const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
-      if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+  const handleDeploySlotIfValid = useCallback(
+    (slotId: number) => {
+      if (
+        status !== 'connected' ||
+        hud.phase !== MatchPhase.Active ||
+        isOverlayOpen ||
+        !activeLoadout ||
+        !mySeat
+      ) {
+        return;
+      }
+      const cooldownTicks = effectiveDeployCooldownTicks;
+      if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+        const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+        if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+          handleDeployBlocked();
+          return;
+        }
+      }
+      const sq = activeLoadout.squads.find((s) => s.id === slotId);
+      if (!sq || sq.units.length === 0) return;
+      const cost = config
+        ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
+        : 0;
+      const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+      if (
+        liveSeat.eliminated ||
+        !liveSeat.baseAlive ||
+        (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
+      ) {
         handleDeployBlocked();
         return;
       }
-    }
-    const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
-    if (!sq || sq.units.length === 0) return;
-    const cost = config
-      ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
-      : 0;
-    const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
-    if (
-      liveSeat.eliminated ||
-      !liveSeat.baseAlive ||
-      (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
-    ) {
-      handleDeployBlocked();
-      return;
-    }
-    const pendingCost = pendingDeployRef.current?.cost ?? 0;
-    const pendingUnits = pendingDeployRef.current?.units ?? 0;
-    const resCurrent = Math.max(0, (liveSeat.resourceCurrent ?? 0) - pendingCost);
-    const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
-    const shipCap =
-      latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
-    if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
-      handleDeploySquadWithAudio(sq.id);
-    } else {
-      handleDeployBlocked();
-    }
-  }, [
-    status,
-    hud.phase,
-    hud.maxActiveUnitsPerSeat,
-    isOverlayOpen,
-    activeLoadout,
-    mySeat,
-    selectedSquadSlot,
-    config,
-    latestStateRef,
-    deployLocksOnFlagshipLoss,
-    effectiveDeployCooldownTicks,
-    effectiveSquadCostMult,
-    handleDeploySquadWithAudio,
-    handleDeployBlocked,
-  ]);
+      const pendingCost = pendingDeployRef.current?.cost ?? 0;
+      const pendingUnits = pendingDeployRef.current?.units ?? 0;
+      const resCurrent = Math.max(0, (liveSeat.resourceCurrent ?? 0) - pendingCost);
+      const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
+      const shipCap =
+        latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
+      if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
+        handleDeploySquadWithAudio(sq.id);
+      } else {
+        handleDeployBlocked();
+      }
+    },
+    [
+      status,
+      hud.phase,
+      hud.maxActiveUnitsPerSeat,
+      isOverlayOpen,
+      activeLoadout,
+      mySeat,
+      config,
+      latestStateRef,
+      deployLocksOnFlagshipLoss,
+      effectiveDeployCooldownTicks,
+      effectiveSquadCostMult,
+      handleDeploySquadWithAudio,
+      handleDeployBlocked,
+    ]
+  );
+
+  const handleRightClickDeploy = useCallback(() => {
+    handleDeploySlotIfValid(selectedSquadSlot);
+  }, [handleDeploySlotIfValid, selectedSquadSlot]);
 
   const hasLiveFlagship = Boolean(
     mySeat &&
@@ -532,43 +545,36 @@ export function useArenaMatchControls({
     };
   }, [hud, displayMySeat, pendingDeploy]);
 
-  const selectedSquadPill = useMemo(() => {
-    const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
-    if (!sq || sq.units.length === 0) {
-      return { name: '', cost: 0, affordable: false, capBlocked: false, locked: false };
-    }
-    const cost = config
-      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
-      : 0;
-    const shipCap = hud.maxActiveUnitsPerSeat || 40;
-    const locked = Boolean(
-      displayMySeat &&
-        hud.phase === MatchPhase.Active &&
-        deployLocksOnFlagshipLoss &&
-        !displayMySeat.flagshipAlive
-    );
-    const capBlocked = Boolean(
-      displayMySeat && displayMySeat.activeUnitCount + sq.units.length > shipCap
-    );
-    const affordable = Boolean(
-      displayMySeat &&
-        !displayMySeat.eliminated &&
-        displayMySeat.baseAlive &&
-        !locked &&
-        !capBlocked &&
-        cost > 0 &&
-        displayMySeat.resourceCurrent >= cost
-    );
-    return { name: sq.name || `Squad ${sq.id}`, cost, affordable, capBlocked, locked };
-  }, [
-    activeLoadout,
-    selectedSquadSlot,
-    config,
-    displayMySeat,
-    hud.maxActiveUnitsPerSeat,
-    hud.phase,
-    deployLocksOnFlagshipLoss,
-  ]);
+  const radialSlots = useMemo(
+    () =>
+      buildRadialSquadSlots({
+        activeBattalion,
+        activeLoadout,
+        mySeat: displayMySeat,
+        config,
+        phase: hud.phase,
+        maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
+        effectiveSquadCostMult,
+        deployLocksOnFlagshipLoss,
+      }),
+    [
+      activeBattalion,
+      activeLoadout,
+      displayMySeat,
+      config,
+      hud.phase,
+      hud.maxActiveUnitsPerSeat,
+      effectiveSquadCostMult,
+      deployLocksOnFlagshipLoss,
+    ]
+  );
+
+  const selectedSquadLocked = Boolean(
+    displayMySeat &&
+      hud.phase === MatchPhase.Active &&
+      deployLocksOnFlagshipLoss &&
+      !displayMySeat.flagshipAlive
+  );
 
   return {
     activeBattalion,
@@ -586,10 +592,13 @@ export function useArenaMatchControls({
     manualFlagshipEnabled,
     displayMySeat,
     displayHud,
-    selectedSquadPill,
+    selectedSquadLocked,
+    radialSlots,
     handleDeploySquadWithAudio,
+    handleDeploySlotIfValid,
     handleDeployBlocked,
     getPopulatedRowsForBattalion,
+    handleSelectSquadSlot,
     handleToggleBattalion,
     handleScrollSquad,
     handleRightClickDeploy,

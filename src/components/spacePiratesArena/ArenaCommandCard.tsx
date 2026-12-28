@@ -25,7 +25,7 @@ const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
 
 const getSquadHotkey = (slotNum: number): { compact: string; full: string } => {
   const num = SQUAD_DEPLOY_KEYS[(slotNum - 1) % 4] ?? String(slotNum);
-  return { compact: num, full: slotNum > 4 ? `Shift → ${num}` : num };
+  return { compact: num, full: slotNum > 4 ? `Space → ${num}` : num };
 };
 
 export interface ArenaCommandCardProps {
@@ -35,7 +35,7 @@ export interface ArenaCommandCardProps {
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   onDeploySquad: (compId: number) => void;
-  /** Currently active battalion for scroll/right-click & 1–4 hotkeys (toggle with Middle-Click / Shift) */
+  /** Currently active battalion for scroll/right-click & 1–4 hotkeys (toggle with Spacebar) */
   activeBattalion?: 1 | 2;
   /** Currently highlighted squad slot (1..8) targeted by scroll wheel & right-click deploy */
   selectedSquadSlot?: number;
@@ -130,7 +130,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                 <div className="flex items-center gap-1 min-w-0">
                   <TacticalKeycap
                     hotkey={isActiveBat ? hotkey.compact : '·'}
-                    title={isActiveBat ? hotkey.full : 'Press Shift to toggle battalion'}
+                    title={isActiveBat ? hotkey.full : 'Press Space to toggle battalion'}
                     size="xs"
                     className="opacity-65 shrink-0 whitespace-nowrap"
                   />
@@ -217,7 +217,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                       ? `Highlighted for Right-Click deploy (Scroll to switch · ${hotkey.full})`
                       : isActiveBat
                       ? `${hotkey.full} · Scroll to select for Right-Click`
-                      : 'Middle-Click or press Shift to toggle battalion'
+                      : 'Press Space to toggle battalion'
                   }
                   size="xs"
                   active={justDeployed || isSelected || (isActiveBat && affordable)}
@@ -282,7 +282,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   e.currentTarget.blur();
                   onToggleBattalion?.();
                 }}
-                title="Toggle active battalion (Middle-Click / Shift)"
+                title="Toggle active battalion (Space)"
                 className={`relative h-5 px-2.5 inline-flex items-center font-bold spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] ${
                   activeBattalion === 1
                     ? 'text-[var(--spa-cyan)]'
@@ -305,10 +305,10 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   e.currentTarget.blur();
                   onToggleBattalion?.();
                 }}
-                title="Toggle active battalion (Middle-Click / Shift)"
-                className="size-5 spa-icon-bezel-btn text-[8px] font-bold text-[#9aa3b5] hover:text-[#00e5ff] cursor-pointer"
+                title="Toggle active battalion (Space)"
+                className="h-5 px-1.5 spa-icon-bezel-btn text-[8px] font-bold text-[#9aa3b5] hover:text-[#00e5ff] cursor-pointer"
               >
-                ⇧
+                SPC
               </button>
               <button
                 type="button"
@@ -316,7 +316,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   e.currentTarget.blur();
                   onToggleBattalion?.();
                 }}
-                title="Toggle active battalion (Middle-Click / Shift)"
+                title="Toggle active battalion (Space)"
                 className={`relative h-5 px-2.5 inline-flex items-center font-bold spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] ${
                   activeBattalion === 2
                     ? 'text-[var(--spa-cyan)]'

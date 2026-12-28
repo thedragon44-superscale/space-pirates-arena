@@ -97,7 +97,7 @@ export interface ArenaHotkeysProps {
   activeLoadout: SPAPlayerLoadout | null;
   /** Currently toggled battalion (1 = slots 1–4, 2 = slots 5–8) */
   activeBattalion: 1 | 2;
-  /** Toggle active battalion via Shift key */
+  /** Toggle active battalion via Spacebar */
   onToggleBattalion: () => void;
   /** True when in-match pause/command menu is open */
   isPaused: boolean;
@@ -112,7 +112,7 @@ export interface ArenaHotkeysProps {
   manualFlagshipEnabled?: boolean;
   /** Called with normalized ship-relative movement axes (W=+1, S=-1; D=+1, A=-1) */
   onFlagshipMoveChange?: (moveForward: number, moveStrafe: number) => void;
-  /** Esc menu toggle handler during Countdown / Active phases */
+  /** Shift (or Esc) menu toggle handler during Countdown / Active phases */
   onToggleMenu?: () => void;
   /** When true, Base UI <Dialog> owns Escape dismissal while isPaused is true (prevents Esc close+reopen double-fire) */
   escapeManagedByDialog?: boolean;
@@ -245,14 +245,18 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       onDeployBlocked,
     ]);
 
-    // 2. Clean Shift tap (keyup with no chorded keys) toggles active battalion (Battalion I <-> II)
-    // so OS/overlay chords like Shift+Tab or Alt+Shift never accidentally flip battalions.
-    const seatCanToggleBattalion =
-      seatCanAct && !(isMatchActive && deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
-    const shiftToggleEnabled =
-      isLiveOrCountdown && !isOverlayOpen && seatCanToggleBattalion && !!activeLoadout;
+    // 2. Clean Shift tap (keyup with no chorded keys) toggles the Live Pause & Telemetry Modal
+    // so typing capitals in Comms/Party chat (Shift+A) or OS chords (Shift+Tab) never misfire.
+    const menuToggleEnabled =
+      isLiveOrCountdown &&
+      !isModalOpen &&
+      !lobbyOpen &&
+      !clientSettingsOpen &&
+      !diagnosticsOpen &&
+      !commsModalOpen &&
+      !!onToggleMenu;
     useEffect(() => {
-      if (!shiftToggleEnabled) return;
+      if (!menuToggleEnabled) return;
       let shiftArmed = false;
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Shift') {
@@ -267,7 +271,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         if (e.key === 'Shift' && shiftArmed) {
           shiftArmed = false;
           if (!e.ctrlKey && !e.altKey && !e.metaKey && !isEditableTarget(e.target)) {
-            onToggleBattalion();
+            onToggleMenu?.();
           }
         }
       };
@@ -282,7 +286,12 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         window.removeEventListener('keyup', handleKeyUp);
         window.removeEventListener('blur', handleBlur);
       };
-    }, [shiftToggleEnabled, onToggleBattalion]);
+    }, [menuToggleEnabled, onToggleMenu]);
+
+    const seatCanToggleBattalion =
+      seatCanAct && !(isMatchActive && deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
+    const battalionToggleEnabled =
+      isLiveOrCountdown && !isOverlayOpen && seatCanToggleBattalion && !!activeLoadout;
 
     // 3. WASD manual flagship piloting (W=forward along mouse heading, S=reverse, A/D=strafe)
     const wasdRef = useRef({ w: false, a: false, s: false, d: false });
@@ -380,7 +389,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       }
     }, [pilotActive]);
 
-    // 4. Tauri / WebKitGTK guard: prevent Space from re-firing a focused HUD button and Tab from shifting focus.
+    // 4. Space toggles Battalion I <-> II (and prevents WebKitGTK default Space button re-fire / Tab focus drift).
     // Intentionally omits ignoreEventWhen on repeat so held Space/Tab keeps calling preventDefault().
     const spaceTabGuardEnabled = isLiveOrCountdown && !isOverlayOpen;
     useHotkeys(
@@ -389,13 +398,13 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         if (event.repeat) return;
         const matchedKey = handler.keys?.[0];
         if (matchedKey === 'space') {
-          onSpaceAction?.();
-        } else if (matchedKey === 'tab') {
-          if (onTabAction) {
-            onTabAction();
-          } else if (shiftToggleEnabled) {
+          if (onSpaceAction) {
+            onSpaceAction();
+          } else if (battalionToggleEnabled) {
             onToggleBattalion();
           }
+        } else if (matchedKey === 'tab') {
+          onTabAction?.();
         }
       },
       {
@@ -404,16 +413,16 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       }
     );
 
-    // 5. In-match Esc menu toggle (enableOnFormTags allows Esc to close menu even after dragging SFX/BGM sliders)
-    // When escapeManagedByDialog is true, Base UI <Dialog> owns Esc dismissal while isPaused is true.
+    // 5. Fallback Esc close/toggle only if caller does not let Dialog own Escape dismissal
     const escMenuEnabled =
       isLiveOrCountdown &&
+      isPaused &&
       !isModalOpen &&
       !lobbyOpen &&
       !clientSettingsOpen &&
       !diagnosticsOpen &&
       !commsModalOpen &&
-      !(escapeManagedByDialog && isPaused) &&
+      !escapeManagedByDialog &&
       !!onToggleMenu;
     useHotkeys(
       'escape',

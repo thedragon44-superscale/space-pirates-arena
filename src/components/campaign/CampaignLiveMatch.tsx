@@ -27,6 +27,7 @@ import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModa
 import { ArenaMatchHud } from '../spacePiratesArena/ArenaMatchHud';
 import { ArenaHotkeys } from '../spacePiratesArena/ArenaHotkeys';
 import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
+import { buildRadialSquadSlots } from '../spacePiratesArena/viewport/ArenaRadialDeployWheel';
 import { CommsHudOverlay } from './CommsHudOverlay';
 
 export interface CampaignLiveMatchProps {
@@ -61,6 +62,11 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const [deployCooldown, setDeployCooldown] = useState<{ endMs: number; durationMs: number }>({
+    endMs: 0,
+    durationMs: 0,
+  });
+  const [deployErrorFlashNonce, setDeployErrorFlashNonce] = useState<number>(0);
   const missionCode = String(mission.missionOrder).padStart(2, '0');
 
   const flagshipInputRef = useRef({
@@ -125,40 +131,47 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
 
   const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
 
-  const selectedSquadPill = useMemo(() => {
-    const sq = activeLoadout?.squads.find((s) => s.id === selectedSquadSlot);
-    if (!sq || sq.units.length === 0) {
-      return { name: '', cost: 0, affordable: false, capBlocked: false, locked: false };
-    }
-    const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
-    const shipCap = hud.maxActiveUnitsPerSeat || 40;
-    const modeForPill = config.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
-    const locksOnLoss = Boolean(
-      modeForPill?.rules.spawnFlagship && modeForPill.rules.flagshipLossLocksDeploy
-    );
-    const locked = Boolean(
-      mySeat && hud.phase === MatchPhase.Active && locksOnLoss && !mySeat.flagshipAlive
-    );
-    const capBlocked = Boolean(mySeat && mySeat.activeUnitCount + sq.units.length > shipCap);
-    const affordable = Boolean(
-      mySeat &&
-        !mySeat.eliminated &&
-        mySeat.baseAlive &&
-        !locked &&
-        !capBlocked &&
-        cost > 0 &&
-        mySeat.resourceCurrent >= cost
-    );
-    return { name: sq.name || `Squad ${sq.id}`, cost, affordable, capBlocked, locked };
-  }, [
-    activeLoadout,
-    selectedSquadSlot,
-    config,
-    mySeat,
-    hud.maxActiveUnitsPerSeat,
-    hud.gameModeKey,
-    hud.phase,
-  ]);
+  const activeGameModeForPilot =
+    config.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+  const effectiveSquadCostMult =
+    (config.ruleset.squadCostMultiplier ?? 1) *
+    (activeGameModeForPilot?.rules.unitCostMult ?? 1);
+  const effectiveDeployCooldownTicks = Math.round(
+    (config.ruleset.deployCooldownTicks ?? 0) *
+      (activeGameModeForPilot?.rules.deployCooldownMult ?? 1)
+  );
+  const deployLocksOnFlagshipLoss = Boolean(
+    activeGameModeForPilot?.rules.spawnFlagship &&
+      activeGameModeForPilot.rules.flagshipLossLocksDeploy
+  );
+
+  const radialSlots = useMemo(
+    () =>
+      buildRadialSquadSlots({
+        activeBattalion,
+        activeLoadout,
+        mySeat,
+        config,
+        phase: hud.phase,
+        maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
+        effectiveSquadCostMult,
+        deployLocksOnFlagshipLoss,
+      }),
+    [
+      activeBattalion,
+      activeLoadout,
+      mySeat,
+      config,
+      hud.phase,
+      hud.maxActiveUnitsPerSeat,
+      effectiveSquadCostMult,
+      deployLocksOnFlagshipLoss,
+    ]
+  );
+
+  const selectedSquadLocked = Boolean(
+    mySeat && hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive
+  );
 
   const getPopulatedRowsForBattalion = useCallback(
     (bat: 1 | 2): number[] => {
@@ -174,6 +187,18 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     [activeLoadout]
   );
 
+  const handleSelectSquadSlot = useCallback((slotId: number) => {
+    if (slotId < 1 || slotId > 8) return;
+    setActiveBattalion(slotId > 4 ? 2 : 1);
+    setSelectedSquadRow((slotId - 1) % 4);
+  }, []);
+
+  const handleDeployBlocked = useCallback(() => {
+    spAudio.unlock();
+    spAudio.playUiCue('ui.error');
+    setDeployErrorFlashNonce((n) => n + 1);
+  }, []);
+
   const handleToggleBattalion = useCallback(() => {
     setActiveBattalion((prevBat) => {
       const nextBat: 1 | 2 = prevBat === 1 ? 2 : 1;
@@ -187,23 +212,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     });
   }, [getPopulatedRowsForBattalion]);
 
-  const handleScrollSquad = useCallback(
-    (delta: 1 | -1) => {
-      const populated = getPopulatedRowsForBattalion(activeBattalion);
-      setSelectedSquadRow((prevRow) => {
-        if (populated.length === 0) {
-          return (prevRow + delta + 4) % 4;
-        }
-        const idx = populated.indexOf(prevRow);
-        if (idx === -1) {
-          return delta > 0 ? populated[0] : populated[populated.length - 1];
-        }
-        return populated[(idx + delta + populated.length) % populated.length];
-      });
-    },
-    [activeBattalion, getPopulatedRowsForBattalion]
-  );
-
   useEffect(() => {
     const populated = getPopulatedRowsForBattalion(activeBattalion);
     if (populated.length > 0 && !populated.includes(selectedSquadRow)) {
@@ -211,12 +219,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     }
   }, [activeBattalion, selectedSquadRow, getPopulatedRowsForBattalion]);
 
-  const activeGameModeForPilot =
-    config.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
-  const deployLocksOnFlagshipLoss = Boolean(
-    activeGameModeForPilot?.rules.spawnFlagship &&
-      activeGameModeForPilot.rules.flagshipLossLocksDeploy
-  );
   const modeHasFlagship =
     Boolean(
       activeGameModeForPilot
@@ -365,6 +367,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       flagshipInputRef.current.hasAim = false;
       flagshipInputRef.current.aimX = 0;
       flagshipInputRef.current.aimY = 0;
+      setDeployCooldown({ endMs: 0, durationMs: 0 });
       if (hud.phase !== MatchPhase.Finished) {
         setActiveBattalion(1);
         const populated = getPopulatedRowsForBattalion(1);
@@ -534,7 +537,20 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
 
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
-      lastDeployMsRef.current = performance.now();
+      const nowMs = performance.now();
+      const cooldownTicks = effectiveDeployCooldownTicks;
+      if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+        const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+        if (nowMs - lastDeployMsRef.current < minIntervalMs) {
+          handleDeployBlocked();
+          return;
+        }
+      }
+      lastDeployMsRef.current = nowMs;
+      if (cooldownTicks > 0) {
+        const durationMs = (cooldownTicks * 1000) / 60;
+        setDeployCooldown({ endMs: nowMs + durationMs, durationMs });
+      }
       spAudio.unlock();
       spAudio.playDeployUnit(4, 1);
       setRecentDeploySlot(compId);
@@ -549,57 +565,66 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
-    [deploySquad]
+    [deploySquad, effectiveDeployCooldownTicks, handleDeployBlocked]
   );
 
-  const handleRightClickDeploy = useCallback(() => {
-    if (
-      status !== 'connected' ||
-      hud.phase !== MatchPhase.Active ||
-      isOverlayOpenForPilot ||
-      !activeLoadout ||
-      !mySeat
-    ) {
-      return;
-    }
-    const cooldownTicks = config.ruleset.deployCooldownTicks ?? 0;
-    if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
-      const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
-      if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+  const handleDeploySlotIfValid = useCallback(
+    (slotId: number) => {
+      if (
+        status !== 'connected' ||
+        hud.phase !== MatchPhase.Active ||
+        isOverlayOpenForPilot ||
+        !activeLoadout ||
+        !mySeat
+      ) {
         return;
       }
-    }
-    const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
-    if (!sq || sq.units.length === 0) return;
-    const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
-    const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
-    if (
-      liveSeat.eliminated ||
-      !liveSeat.baseAlive ||
-      (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
-    ) {
-      return;
-    }
-    const resCurrent = liveSeat.resourceCurrent ?? 0;
-    const shipCount = liveSeat.activeUnitCount ?? 0;
-    const shipCap =
-      latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
-    if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
-      handleDeploySquadWithAudio(sq.id);
-    }
-  }, [
-    status,
-    hud.phase,
-    hud.maxActiveUnitsPerSeat,
-    isOverlayOpenForPilot,
-    activeLoadout,
-    mySeat,
-    selectedSquadSlot,
-    config,
-    latestStateRef,
-    deployLocksOnFlagshipLoss,
-    handleDeploySquadWithAudio,
-  ]);
+      const cooldownTicks = effectiveDeployCooldownTicks;
+      if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+        const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+        if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+          handleDeployBlocked();
+          return;
+        }
+      }
+      const sq = activeLoadout.squads.find((s) => s.id === slotId);
+      if (!sq || sq.units.length === 0) return;
+      const cost = computeSPASquadCost(sq, config.units, effectiveSquadCostMult);
+      const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+      if (
+        liveSeat.eliminated ||
+        !liveSeat.baseAlive ||
+        (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
+      ) {
+        handleDeployBlocked();
+        return;
+      }
+      const resCurrent = liveSeat.resourceCurrent ?? 0;
+      const shipCount = liveSeat.activeUnitCount ?? 0;
+      const shipCap =
+        latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
+      if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
+        handleDeploySquadWithAudio(sq.id);
+      } else {
+        handleDeployBlocked();
+      }
+    },
+    [
+      status,
+      hud.phase,
+      hud.maxActiveUnitsPerSeat,
+      isOverlayOpenForPilot,
+      activeLoadout,
+      mySeat,
+      config,
+      latestStateRef,
+      deployLocksOnFlagshipLoss,
+      effectiveDeployCooldownTicks,
+      effectiveSquadCostMult,
+      handleDeploySquadWithAudio,
+      handleDeployBlocked,
+    ]
+  );
 
   const countdownSec = Math.ceil(hud.countdownTicks / 60);
 
@@ -617,17 +642,16 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
             mySeatIndex={mySeat?.seatIndex ?? -1}
             manualControlEnabled={manualFlagshipEnabled}
             onFlagshipAimChange={handleFlagshipAimChange}
-            selectedSquadSlot={selectedSquadSlot}
-            selectedSquadName={selectedSquadPill.name}
-            selectedSquadCost={selectedSquadPill.cost}
-            selectedSquadAffordable={selectedSquadPill.affordable}
-            selectedSquadCapBlocked={selectedSquadPill.capBlocked}
-            selectedSquadLocked={selectedSquadPill.locked}
+            selectedSquadLocked={selectedSquadLocked}
             activeBattalion={activeBattalion}
+            radialSlots={radialSlots}
             deployControlsEnabled={deployControlsEnabled}
-            onScrollSquad={handleScrollSquad}
             onToggleBattalion={handleToggleBattalion}
-            onRightClickDeploy={handleRightClickDeploy}
+            onSelectSquadSlot={handleSelectSquadSlot}
+            onDeploySquad={handleDeploySlotIfValid}
+            deployCooldown={deployCooldown}
+            recentDeploySlot={recentDeploySlot}
+            deployErrorFlashNonce={deployErrorFlashNonce}
           />
         </div>
 
@@ -838,6 +862,8 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}
           telemetryEvents={telemetryEvents}
+          deployCooldownEndMs={deployCooldown.endMs}
+          deployCooldownDurationMs={deployCooldown.durationMs}
           canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
         />
       </div>
@@ -861,6 +887,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         manualFlagshipEnabled={manualFlagshipEnabled}
         onFlagshipMoveChange={handleFlagshipMoveChange}
         onDeploySquad={handleDeploySquadWithAudio}
+        onDeployBlocked={handleDeployBlocked}
         onToggleMenu={handleTogglePauseMenu}
         escapeManagedByDialog
       />

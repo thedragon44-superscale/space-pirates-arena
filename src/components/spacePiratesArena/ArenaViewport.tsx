@@ -18,7 +18,12 @@ import {
 import { initViewportRendererWithFallback } from '../../renderer/createRenderer';
 import type { ViewportRenderer } from '../../renderer/viewportRenderer';
 import { ArenaPerfHudOverlay } from './viewport/ArenaPerfHudOverlay';
-import { ArenaReticleOverlay, getAimDotCursor } from './viewport/ArenaReticleOverlay';
+import {
+  ArenaRadialDeployWheel,
+  type RadialSquadSlotViewModel,
+} from './viewport/ArenaRadialDeployWheel';
+import { ArenaReticleOverlay } from './viewport/ArenaReticleOverlay';
+import { FlagshipBattalionPopup } from './viewport/FlagshipBattalionPopup';
 import { type ArenaFrameBuilder, createArenaFrameBuilder } from './viewport/buildArenaFrame';
 import { type CanvasRect, createFramePacingController } from './viewport/framePacingController';
 import { useArenaViewportInputs } from './viewport/useArenaViewportInputs';
@@ -39,32 +44,27 @@ export interface ArenaViewportProps {
     isFiring: boolean,
     immediate?: boolean
   ) => void;
-  /** Currently highlighted squad slot (1..8) for mouse-wheel selection & pill accent color */
-  selectedSquadSlot?: number;
-  /** Display name of the currently highlighted squad shown inside the reticle pill */
-  selectedSquadName?: string;
-  /** Deploy cost ($) of the currently highlighted squad shown inside the reticle pill */
-  selectedSquadCost?: number;
-  /** Whether the currently highlighted squad can be deployed right now */
-  selectedSquadAffordable?: boolean;
-  /** True when active ship count + squad size exceeds seat unit cap */
-  selectedSquadCapBlocked?: boolean;
   /** True when deploy is locked due to flagship loss */
   selectedSquadLocked?: boolean;
-  /** Currently active battalion (1 = squad-colored border, 2 = black outline on pill) */
+  /** Currently active battalion (1 = Bat I, 2 = Bat II) */
   activeBattalion?: 1 | 2;
-  /** True when mouse-wheel squad highlight, middle-click battalion toggle, and right-click deploy are active */
+  /** Precomputed 4 squad pods for the active battalion in the directional selector */
+  radialSlots?: readonly RadialSquadSlotViewModel[];
+  /** True when mouse-wheel battalion toggle and right-click directional deploy are active */
   deployControlsEnabled?: boolean;
-  onScrollSquad?: (delta: 1 | -1) => void;
   onToggleBattalion?: () => void;
-  onRightClickDeploy?: () => void;
-  /** Optional deploy cooldown progress (0..1 remaining) mirrored on the cursor reticle */
-  deployCooldownProgress?: number;
-  /** Optional incoming harvester cargo ($) mirrored on the cursor reticle */
-  incomingFunds?: number;
-  /** Incrementing nonce to trigger a brief red blocked-deploy flash on the cursor reticle */
+  onSelectSquadSlot?: (slotId: number) => void;
+  onDeploySquad?: (slotId: number) => void;
+  /** Active deploy cooldown window for the directional pod linear cooldown bar */
+  deployCooldown?: { endMs: number; durationMs: number };
+  /** Slot ID (1..8) recently deployed for the 220ms cyan pod confirm flash */
+  recentDeploySlot?: number | null;
+  /** Incrementing nonce to trigger a brief red blocked-deploy flash */
   deployErrorFlashNonce?: number;
 }
+
+const EMPTY_RADIAL_SLOTS: readonly RadialSquadSlotViewModel[] = [];
+const ZERO_DEPLOY_COOLDOWN = { endMs: 0, durationMs: 0 };
 
 export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   latestStateRef,
@@ -75,24 +75,19 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   mySeatIndex = -1,
   manualControlEnabled = false,
   onFlagshipAimChange,
-  selectedSquadSlot = 1,
-  selectedSquadName = '',
-  selectedSquadCost = 0,
-  selectedSquadAffordable = false,
-  selectedSquadCapBlocked = false,
   selectedSquadLocked = false,
   activeBattalion = 1,
+  radialSlots = EMPTY_RADIAL_SLOTS,
   deployControlsEnabled = false,
-  onScrollSquad,
   onToggleBattalion,
-  onRightClickDeploy,
-  deployCooldownProgress = 0,
-  incomingFunds = 0,
+  onSelectSquadSlot,
+  onDeploySquad,
+  deployCooldown = ZERO_DEPLOY_COOLDOWN,
+  recentDeploySlot = null,
   deployErrorFlashNonce = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pillRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<ViewportRenderer | null>(null);
   const canvasRectRef = useRef<CanvasRect | null>(null);
   const frameBuilderRef = useRef<ArenaFrameBuilder | null>(null);
@@ -138,6 +133,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
 
   const {
     manualControlRef,
+    isRadialOpen,
+    radialAnchor,
+    hoveredQuadrant,
     handleContextMenu,
     handleCanvasMouseDown,
     handleCanvasAuxClick,
@@ -146,22 +144,16 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   } = useArenaViewportInputs({
     containerRef,
     canvasRef,
-    pillRef,
     canvasRectRef,
     latestStateRef,
+    mySeatIndex,
     manualControlEnabled,
     onFlagshipAimChange,
     deployControlsEnabled,
-    onScrollSquad,
+    radialSlots,
     onToggleBattalion,
-    onRightClickDeploy,
-    selectedSquadSlot,
-    selectedSquadName,
-    selectedSquadCost,
-    selectedSquadAffordable,
-    selectedSquadCapBlocked,
-    selectedSquadLocked,
-    activeBattalion,
+    onSelectSquadSlot,
+    onDeploySquad,
   });
 
   useEffect(() => {
@@ -290,9 +282,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     renderer.resize(w, h);
   }, [resolutionScale, gfxRenderScale, displayUserSettings, displayAdminConfig]);
 
-  const canvasCursor = deployControlsEnabled
-    ? getAimDotCursor(selectedSquadSlot, activeBattalion)
-    : 'crosshair';
+  // Hide OS cursor during live Flagship virtual-joystick piloting or while radial selector hijacks mouse;
+  // normal pointer returns automatically whenever Shift menu / modals disable live controls.
+  const hideCanvasCursor =
+    deployControlsEnabled && (manualControlEnabled || isRadialOpen);
+  const canvasCursor = hideCanvasCursor ? 'none' : 'default';
 
   return (
     <div
@@ -315,21 +309,36 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
       {/* Lightweight Client Performance HUD Overlay (showPerfHud) */}
       {showPerfHud && <ArenaPerfHudOverlay />}
 
-      {/* Squad Reticle Pill & Controls Ribbon */}
+      {/* Flagship-Lost Alert & Controls Ribbon */}
       <ArenaReticleOverlay
-        pillRef={pillRef}
         deployControlsEnabled={deployControlsEnabled}
         manualControlEnabled={manualControlEnabled}
-        selectedSquadSlot={selectedSquadSlot}
-        selectedSquadName={selectedSquadName}
-        selectedSquadCost={selectedSquadCost}
-        selectedSquadAffordable={selectedSquadAffordable}
-        selectedSquadCapBlocked={selectedSquadCapBlocked}
         selectedSquadLocked={selectedSquadLocked}
+      />
+
+      {/* Directional Single-Bezel Squad Deployment Selector (Hold RMB) */}
+      <ArenaRadialDeployWheel
+        isOpen={isRadialOpen}
+        anchorPoint={radialAnchor}
+        followFlagship={manualControlEnabled}
+        latestStateRef={latestStateRef}
+        canvasRectRef={canvasRectRef}
+        mySeatIndex={mySeatIndex}
         activeBattalion={activeBattalion}
-        deployCooldownProgress={deployCooldownProgress}
-        incomingFunds={incomingFunds}
+        slots={radialSlots}
+        hoveredQuadrant={hoveredQuadrant}
+        deployCooldown={deployCooldown}
         deployErrorFlashNonce={deployErrorFlashNonce}
+        recentDeploySlot={recentDeploySlot}
+      />
+
+      {/* Flagship Battalion Swap Indicator ("I" / "II") */}
+      <FlagshipBattalionPopup
+        activeBattalion={activeBattalion}
+        deployControlsEnabled={deployControlsEnabled}
+        latestStateRef={latestStateRef}
+        canvasRectRef={canvasRectRef}
+        mySeatIndex={mySeatIndex}
       />
     </div>
   );

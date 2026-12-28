@@ -564,12 +564,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     manualFlagshipEnabled,
     displayMySeat,
     displayHud,
-    selectedSquadPill,
+    selectedSquadLocked,
+    radialSlots,
     handleDeploySquadWithAudio,
+    handleDeploySlotIfValid,
     handleDeployBlocked,
+    handleSelectSquadSlot,
     handleToggleBattalion,
-    handleScrollSquad,
-    handleRightClickDeploy,
     handleFlagshipMoveChange,
     handleFlagshipAimChange,
   } = useArenaMatchControls({
@@ -835,23 +836,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             mySeatIndex={mySeat?.seatIndex ?? -1}
             manualControlEnabled={manualFlagshipEnabled}
             onFlagshipAimChange={handleFlagshipAimChange}
-            selectedSquadSlot={selectedSquadSlot}
-            selectedSquadName={selectedSquadPill.name}
-            selectedSquadCost={selectedSquadPill.cost}
-            selectedSquadAffordable={selectedSquadPill.affordable}
-            selectedSquadCapBlocked={selectedSquadPill.capBlocked}
-            selectedSquadLocked={selectedSquadPill.locked}
+            selectedSquadLocked={selectedSquadLocked}
             activeBattalion={activeBattalion}
+            radialSlots={radialSlots}
             deployControlsEnabled={deployControlsEnabled}
-            onScrollSquad={handleScrollSquad}
             onToggleBattalion={handleToggleBattalion}
-            onRightClickDeploy={handleRightClickDeploy}
-            deployCooldownProgress={
-              deployCooldown.durationMs > 0
-                ? Math.max(0, Math.min(1, (deployCooldown.endMs - performance.now()) / deployCooldown.durationMs))
-                : 0
-            }
-            incomingFunds={displayMySeat?.inTransitCargo ?? 0}
+            onSelectSquadSlot={handleSelectSquadSlot}
+            onDeploySquad={handleDeploySlotIfValid}
+            deployCooldown={deployCooldown}
+            recentDeploySlot={recentDeploySlot}
             deployErrorFlashNonce={deployErrorFlashNonce}
           />
         </div>
