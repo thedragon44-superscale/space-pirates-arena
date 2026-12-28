@@ -101,9 +101,10 @@ export const MapComposerToolbar: React.FC<MapComposerToolbarProps> = ({
   onToggleObjectsModal,
 }) => {
   return (
-    <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[var(--spa-surface-bulkhead)] border-b border-[var(--spa-border-dim)] text-xs text-[var(--spa-text-secondary)] z-20">
+    <div className="relative shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 sm:px-7 py-2 bg-[var(--spa-bg-obsidian)] text-xs text-[var(--spa-text-secondary)] z-20 overflow-hidden">
+      <span aria-hidden="true" className="spa-rail-top-bg" />
       {/* Left: New Map, Load Map, Active Map Identity & Save */}
-      <div className="flex flex-wrap items-center gap-2 min-w-0">
+      <div className="relative z-10 flex flex-wrap items-center gap-2 min-w-0">
         <ChamferButton
           type="button"
           size="xs"
@@ -169,7 +170,7 @@ export const MapComposerToolbar: React.FC<MapComposerToolbarProps> = ({
 
       {/* Right: Object Placement, Floating Modal Toggles, Zoom & Preview */}
       {hasActiveMap && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="relative z-10 flex flex-wrap items-center gap-1.5">
           {/* Explicit Select / Place Tool Toggle */}
           <div
             role="radiogroup"

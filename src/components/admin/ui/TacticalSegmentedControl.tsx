@@ -59,11 +59,12 @@ export function TacticalSegmentedControl<T extends string = string>({
         }
       }}
       className={cn(
-        'inline-flex items-stretch rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-0.5 gap-0.5',
+        'relative inline-flex items-stretch bg-[var(--spa-surface-well)] p-[5px] gap-0.5',
         fullWidth && 'w-full',
         className
       )}
     >
+      <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-chrome-compact" />
       {options.map((opt) => (
         <TogglePrimitive
           key={opt.value}
@@ -71,7 +72,7 @@ export function TacticalSegmentedControl<T extends string = string>({
           disabled={disabled || opt.disabled}
           title={opt.title}
           className={cn(
-            'inline-flex items-center justify-center gap-1 rounded-none border border-transparent font-mono font-bold uppercase tracking-[0.08em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-deck)] spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none',
+            'relative z-10 inline-flex items-center justify-center gap-1 rounded-none border border-transparent font-mono font-bold uppercase tracking-[0.08em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:bg-[var(--spa-bg-deck)] spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none',
             size === 'sm' ? 'h-6 px-2 text-[10px]' : 'h-7 px-2.5 text-[11px]',
             fullWidth && 'flex-1 min-w-0',
             PRESSED_CLS[accent]

@@ -315,21 +315,25 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                   type="button"
                   aria-label="Open Account and Graphics Settings"
                   onClick={onOpenClientSettings}
-                  className="inline-flex items-center gap-2 h-8 px-2.5 spa-surface-well spa-chamfer-sm border border-transparent hover:border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan-dim)] max-w-[210px] spa-snap cursor-pointer shrink-0"
+                  className="group/pill relative inline-flex items-center gap-2 h-8 px-4 max-w-[228px] spa-snap cursor-pointer shrink-0 [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
                 />
               }
             >
-              <span className="size-1.5 bg-[var(--spa-emerald)] shrink-0" />
-              <span className="hidden md:inline text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
+              <span
+                aria-hidden="true"
+                className="spa-nav-pill-bg group-hover/pill:brightness-120 group-hover/pill:drop-shadow-[0_0_5px_rgba(0,229,255,0.4)]"
+              />
+              <span className="relative z-10 size-1.5 bg-[var(--spa-emerald)] shrink-0" />
+              <span className="relative z-10 hidden md:inline text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
                 {player.username}
               </span>
               {isAdmin && (
-                <span className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.18)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
+                <span className="relative z-10 hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.22)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
                   <Crown className="size-2.5" />
                   <span>Admin</span>
                 </span>
               )}
-              <Settings className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+              <Settings className="relative z-10 size-3.5 text-[var(--spa-cyan)] shrink-0" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
               Account &amp; Graphics Settings (Per-Device)
@@ -467,12 +471,13 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               render={
                 <span
                   aria-label="Fullscreen: Locked"
-                  className="h-8 px-2 inline-flex items-center gap-1.5 spa-chamfer-sm border bg-[rgba(0,229,255,0.1)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-mono text-[10px] font-semibold uppercase tracking-[0.1em] shrink-0 cursor-default"
+                  className="relative h-8 px-3.5 inline-flex items-center gap-1.5 text-[var(--spa-cyan)] font-mono text-[10px] font-semibold uppercase tracking-[0.1em] shrink-0 cursor-default [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
                 />
               }
             >
-              <Lock className="size-3 shrink-0" />
-              <span className="hidden xl:inline">Fullscreen: Locked</span>
+              <span aria-hidden="true" className="spa-nav-pill-bg opacity-90" />
+              <Lock className="relative z-10 size-3 shrink-0" />
+              <span className="relative z-10 hidden xl:inline">Fullscreen: Locked</span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
               Fullscreen: Locked

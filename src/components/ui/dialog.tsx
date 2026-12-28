@@ -61,14 +61,13 @@ function DialogContent({
           <DialogPrimitive.Close
             data-slot="dialog-close"
             render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="absolute top-2.5 right-2.5 z-30 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)]"
+              <button
+                type="button"
+                className="absolute top-3.5 right-3.5 z-30 size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
               />
             }
           >
-            <X className="size-4" />
+            <X className="size-3.5" />
             <span className="sr-only">Close</span>
           </DialogPrimitive.Close>
         )}

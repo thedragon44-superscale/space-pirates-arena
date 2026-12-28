@@ -306,20 +306,17 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
         <DialogPrimitive.Backdrop className="fixed inset-0 isolate z-[100] bg-[rgba(3,5,10,0.72)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <DialogPrimitive.Popup
           aria-label="Account and Client Settings"
-          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[396px] flex flex-col border-l-2 border-[var(--spa-border-cyan)] bg-[#0a0e17] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none"
+          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[404px] flex flex-col bg-[#080b13] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none p-[5px] pr-0"
         >
-          {/* Specular Top Hairline */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none h-[2px] w-full shrink-0 bg-[linear-gradient(90deg,rgba(0,229,255,0.75)_0%,rgba(255,42,133,0.45)_55%,rgba(255,157,0,0.75)_100%)]"
-          />
+          <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-tone-cyan" />
 
           {/* Account Header */}
-          <div className="shrink-0 px-4 py-3 border-b border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
+          <div className="relative z-10 shrink-0 px-4 py-3 bg-[var(--spa-bg-obsidian)] flex items-start justify-between gap-3 overflow-hidden">
+            <span aria-hidden="true" className="spa-rail-top-bg" />
+            <div className="relative z-10 min-w-0 flex-1">
               <div className="flex items-center gap-2">
                 <span className="size-2 bg-[var(--spa-emerald)] shrink-0" />
-                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
                   {player.username}
                 </DialogPrimitive.Title>
                 {isAdmin && (
@@ -329,43 +326,45 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   </span>
                 )}
               </div>
-              <DialogPrimitive.Description className="font-mono text-[10px] text-[var(--spa-text-muted)] mt-1">
+              <DialogPrimitive.Description className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-1">
                 Account &amp; Per-Device Client Settings (Local Storage)
               </DialogPrimitive.Description>
 
               <div className="mt-2.5 flex items-center gap-2">
                 {onOpenWallet && (
-                  <button
+                  <ChamferButton
                     type="button"
+                    variant="primary"
+                    size="xs"
                     onClick={() => {
                       closeSidebar();
                       onOpenWallet();
                     }}
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.2)] text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold spa-tabular spa-snap cursor-pointer"
                   >
                     <Coins className="size-3 shrink-0" />
-                    <span>{formatSpaceBucks(balanceCents)}</span>
-                  </button>
+                    <span className="spa-tabular">{formatSpaceBucks(balanceCents)}</span>
+                  </ChamferButton>
                 )}
                 {onLogout && (
-                  <button
+                  <ChamferButton
                     type="button"
+                    variant="danger"
+                    size="xs"
                     onClick={() => {
                       closeSidebar();
                       onLogout();
                     }}
-                    className="inline-flex items-center gap-1.5 h-7 px-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.88)] hover:border-[var(--spa-border-magenta)] hover:text-[#ff85bb] text-[var(--spa-text-secondary)] font-mono text-[10px] uppercase spa-snap cursor-pointer"
                   >
                     <LogOut className="size-3 shrink-0" />
                     <span>Log Out</span>
-                  </button>
+                  </ChamferButton>
                 )}
               </div>
             </div>
 
             <DialogPrimitive.Close
               aria-label="Close Settings Sidebar"
-              className="size-8 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.9)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer shrink-0"
+              className="relative z-10 size-8 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
             >
               <X className="size-4" />
             </DialogPrimitive.Close>
@@ -985,12 +984,13 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
           </ScrollArea>
 
           {/* Footer Note */}
-          <div className="shrink-0 px-4 py-2 border-t border-[var(--spa-border-dim)] bg-[#06070a] flex items-center justify-between font-mono text-[9px] text-[var(--spa-text-muted)] uppercase">
-            <span className="inline-flex items-center gap-1">
+          <div className="relative z-10 shrink-0 px-5 py-2.5 bg-[var(--spa-bg-obsidian)] flex items-center justify-between font-mono text-[9px] text-[var(--spa-text-secondary)] uppercase overflow-hidden">
+            <span aria-hidden="true" className="spa-rail-bottom-bg" />
+            <span className="relative z-10 inline-flex items-center gap-1">
               <Sliders className="size-2.5 text-[var(--spa-cyan)]" />
               <span>Device Profile · Local Only</span>
             </span>
-            <span>ESC to Close</span>
+            <span className="relative z-10">ESC to Close</span>
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>

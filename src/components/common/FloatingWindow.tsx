@@ -213,70 +213,75 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       onWheel={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
       className={cn(
-        'pointer-events-auto flex flex-col spa-chamfer-md spa-surface-bulkhead shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] overflow-hidden select-none',
+        'pointer-events-auto flex flex-col p-[12px] shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] select-none',
         portalToBody ? 'fixed' : 'absolute',
         widthClass,
         maxHeightClass
       )}
     >
-      {/* Draggable Header Bar */}
-      <div
-        onPointerDown={handleHeaderPointerDown}
-        onPointerMove={handleHeaderPointerMove}
-        onPointerUp={handleHeaderPointerUp}
-        onPointerCancel={handleHeaderPointerUp}
-        className="shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
-        style={{ borderTop: `2px solid ${accentColor}` }}
-        title="Drag to move window"
-      >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <GripVertical
-            className="size-3.5 text-[var(--spa-text-muted)] shrink-0"
-            aria-hidden="true"
-          />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-[var(--spa-text-primary)] leading-none truncate">
-                {title}
-              </h3>
-              {badge}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden spa-surface-bulkhead-fill">
+        {/* Draggable Header Bar */}
+        <div
+          onPointerDown={handleHeaderPointerDown}
+          onPointerMove={handleHeaderPointerMove}
+          onPointerUp={handleHeaderPointerUp}
+          onPointerCancel={handleHeaderPointerUp}
+          className="shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+          style={{ borderTop: `2px solid ${accentColor}` }}
+          title="Drag to move window"
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <GripVertical
+              className="size-3.5 text-[var(--spa-text-muted)] shrink-0"
+              aria-hidden="true"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-[var(--spa-text-primary)] leading-none truncate">
+                  {title}
+                </h3>
+                {badge}
+              </div>
+              {subtitle && (
+                <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 truncate">
+                  {subtitle}
+                </p>
+              )}
             </div>
-            {subtitle && (
-              <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 truncate">
-                {subtitle}
-              </p>
-            )}
           </div>
+
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={`Close ${title}`}
+                  className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer shrink-0"
+                />
+              }
+            >
+              <X className="size-3" />
+            </TooltipTrigger>
+            <TooltipContent side="left" className="font-mono text-[10px]">
+              Close {title}
+            </TooltipContent>
+          </Tooltip>
         </div>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={`Close ${title}`}
-                className="size-6 inline-flex items-center justify-center spa-chamfer-sm bg-[rgba(8,12,22,0.88)] border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger-dim)] hover:border-[var(--spa-border-danger)] text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] spa-snap cursor-pointer shrink-0"
-              />
-            }
-          >
-            <X className="size-3" />
-          </TooltipTrigger>
-          <TooltipContent side="left" className="font-mono text-[10px]">
-            Close {title}
-          </TooltipContent>
-        </Tooltip>
+        {/* Scrollable Body (native overflow-y-auto preserves accurate offsetHeight for anchored auto-sizing) */}
+        <div className="flex-1 min-h-0 overflow-y-auto menu-scroll">{children}</div>
+
+        {/* Optional Pinned Footer */}
+        {footer && (
+          <div className="shrink-0 px-3.5 py-2.5 border-t border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.96)]">
+            {footer}
+          </div>
+        )}
       </div>
 
-      {/* Scrollable Body (native overflow-y-auto preserves accurate offsetHeight for anchored auto-sizing) */}
-      <div className="flex-1 min-h-0 overflow-y-auto menu-scroll">{children}</div>
-
-      {/* Optional Pinned Footer */}
-      {footer && (
-        <div className="shrink-0 px-3.5 py-2.5 border-t border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.96)]">
-          {footer}
-        </div>
-      )}
+      {/* 9-slice armored metal bezel overlay */}
+      <span aria-hidden="true" className="spa-bezel-chrome spa-bezel-chrome-sm" />
     </div>
   );
 

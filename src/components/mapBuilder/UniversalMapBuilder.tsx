@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { ChamferButton, SecondaryWorkbenchBar } from '@/components/ui/tactical';
+import { ChamferButton, SecondaryWorkbenchBar, TacticalFrame } from '@/components/ui/tactical';
 import { BlueprintStudioView } from './blueprints/BlueprintStudioView';
 import { MapComposerView } from './composer/MapComposerView';
 
@@ -114,21 +114,38 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
               value={activeTab}
               onValueChange={(val) => handleTabChange(val as MapBuilderTab)}
             >
-              <TabsList className="h-8 spa-chamfer-sm bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] p-0.5 gap-0.5">
+              <TabsList className="relative h-9 bg-transparent border-0 px-6 gap-1">
+                <span aria-hidden="true" className="spa-nav-dock-bg" />
                 <TabsTrigger
                   value="blueprints"
-                  className="spa-chamfer-sm px-3.5 font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-amber)] data-active:text-slate-950 spa-snap cursor-pointer"
+                  className="group/pill relative z-10 h-7 px-4 rounded-none border-0 bg-transparent font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-active:bg-transparent data-active:text-[var(--spa-amber-hot)] data-active:shadow-none spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
                 >
-                  1. Object Blueprints
+                  <span
+                    aria-hidden="true"
+                    className={
+                      activeTab === 'blueprints'
+                        ? 'spa-nav-pill-bg spa-nav-pill-bg-sm brightness-125 sepia-[0.28] saturate-150 -hue-rotate-15 drop-shadow-[0_0_4px_rgba(255,176,0,0.45)]'
+                        : 'spa-nav-pill-bg spa-nav-pill-bg-sm opacity-75 group-hover/pill:opacity-100'
+                    }
+                  />
+                  <span className="relative z-10">1. Object Blueprints</span>
                 </TabsTrigger>
                 <TabsTrigger
                   value="composer"
-                  className="spa-chamfer-sm px-3.5 font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-active:bg-[var(--spa-cyan)] data-active:text-slate-950 spa-snap cursor-pointer gap-1.5"
+                  className="group/pill relative z-10 h-7 px-4 rounded-none border-0 bg-transparent font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-active:bg-transparent data-active:text-[var(--spa-cyan)] data-active:shadow-none spa-snap cursor-pointer gap-1.5 [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
                 >
-                  <span>2. Map Composer</span>
+                  <span
+                    aria-hidden="true"
+                    className={
+                      activeTab === 'composer'
+                        ? 'spa-nav-pill-bg spa-nav-pill-bg-sm brightness-125 drop-shadow-[0_0_4px_rgba(0,229,255,0.45)]'
+                        : 'spa-nav-pill-bg spa-nav-pill-bg-sm opacity-75 group-hover/pill:opacity-100'
+                    }
+                  />
+                  <span className="relative z-10">2. Map Composer</span>
                   <Badge
                     variant="outline"
-                    className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-black/25 border-current/30 text-inherit tabular-nums"
+                    className="relative z-10 h-4 rounded-none px-1.5 py-0 text-[9px] font-mono bg-black/45 border-current/35 text-inherit tabular-nums"
                   >
                     {mapCount}
                   </Badge>
@@ -167,42 +184,44 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
           if (!open) setPendingNavigation(null);
         }}
       >
-        <DialogContent className="sm:max-w-md border-[var(--spa-border-amber)]">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-[var(--spa-amber-hot)] font-display uppercase tracking-wider text-sm">
-              <AlertTriangle className="size-4 shrink-0" />
-              <span>Unsaved Studio Changes</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-[var(--spa-text-secondary)] pt-1">
-              {pendingNavigation?.warning}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2 pt-2">
-            <ChamferButton
-              type="button"
-              variant="telemetry"
-              size="sm"
-              onClick={() => setPendingNavigation(null)}
-            >
-              Stay &amp; Keep Editing
-            </ChamferButton>
-            <ChamferButton
-              type="button"
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                const pending = pendingNavigation;
-                setPendingNavigation(null);
-                if (pending?.kind === 'tab') {
-                  setActiveTab(pending.nextTab);
-                } else if (pending?.kind === 'exit') {
-                  onExit?.();
-                }
-              }}
-            >
-              {pendingNavigation?.kind === 'exit' ? 'Discard & Exit' : 'Discard & Switch Tab'}
-            </ChamferButton>
-          </DialogFooter>
+        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
+          <TacticalFrame variant="bulkhead" chamfer="md" accent="amber" contentClassName="p-4 gap-3">
+            <DialogHeader className="pr-8">
+              <DialogTitle className="flex items-center gap-2 text-[var(--spa-amber-hot)] font-display uppercase tracking-wider text-sm">
+                <AlertTriangle className="size-4 shrink-0" />
+                <span>Unsaved Studio Changes</span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[var(--spa-text-secondary)] pt-1">
+                {pendingNavigation?.warning}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 pt-2">
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="sm"
+                onClick={() => setPendingNavigation(null)}
+              >
+                Stay &amp; Keep Editing
+              </ChamferButton>
+              <ChamferButton
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  const pending = pendingNavigation;
+                  setPendingNavigation(null);
+                  if (pending?.kind === 'tab') {
+                    setActiveTab(pending.nextTab);
+                  } else if (pending?.kind === 'exit') {
+                    onExit?.();
+                  }
+                }}
+              >
+                {pendingNavigation?.kind === 'exit' ? 'Discard & Exit' : 'Discard & Switch Tab'}
+              </ChamferButton>
+            </DialogFooter>
+          </TacticalFrame>
         </DialogContent>
       </Dialog>
     </TooltipProvider>

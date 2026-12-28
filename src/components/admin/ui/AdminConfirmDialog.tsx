@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { TacticalFrame } from '@/components/ui/tactical';
 import { DeckButton } from './DeckButton';
 
 export type AdminConfirmAccent = 'danger' | 'magenta' | 'amber';
@@ -34,12 +35,6 @@ export interface AdminConfirmDialogProps {
   onCancel: () => void;
   onConfirm: () => void;
 }
-
-const BORDER_BY_ACCENT: Record<AdminConfirmAccent, string> = {
-  danger: 'border-[var(--spa-danger)]',
-  magenta: 'border-[var(--spa-magenta)]',
-  amber: 'border-[var(--spa-amber)]',
-};
 
 const TITLE_COLOR_BY_ACCENT: Record<AdminConfirmAccent, string> = {
   danger: 'text-[var(--spa-danger)]',
@@ -68,83 +63,86 @@ export const AdminConfirmDialog: React.FC<AdminConfirmDialogProps> = ({
     >
       <DialogContent
         showCloseButton={!busy}
-        className={cn(
-          'p-0 gap-0 rounded-none border-2 bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000] sm:max-w-md',
-          BORDER_BY_ACCENT[accent]
-        )}
+        className="p-0 gap-0 border-0 bg-transparent shadow-none sm:max-w-md"
       >
-        <DialogHeader
-          className={cn(
-            'px-4 py-3 border-b-2 border-[var(--spa-border-dim)]',
-            accent === 'danger' ? 'spa-hazard-hatch-danger' : 'spa-hazard-hatch'
-          )}
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="md"
+          accent={accent === 'amber' ? 'amber' : 'magenta'}
         >
-          <DialogTitle
+          <DialogHeader
             className={cn(
-              'flex items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.12em]',
-              TITLE_COLOR_BY_ACCENT[accent]
+              'px-4 py-3 border-b border-[var(--spa-border-dim)] pr-10',
+              accent === 'danger' ? 'spa-hazard-hatch-danger' : 'spa-hazard-hatch'
             )}
           >
-            {accent === 'magenta' ? (
-              <ShieldAlert className="size-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="size-4 shrink-0" />
-            )}
-            <span>{title}</span>
-          </DialogTitle>
-          <DialogDescription className="pt-1 font-sans text-xs leading-relaxed text-[var(--spa-text-secondary)]">
-            {description}
-          </DialogDescription>
-        </DialogHeader>
+            <DialogTitle
+              className={cn(
+                'flex items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.12em]',
+                TITLE_COLOR_BY_ACCENT[accent]
+              )}
+            >
+              {accent === 'magenta' ? (
+                <ShieldAlert className="size-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="size-4 shrink-0" />
+              )}
+              <span>{title}</span>
+            </DialogTitle>
+            <DialogDescription className="pt-1 font-sans text-xs leading-relaxed text-[var(--spa-text-secondary)]">
+              {description}
+            </DialogDescription>
+          </DialogHeader>
 
-        {impactItems && impactItems.length > 0 && (
-          <div className="px-4 py-3 flex flex-col gap-1.5 bg-[var(--spa-surface-well)] border-b-2 border-[var(--spa-border-dim)]">
-            <div className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
-              [IMPACT SUMMARY]
-            </div>
-            {impactItems.map((item, idx) => (
-              <div
-                key={`${item.label}-${idx}`}
-                className="flex items-center justify-between gap-2 font-mono text-[11px]"
-              >
-                <span className="text-[var(--spa-text-secondary)] uppercase text-[10px]">
-                  {item.label}
-                </span>
-                <span
-                  className={cn(
-                    'font-bold spa-tabular text-right',
-                    item.tone === 'danger' && 'text-[var(--spa-danger)]',
-                    item.tone === 'amber' && 'text-[var(--spa-amber-hot)]',
-                    item.tone === 'emerald' && 'text-[var(--spa-emerald)]',
-                    item.tone === 'magenta' && 'text-[var(--spa-magenta)]',
-                    (!item.tone || item.tone === 'default') && 'text-[var(--spa-text-primary)]'
-                  )}
-                >
-                  {item.value}
-                </span>
+          {impactItems && impactItems.length > 0 && (
+            <div className="px-4 py-3 flex flex-col gap-1.5 bg-[var(--spa-surface-well)] border-b border-[var(--spa-border-dim)]">
+              <div className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-muted)]">
+                [IMPACT SUMMARY]
               </div>
-            ))}
-          </div>
-        )}
+              {impactItems.map((item, idx) => (
+                <div
+                  key={`${item.label}-${idx}`}
+                  className="flex items-center justify-between gap-2 font-mono text-[11px]"
+                >
+                  <span className="text-[var(--spa-text-secondary)] uppercase text-[10px]">
+                    {item.label}
+                  </span>
+                  <span
+                    className={cn(
+                      'font-bold spa-tabular text-right',
+                      item.tone === 'danger' && 'text-[var(--spa-danger)]',
+                      item.tone === 'amber' && 'text-[var(--spa-amber-hot)]',
+                      item.tone === 'emerald' && 'text-[var(--spa-emerald)]',
+                      item.tone === 'magenta' && 'text-[var(--spa-magenta)]',
+                      (!item.tone || item.tone === 'default') && 'text-[var(--spa-text-primary)]'
+                    )}
+                  >
+                    {item.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
-        <DialogFooter className="px-4 py-3 bg-[var(--spa-bg-deck)] flex-row justify-end gap-2">
-          <DeckButton
-            size="md"
-            variant="outline"
-            disabled={busy}
-            onClick={onCancel}
-          >
-            {cancelLabel}
-          </DeckButton>
-          <DeckButton
-            size="md"
-            variant={accent === 'magenta' ? 'magenta' : accent === 'amber' ? 'primary' : 'danger'}
-            disabled={busy}
-            onClick={onConfirm}
-          >
-            {busy ? 'EXECUTING...' : confirmLabel}
-          </DeckButton>
-        </DialogFooter>
+          <DialogFooter className="px-4 py-3 bg-[var(--spa-bg-deck)] flex-row justify-end gap-2">
+            <DeckButton
+              size="md"
+              variant="outline"
+              disabled={busy}
+              onClick={onCancel}
+            >
+              {cancelLabel}
+            </DeckButton>
+            <DeckButton
+              size="md"
+              variant={accent === 'magenta' ? 'magenta' : accent === 'amber' ? 'primary' : 'danger'}
+              disabled={busy}
+              onClick={onConfirm}
+            >
+              {busy ? 'EXECUTING...' : confirmLabel}
+            </DeckButton>
+          </DialogFooter>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

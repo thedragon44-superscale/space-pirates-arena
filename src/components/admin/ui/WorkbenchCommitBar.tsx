@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isInteractiveControlTarget } from '@/components/mapBuilder/shared/editorHotkeys';
+import { TacticalFrame } from '@/components/ui/tactical';
 import { DeckButton } from './DeckButton';
 
 export interface WorkbenchCommitBarProps {
@@ -97,38 +98,39 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
       role="region"
       aria-label="Workbench Commit Bar"
       className={cn(
-        'shrink-0 z-20 border-t-2 bg-[#06070a] px-4 py-2 flex flex-wrap items-center justify-between gap-2.5 font-mono spa-snap',
-        blocked || errorMessage
-          ? 'border-[var(--spa-danger)]'
-          : isDirty
-          ? 'border-[var(--spa-amber)]'
-          : 'border-[var(--spa-border-dim)]',
+        'relative shrink-0 z-20 min-h-[52px] bg-[#06070a] px-6 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-2.5 font-mono spa-snap overflow-hidden',
         className
       )}
     >
-      {/* Left: Broadcast Status Badge */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* 3-slice armored bottom bulkhead rail */}
+      <span aria-hidden="true" className="spa-rail-bottom-bg" />
+
+      {/* Left: Armored Status / Alert Bay */}
+      <div className="relative z-10 flex items-center gap-2 shrink-0">
         {blocked ? (
-          <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-none bg-[var(--spa-danger)] text-[#06070a] text-[10px] font-bold uppercase tracking-wider">
-            <AlertTriangle className="size-3" />
-            <span>[ {invalidReason || 'INVALID JSON — FIX TO SAVE'} ]</span>
+          <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[#ffb4c2] text-[10px] font-bold uppercase tracking-wider [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+            <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-danger" />
+            <AlertTriangle className="relative z-10 size-3 text-[var(--spa-danger)]" />
+            <span className="relative z-10">[ {invalidReason || 'INVALID JSON — FIX TO SAVE'} ]</span>
           </span>
         ) : isDirty ? (
-          <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-none bg-[var(--spa-amber)] text-[#06070a] text-[10px] font-bold uppercase tracking-wider spa-tabular">
-            <span>
+          <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[var(--spa-amber-hot)] text-[10px] font-bold uppercase tracking-wider spa-tabular [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+            <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-amber" />
+            <span className="relative z-10">
               [ {dirtyCount} UNSAVED {dirtyCount === 1 ? 'CHANGE' : 'CHANGES'} ]
             </span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-none border border-[var(--spa-emerald)]/50 bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] text-[10px] font-bold uppercase tracking-wider">
-            <CheckCircle2 className="size-3" />
-            <span>[ SYNCED ]</span>
+          <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[var(--spa-emerald)] text-[10px] font-bold uppercase tracking-wider [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+            <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-emerald" />
+            <CheckCircle2 className="relative z-10 size-3" />
+            <span className="relative z-10">[ SYNCED ]</span>
           </span>
         )}
       </div>
 
       {/* Center: Unified Save / Error Toast Ticker */}
-      <div className="flex-1 min-w-[160px] flex items-center justify-center">
+      <div className="relative z-10 flex-1 min-w-[160px] flex items-center justify-center">
         {errorMessage ? (
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-none border border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] text-[11px] font-semibold text-[var(--spa-danger)] max-w-full">
             <AlertTriangle className="size-3.5 shrink-0" />
@@ -163,7 +165,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
       </div>
 
       {/* Right: Undo, Discard, Commit & Optional Save All */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="relative z-10 flex items-center gap-1.5 shrink-0">
         {onUndo && (
           <DeckButton
             size="sm"
@@ -244,40 +246,42 @@ export const UnsavedChangesGuardDialog: React.FC<UnsavedChangesGuardDialogProps>
     >
       <DialogContent
         showCloseButton={!saving}
-        className="p-0 gap-0 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000] sm:max-w-md"
+        className="p-0 gap-0 border-0 bg-transparent shadow-none sm:max-w-md"
       >
-        <DialogHeader className="px-4 py-3 border-b-2 border-[var(--spa-border-dim)] spa-hazard-hatch">
-          <DialogTitle className="flex items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
-            <AlertTriangle className="size-4 shrink-0" />
-            <span>{title}</span>
-          </DialogTitle>
-          <DialogDescription className="pt-1 font-sans text-xs leading-relaxed text-[var(--spa-text-secondary)]">
-            {description}
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter className="px-4 py-3 bg-[var(--spa-bg-deck)] flex-row justify-end gap-2">
-          <DeckButton size="sm" variant="outline" disabled={saving} onClick={onCancel}>
-            Cancel
-          </DeckButton>
-          <DeckButton
-            size="sm"
-            variant="danger"
-            disabled={saving}
-            onClick={onDiscardAndContinue}
-          >
-            Discard &amp; Continue
-          </DeckButton>
-          {onSaveAndContinue && (
+        <TacticalFrame variant="bulkhead" chamfer="md" accent="amber">
+          <DialogHeader className="px-4 py-3 border-b border-[var(--spa-border-dim)] spa-hazard-hatch pr-10">
+            <DialogTitle className="flex items-center gap-2 font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+              <AlertTriangle className="size-4 shrink-0" />
+              <span>{title}</span>
+            </DialogTitle>
+            <DialogDescription className="pt-1 font-sans text-xs leading-relaxed text-[var(--spa-text-secondary)]">
+              {description}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="px-4 py-3 bg-[var(--spa-bg-deck)] flex-row justify-end gap-2">
+            <DeckButton size="sm" variant="outline" disabled={saving} onClick={onCancel}>
+              Cancel
+            </DeckButton>
             <DeckButton
               size="sm"
-              variant="primary"
-              disabled={saving || !canSave}
-              onClick={onSaveAndContinue}
+              variant="danger"
+              disabled={saving}
+              onClick={onDiscardAndContinue}
             >
-              {saving ? 'Saving...' : 'Save & Continue'}
+              Discard &amp; Continue
             </DeckButton>
-          )}
-        </DialogFooter>
+            {onSaveAndContinue && (
+              <DeckButton
+                size="sm"
+                variant="primary"
+                disabled={saving || !canSave}
+                onClick={onSaveAndContinue}
+              >
+                {saving ? 'Saving...' : 'Save & Continue'}
+              </DeckButton>
+            )}
+          </DialogFooter>
+        </TacticalFrame>
       </DialogContent>
     </Dialog>
   );

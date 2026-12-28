@@ -22,55 +22,81 @@ export interface DeckButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   active?: boolean;
 }
 
-const VARIANT_CLASSES: Record<DeckButtonVariant, string> = {
-  primary:
-    'spa-btn-deck border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a] hover:bg-[var(--spa-amber-hot)] hover:border-[var(--spa-amber-hot)]',
-  secondary:
-    'spa-btn-deck border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)]',
-  amber:
-    'spa-btn-deck border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] hover:bg-[var(--spa-amber)] hover:text-[#06070a]',
-  cyan:
-    'spa-btn-deck border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a]',
-  magenta:
-    'spa-btn-deck border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-magenta)] hover:bg-[var(--spa-magenta)] hover:text-[#06070a]',
-  emerald:
-    'spa-btn-deck border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)] hover:text-[#06070a]',
-  danger:
-    'spa-btn-deck border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)] hover:bg-[var(--spa-danger)] hover:text-[#06070a]',
-  outline:
-    'spa-btn-deck border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)] hover:bg-[var(--spa-bg-deck)]',
-  ghost:
-    'border-2 border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-well)] hover:text-[var(--spa-text-primary)] spa-snap',
+const PLATE_BY_VARIANT: Partial<Record<DeckButtonVariant, string>> = {
+  primary: 'spa-btn-plate-primary',
+  amber: 'spa-btn-plate-primary',
+  secondary: 'spa-btn-plate-telemetry',
+  outline: 'spa-btn-plate-telemetry',
+  cyan: 'spa-btn-plate-telemetry',
+  emerald: 'spa-btn-plate-telemetry spa-inlet-tone-emerald',
+  magenta: 'spa-btn-plate-danger',
+  danger: 'spa-btn-plate-danger',
 };
 
-const ACTIVE_VARIANT_CLASSES: Record<DeckButtonVariant, string> = {
-  primary: 'border-[var(--spa-border-bright)] bg-[var(--spa-amber-hot)] text-[#06070a]',
-  secondary: 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]',
-  amber: 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]',
-  cyan: 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]',
-  magenta: 'border-[var(--spa-magenta)] bg-[var(--spa-magenta)] text-[#06070a]',
-  emerald: 'border-[var(--spa-emerald)] bg-[var(--spa-emerald)] text-[#06070a]',
-  danger: 'border-[var(--spa-danger)] bg-[var(--spa-danger)] text-[#06070a]',
-  outline: 'border-[var(--spa-border-bright)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-primary)]',
-  ghost: 'border-[var(--spa-border-bright)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)]',
+const TEXT_BY_VARIANT: Record<DeckButtonVariant, string> = {
+  primary:
+    'text-[#fff3d1] font-extrabold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
+  secondary:
+    'text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] hover:text-white',
+  amber:
+    'text-[var(--spa-amber-hot)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+  cyan:
+    'text-[var(--spa-cyan)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+  magenta:
+    'text-[#ff8cc0] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+  emerald:
+    'text-[var(--spa-emerald)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+  danger:
+    'text-[#ffb4c4] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+  outline:
+    'text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] hover:text-white',
+  ghost:
+    'border border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-well)] hover:text-[var(--spa-text-primary)] spa-snap',
+};
+
+const ICON_TONE_CLASS: Record<DeckButtonVariant, string> = {
+  primary: 'text-[#fff3d1] spa-icon-bezel-active-amber',
+  amber: 'text-[var(--spa-amber-hot)] spa-icon-bezel-active-amber',
+  secondary: 'text-[var(--spa-text-primary)] hover:text-[var(--spa-cyan)]',
+  outline: 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)]',
+  cyan: 'text-[var(--spa-cyan)]',
+  emerald: 'text-[var(--spa-emerald)] spa-icon-bezel-active-emerald',
+  magenta: 'text-[#ff8cc0] spa-icon-bezel-hover-danger',
+  danger: 'text-[#ff8aa0] spa-icon-bezel-active-danger',
+  ghost: 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]',
 };
 
 export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
   ({ variant = 'outline', size = 'md', active = false, type = 'button', className, children, ...rest }, ref) => {
+    const isPlated = variant !== 'ghost';
+
     return (
       <button
         ref={ref}
         type={type}
         className={cn(
-          'inline-flex items-center justify-center gap-1.5 rounded-none font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-          size === 'sm' ? 'h-7 px-2.5 text-[10px]' : 'h-8 px-3 text-[11px]',
-          VARIANT_CLASSES[variant],
-          active && ACTIVE_VARIANT_CLASSES[variant],
+          'group/btn relative inline-flex items-center justify-center gap-1.5 rounded-none font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap cursor-pointer active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
+          size === 'sm' ? 'h-7 px-3.5 text-[10px]' : 'h-8 px-4 text-[11px]',
+          TEXT_BY_VARIANT[variant],
+          !isPlated && active && 'border-[var(--spa-border-bright)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)]',
           className
         )}
         {...rest}
       >
-        {children}
+        {isPlated && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'spa-btn-plate',
+              size === 'sm' ? 'spa-btn-plate-xs' : 'spa-btn-plate-sm',
+              PLATE_BY_VARIANT[variant],
+              active && 'brightness-125 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
+            )}
+          />
+        )}
+        <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
+          {children}
+        </span>
       </button>
     );
   }
@@ -104,10 +130,13 @@ export const DeckIconButton = React.forwardRef<HTMLButtonElement, DeckIconButton
         type={type}
         aria-label={ariaLabel ?? rest['aria-label']}
         className={cn(
-          'inline-flex items-center justify-center shrink-0 rounded-none cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+          'shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+          variant === 'ghost'
+            ? 'inline-flex items-center justify-center border border-transparent hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-well)] spa-snap'
+            : 'spa-icon-bezel-btn',
           size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',
-          VARIANT_CLASSES[variant],
-          active && ACTIVE_VARIANT_CLASSES[variant],
+          ICON_TONE_CLASS[variant],
+          active && 'brightness-125',
           className
         )}
         {...rest}

@@ -174,8 +174,9 @@ export const AdminTopNavBar: React.FC<AdminTopNavBarProps> = ({
   const isCyan = meta.accent === 'cyan';
 
   return (
-    <div className="relative z-10 shrink-0 px-4 sm:px-5 py-1.5 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[rgba(255,157,0,0.28)]">
-      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+    <div className="relative z-10 shrink-0 px-6 sm:px-9 py-1.5 bg-transparent overflow-hidden">
+      <span aria-hidden="true" className="spa-sub-tray-bg" />
+      <div className="relative z-10 max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
         {/* Left: Hamburger Trigger + Active Breadcrumb Trail */}
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -185,14 +186,23 @@ export const AdminTopNavBar: React.FC<AdminTopNavBarProps> = ({
             aria-controls="spa-admin-nav-drawer"
             aria-label={drawerOpen ? 'Close admin menu' : 'Open admin menu'}
             className={cn(
-              'inline-flex items-center gap-2 h-8 px-2.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer shrink-0',
+              'group/btn relative inline-flex items-center gap-2 h-8 px-3.5 font-display text-[10px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
               drawerOpen
-                ? 'bg-[rgba(255,157,0,0.2)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                : 'spa-surface-well border-[var(--spa-border-dim)] text-[var(--spa-text-primary)] hover:border-[var(--spa-border-amber)] hover:text-[var(--spa-amber-hot)]'
+                ? 'text-[#fff3d1]'
+                : 'text-[var(--spa-text-primary)] hover:text-[var(--spa-amber-hot)]'
             )}
           >
-            {drawerOpen ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
-            <span>Menu</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'spa-btn-plate spa-btn-plate-sm',
+                drawerOpen ? 'spa-btn-plate-primary brightness-115' : 'spa-btn-plate-telemetry'
+              )}
+            />
+            <span className="relative z-10 inline-flex items-center gap-2">
+              {drawerOpen ? <X className="size-3.5" /> : <Menu className="size-3.5" />}
+              <span>Menu</span>
+            </span>
           </button>
 
           <button

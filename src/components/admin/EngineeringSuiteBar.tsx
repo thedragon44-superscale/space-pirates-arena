@@ -128,12 +128,24 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
       {visibleSuites.map((s) => {
         const active = s.id === activeSuite;
         const dirty = hasSuiteDirty(s.id);
-        const activeCls =
+        const activeTextCls =
           s.accent === 'magenta'
-            ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta)] text-[#06070a]'
+            ? 'text-[#ff8cc0]'
             : s.accent === 'cyan'
-            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]'
-            : 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]';
+            ? 'text-[var(--spa-cyan)]'
+            : 'text-[var(--spa-amber-hot)]';
+        const activePlateCls =
+          s.accent === 'magenta'
+            ? 'brightness-125 sepia-[0.32] saturate-160 hue-rotate-[128deg] drop-shadow-[0_0_4px_rgba(255,46,122,0.45)]'
+            : s.accent === 'cyan'
+            ? 'brightness-125 drop-shadow-[0_0_4px_rgba(0,229,255,0.45)]'
+            : 'brightness-125 sepia-[0.28] saturate-150 -hue-rotate-15 drop-shadow-[0_0_4px_rgba(255,176,0,0.45)]';
+        const underlineCls =
+          s.accent === 'magenta'
+            ? 'bg-[var(--spa-magenta)]'
+            : s.accent === 'cyan'
+            ? 'bg-[var(--spa-cyan)]'
+            : 'bg-[var(--spa-amber)]';
         return (
           <button
             key={s.id}
@@ -142,22 +154,37 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
               if (!active) onSelectSuite(s.id);
             }}
             className={cn(
-              'relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-none border-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer whitespace-nowrap',
+              'group/pill relative inline-flex items-center gap-1.5 h-7 px-3.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer whitespace-nowrap [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
               active
-                ? activeCls
-                : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:border-[var(--spa-border-bright)]'
+                ? activeTextCls
+                : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
-            {s.icon}
-            <span className="hidden xl:inline">{s.label}</span>
-            <span className="xl:hidden">{s.shortLabel}</span>
+            <span
+              aria-hidden="true"
+              className={cn(
+                'spa-nav-pill-bg spa-nav-pill-bg-sm',
+                active
+                  ? activePlateCls
+                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-115'
+              )}
+            />
+            {active && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute inset-x-3 bottom-0.5 z-10 h-[2px]',
+                  underlineCls
+                )}
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center">{s.icon}</span>
+            <span className="relative z-10 hidden xl:inline">{s.label}</span>
+            <span className="relative z-10 xl:hidden">{s.shortLabel}</span>
             {dirty && (
               <span
                 aria-label="Unsaved changes"
-                className={cn(
-                  'size-1.5 rounded-none shrink-0',
-                  active ? 'bg-[#06070a]' : 'bg-[var(--spa-amber)]'
-                )}
+                className="relative z-10 size-1.5 rounded-none shrink-0 bg-[var(--spa-amber-hot)]"
               />
             )}
           </button>

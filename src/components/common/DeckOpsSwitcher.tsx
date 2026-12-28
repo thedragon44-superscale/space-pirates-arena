@@ -79,18 +79,27 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   type="button"
                   aria-label="Deck Ops — Engineering Bay Suites"
                   className={cn(
-                    'relative h-8 px-2.5 inline-flex items-center gap-1.5 spa-chamfer-sm border font-display text-[10px] font-bold uppercase tracking-[0.12em] spa-snap cursor-pointer shrink-0',
+                    'group/btn relative h-8 px-3.5 inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.12em] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
                     hasActiveEngineeringView || open
-                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
-                      : 'bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] hover:text-[var(--spa-amber-hot)]'
+                      ? 'text-[#fff3d1]'
+                      : 'text-[var(--spa-amber-hot)] hover:text-white'
                   )}
                 />
               }
             />
           }
         >
-          <Wrench className="size-3.5 shrink-0" />
-          <span className="hidden lg:inline">Deck Ops</span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'spa-btn-plate spa-btn-plate-sm',
+              hasActiveEngineeringView || open
+                ? 'spa-btn-plate-primary brightness-115'
+                : 'spa-btn-plate-primary opacity-90'
+            )}
+          />
+          <Wrench className="relative z-10 size-3.5 shrink-0" />
+          <span className="relative z-10 hidden lg:inline">Deck Ops</span>
         </TooltipTrigger>
         <TooltipContent side="bottom" className="font-mono text-[10px]">
           Engineering Bay — Admin &amp; Developer Suites
@@ -99,9 +108,9 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
 
       <PopoverContent
         align="end"
-        className="w-72 p-0 gap-0 overflow-hidden spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[var(--spa-surface-bulkhead)] shadow-[0_18px_46px_rgba(0,0,0,0.88)]"
+        className="w-76 p-0 gap-0 overflow-hidden shadow-[0_18px_46px_rgba(0,0,0,0.88)]"
       >
-        <PopoverHeader className="px-3.5 py-2.5 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+        <PopoverHeader className="relative px-3.5 py-2.5 border-b border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.94)]">
           <PopoverTitle className="font-display text-xs font-bold uppercase tracking-[0.12em] flex items-center gap-1.5 text-[var(--spa-amber-hot)]">
             <Wrench className="size-3.5 shrink-0" />
             <span>Deck Ops · Engineering Bay</span>

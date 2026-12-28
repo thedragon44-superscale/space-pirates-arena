@@ -17,6 +17,7 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 6,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
@@ -35,11 +36,17 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "z-[110] flex w-72 origin-(--transform-origin) flex-col gap-2.5 spa-chamfer-sm spa-surface-bulkhead p-3 text-xs text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
-            className
+            "relative z-[110] flex w-72 origin-(--transform-origin) flex-col text-xs text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
+            className,
+            "p-[5px] border-0 bg-transparent"
           )}
           {...props}
-        />
+        >
+          <div className="relative z-10 flex flex-col w-full h-full spa-surface-bulkhead-fill overflow-hidden">
+            {children}
+          </div>
+          <span aria-hidden="true" className="spa-inlet-chrome" />
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   )
