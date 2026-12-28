@@ -159,18 +159,18 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
         </div>
       )}
 
-      {/* Prominent On-Canvas Alert when Flagship Destruction Locks Squad Deployments */}
+      {/* Prominent On-Canvas Alert perched above the center-bottom cockpit HUD */}
       {selectedSquadLocked && (
-        <div className="pointer-events-none absolute bottom-12 inset-x-0 z-10 flex justify-center px-3">
+        <div className="pointer-events-none absolute bottom-[calc(18%+10px)] inset-x-0 z-10 flex justify-center px-3">
           <div className="bg-[#08090e]/95 spa-hazard-hatch-danger border-2 border-[#ff3b5c] px-3 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#ff3b5c]">
             FLAGSHIP DESTROYED — SQUAD DEPLOYMENTS LOCKED
           </div>
         </div>
       )}
 
-      {/* Dismissible Bottom-Center Controls Ribbon */}
+      {/* Dismissible Top-Right Controls Ribbon (clear of center-bottom cockpit HUD & top-center comms) */}
       {showMatchControlsRibbon && deployControlsEnabled && (
-        <div className="pointer-events-none absolute bottom-2.5 inset-x-0 z-10 flex justify-center px-3">
+        <div className="pointer-events-none absolute top-2.5 right-3 z-10 flex justify-end max-w-[calc(100%-24px)]">
           <div className="inline-flex items-center gap-2 bg-[#0c0e14] border-2 border-[#2b3040] px-2.5 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] text-[#9aa3b5] uppercase tracking-wide">
             <span className="truncate">
               {manualControlEnabled && (

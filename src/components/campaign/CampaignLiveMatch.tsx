@@ -35,7 +35,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
-import { ArenaBottomBar } from '../spacePiratesArena/ArenaBottomBar';
+import { ArenaMatchHud } from '../spacePiratesArena/ArenaMatchHud';
 import { ArenaHotkeys } from '../spacePiratesArena/ArenaHotkeys';
 import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
 import { CommsHudOverlay } from './CommsHudOverlay';
@@ -98,7 +98,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
-  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
@@ -623,12 +622,8 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const countdownSec = Math.ceil(hud.countdownTicks / 60);
 
   return (
-    <div
-      className={`fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex ${
-        matchHudSide === 'left' ? 'flex-row-reverse' : 'flex-row'
-      }`}
-    >
-      {/* Live 60Hz Direct WebGL Arena Canvas — auto-adapts beside the docked sidebar */}
+    <div className="fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex">
+      {/* Live 60Hz Direct WebGL Arena Canvas with Central Bottom Cockpit Cutout HUD */}
       <div className="relative flex-1 min-w-0 min-h-0 h-full">
         <div className="absolute inset-0">
           <ArenaViewport
@@ -926,36 +921,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--spa-border-dim)]">
-                    <Label className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider">
-                      HUD Dock
-                    </Label>
-                    <div className="inline-flex border-2 border-[#2b3040] bg-[#06070a]">
-                      <button
-                        type="button"
-                        onClick={() => setSetting('matchHudSide', 'left')}
-                        className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
-                          matchHudSide === 'left'
-                            ? 'bg-[#00e5ff] text-[#06070a]'
-                            : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
-                        }`}
-                      >
-                        LEFT
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSetting('matchHudSide', 'right')}
-                        className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
-                          matchHudSide === 'right'
-                            ? 'bg-[#00e5ff] text-[#06070a]'
-                            : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
-                        }`}
-                      >
-                        RIGHT
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
                     <Label
                       htmlFor="campaign-pause-controls-ribbon"
                       className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
@@ -1044,6 +1009,30 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
             </DialogContent>
           </Dialog>
         </div>
+
+        {/* Central Bottom Cockpit Telemetry HUD (World-Locked to Server Cutout Border) */}
+        <ArenaMatchHud
+          status={status}
+          hud={hud}
+          myPlayerId={player.id}
+          mySeat={mySeat}
+          latestStateRef={latestStateRef}
+          config={config}
+          activeLoadout={activeLoadout}
+          activeBattalion={activeBattalion}
+          selectedSquadSlot={selectedSquadSlot}
+          onToggleBattalion={handleToggleBattalion}
+          missionLabel={`M${missionCode} · ${mission.title}`}
+          onDeploySquad={handleDeploySquadWithAudio}
+          recentDeploySlot={recentDeploySlot}
+          telemetryEvents={telemetryEvents}
+          onOpenRules={() => setRulesModalOpen(true)}
+          canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
+          onOpenMenu={() => {
+            if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
+            setPauseMenuOpen((prev) => !prev);
+          }}
+        />
       </div>
 
       {/* Dedicated Match Hotkeys Controller (auto-unmounts when leaving live-match stage) */}
@@ -1067,30 +1056,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         onDeploySquad={handleDeploySquadWithAudio}
         onToggleMenu={handleTogglePauseMenu}
         escapeManagedByDialog
-      />
-
-      {/* Docked Toonami Broadcast Sidebar (Left or Right via matchHudSide) */}
-      <ArenaBottomBar
-        status={status}
-        hud={hud}
-        myPlayerId={player.id}
-        mySeat={mySeat}
-        config={config}
-        activeLoadout={activeLoadout}
-        activeBattalion={activeBattalion}
-        selectedSquadSlot={selectedSquadSlot}
-        onToggleBattalion={handleToggleBattalion}
-        missionLabel={`M${missionCode} · ${mission.title}`}
-        onDeploySquad={handleDeploySquadWithAudio}
-        recentDeploySlot={recentDeploySlot}
-        dockSide={matchHudSide}
-        telemetryEvents={telemetryEvents}
-        onOpenRules={() => setRulesModalOpen(true)}
-        canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-        onOpenMenu={() => {
-          if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
-          setPauseMenuOpen((prev) => !prev);
-        }}
       />
 
       <SpacePiratesArenaRulesModal

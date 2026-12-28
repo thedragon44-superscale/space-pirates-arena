@@ -29,10 +29,10 @@ func pickWallAwarePerp(u *Unit, rad, dirX, dirY, sideOff float64, world *WorldSt
 		wallPad := math.Max(42.0, rad+16.0)
 		px := u.Pos.X + perpX*90.0
 		py := u.Pos.Y + perpY*90.0
-		if px < wallPad || px > world.ArenaWidth-wallPad || py < wallPad || py > world.ArenaHeight-wallPad {
+		if !world.IsPointInPlayableBounds(px, py, wallPad) {
 			ax2 := u.Pos.X - perpX*90.0
 			ay2 := u.Pos.Y - perpY*90.0
-			if ax2 >= wallPad && ax2 <= world.ArenaWidth-wallPad && ay2 >= wallPad && ay2 <= world.ArenaHeight-wallPad {
+			if world.IsPointInPlayableBounds(ax2, ay2, wallPad) {
 				perpX = -perpX
 				perpY = -perpY
 			}

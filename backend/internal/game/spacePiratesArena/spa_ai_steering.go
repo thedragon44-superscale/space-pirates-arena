@@ -166,9 +166,95 @@ func moveShip(u *Unit, effSpeed float64, world *WorldState) {
 }
 
 func clampUnitPos(u *Unit, world *WorldState) {
+	if u == nil || world == nil || world.ArenaWidth <= 0 || world.ArenaHeight <= 0 {
+		return
+	}
+	u.Pos.X += u.Vel.X
+	u.Pos.Y += u.Vel.Y
+	clampUnitToArenaBounds(u, world)
+}
+
+// clampUnitToArenaBounds enforces outer arena walls AND the center-bottom cockpit HUD cutout border,
+// sliding mobile units smoothly around the cutout's top corners and cancelling inward normal velocity.
+func clampUnitToArenaBounds(u *Unit, world *WorldState) {
+	if u == nil || world == nil || world.ArenaWidth <= 0 || world.ArenaHeight <= 0 {
+		return
+	}
 	edgePad := math.Max(28.0, UnitHitboxRadius(u)+4.0)
-	u.Pos.X = clampFloat(u.Pos.X+u.Vel.X, edgePad, world.ArenaWidth-edgePad)
-	u.Pos.Y = clampFloat(u.Pos.Y+u.Vel.Y, edgePad, world.ArenaHeight-edgePad)
+	if u.Pos.X < edgePad {
+		u.Pos.X = edgePad
+		if u.Vel.X < 0 {
+			u.Vel.X = 0
+		}
+	} else if u.Pos.X > world.ArenaWidth-edgePad {
+		u.Pos.X = world.ArenaWidth - edgePad
+		if u.Vel.X > 0 {
+			u.Vel.X = 0
+		}
+	}
+	if u.Pos.Y < edgePad {
+		u.Pos.Y = edgePad
+		if u.Vel.Y < 0 {
+			u.Vel.Y = 0
+		}
+	} else if u.Pos.Y > world.ArenaHeight-edgePad {
+		u.Pos.Y = world.ArenaHeight - edgePad
+		if u.Vel.Y > 0 {
+			u.Vel.Y = 0
+		}
+	}
+
+	// Skip cutout ejection for stationary bases (only mobile units & mobile flagships bounce off the HUD border).
+	if (u.ExtendedStats.IsStationaryAfterDeployment && !isMobileFlagship(u)) || (u.IsBase && u.Speed <= 0) {
+		return
+	}
+	rect, ok := world.HudCutoutRect()
+	if !ok {
+		return
+	}
+	cx := clampFloat(u.Pos.X, rect.MinX, rect.MaxX)
+	cy := clampFloat(u.Pos.Y, rect.MinY, rect.MaxY)
+	dx := u.Pos.X - cx
+	dy := u.Pos.Y - cy
+	d2 := dx*dx + dy*dy
+	if d2 >= edgePad*edgePad {
+		return
+	}
+	if d2 > 1e-6 {
+		d := math.Sqrt(d2)
+		nx := dx / d
+		ny := dy / d
+		pen := edgePad - d
+		u.Pos.X += nx * pen
+		u.Pos.Y += ny * pen
+		vn := u.Vel.X*nx + u.Vel.Y*ny
+		if vn < 0 {
+			u.Vel.X -= vn * nx
+			u.Vel.Y -= vn * ny
+		}
+	} else {
+		distTop := u.Pos.Y - rect.MinY
+		distLeft := u.Pos.X - rect.MinX
+		distRight := rect.MaxX - u.Pos.X
+		if distTop <= distLeft && distTop <= distRight {
+			u.Pos.Y = rect.MinY - edgePad
+			if u.Vel.Y > 0 {
+				u.Vel.Y = 0
+			}
+		} else if distLeft <= distRight {
+			u.Pos.X = rect.MinX - edgePad
+			if u.Vel.X > 0 {
+				u.Vel.X = 0
+			}
+		} else {
+			u.Pos.X = rect.MaxX + edgePad
+			if u.Vel.X < 0 {
+				u.Vel.X = 0
+			}
+		}
+	}
+	u.Pos.X = clampFloat(u.Pos.X, edgePad, world.ArenaWidth-edgePad)
+	u.Pos.Y = clampFloat(u.Pos.Y, edgePad, world.ArenaHeight-edgePad)
 }
 
 func unitEffectiveFireRange(u *Unit) float64 {
@@ -457,7 +543,7 @@ func steerAroundSolidObstacles(u *Unit, desiredAngle float64, world *WorldState)
 }
 
 func steerAroundObstaclesCore(u *Unit, desiredAngle float64, destDist float64, ignoreCompID uint32, world *WorldState) float64 {
-	if world == nil || world.Env == nil || len(world.Env.Objects) == 0 {
+	if world == nil {
 		if u.AvoidHoldTicks > 0 {
 			u.AvoidHoldTicks--
 			if u.AvoidHoldTicks == 0 {
@@ -505,11 +591,11 @@ func steerAroundObstaclesCore(u *Unit, desiredAngle float64, destDist float64, i
 		angPref := desiredAngle + prefSide*0.85
 		px := u.Pos.X + math.Cos(angPref)*testProbe
 		py := u.Pos.Y + math.Sin(angPref)*testProbe
-		if px < wallMargin || px > world.ArenaWidth-wallMargin || py < wallMargin || py > world.ArenaHeight-wallMargin {
+		if !world.IsPointInPlayableBounds(px, py, wallMargin) {
 			angAlt := desiredAngle - prefSide*0.85
 			ax := u.Pos.X + math.Cos(angAlt)*testProbe
 			ay := u.Pos.Y + math.Sin(angAlt)*testProbe
-			if ax >= wallMargin && ax <= world.ArenaWidth-wallMargin && ay >= wallMargin && ay <= world.ArenaHeight-wallMargin {
+			if world.IsPointInPlayableBounds(ax, ay, wallMargin) {
 				prefSide = -prefSide
 			}
 		}
@@ -536,8 +622,7 @@ func steerAroundObstaclesCore(u *Unit, desiredAngle float64, destDist float64, i
 			candAngle := normalizeAngle(desiredAngle + side*off)
 			px := u.Pos.X + math.Cos(candAngle)*wallProbe
 			py := u.Pos.Y + math.Sin(candAngle)*wallProbe
-			inBounds := px >= wallMargin && px <= world.ArenaWidth-wallMargin &&
-				py >= wallMargin && py <= world.ArenaHeight-wallMargin
+			inBounds := world.IsPointInPlayableBounds(px, py, wallMargin)
 
 			cHitT, _, cBlocked := rayObstacleClearance(u, candAngle, candLook, shipR, ignoreCompID, world)
 			if !cBlocked && inBounds {
@@ -590,6 +675,34 @@ func rayObstacleClearance(
 	segA := envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y}
 	segB := envphysics.Vec2{X: u.Pos.X + dirX*lookahead, Y: u.Pos.Y + dirY*lookahead}
 	bestT = 2.0
+
+	// Treat the center-bottom cockpit HUD cutout as a solid arena border wall.
+	if rect, ok := world.HudCutoutRect(); ok {
+		hudPad := shipR + 18.0
+		cx := clampFloat(u.Pos.X, rect.MinX, rect.MaxX)
+		cy := clampFloat(u.Pos.Y, rect.MinY, rect.MaxY)
+		toX := u.Pos.X - cx
+		toY := u.Pos.Y - cy
+		distSq := toX*toX + toY*toY
+		movingOutward := false
+		if distSq < hudPad*hudPad && distSq > 1e-4 {
+			d := math.Sqrt(distSq)
+			if (dirX*toX+dirY*toY)/d >= 0.15 {
+				movingOutward = true
+			}
+		}
+		if !movingOutward {
+			if t, _, hit := world.SegmentHitsHudCutout(u.Pos, Vec2{X: segB.X, Y: segB.Y}, hudPad); hit && t < bestT {
+				bestT = t
+				hitCenter = Vec2{X: (rect.MinX + rect.MaxX) * 0.5, Y: (rect.MinY + rect.MaxY) * 0.5}
+				blocked = true
+			}
+		}
+	}
+
+	if world.Env == nil {
+		return bestT, hitCenter, blocked
+	}
 
 	for _, obj := range world.Env.Objects {
 		if obj == nil || obj.ObjectType == "nebula_field" {
@@ -664,8 +777,7 @@ func pickOpenFlankSide(u *Unit, toTarget float64, flankOffset float64, world *Wo
 		ang := toTarget + side*flankOffset
 		px := u.Pos.X + math.Cos(ang)*90.0
 		py := u.Pos.Y + math.Sin(ang)*90.0
-		margin := math.Min(math.Min(px, world.ArenaWidth-px), math.Min(py, world.ArenaHeight-py))
-		if margin < 65.0 {
+		if !world.IsPointInPlayableBounds(px, py, 65.0) {
 			return true
 		}
 		return !world.HasLineOfSight(u.Pos, Vec2{X: px, Y: py})

@@ -39,7 +39,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { ArenaBottomBar } from './ArenaBottomBar';
+import { ArenaMatchHud } from './ArenaMatchHud';
 import { ArenaBgmPickerModal } from './ArenaBgmPickerModal';
 import { ArenaHotkeys } from './ArenaHotkeys';
 import { ArenaLobbyView } from './ArenaLobbyView';
@@ -115,7 +115,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const prevCountdownSecRef = useRef<number>(0);
   const prevRoundRef = useRef<number>(0);
 
-  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
   const seatColors = useMemo(() => getSeatPaletteColors(seatColorPalette), [seatColorPalette]);
   const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
@@ -835,12 +834,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const countdownSec = Math.ceil(hud.countdownTicks / 60);
 
   return (
-    <div
-      className={`fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex ${
-        matchHudSide === 'left' ? 'flex-row-reverse' : 'flex-row'
-      }`}
-    >
-      {/* Full-Bleed Playable Arena Canvas (auto-adapts to sidebar width via ResizeObserver) */}
+    <div className="fixed inset-0 w-screen h-screen bg-[#06070a] overflow-hidden select-none flex">
+      {/* Full-Bleed Playable Arena Canvas with Central Bottom Cockpit Cutout HUD */}
       <div className="relative flex-1 min-w-0 min-h-0 h-full">
         <div className="absolute inset-0">
           <ArenaViewport
@@ -953,6 +948,27 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             </Tooltip>
           </TooltipProvider>
         )}
+
+        {/* Central Bottom Cockpit Telemetry HUD (World-Locked to Server Cutout Border) */}
+        <ArenaMatchHud
+          status={status}
+          hud={displayHud}
+          myPlayerId={player.id}
+          mySeat={displayMySeat}
+          latestStateRef={latestStateRef}
+          config={config}
+          activeLoadout={activeLoadout}
+          activeBattalion={activeBattalion}
+          selectedSquadSlot={selectedSquadSlot}
+          onToggleBattalion={handleToggleBattalion}
+          onDeploySquad={handleDeploySquadWithAudio}
+          recentDeploySlot={recentDeploySlot}
+          telemetryEvents={telemetryEvents}
+          deployCooldownEndMs={deployCooldown.endMs}
+          deployCooldownDurationMs={deployCooldown.durationMs}
+          canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
+          onOpenMenu={handleOpenMatchMenu}
+        />
       </div>
 
       {/* Dedicated Match Hotkeys Controller (auto-unmounts when returning to ArenaLobbyView) */}
@@ -983,28 +999,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         onDeployBlocked={handleDeployBlocked}
         onToggleMenu={handleToggleMatchMenu}
         escapeManagedByDialog
-      />
-
-      {/* Docked Toonami Broadcast Sidebar (Left or Right via matchHudSide) */}
-      <ArenaBottomBar
-        status={status}
-        hud={displayHud}
-        myPlayerId={player.id}
-        mySeat={displayMySeat}
-        latestStateRef={latestStateRef}
-        config={config}
-        activeLoadout={activeLoadout}
-        activeBattalion={activeBattalion}
-        selectedSquadSlot={selectedSquadSlot}
-        onToggleBattalion={handleToggleBattalion}
-        onDeploySquad={handleDeploySquadWithAudio}
-        recentDeploySlot={recentDeploySlot}
-        dockSide={matchHudSide}
-        telemetryEvents={telemetryEvents}
-        deployCooldownEndMs={deployCooldown.endMs}
-        deployCooldownDurationMs={deployCooldown.durationMs}
-        canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-        onOpenMenu={handleOpenMatchMenu}
       />
 
       {/* Host Map Picker during Finished screen */}

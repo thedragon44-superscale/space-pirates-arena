@@ -52,7 +52,6 @@ export const ArenaTacticalMenuDialog: React.FC<ArenaTacticalMenuDialogProps> = (
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
-  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
@@ -168,38 +167,8 @@ export const ArenaTacticalMenuDialog: React.FC<ArenaTacticalMenuDialogProps> = (
               </span>
             </div>
 
-            {/* Match HUD Dock Side & Controls Ribbon */}
+            {/* Controls Ribbon */}
             <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--spa-border-dim)]">
-              <Label className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider">
-                HUD Dock
-              </Label>
-              <div className="inline-flex border-2 border-[#2b3040] bg-[#06070a]">
-                <button
-                  type="button"
-                  onClick={() => setSetting('matchHudSide', 'left')}
-                  className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
-                    matchHudSide === 'left'
-                      ? 'bg-[#00e5ff] text-[#06070a]'
-                      : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
-                  }`}
-                >
-                  LEFT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSetting('matchHudSide', 'right')}
-                  className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
-                    matchHudSide === 'right'
-                      ? 'bg-[#00e5ff] text-[#06070a]'
-                      : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
-                  }`}
-                >
-                  RIGHT
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
               <Label
                 htmlFor="spa-pause-controls-ribbon"
                 className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"

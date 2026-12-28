@@ -88,12 +88,18 @@ func (g *harvesterNavCache) ensureBase() {
 	g.closed = make([]uint32, n)
 	g.heap = make([]astarNode, 0, 128)
 
+	// Baseline harvester hitbox radius for shared static obstacle/hazard inflation
+	const baseShipR = 34.0
+
+	// Stamp the center-bottom cockpit HUD cutout border so A* harvester routes flow around it.
+	if rect, ok := g.world.HudCutoutRect(); ok {
+		g.stampRect(rect, baseShipR+12.0, baseShipR+52.0, 2.0)
+	}
+
 	if g.world.Env == nil || len(g.world.Env.Objects) == 0 {
 		return
 	}
 
-	// Baseline harvester hitbox radius for shared static obstacle/hazard inflation
-	const baseShipR = 34.0
 	for _, obj := range g.world.Env.Objects {
 		if obj == nil || obj.ObjectType == "nebula_field" {
 			continue
@@ -111,6 +117,46 @@ func (g *harvesterNavCache) ensureBase() {
 				g.stampCircle(c.Pos.X, c.Pos.Y, c.Radius+baseShipR+40.0, c.Radius+baseShipR+85.0, false, true, 3.0, false)
 			case obj.ObjectType != "gas_giant" && envphysics.IsSolidBlockingComponent(c.Kind):
 				g.stampCircle(c.Pos.X, c.Pos.Y, c.Radius+baseShipR+12.0, c.Radius+baseShipR+55.0, true, false, 1.8, false)
+			}
+		}
+	}
+}
+
+func (g *harvesterNavCache) stampRect(rect WorldRect, blockPad, softPad float64, maxSoftCost float32) {
+	maxPad := math.Max(blockPad, softPad)
+	if maxPad <= 0 {
+		return
+	}
+	c0 := clampInt(int(math.Floor((rect.MinX-maxPad)*g.invCell)), 0, g.cols-1)
+	c1 := clampInt(int(math.Floor((rect.MaxX+maxPad)*g.invCell)), 0, g.cols-1)
+	r0 := clampInt(int(math.Floor((rect.MinY-maxPad)*g.invCell)), 0, g.rows-1)
+	r1 := clampInt(int(math.Floor((rect.MaxY+maxPad)*g.invCell)), 0, g.rows-1)
+	blockPadSq := blockPad * blockPad
+	softPadSq := softPad * softPad
+
+	for r := r0; r <= r1; r++ {
+		py := (float64(r) + 0.5) * g.cellSize
+		cy := clampFloat(py, rect.MinY, rect.MaxY)
+		dy := py - cy
+		dySq := dy * dy
+		rowOff := r * g.cols
+		for c := c0; c <= c1; c++ {
+			px := (float64(c) + 0.5) * g.cellSize
+			cx := clampFloat(px, rect.MinX, rect.MaxX)
+			dx := px - cx
+			dSq := dx*dx + dySq
+			idx := rowOff + c
+			if dSq <= blockPadSq {
+				g.baseBlocked[idx] = true
+				continue
+			}
+			if maxSoftCost > 0 && softPad > blockPad && dSq <= softPadSq {
+				d := math.Sqrt(dSq)
+				falloff := float32(clampFloat(1.0-(d-blockPad)/(softPad-blockPad), 0.2, 1.0))
+				add := maxSoftCost * falloff
+				if add > g.baseCost[idx] {
+					g.baseCost[idx] = add
+				}
 			}
 		}
 	}

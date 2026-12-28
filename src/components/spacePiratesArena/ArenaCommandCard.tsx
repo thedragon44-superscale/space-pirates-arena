@@ -103,7 +103,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
       isActiveBat: boolean
     ) => (
       <div
-        className={`flex flex-col gap-1 min-w-0 ${embedded ? 'w-full' : 'w-[152px]'} ${
+        className={`flex flex-col ${embedded ? 'gap-[3px] w-full' : 'gap-1 w-[152px]'} min-w-0 ${
           isActiveBat ? 'opacity-100' : 'opacity-55'
         }`}
       >
@@ -116,7 +116,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
             return (
               <div
                 key={slotNum}
-                className={`${embedded ? 'h-6' : 'h-7'} pl-2 pr-1.5 relative bg-[#08090e] opacity-40 rounded-none border flex items-center justify-between gap-1 text-[9px] font-mono ${
+                className={`${embedded ? 'h-[23px]' : 'h-7'} pl-2 pr-1.5 relative bg-[#08090e] opacity-40 rounded-none border flex items-center justify-between gap-1 text-[9px] font-mono ${
                   isBlackBordered
                     ? 'border-[#06070a] ring-1 ring-inset ring-[#2b3040]'
                     : 'border-dashed border-[#2b3040]'
@@ -164,7 +164,7 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
                   onDeploySquad(sq.id);
                 }
               }}
-              className={`${embedded ? 'h-6 border' : 'h-7 border-2'} relative w-full pl-2 pr-1.5 rounded-none inline-flex items-center justify-between gap-1 spa-snap cursor-pointer disabled:cursor-not-allowed active:translate-x-[1px] active:translate-y-[1px] hover:brightness-115`}
+              className={`${embedded ? 'h-[23px] border' : 'h-7 border-2'} relative w-full pl-2 pr-1.5 rounded-none inline-flex items-center justify-between gap-1 spa-snap cursor-pointer disabled:cursor-not-allowed active:translate-x-[1px] active:translate-y-[1px] hover:brightness-115`}
               style={{
                 backgroundColor: justDeployed
                   ? `${color.hex}44`
@@ -370,7 +370,11 @@ export const ArenaCommandCard: React.FC<ArenaCommandCardProps> = React.memo(
 
         {/* Hazard-Hatched Flagship Lock Banner */}
         {flagshipDeployLocked && (
-          <div className="mb-1.5 px-1.5 py-1 bg-[#08090e] spa-hazard-hatch-danger border-2 border-[#ff3b5c] text-[#ff3b5c] font-mono text-[9px] font-extrabold uppercase tracking-wider text-center leading-tight">
+          <div
+            className={`${
+              embedded ? 'mb-1 px-1 py-0.5 border text-[8px]' : 'mb-1.5 px-1.5 py-1 border-2 text-[9px]'
+            } bg-[#08090e] spa-hazard-hatch-danger border-[#ff3b5c] text-[#ff3b5c] font-mono font-extrabold uppercase tracking-wider text-center leading-tight`}
+          >
             [FLAGSHIP LOST — DEPLOY LOCKED]
           </div>
         )}

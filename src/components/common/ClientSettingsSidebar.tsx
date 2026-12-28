@@ -14,7 +14,6 @@ import {
   LogOut,
   MessageSquare,
   Monitor,
-  PanelLeft,
   Sliders,
   Sparkles,
   Volume2,
@@ -45,7 +44,6 @@ import {
   SEAT_COLOR_PALETTES,
   SEAT_PALETTE_LABELS,
   useSettingsStore,
-  type MatchHudSide,
   type SeatColorPalette,
 } from '../../config/settingsStore';
 import { useStoreCartStore } from '../../config/storeCartStore';
@@ -137,7 +135,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const sfxVolume = useSettingsStore((s) => s.sfxVolume);
   const musicVolume = useSettingsStore((s) => s.musicVolume);
-  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
   const setAppSetting = useSettingsStore((s) => s.setSetting);
@@ -802,43 +799,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
                     HUD &amp; Accessibility
                   </h3>
-                </div>
-
-                {/* Match HUD Side */}
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-semibold text-[var(--spa-text-primary)] flex items-center gap-1.5">
-                      <PanelLeft className="size-3 text-[var(--spa-cyan)] shrink-0" />
-                      <span>Match HUD Side</span>
-                    </span>
-                    <span className="font-mono text-[10px] uppercase text-[var(--spa-cyan)]">
-                      {matchHudSide}
-                    </span>
-                  </div>
-                  <ToggleGroup
-                    multiple={false}
-                    spacing={1}
-                    value={[matchHudSide]}
-                    onValueChange={(nextValues) => {
-                      if (nextValues.length === 0) return;
-                      const v = nextValues[0] as MatchHudSide;
-                      if (v === 'left' || v === 'right') {
-                        setAppSetting('matchHudSide', v);
-                      }
-                    }}
-                    aria-label="Match HUD Side"
-                    className="w-full grid grid-cols-2 gap-1.5"
-                  >
-                    {(['left', 'right'] as const).map((side) => (
-                      <ToggleGroupItem
-                        key={side}
-                        value={side}
-                        className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
-                      >
-                        {side === 'left' ? 'Left Dock' : 'Right Dock'}
-                      </ToggleGroupItem>
-                    ))}
-                  </ToggleGroup>
                 </div>
 
                 {/* Match Dialogue / Comms Toggle */}

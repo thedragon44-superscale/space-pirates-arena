@@ -8,6 +8,21 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
+// WorldRect represents an axis-aligned rectangle in arena world coordinates.
+type WorldRect struct {
+	MinX float64
+	MinY float64
+	MaxX float64
+	MaxY float64
+}
+
+const (
+	// Shared deterministic proportions for the center-bottom cockpit HUD cutout border.
+	// Must match ARENA_HUD_CUTOUT_WIDTH_RATIO / ARENA_HUD_CUTOUT_HEIGHT_RATIO in src/config/arenaHudCutout.ts.
+	ArenaHudCutoutWidthRatio  = 0.40
+	ArenaHudCutoutHeightRatio = 0.18
+)
+
 // WorldState wraps the shared dynamic envphysics.World for Space Pirate's Arena alongside Cryo clouds and stealable CargoDrops.
 type WorldState struct {
 	ArenaWidth  float64
@@ -17,6 +32,160 @@ type WorldState struct {
 	CargoDrops  []*CargoDrop
 	nextCloudID uint32
 	nextDropID  uint32
+}
+
+// HudCutoutRect returns the authoritative center-bottom cockpit HUD no-fly rectangle carved out of the arena border.
+func (w *WorldState) HudCutoutRect() (WorldRect, bool) {
+	if w == nil || w.ArenaWidth <= 0 || w.ArenaHeight <= 0 {
+		return WorldRect{}, false
+	}
+	cutW := w.ArenaWidth * ArenaHudCutoutWidthRatio
+	cutH := w.ArenaHeight * ArenaHudCutoutHeightRatio
+	if cutW <= 0 || cutH <= 0 {
+		return WorldRect{}, false
+	}
+	minX := (w.ArenaWidth - cutW) * 0.5
+	return WorldRect{
+		MinX: minX,
+		MinY: w.ArenaHeight - cutH,
+		MaxX: minX + cutW,
+		MaxY: w.ArenaHeight,
+	}, true
+}
+
+// IsPointInHudCutout reports whether (x, y) lies inside the center-bottom cockpit HUD cutout inflated by pad.
+func (w *WorldState) IsPointInHudCutout(x, y, pad float64) bool {
+	rect, ok := w.HudCutoutRect()
+	if !ok {
+		return false
+	}
+	if pad < 0 {
+		pad = 0
+	}
+	return x > rect.MinX-pad && x < rect.MaxX+pad && y > rect.MinY-pad && y <= rect.MaxY+pad
+}
+
+// IsPointInPlayableBounds reports whether (x, y) lies inside outer arena walls (inset by pad) and outside the HUD cutout.
+func (w *WorldState) IsPointInPlayableBounds(x, y, pad float64) bool {
+	if w == nil || w.ArenaWidth <= 0 || w.ArenaHeight <= 0 {
+		return true
+	}
+	if x < pad || x > w.ArenaWidth-pad || y < pad || y > w.ArenaHeight-pad {
+		return false
+	}
+	return !w.IsPointInHudCutout(x, y, pad)
+}
+
+// PushPointClearOfHudCutout resolves a point out of the center-bottom cockpit HUD cutout (inflated by pad).
+func (w *WorldState) PushPointClearOfHudCutout(pos Vec2, pad float64) Vec2 {
+	rect, ok := w.HudCutoutRect()
+	if !ok {
+		return pos
+	}
+	if pad < 0 {
+		pad = 0
+	}
+	cx := clampFloat(pos.X, rect.MinX, rect.MaxX)
+	cy := clampFloat(pos.Y, rect.MinY, rect.MaxY)
+	dx := pos.X - cx
+	dy := pos.Y - cy
+	d2 := dx*dx + dy*dy
+	if d2 >= pad*pad {
+		return pos
+	}
+	if d2 > 1e-6 {
+		d := math.Sqrt(d2)
+		pen := pad - d
+		pos.X += (dx / d) * pen
+		pos.Y += (dy / d) * pen
+	} else {
+		distTop := pos.Y - rect.MinY
+		distLeft := pos.X - rect.MinX
+		distRight := rect.MaxX - pos.X
+		if distTop <= distLeft && distTop <= distRight {
+			pos.Y = rect.MinY - pad
+		} else if distLeft <= distRight {
+			pos.X = rect.MinX - pad
+		} else {
+			pos.X = rect.MaxX + pad
+		}
+	}
+	pos.X = clampFloat(pos.X, pad, w.ArenaWidth-pad)
+	pos.Y = clampFloat(pos.Y, pad, w.ArenaHeight-pad)
+	return pos
+}
+
+// SegmentHitsHudCutout tests segment [a, b] against the center-bottom cockpit HUD cutout inflated by pad.
+func (w *WorldState) SegmentHitsHudCutout(a, b Vec2, pad float64) (float64, Vec2, bool) {
+	rect, ok := w.HudCutoutRect()
+	if !ok {
+		return 0, Vec2{}, false
+	}
+	if pad < 0 {
+		pad = 0
+	}
+	minX := rect.MinX - pad
+	maxX := rect.MaxX + pad
+	minY := rect.MinY - pad
+	maxY := rect.MaxY + pad
+
+	if a.X >= minX && a.X <= maxX && a.Y >= minY && a.Y <= maxY {
+		return 0, a, true
+	}
+
+	dx := b.X - a.X
+	dy := b.Y - a.Y
+	tmin := 0.0
+	tmax := 1.0
+
+	if math.Abs(dx) < 1e-9 {
+		if a.X < minX || a.X > maxX {
+			return 0, Vec2{}, false
+		}
+	} else {
+		inv := 1.0 / dx
+		t1 := (minX - a.X) * inv
+		t2 := (maxX - a.X) * inv
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 > tmin {
+			tmin = t1
+		}
+		if t2 < tmax {
+			tmax = t2
+		}
+		if tmin > tmax {
+			return 0, Vec2{}, false
+		}
+	}
+
+	if math.Abs(dy) < 1e-9 {
+		if a.Y < minY || a.Y > maxY {
+			return 0, Vec2{}, false
+		}
+	} else {
+		inv := 1.0 / dy
+		t1 := (minY - a.Y) * inv
+		t2 := (maxY - a.Y) * inv
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 > tmin {
+			tmin = t1
+		}
+		if t2 < tmax {
+			tmax = t2
+		}
+		if tmin > tmax {
+			return 0, Vec2{}, false
+		}
+	}
+
+	if tmin < 0 || tmin > 1 {
+		return 0, Vec2{}, false
+	}
+	return tmin, Vec2{X: a.X + dx*tmin, Y: a.Y + dy*tmin}, true
 }
 
 func NewWorldState(arenaW, arenaH float64, targetClusterCount int, resources map[string]models.SPAResource) *WorldState {
@@ -207,6 +376,9 @@ func (w *WorldState) ForEachInBoundsResourceNode(fn func(node AsteroidNode)) {
 			if c.Pos.X < 60 || c.Pos.X > w.ArenaWidth-60 || c.Pos.Y < 60 || c.Pos.Y > w.ArenaHeight-60 {
 				continue
 			}
+			if w.IsPointInHudCutout(c.Pos.X, c.Pos.Y, c.Radius+24.0) {
+				continue
+			}
 			fn(AsteroidNode{
 				ID:           c.ID,
 				ClusterID:    c.ObjectID,
@@ -222,6 +394,9 @@ func (w *WorldState) ForEachInBoundsResourceNode(fn func(node AsteroidNode)) {
 }
 
 func (w *WorldState) HasLineOfSight(a, b Vec2) bool {
+	if _, _, hit := w.SegmentHitsHudCutout(a, b, 0); hit {
+		return false
+	}
 	if w.Env == nil {
 		return true
 	}
@@ -248,9 +423,11 @@ func (w *WorldState) SpawnCargoDrop(
 		ttlTicks = 65535
 	}
 	w.nextDropID++
+	dropPos := Vec2{X: clampFloat(pos.X, 40, w.ArenaWidth-40), Y: clampFloat(pos.Y, 40, w.ArenaHeight-40)}
+	dropPos = w.PushPointClearOfHudCutout(dropPos, 40)
 	drop := &CargoDrop{
 		ID:                w.nextDropID,
-		Pos:               Vec2{X: clampFloat(pos.X, 40, w.ArenaWidth-40), Y: clampFloat(pos.Y, 40, w.ArenaHeight-40)},
+		Pos:               dropPos,
 		Amount:            amount,
 		ResourceKey:       resourceKey,
 		ResourceType:      resourceType,

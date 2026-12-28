@@ -377,10 +377,10 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 						probe := math.Max(48.0, targetRad*1.5)
 						tx := lateralTarget.Pos.X + px*probe
 						ty := lateralTarget.Pos.Y + py*probe
-						if tx < wallPad || tx > r.world.ArenaWidth-wallPad || ty < wallPad || ty > r.world.ArenaHeight-wallPad {
+						if !r.world.IsPointInPlayableBounds(tx, ty, wallPad) {
 							ax2 := lateralTarget.Pos.X - px*probe
 							ay2 := lateralTarget.Pos.Y - py*probe
-							if ax2 >= wallPad && ax2 <= r.world.ArenaWidth-wallPad && ay2 >= wallPad && ay2 <= r.world.ArenaHeight-wallPad {
+							if r.world.IsPointInPlayableBounds(ax2, ay2, wallPad) {
 								px, py = -px, -py
 							}
 						}
@@ -473,29 +473,7 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 				r.pushUnitClearOfSolidEnvLocked(u, rad)
 			}
 			if hasWorld {
-				edgePad := math.Max(28.0, rad+4.0)
-				if u.Pos.X < edgePad {
-					u.Pos.X = edgePad
-					if u.Vel.X < 0 {
-						u.Vel.X = 0
-					}
-				} else if u.Pos.X > r.world.ArenaWidth-edgePad {
-					u.Pos.X = r.world.ArenaWidth - edgePad
-					if u.Vel.X > 0 {
-						u.Vel.X = 0
-					}
-				}
-				if u.Pos.Y < edgePad {
-					u.Pos.Y = edgePad
-					if u.Vel.Y < 0 {
-						u.Vel.Y = 0
-					}
-				} else if u.Pos.Y > r.world.ArenaHeight-edgePad {
-					u.Pos.Y = r.world.ArenaHeight - edgePad
-					if u.Vel.Y > 0 {
-						u.Vel.Y = 0
-					}
-				}
+				clampUnitToArenaBounds(u, r.world)
 			}
 		}
 
@@ -689,6 +667,13 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 		p.Pos.X += p.Vel.X
 		p.Pos.Y += p.Vel.Y
 		p.Life--
+
+		if _, hudHitPos, hitHud := r.world.SegmentHitsHudCutout(p.PrevPos, p.Pos, 0); hitHud {
+			if p.ProjType == "cryo" {
+				r.detonateCryoLocked(p, hudHitPos)
+			}
+			continue
+		}
 
 		blocked, _, hitPos := ApplyProjectileEnvPhysicsSwept(p.PrevPos, p, r.world)
 		if blocked {

@@ -4302,3 +4302,97 @@ func TestFlagshipAftFlankLaunchBaysAndEgress(t *testing.T) {
 		}
 	}
 }
+
+func TestHudCutoutBorderBlocksUnitsProjectilesLOSAndNav(t *testing.T) {
+	w := NewWorldState(3200, 1800, 0, nil)
+	rect, ok := w.HudCutoutRect()
+	if !ok {
+		t.Fatal("expected valid HUD cutout rect")
+	}
+	if math.Abs(rect.MinX-960) > 0.01 || math.Abs(rect.MaxX-2240) > 0.01 ||
+		math.Abs(rect.MinY-1476) > 0.01 || math.Abs(rect.MaxY-1800) > 0.01 {
+		t.Fatalf("unexpected HUD cutout rect: %+v", rect)
+	}
+
+	// 1. Unit driving straight down into top edge of cockpit cutout stops cleanly at rect.MinY - edgePad
+	u := &Unit{
+		ID:         "test_ship_top",
+		UnitType:   "viper_interceptor",
+		UnitSizePx: 46,
+		Speed:      8,
+		Pos:        Vec2{X: 1600, Y: rect.MinY - 40},
+		Vel:        Vec2{X: 3, Y: 25},
+	}
+	edgePad := math.Max(28.0, UnitHitboxRadius(u)+4.0)
+	clampUnitPos(u, w)
+	if u.Pos.Y > rect.MinY-edgePad+0.01 {
+		t.Fatalf("unit crossed HUD cutout top edge: y=%.2f, maxAllowed=%.2f", u.Pos.Y, rect.MinY-edgePad)
+	}
+	if u.Vel.Y > 0.001 {
+		t.Fatalf("expected downward velocity into cutout top edge to be cancelled, got %.3f", u.Vel.Y)
+	}
+	if math.Abs(u.Vel.X-3) > 0.01 {
+		t.Fatalf("expected tangential X velocity to be preserved along cutout top edge, got %.3f", u.Vel.X)
+	}
+
+	// 2. Unit flying in bottom-left open flank enters freely until hitting rect.MinX - edgePad
+	flank := &Unit{
+		ID:         "test_ship_flank",
+		UnitType:   "viper_interceptor",
+		UnitSizePx: 46,
+		Speed:      8,
+		Pos:        Vec2{X: 400, Y: 1650},
+		Vel:        Vec2{X: 5, Y: 0},
+	}
+	clampUnitPos(flank, w)
+	if math.Abs(flank.Pos.X-405) > 0.01 || math.Abs(flank.Pos.Y-1650) > 0.01 {
+		t.Fatalf("expected open bottom-left flank to remain playable, got pos=%+v", flank.Pos)
+	}
+	flank.Pos = Vec2{X: rect.MinX - edgePad + 12, Y: 1650}
+	flank.Vel = Vec2{X: 10, Y: -2}
+	clampUnitPos(flank, w)
+	if flank.Pos.X > rect.MinX-edgePad+0.01 {
+		t.Fatalf("unit crossed HUD cutout left edge: x=%.2f, maxAllowed=%.2f", flank.Pos.X, rect.MinX-edgePad)
+	}
+	if flank.Vel.X > 0.001 {
+		t.Fatalf("expected rightward velocity into cutout left edge to be cancelled, got %.3f", flank.Vel.X)
+	}
+
+	// 3. LOS blocked across cutout, open above cutout
+	if w.HasLineOfSight(Vec2{X: 700, Y: 1650}, Vec2{X: 2500, Y: 1650}) {
+		t.Fatal("expected LOS across HUD cutout to be blocked")
+	}
+	if !w.HasLineOfSight(Vec2{X: 700, Y: 1300}, Vec2{X: 2500, Y: 1300}) {
+		t.Fatal("expected LOS above HUD cutout to remain open")
+	}
+
+	// 4. Projectile hitting HUD cutout terminates at wall
+	cfg := testConfig()
+	cfg.Ruleset.ArenaWidth = 3200
+	cfg.Ruleset.ArenaHeight = 1800
+	r := NewArenaRoom("hud-cutout-test", "pve", cfg)
+	r.world = w
+	r.projectiles = append(r.projectiles, &Projectile{
+		ID:        "p_cutout",
+		SeatIndex: 0,
+		ProjType:  "laser",
+		Pos:       Vec2{X: 1600, Y: rect.MinY - 5},
+		PrevPos:   Vec2{X: 1600, Y: rect.MinY - 5},
+		Vel:       Vec2{X: 0, Y: 20},
+		Life:      30,
+	})
+	r.stepProjectilesLocked()
+	if len(r.projectiles) != 0 {
+		t.Fatalf("expected projectile hitting HUD cutout to be removed, still have %d", len(r.projectiles))
+	}
+
+	// 5. Harvester nav grid marks cutout interior as blocked even with zero env obstacles
+	var emptyBySeat [MaxSeats][]*Unit
+	nav := &harvesterNavCache{world: w, unitsBySeat: &emptyBySeat}
+	nav.ensureBase()
+	midC := clampInt(int(1600*nav.invCell), 0, nav.cols-1)
+	midR := clampInt(int(1650*nav.invCell), 0, nav.rows-1)
+	if !nav.baseBlocked[midR*nav.cols+midC] {
+		t.Fatal("expected harvester nav grid to mark HUD cutout interior as baseBlocked")
+	}
+}

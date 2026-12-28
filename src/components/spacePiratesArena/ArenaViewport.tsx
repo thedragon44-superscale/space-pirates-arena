@@ -101,7 +101,6 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   }
 
   const rendererMode = useSettingsStore((s) => s.rendererMode);
-  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
   const gfxRenderScale = useGraphicsConfigStore((s) => s.config.renderScale);
   const displayUserSettings = useDisplayConfigStore((s) => s.userSettings);
@@ -271,23 +270,6 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
       renderer.destroy();
     };
   }, [latestStateRef, consumeLatestSnapshot, consumeQueuedSnapshots, rendererMode]);
-
-  // Re-sync cached canvasRectRef whenever HUD side flips (flex-row <-> flex-row-reverse shifts left offset without resizing width/height)
-  useEffect(() => {
-    const refreshRect = () => {
-      const container = containerRef.current;
-      if (!container) return;
-      const r = container.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) {
-        canvasRectRef.current = null;
-        return;
-      }
-      canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
-    };
-    refreshRect();
-    const raf = requestAnimationFrame(refreshRect);
-    return () => cancelAnimationFrame(raf);
-  }, [matchHudSide]);
 
   // Apply resolutionScale / dprCap / adminConfig changes via lightweight resize instead of tearing down WebGL2 context
   useEffect(() => {
