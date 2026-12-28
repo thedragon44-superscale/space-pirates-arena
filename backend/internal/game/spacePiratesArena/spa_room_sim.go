@@ -206,7 +206,7 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 		list = append(list, u)
 		radii = append(radii, UnitHitboxRadius(u))
 		im := 0.0
-		isImmovable := (u.ExtendedStats.IsStationaryAfterDeployment && !isMobileFlagship(u)) || (u.IsBase && u.Speed <= 0)
+		isImmovable := (u.ExtendedStats.IsStationaryAfterDeployment && !isPriorityMobileUnit(u)) || (u.IsBase && u.Speed <= 0)
 		if !isImmovable {
 			w := float64(u.WeightClass)
 			if w < 1.0 {
@@ -289,50 +289,81 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 					maxPen = pen
 				}
 
-				// Same-faction right-of-way hierarchy:
-				//  1. Mobile Flagship: 100% displaced onto own-faction ally (0% pushback/braking on Flagship)
-				//  2. Returning Harvester: 95% displaced onto lower-tier friendly ships
-				//  3. Same-faction peers: faster transiting unit biases displacement onto slower/hovering ally
-				//     and all same-faction mobile overlaps deflect tangentially instead of dead-stopping.
+				// Allied right-of-way hierarchy (mirrors applyLocalUnitAvoidance):
+				//  Tier 6: Player-controlled units (ManualControl) -> 100% displaced onto lower-tier ally
+				//  Tier 5: Mobile Flagships -> 100% displaced onto lower-tier ally
+				//  Tier 4: Returning Harvesters -> 95% displaced onto lower-tier ally
+				//  Tier 3: Squad Leaders / Battalion Command Ships -> 100% displaced onto squad members & solo allies
+				//  Tier 2: Squad Members -> 100% displaced onto solo allies; same-squad wingmen yield by SlotOffset
+				//  Tier 1: Solo / unassigned allies -> faster transiting unit biases displacement tangentially
 				effImA, effImB := imA, imB
 				var lateralTarget *Unit
 				var lateralMaster *Unit
 				lateralSlideFactor := 0.0
 				sameFactionMobile := false
 				peerSymmetricSlide := false
-				if a.SeatIndex == b.SeatIndex && imA > 0 && imB > 0 {
-					aFlag := isMobileFlagship(a)
-					bFlag := isMobileFlagship(b)
-					aRet := isReturningHarvester(a)
-					bRet := isReturningHarvester(b)
-					if aFlag && !b.IsBase {
-						effImA = 0
-						effImB = imSum
+				if AreSeatsAllied(&r.seats, a.SeatIndex, b.SeatIndex) && imA > 0 && imB > 0 {
+					tierA := unitRightOfWayTierWithSeats(a, &r.seats)
+					tierB := unitRightOfWayTierWithSeats(b, &r.seats)
+					if tierA > tierB {
+						sameFactionMobile = true
 						lateralTarget = b
 						lateralMaster = a
-						lateralSlideFactor = 0.60
+						switch tierA {
+						case rowTierPlayerControlled, rowTierMobileFlagship:
+							effImA = 0
+							effImB = imSum
+							lateralSlideFactor = 0.60
+						case rowTierReturningHarvester:
+							effImA = imSum * 0.05
+							effImB = imSum * 0.95
+							lateralSlideFactor = 0.45
+						case rowTierSquadLeader:
+							effImA = 0
+							effImB = imSum
+							lateralSlideFactor = 0.50
+						default: // rowTierSquadMember over rowTierSolo
+							effImA = 0
+							effImB = imSum
+							lateralSlideFactor = 0.40
+						}
+					} else if tierB > tierA {
 						sameFactionMobile = true
-					} else if bFlag && !a.IsBase {
-						effImB = 0
-						effImA = imSum
 						lateralTarget = a
 						lateralMaster = b
-						lateralSlideFactor = 0.60
+						switch tierB {
+						case rowTierPlayerControlled, rowTierMobileFlagship:
+							effImB = 0
+							effImA = imSum
+							lateralSlideFactor = 0.60
+						case rowTierReturningHarvester:
+							effImB = imSum * 0.05
+							effImA = imSum * 0.95
+							lateralSlideFactor = 0.45
+						case rowTierSquadLeader:
+							effImB = 0
+							effImA = imSum
+							lateralSlideFactor = 0.50
+						default: // rowTierSquadMember over rowTierSolo
+							effImB = 0
+							effImA = imSum
+							lateralSlideFactor = 0.40
+						}
+					} else if isSameSquad(a, b) {
 						sameFactionMobile = true
-					} else if aRet && !bRet && !b.IsBase {
-						effImA = imSum * 0.05
-						effImB = imSum * 0.95
-						lateralTarget = b
-						lateralMaster = a
-						lateralSlideFactor = 0.40
-						sameFactionMobile = true
-					} else if bRet && !aRet && !a.IsBase {
-						effImB = imSum * 0.05
-						effImA = imSum * 0.95
-						lateralTarget = a
-						lateralMaster = b
-						lateralSlideFactor = 0.40
-						sameFactionMobile = true
+						aHasSlotPrio := a.SlotOffset < b.SlotOffset || (a.SlotOffset == b.SlotOffset && a.SeqID < b.SeqID)
+						if aHasSlotPrio {
+							effImA = imSum * 0.15
+							effImB = imSum * 0.85
+							lateralTarget = b
+							lateralMaster = a
+						} else {
+							effImB = imSum * 0.15
+							effImA = imSum * 0.85
+							lateralTarget = a
+							lateralMaster = b
+						}
+						lateralSlideFactor = 0.44
 					} else if !a.IsBase && !b.IsBase {
 						sameFactionMobile = true
 						spdA := math.Hypot(a.Vel.X, a.Vel.Y)
@@ -367,6 +398,14 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 					b.Pos.X += nx * shift
 					b.Pos.Y += ny * shift
 					moved[j] = true
+				}
+				if lateralTarget != nil && lateralMaster != nil && lateralSlideFactor > 0 {
+					mSpd := math.Hypot(lateralMaster.Vel.X, lateralMaster.Vel.Y)
+					tSpd := math.Hypot(lateralTarget.Vel.X, lateralTarget.Vel.Y)
+					// Skip sideways slide kick when both units are stationary so parked ships settle cleanly.
+					if mSpd < 0.12 && tSpd < 0.15 {
+						lateralSlideFactor = 0
+					}
 				}
 				if lateralTarget != nil && lateralMaster != nil && lateralSlideFactor > 0 {
 					mSpd := math.Hypot(lateralMaster.Vel.X, lateralMaster.Vel.Y)
@@ -407,7 +446,7 @@ func (r *ArenaRoom) resolveSeparationLocked() {
 					} else {
 						moved[j] = true
 					}
-				} else if peerSymmetricSlide {
+				} else if peerSymmetricSlide && (math.Hypot(a.Vel.X, a.Vel.Y) >= 0.12 || math.Hypot(b.Vel.X, b.Vel.Y) >= 0.12) {
 					tx, ty := -ny, nx
 					slide := pen * 0.20
 					a.Pos.X += tx * slide

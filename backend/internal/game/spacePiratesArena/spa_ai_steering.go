@@ -93,6 +93,9 @@ func moveTowardsPointDecoupled(u *Unit, dst Vec2, speed float64, arriveRadius fl
 		retention := 1.0 - brakeStrength
 		u.Vel.X *= retention
 		u.Vel.Y *= retention
+		if math.Hypot(u.Vel.X, u.Vel.Y) < 0.08 && math.Hypot(u.EnvAccel.X, u.EnvAccel.Y) < 0.05 {
+			u.Vel = Vec2{}
+		}
 		return
 	}
 	course := steerAroundObstaclesToDest(u, dst, 0, world)
@@ -113,11 +116,33 @@ func moveTowardsFormationSlot(u *Unit, slot Vec2, leaderVel Vec2, maxSpeed float
 	dx := slot.X - u.Pos.X
 	dy := slot.Y - u.Pos.Y
 	dist := math.Hypot(dx, dy)
+	leaderSpd := math.Hypot(leaderVel.X, leaderVel.Y)
+	envSpd := math.Hypot(u.EnvAccel.X, u.EnvAccel.Y)
+
+	// Stationary anchor/leader settle: once inside the slot pocket, brake cleanly to a full stop
+	// so subsidiary ships stay stationary instead of micro-thrusting or bumping into each other.
+	if leaderSpd < 0.12 && dist <= 18.0 {
+		if envSpd < 0.05 {
+			u.Vel.X *= 0.72
+			u.Vel.Y *= 0.72
+			if math.Hypot(u.Vel.X, u.Vel.Y) < 0.08 {
+				u.Vel = Vec2{}
+			}
+		} else {
+			u.Vel.X += (u.EnvAccel.X - u.Vel.X) * rcsVelocityBlend
+			u.Vel.Y += (u.EnvAccel.Y - u.Vel.Y) * rcsVelocityBlend
+		}
+		return
+	}
 
 	if dist <= 28.0 {
 		// Inside formation pocket: smoothly match leader velocity plus gentle slot centering
-		pullVx := dx * 0.12
-		pullVy := dy * 0.12
+		pullGain := 0.12
+		if leaderSpd < 0.12 {
+			pullGain = 0.08
+		}
+		pullVx := dx * pullGain
+		pullVy := dy * pullGain
 		desVx := leaderVel.X + pullVx + u.EnvAccel.X
 		desVy := leaderVel.Y + pullVy + u.EnvAccel.Y
 		spd := math.Hypot(desVx, desVy)
@@ -128,9 +153,9 @@ func moveTowardsFormationSlot(u *Unit, slot Vec2, leaderVel Vec2, maxSpeed float
 		u.Vel.X += (desVx - u.Vel.X) * rcsVelocityBlend
 		u.Vel.Y += (desVy - u.Vel.Y) * rcsVelocityBlend
 		if faceCourse {
-			if math.Hypot(leaderVel.X, leaderVel.Y) > 0.35 {
+			if leaderSpd > 0.35 {
 				u.Angle = rotateTowards(u.Angle, math.Atan2(leaderVel.Y, leaderVel.X), u.TurnRate)
-			} else if dist > 4.0 {
+			} else if dist > 18.0 {
 				u.Angle = rotateTowards(u.Angle, math.Atan2(dy, dx), u.TurnRate)
 			}
 		}
@@ -148,11 +173,14 @@ func moveTowardsFormationSlot(u *Unit, slot Vec2, leaderVel Vec2, maxSpeed float
 		u.Angle = rotateTowards(u.Angle, course, u.TurnRate)
 	}
 	// Smooth approach slowdown when close to slot while preserving leader cruise speed
-	leaderSpd := math.Hypot(leaderVel.X, leaderVel.Y)
 	desiredSpd := maxSpeed
 	if dist < 95.0 {
 		t := clampFloat((dist-28.0)/67.0, 0, 1)
-		desiredSpd = math.Min(maxSpeed, leaderSpd+(maxSpeed-leaderSpd)*t+0.45)
+		floorPad := 0.45
+		if leaderSpd < 0.12 {
+			floorPad = 0.25
+		}
+		desiredSpd = math.Min(maxSpeed, leaderSpd+(maxSpeed-leaderSpd)*t+floorPad)
 	}
 	applyDecoupledThrust(u, course, desiredSpd)
 }

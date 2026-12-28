@@ -489,9 +489,9 @@ func stepAIWithMode(
 		stepCombatUnitAIWithSquad(u, leader, squadHarv, 0, anchor, primaryAnchors, spawns[u.SeatIndex], units, &scratch.unitsBySeat, seats, world, tuning, currentTick, &combatCtx)
 	}
 
-	// Soft local neighbor avoidance & friendly return-corridor yielding so all own-faction units
-	// actively part a lane for returning harvesters heading back to their resource holder (Base or Flagship).
-	applyLocalUnitAvoidance(allUnits, deliveryAnchors, spawns, world)
+	// Soft local neighbor avoidance & allied right-of-way corridor parting (player-controlled units,
+	// mobile flagships, returning harvesters, squad leaders, and squad formation members).
+	applyLocalUnitAvoidance(allUnits, deliveryAnchors, spawns, seats, world)
 }
 
 // findSeatStationaryBase returns the living stationary Command Base (non-flagship IsBase)

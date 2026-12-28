@@ -477,25 +477,75 @@ func stepBulwarkScreenAI(
 	clampUnitPos(u, world)
 }
 
-// holdAtPrimaryAnchor orbits the faction's PrimaryAnchor (or homeSpawn) when a squad's doctrine target is absent.
+// computeAnchorGuardSlot assigns a deterministic, non-overlapping concentric ring guard slot
+// around anchor (or fallbackPos). Unlike SweepPhase orbits, slots stay completely stationary
+// while the anchor is stationary and do not spin when a player aims their mouse.
+func computeAnchorGuardSlot(u *Unit, anchor *Unit, fallbackPos Vec2, orbitR float64, world *WorldState) Vec2 {
+	center := fallbackPos
+	anchorR := 0.0
+	baseHeading := 0.0
+	if world != nil {
+		baseHeading = math.Atan2(world.ArenaHeight*0.5-center.Y, world.ArenaWidth*0.5-center.X)
+	}
+	if anchor != nil && !anchor.IsDestroyed {
+		center = anchor.Pos
+		anchorR = UnitHitboxRadius(anchor)
+		if anchor.HasFormHeading {
+			baseHeading = anchor.FormationHeading
+		} else if world != nil {
+			baseHeading = math.Atan2(world.ArenaHeight*0.5-center.Y, world.ArenaWidth*0.5-center.X)
+		}
+	}
+
+	shipR := UnitHitboxRadius(u)
+	minR := math.Max(orbitR, anchorR+shipR+68.0)
+	minArcSep := math.Max(shipR*2.0+28.0, 74.0)
+	cap0 := int(math.Floor((2.0 * math.Pi * minR) / minArcSep))
+	if cap0 < 6 {
+		cap0 = 6
+	}
+
+	idx := int(u.SeqID)
+	if idx <= 0 {
+		idx = u.SlotOffset
+		if idx < 0 {
+			idx = 0
+		}
+	}
+	ring := (idx / cap0) % 3
+	ringCap := cap0 + ring*4
+	slotInRing := idx % ringCap
+	ringR := minR + float64(ring)*(shipR*2.0+32.0)
+	ringPhase := float64(ring) * (math.Pi / float64(ringCap))
+	ang := baseHeading + ringPhase + float64(slotInRing)*(2.0*math.Pi/float64(ringCap))
+
+	px := center.X + math.Cos(ang)*ringR
+	py := center.Y + math.Sin(ang)*ringR
+	if world != nil {
+		edgePad := math.Max(48.0, shipR+12.0)
+		if px < edgePad || px > world.ArenaWidth-edgePad || py < edgePad || py > world.ArenaHeight-edgePad {
+			// Fold out-of-bounds slots cleanly onto the arena-inward hemisphere to avoid wall pileups.
+			toCenter := math.Atan2(world.ArenaHeight*0.5-center.Y, world.ArenaWidth*0.5-center.X)
+			frac := (float64(slotInRing) + 0.5) / float64(ringCap)
+			inwardAng := toCenter + (frac-0.5)*math.Pi*1.15
+			px = clampFloat(center.X+math.Cos(inwardAng)*ringR, edgePad, world.ArenaWidth-edgePad)
+			py = clampFloat(center.Y+math.Sin(inwardAng)*ringR, edgePad, world.ArenaHeight-edgePad)
+		}
+	}
+	return Vec2{X: px, Y: py}
+}
+
+// holdAtPrimaryAnchor stations a unit in a stable, non-overlapping guard slot around its
+// faction's PrimaryAnchor (or homeSpawn) when its doctrine target is absent.
 func holdAtPrimaryAnchor(u *Unit, anchor *Unit, homeSpawn Vec2, effSpeed float64, opp *Unit, world *WorldState) {
 	u.AIState = "ESCORT"
-	u.SweepPhase += 0.03
-	slotSpread := float64((u.SlotOffset+int(u.SeqID))%4) * (math.Pi * 0.5)
-	ang := slotSpread + math.Sin(u.SweepPhase)*0.55
-	center := homeSpawn
 	orbitR := 145.0
 	anchorVel := Vec2{}
 	if anchor != nil && !anchor.IsDestroyed {
-		center = anchor.Pos
 		orbitR = math.Max(160.0, UnitHitboxRadius(anchor)+UnitHitboxRadius(u)+80.0)
 		anchorVel = anchor.Vel
-		ang += anchor.Angle
 	}
-	slot := Vec2{
-		X: clampFloat(center.X+math.Cos(ang)*orbitR, 48.0, world.ArenaWidth-48.0),
-		Y: clampFloat(center.Y+math.Sin(ang)*orbitR, 48.0, world.ArenaHeight-48.0),
-	}
+	slot := computeAnchorGuardSlot(u, anchor, homeSpawn, orbitR, world)
 	aiming := aimNoseAndFire(u, opp, world)
 	moveTowardsFormationSlot(u, slot, anchorVel, effSpeed*0.92, !aiming, world)
 	clampUnitPos(u, world)

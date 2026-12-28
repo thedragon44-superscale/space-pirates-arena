@@ -4189,7 +4189,7 @@ func TestFlagshipRightOfWayAndSameFactionPeerYielding(t *testing.T) {
 		// Maintain peerA's eastbound cruise intent (matching moveShip RCS blending on both axes)
 		peerA.Vel.X += (3.2 - peerA.Vel.X) * rcsVelocityBlend
 		peerA.Vel.Y += (0.0 - peerA.Vel.Y) * rcsVelocityBlend
-		applyLocalUnitAvoidance(allPeerTest, noBases, noSpawns, r.world)
+		applyLocalUnitAvoidance(allPeerTest, noBases, noSpawns, &r.seats, r.world)
 		peerA.Pos.X += peerA.Vel.X
 		peerA.Pos.Y += peerA.Vel.Y
 		parked.Pos.X += parked.Vel.X

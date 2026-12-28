@@ -215,7 +215,9 @@ func stepRepairUnitAIWithCtx(
 			if healBoundVIP != nil {
 				u.AIState = "ESCORT"
 				aiming := aimNoseAndFire(u, nearbyHostile, world)
-				moveTowardsFormationSlot(u, healBoundVIP.Pos, healBoundVIP.Vel, effSpeed*0.95, !aiming, world)
+				orbitR := math.Max(105.0, UnitHitboxRadius(healBoundVIP)+UnitHitboxRadius(u)+54.0)
+				slot := computeAnchorGuardSlot(u, healBoundVIP, homePos, orbitR, world)
+				moveTowardsFormationSlot(u, slot, healBoundVIP.Vel, effSpeed*0.95, !aiming, world)
 				clampUnitPos(u, world)
 				return
 			}

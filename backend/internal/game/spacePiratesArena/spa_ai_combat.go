@@ -463,19 +463,20 @@ func stepCombatUnitAIWithSquad(
 		if peelTarget == nil || math.Hypot(peelTarget.Pos.X-escortVIP.Pos.X, peelTarget.Pos.Y-escortVIP.Pos.Y) > escortPeelRange {
 			if distVIP > escortOrbitR+30.0 || peelTarget == nil || escortVIP.IsBase {
 				u.AIState = "ESCORT"
-				u.SweepPhase += 0.035
-				slotSpread := float64((u.SlotOffset+int(u.SeqID))%4) * (math.Pi * 0.5)
-				sweepAngle := escortVIP.Angle + slotSpread + math.Sin(u.SweepPhase)*0.55
-				slot := Vec2{
-					X: clampFloat(escortVIP.Pos.X+math.Cos(sweepAngle)*escortOrbitR, 48.0, world.ArenaWidth-48.0),
-					Y: clampFloat(escortVIP.Pos.Y+math.Sin(sweepAngle)*escortOrbitR, 48.0, world.ArenaHeight-48.0),
-				}
 				aimCand := retal
 				if aimCand == nil {
 					aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 				}
 				aiming := aimNoseAndFire(u, aimCand, world)
-				moveTowardsFormationSlot(u, slot, escortVIP.Vel, effSpeed, !aiming, world)
+				// When an escorting squad has a living Squad Leader near the VIP, wingmen hold their
+				// configured squad formation relative to the leader instead of piling onto the VIP ring.
+				if hasSquadLeader &&
+					(squadLeader.ID == escortVIP.ID || math.Hypot(squadLeader.Pos.X-escortVIP.Pos.X, squadLeader.Pos.Y-escortVIP.Pos.Y) <= escortOrbitR+260.0) {
+					moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
+				} else {
+					slot := computeAnchorGuardSlot(u, escortVIP, homeSpawn, escortOrbitR, world)
+					moveTowardsFormationSlot(u, slot, escortVIP.Vel, effSpeed, !aiming, world)
+				}
 				clampUnitPos(u, world)
 				return
 			}
@@ -506,7 +507,9 @@ func stepCombatUnitAIWithSquad(
 			opp = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 		}
 		aiming := aimNoseAndFire(u, opp, world)
-		moveTowardsFormationSlot(u, battalionAnchor.Pos, battalionAnchor.Vel, effSpeed, !aiming, world)
+		battOrbitR := math.Max(110.0, UnitHitboxRadius(battalionAnchor)+UnitHitboxRadius(u)+56.0)
+		battSlot := computeAnchorGuardSlot(u, battalionAnchor, homeSpawn, battOrbitR, world)
+		moveTowardsFormationSlot(u, battSlot, battalionAnchor.Vel, effSpeed, !aiming, world)
 		clampUnitPos(u, world)
 		return
 	}
