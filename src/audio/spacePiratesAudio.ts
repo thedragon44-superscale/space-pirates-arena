@@ -78,6 +78,12 @@ class SpacePiratesAudioEngine {
   // Per-event rate-limiting timestamps (ms) to keep hectic 4-player fights crisp & never muddy
   private lastTriggerMs = new Map<string, number>();
 
+  // Continuous looping hum nodes for active raycast beams & persistent tactical fields (100ms gain ramps)
+  private beamHumOsc: OscillatorNode | null = null;
+  private beamHumGain: GainNode | null = null;
+  private fieldHumOsc: OscillatorNode | null = null;
+  private fieldHumGain: GainNode | null = null;
+
   private unlockListenerBound = false;
   private storeUnsubscribe: (() => void) | null = null;
 
@@ -1666,6 +1672,253 @@ class SpacePiratesAudioEngine {
     this.connectToSfx(ctx, gain);
     osc.start(now);
     osc.stop(now + 0.11);
+  }
+
+  // --- EVENT-DRIVEN COMBAT IMPACT SFX & CONTINUOUS BEAM/FIELD HUMS (100ms RAMPS) ---
+
+  public playImpactKinetic(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_kinetic', 40);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.08, 1.0);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1150 + Math.random() * 450, now);
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.045);
+    gain.gain.setValueAtTime(0.055 * gScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.055);
+  }
+
+  public playImpactThermal(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_thermal', 55);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.08, 1.0);
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(420 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(140, now + 0.085);
+    lp.type = 'lowpass';
+    lp.frequency.value = 1200;
+    gain.gain.setValueAtTime(0.055 * gScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.095);
+  }
+
+  public playImpactEmp(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_emp', 70);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.08, 1.0);
+    const osc = ctx.createOscillator();
+    const bp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(1400, now);
+    osc.frequency.exponentialRampToValueAtTime(220, now + 0.14);
+    bp.type = 'bandpass';
+    bp.frequency.value = 950;
+    bp.Q.value = 3.2;
+    gain.gain.setValueAtTime(0.08 * gScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+    osc.connect(bp);
+    bp.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  public playImpactFlak(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_flak', 70);
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.08, 1.0);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1100;
+    bp.Q.value = 1.1;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11 * gScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    src.connect(bp);
+    bp.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  public playImpactTorpedoDetonate(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_torp_det', 100);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.1, 1.0);
+    // Sub punch + lowpass blast noise
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(125, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.28);
+    oscGain.gain.setValueAtTime(0.18 * gScale, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    osc.connect(oscGain);
+    this.connectToSfx(ctx, oscGain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.32);
+
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(900, now);
+      lp.frequency.exponentialRampToValueAtTime(160, now + 0.28);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.15 * gScale, now);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      src.connect(lp);
+      lp.connect(nGain);
+      this.connectToSfx(ctx, nGain, x, arenaW);
+      src.start(now);
+      src.stop(now + 0.32);
+    }
+  }
+
+  public playFieldDeploy(x: number, arenaW: number, gainScale = 1.0): void {
+    const ctx = this.canPlaySfx('fx_field_deploy', 90);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const gScale = clamp(gainScale, 0.1, 1.0);
+    const osc = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(540, now + 0.18);
+    lp.type = 'lowpass';
+    lp.frequency.value = 1400;
+    gain.gain.setValueAtTime(0.08 * gScale, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    osc.connect(lp);
+    lp.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  /**
+   * Starts/stops continuous looping hums for active raycast beams and persistent tactical fields
+   * with smooth 100ms gain ramps so audio never clicks or lingers after match reset.
+   */
+  public syncContinuousHums(
+    beamActive: boolean,
+    beamGain: number,
+    fieldActive: boolean,
+    fieldGain: number
+  ): void {
+    const { audioMuted, sfxVolume } = useSettingsStore.getState();
+    const muted = audioMuted || (sfxVolume ?? 0.7) <= 0.001;
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this.sfxGain) {
+      return;
+    }
+    const now = ctx.currentTime;
+    const rampSec = 0.1;
+
+    // 1. Active Raycast Beam hum (filtered 165Hz sawtooth)
+    const wantBeam = !muted && beamActive && beamGain > 0.01;
+    if (wantBeam) {
+      if (!this.beamHumOsc || !this.beamHumGain) {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 165;
+        lp.type = 'lowpass';
+        lp.frequency.value = 520;
+        gain.gain.setValueAtTime(0.0001, now);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        this.beamHumOsc = osc;
+        this.beamHumGain = gain;
+      }
+      this.anchorAudioParam(this.beamHumGain.gain, now, 0.0001);
+      this.beamHumGain.gain.linearRampToValueAtTime(clamp(beamGain, 0.01, 1.0) * 0.055, now + rampSec);
+    } else if (this.beamHumGain) {
+      this.anchorAudioParam(this.beamHumGain.gain, now, 0.0001);
+      this.beamHumGain.gain.linearRampToValueAtTime(0.0001, now + rampSec);
+    }
+
+    // 2. Active Tactical Field ambient hum (filtered 92Hz triangle)
+    const wantField = !muted && fieldActive && fieldGain > 0.01;
+    if (wantField) {
+      if (!this.fieldHumOsc || !this.fieldHumGain) {
+        const osc = ctx.createOscillator();
+        const lp = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = 92;
+        lp.type = 'lowpass';
+        lp.frequency.value = 340;
+        gain.gain.setValueAtTime(0.0001, now);
+        osc.connect(lp);
+        lp.connect(gain);
+        gain.connect(this.sfxGain);
+        osc.start(now);
+        this.fieldHumOsc = osc;
+        this.fieldHumGain = gain;
+      }
+      this.anchorAudioParam(this.fieldHumGain.gain, now, 0.0001);
+      this.fieldHumGain.gain.linearRampToValueAtTime(clamp(fieldGain, 0.01, 1.0) * 0.042, now + rampSec);
+    } else if (this.fieldHumGain) {
+      this.anchorAudioParam(this.fieldHumGain.gain, now, 0.0001);
+      this.fieldHumGain.gain.linearRampToValueAtTime(0.0001, now + rampSec);
+    }
+  }
+
+  public stopContinuousHums(): void {
+    const ctx = this.ctx;
+    const now = ctx ? ctx.currentTime : 0;
+    if (this.beamHumOsc) {
+      try {
+        if (this.beamHumGain && ctx) {
+          this.anchorAudioParam(this.beamHumGain.gain, now, 0.0001);
+          this.beamHumGain.gain.linearRampToValueAtTime(0.0001, now + 0.1);
+        }
+        this.beamHumOsc.stop(now + 0.12);
+      } catch {
+        // already stopped
+      }
+      this.beamHumOsc = null;
+      this.beamHumGain = null;
+    }
+    if (this.fieldHumOsc) {
+      try {
+        if (this.fieldHumGain && ctx) {
+          this.anchorAudioParam(this.fieldHumGain.gain, now, 0.0001);
+          this.fieldHumGain.gain.linearRampToValueAtTime(0.0001, now + 0.1);
+        }
+        this.fieldHumOsc.stop(now + 0.12);
+      } catch {
+        // already stopped
+      }
+      this.fieldHumOsc = null;
+      this.fieldHumGain = null;
+    }
   }
 
   public playUiError(): void {

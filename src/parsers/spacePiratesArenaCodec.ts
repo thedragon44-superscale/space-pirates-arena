@@ -4,12 +4,15 @@ import { AIDifficulty } from '../generated/space-pirates-arena/aidifficulty';
 import { ArenaEventKind } from '../generated/space-pirates-arena/arena-event-kind';
 import { CardinalSeat } from '../generated/space-pirates-arena/cardinal-seat';
 import { ClientActionType } from '../generated/space-pirates-arena/client-action-type';
+import { CombatFxKind } from '../generated/space-pirates-arena/combat-fx-kind';
 import { EliminationReason } from '../generated/space-pirates-arena/elimination-reason';
 import { EnvComponentKind } from '../generated/space-pirates-arena/env-component-kind';
 import { EnvObjectType } from '../generated/space-pirates-arena/env-object-type';
+import { FieldKind } from '../generated/space-pirates-arena/field-kind';
 import { FlagshipNavMode } from '../generated/space-pirates-arena/flagship-nav-mode';
 import { Hull } from '../generated/space-pirates-arena/hull';
 import { MatchPhase } from '../generated/space-pirates-arena/match-phase';
+import { PayloadKind } from '../generated/space-pirates-arena/payload-kind';
 import { PracticeAction } from '../generated/space-pirates-arena/practice-action';
 import { PracticeCommand } from '../generated/space-pirates-arena/practice-command';
 import { PracticeDeployScope } from '../generated/space-pirates-arena/practice-deploy-scope';
@@ -30,11 +33,13 @@ import { SnapshotKind } from '../generated/space-pirates-arena/snapshot-kind';
 import { SPAArenaEvent } from '../generated/space-pirates-arena/spaarena-event';
 import { SPACargoDrop } from '../generated/space-pirates-arena/spacargo-drop';
 import { SPAClientAction } from '../generated/space-pirates-arena/spaclient-action';
+import { SPACombatFxEvent } from '../generated/space-pirates-arena/spacombat-fx-event';
 import { SPACommsEvent } from '../generated/space-pirates-arena/spacomms-event';
+import { SPACompactBeam } from '../generated/space-pirates-arena/spacompact-beam';
+import { SPACompactField } from '../generated/space-pirates-arena/spacompact-field';
 import { SPACompactProjectile } from '../generated/space-pirates-arena/spacompact-projectile';
 import { SPACompactSeat } from '../generated/space-pirates-arena/spacompact-seat';
 import { SPACompactUnit } from '../generated/space-pirates-arena/spacompact-unit';
-import { SPACryoCloud } from '../generated/space-pirates-arena/spacryo-cloud';
 import { SPAEnvComponent } from '../generated/space-pirates-arena/spaenv-component';
 import { SPAEnvObject } from '../generated/space-pirates-arena/spaenv-object';
 import { SPAEnvPose } from '../generated/space-pirates-arena/spaenv-pose';
@@ -50,11 +55,14 @@ export {
   ArenaEventKind,
   CardinalSeat,
   ClientActionType,
+  CombatFxKind,
   EliminationReason,
   EnvComponentKind,
   EnvObjectType,
+  FieldKind,
   FlagshipNavMode,
   MatchPhase,
+  PayloadKind,
   PracticeAction,
   PracticeDeployScope,
   PracticeEnemyAIState,
@@ -128,6 +136,7 @@ export interface SPAProjectileSnapshot {
   pos: SPAVec2;
   vel: SPAVec2;
   cosmeticKitId?: number;
+  payloadKind?: PayloadKind;
 }
 
 export interface SPACryoCloudSnapshot {
@@ -138,6 +147,34 @@ export interface SPACryoCloudSnapshot {
   radius: number;
   remainingTicks: number;
   maxTicks: number;
+}
+
+export interface SPACompactBeamSnapshot {
+  seatIndex: number;
+  payloadKind: PayloadKind;
+  cosmeticKitId: number;
+  start: SPAVec2;
+  end: SPAVec2;
+  intensityQ8: number;
+  flags: number;
+}
+
+export interface SPACompactFieldSnapshot {
+  id: number;
+  seatIndex: number;
+  fieldKind: FieldKind;
+  flags: number;
+  pos: SPAVec2;
+  radius: number;
+  lifeRatio: number;
+}
+
+export interface SPACombatFxEventSnapshot {
+  fxKind: CombatFxKind;
+  seatIndex: number;
+  cosmeticKitId: number;
+  pos: SPAVec2;
+  aux: SPAVec2;
 }
 
 export interface SPACargoDropSnapshot {
@@ -338,6 +375,9 @@ export interface SPAServerStateSnapshot {
   units: SPAUnitSnapshot[];
   projectiles: SPAProjectileSnapshot[];
   cryoClouds: SPACryoCloudSnapshot[];
+  beams: SPACompactBeamSnapshot[];
+  fields: SPACompactFieldSnapshot[];
+  fxEvents: SPACombatFxEventSnapshot[];
   cargoDrops: SPACargoDropSnapshot[];
   seats: SPASeatSnapshot[];
   events: SPAArenaEventSnapshot[];
@@ -390,7 +430,19 @@ const COMPACT_FLAG_CARRYING_STOLEN = 1 << 7;
 const COMPACT_FLAG_IS_HARVESTING = 1 << 8;
 const COMPACT_FLAG_MANUAL_CONTROL = 1 << 9;
 
-const PROJ_KIND_STRINGS: readonly string[] = ['laser', 'torpedo', 'cryo', 'railgun', 'rotary', 'ion'];
+const PROJ_KIND_STRINGS: readonly string[] = [
+  'laser',
+  'torpedo',
+  'cryo',
+  'railgun',
+  'rotary',
+  'ion',
+  'plasma',
+  'flak',
+  'vortex_mine',
+  'phase_dart',
+  'nanite_pod',
+];
 
 /**
  * Per-socket cache of static room metadata, unitTypeTable, static seat profiles,
@@ -445,9 +497,11 @@ const _unit = new SPAUnit();
 const _compactUnit = new SPACompactUnit();
 const _proj = new SPAProjectile();
 const _compactProj = new SPACompactProjectile();
+const _compactBeam = new SPACompactBeam();
+const _compactField = new SPACompactField();
+const _combatFx = new SPACombatFxEvent();
 const _compactSeat = new SPACompactSeat();
 const _envPose = new SPAEnvPose();
-const _cloud = new SPACryoCloud();
 const _drop = new SPACargoDrop();
 const _envObj = new SPAEnvObject();
 const _envComp = new SPAEnvComponent();
@@ -583,20 +637,56 @@ function decodeEnvObjectsFromState(state: SPAServerState): SPAEnvObjectSnapshot[
 }
 
 function decodeSharedSparseVectors(state: SPAServerState) {
-  // Cryo Clouds
-  const cloudLen = state.cryoCloudsLength();
-  const cryoClouds: SPACryoCloudSnapshot[] = new Array(cloudLen);
-  for (let i = 0; i < cloudLen; i++) {
-    const c = state.cryoClouds(i, _cloud)!;
-    const pos = c.pos(_pos);
-    cryoClouds[i] = {
-      id: c.id(),
-      ownerId: c.ownerId() || '',
-      seatIndex: c.seatIndex(),
+  const cryoClouds: SPACryoCloudSnapshot[] = [];
+
+  // Active Raycast Beams (inline 24B structs)
+  const beamLen = state.beamsLength();
+  const beams: SPACompactBeamSnapshot[] = new Array(beamLen);
+  for (let i = 0; i < beamLen; i++) {
+    const bm = state.beams(i, _compactBeam)!;
+    const st = bm.start(_pos);
+    const en = bm.end(_vel);
+    beams[i] = {
+      seatIndex: bm.seatIndex(),
+      payloadKind: bm.payloadKind(),
+      cosmeticKitId: bm.cosmeticKitId(),
+      start: { x: st ? st.x() : 0, y: st ? st.y() : 0 },
+      end: { x: en ? en.x() : 0, y: en ? en.y() : 0 },
+      intensityQ8: bm.intensityQ8(),
+      flags: bm.flags(),
+    };
+  }
+
+  // Unified Tactical Fields (inline 24B structs)
+  const fieldLen = state.fieldsLength();
+  const fields: SPACompactFieldSnapshot[] = new Array(fieldLen);
+  for (let i = 0; i < fieldLen; i++) {
+    const f = state.fields(i, _compactField)!;
+    const pos = f.pos(_pos);
+    fields[i] = {
+      id: f.id(),
+      seatIndex: f.seatIndex(),
+      fieldKind: f.fieldKind(),
+      flags: f.flags(),
       pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
-      radius: c.radius(),
-      remainingTicks: c.remainingTicks(),
-      maxTicks: c.maxTicks(),
+      radius: f.radius(),
+      lifeRatio: f.lifeRatioQ16() / 65535,
+    };
+  }
+
+  // Transient Combat Impact FX Events (inline 20B structs)
+  const fxLen = state.fxEventsLength();
+  const fxEvents: SPACombatFxEventSnapshot[] = new Array(fxLen);
+  for (let i = 0; i < fxLen; i++) {
+    const fx = state.fxEvents(i, _combatFx)!;
+    const pos = fx.pos(_pos);
+    const aux = fx.aux(_vel);
+    fxEvents[i] = {
+      fxKind: fx.fxKind(),
+      seatIndex: fx.seatIndex(),
+      cosmeticKitId: fx.cosmeticKitId(),
+      pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
+      aux: { x: aux ? aux.x() : 0, y: aux ? aux.y() : 0 },
     };
   }
 
@@ -658,7 +748,7 @@ function decodeSharedSparseVectors(state: SPAServerState) {
     };
   }
 
-  return { cryoClouds, cargoDrops, events, commsEvents };
+  return { cryoClouds, beams, fields, fxEvents, cargoDrops, events, commsEvents };
 }
 
 export function decodeSPAServerState(
@@ -857,7 +947,7 @@ function decodeDeltaServerState(
     };
   }
 
-  // 3. Compact Projectiles (inline 20 B structs)
+  // 3. Compact Projectiles (inline 24 B structs)
   const projLen = state.compactProjectilesLength();
   const projectiles: SPAProjectileSnapshot[] = new Array(projLen);
   for (let i = 0; i < projLen; i++) {
@@ -872,6 +962,7 @@ function decodeDeltaServerState(
       pos: { x: pos ? pos.x() : 0, y: pos ? pos.y() : 0 },
       vel: { x: vel ? vel.x() : 0, y: vel ? vel.y() : 0 },
       cosmeticKitId: cp.cosmeticKitId(),
+      payloadKind: cp.payloadKind(),
     };
   }
 
@@ -937,7 +1028,8 @@ function decodeDeltaServerState(
   }
 
   // 5. Sparse dynamic entities & events
-  const { cryoClouds, cargoDrops, events, commsEvents } = decodeSharedSparseVectors(state);
+  const { cryoClouds, beams, fields, fxEvents, cargoDrops, events, commsEvents } =
+    decodeSharedSparseVectors(state);
 
   return {
     tick: Number(state.tick()),
@@ -969,6 +1061,9 @@ function decodeDeltaServerState(
     units,
     projectiles,
     cryoClouds,
+    beams,
+    fields,
+    fxEvents,
     cargoDrops,
     seats,
     events,
@@ -1061,7 +1156,8 @@ function decodeFullServerState(
   }
 
   // 3. Sparse vectors
-  const { cryoClouds, cargoDrops, events, commsEvents } = decodeSharedSparseVectors(state);
+  const { cryoClouds, beams, fields, fxEvents, cargoDrops, events, commsEvents } =
+    decodeSharedSparseVectors(state);
 
   // 4. Seats
   const seatsLen = state.seatsLength();
@@ -1208,6 +1304,9 @@ function decodeFullServerState(
     units,
     projectiles,
     cryoClouds,
+    beams,
+    fields,
+    fxEvents,
     cargoDrops,
     seats,
     events,

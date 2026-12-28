@@ -54,9 +54,32 @@ func (rcv *SPACompactProjectile) Vel(obj *Vec2) *Vec2 {
 	obj.Init(rcv._tab.Bytes, rcv._tab.Pos+12)
 	return obj
 }
+func (rcv *SPACompactProjectile) PayloadKind() PayloadKind {
+	return PayloadKind(rcv._tab.GetByte(rcv._tab.Pos + flatbuffers.UOffsetT(20)))
+}
+func (rcv *SPACompactProjectile) MutatePayloadKind(n PayloadKind) bool {
+	return rcv._tab.MutateByte(rcv._tab.Pos+flatbuffers.UOffsetT(20), byte(n))
+}
 
-func CreateSPACompactProjectile(builder *flatbuffers.Builder, seatIndex int8, projKind ProjKind, cosmeticKitId uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32) flatbuffers.UOffsetT {
-	builder.Prep(4, 20)
+func (rcv *SPACompactProjectile) Flags() byte {
+	return rcv._tab.GetByte(rcv._tab.Pos + flatbuffers.UOffsetT(21))
+}
+func (rcv *SPACompactProjectile) MutateFlags(n byte) bool {
+	return rcv._tab.MutateByte(rcv._tab.Pos+flatbuffers.UOffsetT(21), n)
+}
+
+func (rcv *SPACompactProjectile) Reserved() uint16 {
+	return rcv._tab.GetUint16(rcv._tab.Pos + flatbuffers.UOffsetT(22))
+}
+func (rcv *SPACompactProjectile) MutateReserved(n uint16) bool {
+	return rcv._tab.MutateUint16(rcv._tab.Pos+flatbuffers.UOffsetT(22), n)
+}
+
+func CreateSPACompactProjectile(builder *flatbuffers.Builder, seatIndex int8, projKind ProjKind, cosmeticKitId uint16, pos_x float32, pos_y float32, vel_x float32, vel_y float32, payloadKind PayloadKind, flags byte, reserved uint16) flatbuffers.UOffsetT {
+	builder.Prep(4, 24)
+	builder.PrependUint16(reserved)
+	builder.PrependByte(flags)
+	builder.PrependByte(byte(payloadKind))
 	builder.Prep(4, 8)
 	builder.PrependFloat32(vel_y)
 	builder.PrependFloat32(vel_x)

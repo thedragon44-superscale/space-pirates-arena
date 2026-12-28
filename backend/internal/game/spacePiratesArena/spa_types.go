@@ -13,6 +13,12 @@ const (
 	eventTTLTicks       = 15 // ~250ms at 60Hz; clients deduplicate by event_id
 	clientSendQueueSize = 1
 
+	// Hard per-frame broadcast caps for lean 30Hz binary delta frames
+	MaxBroadcastProjectiles = 128
+	MaxBroadcastBeams       = 16
+	MaxBroadcastFields      = 32
+	MaxBroadcastFxEvents    = 32
+
 	// Bitmask constants for SPACompactUnit.flags (shared with frontend codec)
 	CompactUnitFlagIsBase         uint16 = 1 << 0
 	CompactUnitFlagUnifiedVitals  uint16 = 1 << 1
@@ -200,8 +206,14 @@ type Unit struct {
 	OwnerAdmiralPilotID int // >0 for persistent Admiral Command Ship auxiliaries; excluded from standard ship cap
 
 	// Combat
+	CompiledPayload    models.CompiledPayloadSpec
 	Cooldown           int
 	MaxCooldown        int
+	SalvoRemaining     int
+	SalvoCooldownTicks int
+	BeamActiveTicks    int
+	BeamTargetID       string
+	BeamLastTick       uint64
 	DamagePerShot      float64
 	ProjectileSpeed    float64
 	ProjectileRange    float64
@@ -213,6 +225,13 @@ type Unit struct {
 	AmmoRemaining      int
 	SustainedFireTicks int
 	ThermalCoolTicks   int
+	ArmorShredPct      float64
+	ArmorShredTicks    int
+	BurnDotDps         float64
+	BurnDotTicks       int
+	BurnAttackerSeat   int8
+	BurnAttackerID     string
+	EmpDisableTicks    int
 	LastAttackerID     string
 	LastAttackerSeat   int8
 	LastAttackedTick      uint64
@@ -297,31 +316,65 @@ type Projectile struct {
 	ProjType          string
 	CosmeticKitWireID uint16
 	Pos               Vec2
-	PrevPos       Vec2
-	JustSpawned   bool
-	Vel           Vec2
+	PrevPos           Vec2
+	JustSpawned       bool
+	Vel               Vec2
 	Life              int
 	Damage            float64
 	ShieldPenetration float64
+	Payload           models.CompiledPayloadSpec
+	PiercedIDs        [4]uint32
+	PiercedCount      uint8
+	RemainingPierces  uint8
 	TargetUnitID      string
 	TrackingTurnRate  float64
 	CryoRadius        float64
-	CryoDuration  int
-	CryoSlow      float64
-	RefractedBy   map[uint32]bool
+	CryoDuration      int
+	CryoSlow          float64
+	RefractedBy       map[uint32]bool
 }
 
-type CryoCloud struct {
-	ID             uint32
-	OwnerID        string
-	SeatIndex      int8
-	Pos            Vec2
-	Radius         float64
-	RemainingTicks uint16
-	MaxTicks       uint16
-	SlowFactor     float64
-	DamagePerTick  float64
+// CombatFxEvent is a transient, allocation-free combat impact/detonation event
+// drained on each network broadcast frame into FlatBuffers SPACombatFxEvent structs.
+type CombatFxEvent struct {
+	FxKind            SpacePiratesArena.CombatFxKind
+	SeatIndex         int8
+	CosmeticKitWireID uint16
+	Pos               Vec2
+	Aux               Vec2
 }
+
+// ActiveBeam is a transient continuous raycast beam rendered via SPACompactBeam (cap 16).
+type ActiveBeam struct {
+	ShooterUnitID     string
+	SeatIndex         int8
+	PayloadKind       SpacePiratesArena.PayloadKind
+	CosmeticKitWireID uint16
+	Start             Vec2
+	End               Vec2
+	IntensityQ8       uint8
+	Flags             uint8
+}
+
+// TacticalField unifies all persistent AoE fields (Cryo, Graviton, PlasmaBurn, EmpStatic, NaniteCloud, ProximityMine).
+type TacticalField struct {
+	ID              uint32
+	OwnerID         string
+	ShooterUnitID   string
+	SeatIndex       int8
+	Kind            SpacePiratesArena.FieldKind
+	Pos             Vec2
+	Radius          float64
+	RemainingTicks  uint16
+	MaxTicks        uint16
+	Strength        float64
+	DamagePerTick   float64
+	ArmedAfterTicks uint16
+	Flags           uint8 // bit0: armed (ProximityMine)
+}
+
+// CryoCloud is kept as a deprecated alias for backward compatibility with older unit tests.
+type CryoCloud = TacticalField
 
 type CargoDrop struct {
 	ID                uint32

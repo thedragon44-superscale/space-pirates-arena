@@ -78,8 +78,10 @@ func (r *ArenaRoom) InitPracticeWithWorldLocked(
 	// Clear live combat world cleanly
 	r.units = make(map[string]*Unit, 128)
 	r.projectiles = r.projectiles[:0]
+	r.activeBeams = r.activeBeams[:0]
+	r.fxEvents = r.fxEvents[:0]
 	r.world.CargoDrops = r.world.CargoDrops[:0]
-	r.world.CryoClouds = r.world.CryoClouds[:0]
+	r.world.Fields = r.world.Fields[:0]
 	r.events = r.events[:0]
 	r.commsEvents = r.commsEvents[:0]
 	r.first5WDeployed = false
@@ -740,14 +742,14 @@ func (r *ArenaRoom) clearPracticeEnemiesLocked() {
 	}
 	r.projectiles = aliveProjs
 
-	if r.world != nil && len(r.world.CryoClouds) > 0 {
-		aliveClouds := r.world.CryoClouds[:0]
-		for _, cl := range r.world.CryoClouds {
-			if cl != nil && cl.SeatIndex != practiceEnemySeat {
-				aliveClouds = append(aliveClouds, cl)
+	if r.world != nil && len(r.world.Fields) > 0 {
+		aliveFields := r.world.Fields[:0]
+		for _, f := range r.world.Fields {
+			if f != nil && f.SeatIndex != practiceEnemySeat {
+				aliveFields = append(aliveFields, f)
 			}
 		}
-		r.world.CryoClouds = aliveClouds
+		r.world.Fields = aliveFields
 	}
 
 	if r.practiceCtrl != nil {

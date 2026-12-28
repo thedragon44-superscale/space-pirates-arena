@@ -14,7 +14,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `059_game_mode_builder_upgrade.sql` (next migration: `060_...`)
+- **Migrations:** `migrations/001_*.sql` → `060_weapon_payload_roster.sql` (next migration: `061_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`
@@ -25,9 +25,9 @@
 - **Models (`internal/models/`):** `auth_structs.go`, `campaign.go`, `comms_social.go`, `e2ee.go`, `env_structs.go`, `login_showcase.go`, `lore_ai.go`, `pilot.go`, `spa.go`, `spa_dev_tuning.go`, `store.go`, `structs.go`, `unit_stat_modifiers.go`
 - **60Hz Simulation (`internal/game/`):**
   - `envphysics/`: `physics.go`, `types.go`, `world.go`
-  - `spacePiratesArena/`: `spa_room.go` *(+ `spa_room_client.go`, `spa_room_lobby.go`, `spa_room_lifecycle.go`, `spa_room_deploy.go`, `spa_room_sim.go`, `spa_room_telemetry.go`)*, `spa_practice_bridge.go` *(+ `spa_practice_bridge_test.go`)*, `spa_world.go`, `spa_types.go`, `spa_codec.go`, `spa_ai.go` *(+ `spa_ai_flagship.go`, `spa_ai_harvester.go`, `spa_ai_repair.go`, `spa_ai_combat.go`, `spa_ai_targeting.go`, `spa_ai_maneuvers.go`, `spa_ai_steering.go`, `spa_ai_avoidance.go`)*, `spa_ai_commander.go`, `spa_pilot_brain.go` *(+ `spa_pilot_skills.go`, `spa_pilot_modifiers.go`)*, `spa_harvester_nav.go`, `spa_env_physics.go`, `spa_comms.go`
+  - `spacePiratesArena/`: `spa_room.go` *(+ `spa_room_client.go`, `spa_room_lobby.go`, `spa_room_lifecycle.go`, `spa_room_deploy.go`, `spa_room_sim.go`, `spa_room_telemetry.go`, `spa_weapon_payloads_test.go`)*, `spa_practice_bridge.go` *(+ `spa_practice_bridge_test.go`)*, `spa_world.go`, `spa_types.go`, `spa_codec.go`, `spa_ai.go` *(+ `spa_ai_flagship.go`, `spa_ai_harvester.go`, `spa_ai_repair.go`, `spa_ai_combat.go`, `spa_ai_targeting.go`, `spa_ai_maneuvers.go`, `spa_ai_steering.go`, `spa_ai_avoidance.go`)*, `spa_ai_commander.go`, `spa_pilot_brain.go` *(+ `spa_pilot_skills.go`, `spa_pilot_modifiers.go`)*, `spa_harvester_nav.go`, `spa_env_physics.go`, `spa_comms.go`
   - `spacePiratesArena/practice/`: `state.go`, `waves.go`, `telemetry.go`, `practice_test.go`
-- **FlatBuffers Go Bindings:** `internal/generated/SpacePiratesArena/*.go` (43 generated files)
+- **FlatBuffers Go Bindings:** `internal/generated/SpacePiratesArena/*.go` (48 generated files)
 
 ---
 

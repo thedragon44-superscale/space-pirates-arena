@@ -54,8 +54,10 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	baseAnchors, flagshipSpawns := r.resolveRoundSpawnsLocked(mode, rules, activeSeats, tuning.CornerBaseMargin)
 	r.units = make(map[string]*Unit, 128)
 	r.projectiles = r.projectiles[:0]
+	r.activeBeams = r.activeBeams[:0]
+	r.fxEvents = r.fxEvents[:0]
 	r.world.CargoDrops = r.world.CargoDrops[:0]
-	r.world.CryoClouds = r.world.CryoClouds[:0]
+	r.world.Fields = r.world.Fields[:0]
 	r.events = r.events[:0]
 	r.commsEvents = r.commsEvents[:0]
 	r.first5WDeployed = false
@@ -753,8 +755,10 @@ func (r *ArenaRoom) resetToLobbyLocked() {
 	r.phase = SpacePiratesArena.MatchPhaseLobby
 	r.units = make(map[string]*Unit, 128)
 	r.projectiles = r.projectiles[:0]
+	r.activeBeams = r.activeBeams[:0]
+	r.fxEvents = r.fxEvents[:0]
 	r.world.CargoDrops = r.world.CargoDrops[:0]
-	r.world.CryoClouds = r.world.CryoClouds[:0]
+	r.world.Fields = r.world.Fields[:0]
 	r.events = r.events[:0]
 	r.commsEvents = r.commsEvents[:0]
 	r.first5WDeployed = false

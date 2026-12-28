@@ -4,6 +4,7 @@
 
 import * as flatbuffers from 'flatbuffers';
 
+import { PayloadKind } from '../space-pirates-arena/payload-kind.js';
 import { ProjKind } from '../space-pirates-arena/proj-kind.js';
 import { Vec2 } from '../space-pirates-arena/vec2.js';
 
@@ -37,12 +38,27 @@ vel(obj?:Vec2):Vec2|null {
   return (obj || new Vec2()).__init(this.bb_pos + 12, this.bb!);
 }
 
-static sizeOf():number {
-  return 20;
+payloadKind():PayloadKind {
+  return this.bb!.readUint8(this.bb_pos + 20);
 }
 
-static createSPACompactProjectile(builder:flatbuffers.Builder, seat_index: number, proj_kind: ProjKind, cosmetic_kit_id: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number):flatbuffers.Offset {
-  builder.prep(4, 20);
+flags():number {
+  return this.bb!.readUint8(this.bb_pos + 21);
+}
+
+reserved():number {
+  return this.bb!.readUint16(this.bb_pos + 22);
+}
+
+static sizeOf():number {
+  return 24;
+}
+
+static createSPACompactProjectile(builder:flatbuffers.Builder, seat_index: number, proj_kind: ProjKind, cosmetic_kit_id: number, pos_x: number, pos_y: number, vel_x: number, vel_y: number, payload_kind: PayloadKind, flags: number, reserved: number):flatbuffers.Offset {
+  builder.prep(4, 24);
+  builder.writeInt16(reserved);
+  builder.writeInt8(flags);
+  builder.writeInt8(payload_kind);
   builder.prep(4, 8);
   builder.writeFloat32(vel_y);
   builder.writeFloat32(vel_x);

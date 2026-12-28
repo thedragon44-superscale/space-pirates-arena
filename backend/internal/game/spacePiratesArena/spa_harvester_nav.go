@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"space-pirates-arena-server/internal/game/envphysics"
+	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 )
 
 const (
@@ -240,13 +241,13 @@ func (g *harvesterNavCache) ensureSeat(seatIdx int8) {
 		}
 	}
 
-	// Active enemy cryo clouds slow & damage harvesters
+	// Active enemy tactical fields (Cryo, Graviton, PlasmaBurn, EmpStatic, ProximityMine) threaten harvesters
 	if g.world != nil {
-		for _, cl := range g.world.CryoClouds {
-			if cl == nil || cl.SeatIndex == seatIdx || cl.Radius <= 0 {
+		for _, f := range g.world.Fields {
+			if f == nil || f.SeatIndex == seatIdx || f.Radius <= 0 || f.Kind == SpacePiratesArena.FieldKindNaniteCloud {
 				continue
 			}
-			addRadial(threat, cl.Pos.X, cl.Pos.Y, cl.Radius+45.0, 4.5, 1.5)
+			addRadial(threat, f.Pos.X, f.Pos.Y, f.Radius+45.0, 4.5, 1.5)
 		}
 	}
 }

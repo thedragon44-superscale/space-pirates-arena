@@ -34,11 +34,14 @@ import type { GlowColor } from '../../../renderer/vfxSprites';
 import { DEFAULT_CARGO_BOX_COLOR, resolveCargoBoxColor } from '../../../renderer/cargoBoxVector';
 import type {
   RenderBeacon,
+  RenderBeam,
   RenderCargoBox,
+  RenderCombatFxEvent,
   RenderCryoCloud,
   RenderFloatingText,
   RenderLegacyRock,
   RenderProjectile,
+  RenderTacticalField,
   RenderUnit,
   RenderUnitLabel,
   ViewportFrameState,
@@ -268,6 +271,9 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
       const legacyRocks: RenderLegacyRock[] = [];
       const cargoBoxes: RenderCargoBox[] = [];
       const cryoClouds: RenderCryoCloud[] = [];
+      const tacticalFields: RenderTacticalField[] = [];
+      const beams: RenderBeam[] = [];
+      const combatFxEvents: RenderCombatFxEvent[] = [];
       const projectiles: RenderProjectile[] = [];
       const units: RenderUnit[] = [];
       const floatingTexts: RenderFloatingText[] = [];
@@ -303,20 +309,74 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           });
         }
 
-        // 4. Cryo Clouds
-        for (let i = 0; i < snap.cryoClouds.length; i++) {
-          const cl = snap.cryoClouds[i];
-          const ratio =
-            cl.maxTicks > 0 ? Math.max(0, Math.min(1, cl.remainingTicks / cl.maxTicks)) : 0.5;
-          cryoClouds.push({
-            id: cl.id,
-            x: cl.pos.x,
-            y: cl.pos.y,
-            radius: cl.radius,
-            ratio,
-            faction: resolveSeatFaction(cl.seatIndex),
-          });
+        // 4. Unified Tactical Fields (+ legacy Cryo Clouds fallback)
+        if (snap.fields && snap.fields.length > 0) {
+          for (let i = 0; i < snap.fields.length; i++) {
+            const f = snap.fields[i];
+            tacticalFields.push({
+              id: f.id,
+              x: f.pos.x,
+              y: f.pos.y,
+              radius: f.radius,
+              ratio: Math.max(0, Math.min(1, f.lifeRatio)),
+              fieldKind: f.fieldKind,
+              armed: (f.flags & 1) !== 0,
+              faction: resolveSeatFaction(f.seatIndex),
+              color: seatColors[f.seatIndex] ?? '#38bdf8',
+            });
+          }
+        } else {
+          for (let i = 0; i < snap.cryoClouds.length; i++) {
+            const cl = snap.cryoClouds[i];
+            const ratio =
+              cl.maxTicks > 0 ? Math.max(0, Math.min(1, cl.remainingTicks / cl.maxTicks)) : 0.5;
+            cryoClouds.push({
+              id: cl.id,
+              x: cl.pos.x,
+              y: cl.pos.y,
+              radius: cl.radius,
+              ratio,
+              faction: resolveSeatFaction(cl.seatIndex),
+            });
+          }
         }
+
+        // 4b. Active Raycast Beams
+        if (snap.beams && snap.beams.length > 0) {
+          for (let i = 0; i < snap.beams.length; i++) {
+            const bm = snap.beams[i];
+            const intensity = 0.5 + 0.5 * (bm.intensityQ8 / 255);
+            const color = seatColors[bm.seatIndex] ?? '#38bdf8';
+            beams.push({
+              id: `b-${bm.seatIndex}-${i}`,
+              ox: bm.start.x,
+              oy: bm.start.y,
+              ex: bm.end.x,
+              ey: bm.end.y,
+              width: 5 + intensity * 6,
+              color,
+              piercing: bm.intensityQ8 > 210,
+              faction: resolveSeatFaction(bm.seatIndex),
+            });
+          }
+        }
+
+        const collectSnapFx = (s: SPAServerStateSnapshot) => {
+          if (!s.fxEvents || s.fxEvents.length === 0) return;
+          for (let i = 0; i < s.fxEvents.length; i++) {
+            const fx = s.fxEvents[i];
+            combatFxEvents.push({
+              fxKind: fx.fxKind,
+              x: fx.pos.x,
+              y: fx.pos.y,
+              auxX: fx.aux.x,
+              auxY: fx.aux.y,
+              seatIndex: fx.seatIndex,
+              faction: resolveSeatFaction(fx.seatIndex),
+              cosmeticKitId: fx.cosmeticKitId || 0,
+            });
+          }
+        };
 
         // Authoritative server-tick clock & adaptive jitter tracking for smooth unit/projectile motion
         if (queued && queued.length > 0) {
@@ -337,6 +397,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               projHistory = [];
             }
             combatAudio.ingestSnapshot(qSnap, qArenaW, mySeatIndex, now, sample.resetHistory);
+            collectSnapFx(qSnap);
             lastSnapTick = qSnap.tick;
             unitHistory.push({ timestamp: sample.snapshotTs, units: qSnap.units });
             projHistory.push({ timestamp: sample.snapshotTs, projectiles: qSnap.projectiles });
@@ -357,6 +418,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
             projHistory = [];
           }
           combatAudio.ingestSnapshot(snap, arenaW, mySeatIndex, now, sample.resetHistory);
+          collectSnapFx(snap);
           lastSnapTick = snap.tick;
           unitHistory.push({ timestamp: sample.snapshotTs, units: snap.units });
           projHistory.push({ timestamp: sample.snapshotTs, projectiles: snap.projectiles });
@@ -414,6 +476,16 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               ? 'rotary'
               : p.projType === 'ion'
               ? 'ion'
+              : p.projType === 'plasma'
+              ? 'plasma'
+              : p.projType === 'flak'
+              ? 'flak'
+              : p.projType === 'vortex_mine'
+              ? 'vortex_mine'
+              : p.projType === 'phase_dart'
+              ? 'phase_dart'
+              : p.projType === 'nanite_pod'
+              ? 'nanite_pod'
               : 'laser';
           projectiles.push({
             x: p.pos.x + p.vel.x * leadTicks,
@@ -809,6 +881,9 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
         legacyRocks,
         cargoBoxes,
         cryoClouds,
+        tacticalFields,
+        beams,
+        combatFxEvents,
         units,
         projectiles,
         floatingTexts,

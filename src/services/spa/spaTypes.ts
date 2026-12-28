@@ -373,6 +373,7 @@ export interface SPAUnitExtendedStats {
   maxThermalCapacity?: number;
   thermalDissipationRate?: number;
   powerGridAllocationWeight?: number;
+  weaponDeliveryType?: string;
   weaponPayloadType?: string;
   payloadConfig?: Record<string, unknown>;
 
@@ -438,6 +439,7 @@ export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
     frontQuadrantWeaponInterlock: false,
     sustainedFireLimitSeconds: 0,
     barrelCoolingDurationSeconds: 0,
+    weaponDeliveryType: 'single',
 
     visionRange: 600,
     sensorRange: 500,

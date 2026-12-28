@@ -885,6 +885,14 @@ export class WebGL2Renderer implements ViewportRenderer {
         emitShieldImpacts: false,
       }
     );
+    if (frame.combatFxEvents && frame.combatFxEvents.length > 0) {
+      for (let i = 0; i < frame.combatFxEvents.length; i++) {
+        this.vfxEngine.spawnCombatFx(frame.combatFxEvents[i]);
+      }
+    }
+    if (frame.projectiles.length > 0) {
+      this.vfxEngine.emitTorpedoTrails(frame.projectiles);
+    }
     const rawShake = this.vfxEngine.getCameraShake();
     const shake = renderPasses.screenShake ? rawShake : { x: 0, y: 0 };
     const camX = baseCamX - shake.x / scale;

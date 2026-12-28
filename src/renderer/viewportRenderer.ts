@@ -2,6 +2,7 @@
 // Swappable, stateless ViewportRenderer contract shared by Sandbox, TDM, and Space Pirates.
 // Viewports produce plain ViewportFrameState data and talk only to this interface, allowing
 // Canvas2DRenderer to be swapped for PixiRenderer / WebGPURenderer later without touching game modes.
+import type { CombatFxKind, FieldKind } from '../parsers/spacePiratesArenaCodec';
 import type { RenderableEnvObject } from '../utils/envRenderer';
 import type { GlowColor } from './vfxSprites';
 import type { ViewportCameraState } from './viewportCamera';
@@ -74,6 +75,30 @@ export interface RenderCryoCloud {
   color?: string;
   accentColor?: string;
   faction?: RenderFaction;
+}
+
+export interface RenderTacticalField {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  ratio: number;
+  fieldKind: FieldKind;
+  armed: boolean;
+  faction: RenderFaction;
+  color?: string;
+  accentColor?: string;
+}
+
+export interface RenderCombatFxEvent {
+  fxKind: CombatFxKind;
+  x: number;
+  y: number;
+  auxX: number;
+  auxY: number;
+  seatIndex: number;
+  faction: RenderFaction;
+  cosmeticKitId: number;
 }
 
 export interface RenderBeam {
@@ -254,6 +279,11 @@ export type RenderProjectileKind =
   | 'railgun'
   | 'torpedo'
   | 'cryo'
+  | 'plasma'
+  | 'flak'
+  | 'vortex_mine'
+  | 'phase_dart'
+  | 'nanite_pod'
   | 'artillery'
   | 'sabotage';
 
@@ -301,6 +331,8 @@ export interface ViewportFrameState {
   legacyRocks?: readonly RenderLegacyRock[];
   cargoBoxes?: readonly RenderCargoBox[];
   cryoClouds?: readonly RenderCryoCloud[];
+  tacticalFields?: readonly RenderTacticalField[];
+  combatFxEvents?: readonly RenderCombatFxEvent[];
   beams?: readonly RenderBeam[];
   vortexMines?: readonly RenderVortexMine[];
   wormholes?: readonly RenderWormhole[];

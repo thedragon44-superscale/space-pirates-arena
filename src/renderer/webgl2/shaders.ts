@@ -1179,13 +1179,145 @@ void main() {
   }
 
   // Mode 18: Kit MuzzleStyle 3 — PlasmaFlare (directional forward plasma cone flare)
-  float coneX = (p.x + 0.55) * 0.65;
-  float coneWidth = max(0.08, 0.14 + max(0.0, coneX) * 0.75);
-  float cone = smoothstep(coneWidth, 0.0, abs(p.y)) * smoothstep(-0.65, -0.15, p.x) * smoothstep(1.0, -0.1, p.x);
-  float core = exp(-length(vec2(p.x + 0.25, p.y * 1.4)) * 4.2);
-  vec3 hotCore = mix(accent, vec3(1.0), 0.48);
-  vec3 col = primary * cone * 1.25 * hdrHalo + hotCore * (core * 1.2 + cone * 0.35) * hdrCore;
-  float a = clamp(cone * 0.9 + core * 0.85, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.78, max(abs(p.x), abs(p.y)));
+  if (mode < 18.5) {
+    float coneX = (p.x + 0.55) * 0.65;
+    float coneWidth = max(0.08, 0.14 + max(0.0, coneX) * 0.75);
+    float cone = smoothstep(coneWidth, 0.0, abs(p.y)) * smoothstep(-0.65, -0.15, p.x) * smoothstep(1.0, -0.1, p.x);
+    float core = exp(-length(vec2(p.x + 0.25, p.y * 1.4)) * 4.2);
+    vec3 hotCore = mix(accent, vec3(1.0), 0.48);
+    vec3 col = primary * cone * 1.25 * hdrHalo + hotCore * (core * 1.2 + cone * 0.35) * hdrCore;
+    float a = clamp(cone * 0.9 + core * 0.85, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.78, max(abs(p.x), abs(p.y)));
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 19: Flak 8-spike radial airburst flash (param = age 0..1)
+  if (mode < 19.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float age = clamp(v_paramMode.x, 0.0, 1.0);
+    float ang = atan(p.y, p.x) + phase * 6.2831;
+    float spike8 = pow(abs(cos(ang * 4.0)), 6.0);
+    float spikeSub = pow(abs(sin(ang * 4.0)), 10.0) * 0.55;
+    float reach = mix(0.28, 0.98, age);
+    float spikeMask = (spike8 + spikeSub) * smoothstep(reach + 0.15, 0.05, r) * smoothstep(0.04, 0.18, r);
+    float flashCore = exp(-r * mix(2.6, 5.5, age)) * (1.0 - age * 0.65);
+    float blastRing = exp(-abs(r - reach * 0.86) * 16.0) * (1.0 - age * 0.5);
+    vec3 hotCol = mix(accent, vec3(1.0), 0.52);
+    vec3 col = primary * (spikeMask * 1.25 + blastRing * 1.15) * hdrHalo
+             + hotCol * (flashCore * 1.25 + spikeMask * 0.45) * hdrCore;
+    float a = clamp(spikeMask * 0.9 + flashCore * 0.85 + blastRing * 0.8, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.82, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 20: Jagged 1D-noise EMP / chain lightning filament (phase = time seed)
+  if (mode < 20.5) {
+    float tStep = floor(u_time * 28.0);
+    float seg = floor((p.x + 1.0) * 8.0);
+    float fracX = fract((p.x + 1.0) * 8.0);
+    float n0 = fract(sin(dot(vec2(seg, tStep + phase * 31.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    float n1 = fract(sin(dot(vec2(seg + 1.0, tStep + phase * 31.0), vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+    float env = 1.0 - p.x * p.x;
+    float yOff = mix(n0, n1, fracX) * 0.68 * env;
+    float dMain = abs(p.y - yOff);
+    float dBranch = abs(p.y + yOff * 0.65 - 0.12 * sin(p.x * 14.0 + u_time * 30.0));
+    float bolt = exp(-dMain * 18.0) + exp(-dBranch * 22.0) * 0.45;
+    float halo = exp(-dMain * 4.2) * 0.72;
+    float endFade = smoothstep(1.0, 0.75, abs(p.x));
+    vec3 hotArc = mix(accent, vec3(1.0), 0.58);
+    vec3 col = primary * halo * 1.15 * hdrHalo + hotArc * bolt * 1.35 * hdrCore;
+    float a = clamp(bolt * 0.95 + halo * 0.75, 0.0, 1.0) * endFade * baseAlpha;
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 21: Plasma / corrosive dual-frequency scrolling caustic pool
+  if (mode < 21.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float t = u_time;
+    vec2 uv1 = p * 4.2 + vec2(t * 0.65, -t * 0.48) + phase * 5.0;
+    vec2 uv2 = p * 7.5 + vec2(-t * 0.85, t * 0.62) - phase * 3.1;
+    float c1 = sin(uv1.x + sin(uv1.y * 1.3)) * cos(uv1.y + cos(uv1.x * 1.1));
+    float c2 = sin(uv2.x * 1.2 - cos(uv2.y)) * cos(uv2.y * 1.1 + sin(uv2.x));
+    float caustic = pow(clamp(0.5 + 0.32 * c1 + 0.28 * c2, 0.0, 1.0), 2.2);
+    float pool = smoothstep(0.96, 0.18, r) * (0.32 + 0.68 * caustic);
+    float rim = exp(-abs(r - 0.88) * 18.0) * (0.65 + 0.35 * caustic);
+    vec3 hotCaustic = mix(accent, vec3(1.0), 0.32);
+    vec3 col = primary * (pool * 0.85 * hdrHalo + rim * 1.15)
+             + hotCaustic * (caustic * pool * 0.95 + rim * 0.45) * hdrCore;
+    float a = clamp(pool * 0.78 + rim * 0.85, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.92, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 22: EMP static interference disc with concentric scan rings
+  if (mode < 22.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float ang = atan(p.y, p.x);
+    float t = u_time;
+    float scanWave = fract(r * 3.5 - t * 1.15 + phase);
+    float rings = exp(-abs(scanWave - 0.5) * 16.0) * smoothstep(0.95, 0.12, r);
+    float scanline = 0.65 + 0.35 * sin(p.y * 38.0 + t * 24.0);
+    float staticNoise = fract(sin(dot(floor(p * 18.0) + floor(t * 20.0), vec2(12.9898, 78.233))) * 43758.5453);
+    float glitch = step(0.84, staticNoise) * smoothstep(0.92, 0.15, r) * 0.55;
+    float sweep = pow(max(0.0, cos(ang * 2.0 - t * 2.4 + phase * 6.2831)), 6.0) * smoothstep(0.95, 0.2, r) * 0.45;
+    float body = smoothstep(0.96, 0.15, r) * 0.24 * scanline;
+    vec3 col = primary * (body + rings * 0.92 + sweep) * hdrHalo
+             + mix(accent, vec3(1.0), 0.35) * (rings * 0.55 + glitch * 1.1) * hdrCore;
+    float a = clamp(body + rings * 0.72 + glitch * 0.6 + sweep * 0.5, 0.0, 1.0) * baseAlpha * smoothstep(1.0, 0.92, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 23: Nanite repair cloud with rising procedural micro-crosses/hexes
+  if (mode < 23.5) {
+    float r = length(p);
+    if (r > 1.0) discard;
+    float t = u_time;
+    vec2 gridP = p * 5.5 + vec2(0.0, t * 0.85 + phase * 4.0);
+    vec2 cellId = floor(gridP);
+    vec2 cellUv = fract(gridP) - 0.5;
+    float cellRnd = fract(sin(dot(cellId, vec2(127.1, 311.7))) * 43758.5453);
+    float crossH = smoothstep(0.09, 0.03, abs(cellUv.y)) * smoothstep(0.26, 0.18, abs(cellUv.x));
+    float crossV = smoothstep(0.09, 0.03, abs(cellUv.x)) * smoothstep(0.26, 0.18, abs(cellUv.y));
+    float microCross = max(crossH, crossV) * step(0.42, cellRnd) * (0.55 + 0.45 * sin(t * 5.0 + cellRnd * 12.0));
+    float mist = smoothstep(0.95, 0.12, r) * (0.30 + 0.18 * sin(r * 7.0 - t * 2.2 + phase * 6.0));
+    float innerRim = exp(-abs(r - 0.84) * 16.0) * 0.65;
+    vec3 col = primary * (mist * 0.88 + innerRim) * hdrHalo
+             + mix(accent, vec3(1.0), 0.35) * microCross * smoothstep(0.92, 0.15, r) * 1.25 * hdrCore;
+    float a = clamp(mist * 0.65 + microCross * 0.85 * smoothstep(0.92, 0.15, r) + innerRim * 0.5, 0.0, 1.0)
+            * baseAlpha * smoothstep(1.0, 0.92, r);
+    if (a < 0.004) discard;
+    outColor = vec4(col, a);
+    return;
+  }
+
+  // Mode 24: Proximity mine core + rotating segmented trigger-radius ring (param >= 0.5 = armed)
+  float r = length(p);
+  if (r > 1.0) discard;
+  float armed = step(0.5, v_paramMode.x);
+  float ang = atan(p.y, p.x);
+  float t = u_time;
+  float rot = ang + t * mix(0.6, 1.8, armed) + phase * 6.2831;
+  float segs = smoothstep(-0.1, 0.15, sin(rot * 6.0));
+  float trigRing = exp(-abs(r - 0.88) * 22.0) * segs;
+  float blink = 0.55 + 0.45 * sin(t * mix(4.0, 12.0, armed) + phase * 6.2831);
+  float mineCore = smoothstep(0.18, 0.04, r);
+  float mineHalo = exp(-r * 6.5) * blink;
+  float sweepGlow = smoothstep(0.88, 0.15, r) * 0.14 * armed;
+  vec3 coreCol = mix(primary, accent, armed);
+  vec3 col = primary * (trigRing * 1.05 + sweepGlow) * hdrHalo
+           + coreCol * (mineHalo * 1.1 + mineCore * 1.35 * blink) * hdrCore;
+  float a = clamp(trigRing * 0.88 + mineCore * 0.95 + mineHalo * 0.75 + sweepGlow, 0.0, 1.0)
+          * baseAlpha * smoothstep(1.0, 0.93, r);
   if (a < 0.004) discard;
   outColor = vec4(col, a);
 }

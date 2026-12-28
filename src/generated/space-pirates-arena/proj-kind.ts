@@ -8,5 +8,10 @@ export enum ProjKind {
   Cryo = 2,
   Railgun = 3,
   Rotary = 4,
-  Ion = 5
+  Ion = 5,
+  Plasma = 6,
+  Flak = 7,
+  VortexMine = 8,
+  PhaseDart = 9,
+  NanitePod = 10
 }

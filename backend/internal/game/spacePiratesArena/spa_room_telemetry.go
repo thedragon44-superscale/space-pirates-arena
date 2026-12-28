@@ -127,6 +127,37 @@ func (r *ArenaRoom) diffEnvObjectsLocked() (newObjs []*envphysics.ActiveEnvObjec
 
 // --- EVENTS & ENCODING ---
 
+// pushCombatFxLocked records a transient combat impact/detonation FX event without heap allocations.
+// Capped at MaxBroadcastFxEvents (32); when full, lowest-priority KineticHit events are evicted first.
+func (r *ArenaRoom) pushCombatFxLocked(
+	kind SpacePiratesArena.CombatFxKind,
+	seatIdx int8,
+	kitWireID uint16,
+	pos Vec2,
+	aux Vec2,
+) {
+	ev := CombatFxEvent{
+		FxKind:            kind,
+		SeatIndex:         seatIdx,
+		CosmeticKitWireID: kitWireID,
+		Pos:               pos,
+		Aux:               aux,
+	}
+	if len(r.fxEvents) < MaxBroadcastFxEvents {
+		r.fxEvents = append(r.fxEvents, ev)
+		return
+	}
+	if kind == SpacePiratesArena.CombatFxKindKineticHit {
+		return
+	}
+	for i := range r.fxEvents {
+		if r.fxEvents[i].FxKind == SpacePiratesArena.CombatFxKindKineticHit {
+			r.fxEvents[i] = ev
+			return
+		}
+	}
+}
+
 func (r *ArenaRoom) pushEventLocked(kind SpacePiratesArena.ArenaEventKind, seat, target int8, pos Vec2, amount int32, res SpacePiratesArena.ResourceType, label string) {
 	r.nextEventID++
 	r.events = append(r.events, ArenaEvent{
@@ -363,6 +394,8 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		World:                 r.world,
 		Units:                 r.units,
 		Projectiles:           r.projectiles,
+		Beams:                 r.activeBeams,
+		FxEvents:              r.fxEvents,
 		Seats:                 r.seats,
 		Events:                r.events,
 		CommsEvents:           r.commsEvents,

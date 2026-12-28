@@ -8,11 +8,13 @@ import { MatchPhase } from '../space-pirates-arena/match-phase.js';
 import { PracticeTelemetryDelta } from '../space-pirates-arena/practice-telemetry-delta.js';
 import { SPAArenaEvent } from '../space-pirates-arena/spaarena-event.js';
 import { SPACargoDrop } from '../space-pirates-arena/spacargo-drop.js';
+import { SPACombatFxEvent } from '../space-pirates-arena/spacombat-fx-event.js';
 import { SPACommsEvent } from '../space-pirates-arena/spacomms-event.js';
+import { SPACompactBeam } from '../space-pirates-arena/spacompact-beam.js';
+import { SPACompactField } from '../space-pirates-arena/spacompact-field.js';
 import { SPACompactProjectile } from '../space-pirates-arena/spacompact-projectile.js';
 import { SPACompactSeat } from '../space-pirates-arena/spacompact-seat.js';
 import { SPACompactUnit } from '../space-pirates-arena/spacompact-unit.js';
-import { SPACryoCloud } from '../space-pirates-arena/spacryo-cloud.js';
 import { SPAEnvObject } from '../space-pirates-arena/spaenv-object.js';
 import { SPAEnvPose } from '../space-pirates-arena/spaenv-pose.js';
 import { SPAProjectile } from '../space-pirates-arena/spaprojectile.js';
@@ -125,219 +127,239 @@ projectilesLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
-cryoClouds(index: number, obj?:SPACryoCloud):SPACryoCloud|null {
-  const offset = this.bb!.__offset(this.bb_pos, 32);
-  return offset ? (obj || new SPACryoCloud()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
-}
-
-cryoCloudsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 32);
-  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
-}
-
 cargoDrops(index: number, obj?:SPACargoDrop):SPACargoDrop|null {
-  const offset = this.bb!.__offset(this.bb_pos, 34);
+  const offset = this.bb!.__offset(this.bb_pos, 32);
   return offset ? (obj || new SPACargoDrop()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
 }
 
 cargoDropsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 34);
+  const offset = this.bb!.__offset(this.bb_pos, 32);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 seats(index: number, obj?:SPASeatState):SPASeatState|null {
-  const offset = this.bb!.__offset(this.bb_pos, 36);
+  const offset = this.bb!.__offset(this.bb_pos, 34);
   return offset ? (obj || new SPASeatState()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
 }
 
 seatsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 36);
+  const offset = this.bb!.__offset(this.bb_pos, 34);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 events(index: number, obj?:SPAArenaEvent):SPAArenaEvent|null {
-  const offset = this.bb!.__offset(this.bb_pos, 38);
+  const offset = this.bb!.__offset(this.bb_pos, 36);
   return offset ? (obj || new SPAArenaEvent()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
 }
 
 eventsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 38);
+  const offset = this.bb!.__offset(this.bb_pos, 36);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 envObjects(index: number, obj?:SPAEnvObject):SPAEnvObject|null {
-  const offset = this.bb!.__offset(this.bb_pos, 40);
+  const offset = this.bb!.__offset(this.bb_pos, 38);
   return offset ? (obj || new SPAEnvObject()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
 }
 
 envObjectsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 40);
+  const offset = this.bb!.__offset(this.bb_pos, 38);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 mapId():number {
-  const offset = this.bb!.__offset(this.bb_pos, 42);
+  const offset = this.bb!.__offset(this.bb_pos, 40);
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
 matchTimeRemainingSec():number {
-  const offset = this.bb!.__offset(this.bb_pos, 44);
+  const offset = this.bb!.__offset(this.bb_pos, 42);
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
 hostSeatIndex():number {
-  const offset = this.bb!.__offset(this.bb_pos, 46);
+  const offset = this.bb!.__offset(this.bb_pos, 44);
   return offset ? this.bb!.readInt8(this.bb_pos + offset) : -1;
 }
 
 roundNumber():number {
-  const offset = this.bb!.__offset(this.bb_pos, 48);
+  const offset = this.bb!.__offset(this.bb_pos, 46);
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
 allowInstantRematch():boolean {
-  const offset = this.bb!.__offset(this.bb_pos, 50);
+  const offset = this.bb!.__offset(this.bb_pos, 48);
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
 cornerBaseMargin():number {
-  const offset = this.bb!.__offset(this.bb_pos, 52);
+  const offset = this.bb!.__offset(this.bb_pos, 50);
   return offset ? this.bb!.readFloat32(this.bb_pos + offset) : 0.0;
 }
 
 commsEvents(index: number, obj?:SPACommsEvent):SPACommsEvent|null {
-  const offset = this.bb!.__offset(this.bb_pos, 54);
+  const offset = this.bb!.__offset(this.bb_pos, 52);
   return offset ? (obj || new SPACommsEvent()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
 }
 
 commsEventsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 54);
+  const offset = this.bb!.__offset(this.bb_pos, 52);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 campaignMissionId():number {
-  const offset = this.bb!.__offset(this.bb_pos, 56);
+  const offset = this.bb!.__offset(this.bb_pos, 54);
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
 skirmishMode():SkirmishMode {
-  const offset = this.bb!.__offset(this.bb_pos, 58);
+  const offset = this.bb!.__offset(this.bb_pos, 56);
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : SkirmishMode.BaseDefense;
 }
 
 snapshotKind():SnapshotKind {
-  const offset = this.bb!.__offset(this.bb_pos, 60);
+  const offset = this.bb!.__offset(this.bb_pos, 58);
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : SnapshotKind.Full;
 }
 
 unitTypeTable(index: number):string
 unitTypeTable(index: number,optionalEncoding:flatbuffers.Encoding):string|Uint8Array
 unitTypeTable(index: number,optionalEncoding?:any):string|Uint8Array|null {
-  const offset = this.bb!.__offset(this.bb_pos, 62);
+  const offset = this.bb!.__offset(this.bb_pos, 60);
   return offset ? this.bb!.__string(this.bb!.__vector(this.bb_pos + offset) + index * 4, optionalEncoding) : null;
 }
 
 unitTypeTableLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 62);
+  const offset = this.bb!.__offset(this.bb_pos, 60);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 compactUnits(index: number, obj?:SPACompactUnit):SPACompactUnit|null {
-  const offset = this.bb!.__offset(this.bb_pos, 64);
+  const offset = this.bb!.__offset(this.bb_pos, 62);
   return offset ? (obj || new SPACompactUnit()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 52, this.bb!) : null;
 }
 
 compactUnitsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 64);
+  const offset = this.bb!.__offset(this.bb_pos, 62);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 compactProjectiles(index: number, obj?:SPACompactProjectile):SPACompactProjectile|null {
-  const offset = this.bb!.__offset(this.bb_pos, 66);
-  return offset ? (obj || new SPACompactProjectile()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 20, this.bb!) : null;
+  const offset = this.bb!.__offset(this.bb_pos, 64);
+  return offset ? (obj || new SPACompactProjectile()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 24, this.bb!) : null;
 }
 
 compactProjectilesLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 66);
+  const offset = this.bb!.__offset(this.bb_pos, 64);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 compactSeats(index: number, obj?:SPACompactSeat):SPACompactSeat|null {
-  const offset = this.bb!.__offset(this.bb_pos, 68);
+  const offset = this.bb!.__offset(this.bb_pos, 66);
   return offset ? (obj || new SPACompactSeat()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 40, this.bb!) : null;
 }
 
 compactSeatsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 68);
+  const offset = this.bb!.__offset(this.bb_pos, 66);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 envPoses(index: number, obj?:SPAEnvPose):SPAEnvPose|null {
-  const offset = this.bb!.__offset(this.bb_pos, 70);
+  const offset = this.bb!.__offset(this.bb_pos, 68);
   return offset ? (obj || new SPAEnvPose()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 24, this.bb!) : null;
 }
 
 envPosesLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 70);
+  const offset = this.bb!.__offset(this.bb_pos, 68);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 removedEnvIds(index: number):number|null {
-  const offset = this.bb!.__offset(this.bb_pos, 72);
+  const offset = this.bb!.__offset(this.bb_pos, 70);
   return offset ? this.bb!.readUint32(this.bb!.__vector(this.bb_pos + offset) + index * 4) : 0;
 }
 
 removedEnvIdsLength():number {
-  const offset = this.bb!.__offset(this.bb_pos, 72);
+  const offset = this.bb!.__offset(this.bb_pos, 70);
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
 removedEnvIdsArray():Uint32Array|null {
-  const offset = this.bb!.__offset(this.bb_pos, 72);
+  const offset = this.bb!.__offset(this.bb_pos, 70);
   return offset ? new Uint32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
 }
 
 bgmTrack():string|null
 bgmTrack(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
 bgmTrack(optionalEncoding?:any):string|Uint8Array|null {
-  const offset = this.bb!.__offset(this.bb_pos, 74);
+  const offset = this.bb!.__offset(this.bb_pos, 72);
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
 readyCountdownSec():number {
-  const offset = this.bb!.__offset(this.bb_pos, 76);
+  const offset = this.bb!.__offset(this.bb_pos, 74);
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
 gameModeKey():string|null
 gameModeKey(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
 gameModeKey(optionalEncoding?:any):string|Uint8Array|null {
-  const offset = this.bb!.__offset(this.bb_pos, 78);
+  const offset = this.bb!.__offset(this.bb_pos, 76);
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
 hostPlayerId():number {
-  const offset = this.bb!.__offset(this.bb_pos, 80);
+  const offset = this.bb!.__offset(this.bb_pos, 78);
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
 roomOpen():boolean {
-  const offset = this.bb!.__offset(this.bb_pos, 82);
+  const offset = this.bb!.__offset(this.bb_pos, 80);
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : true;
 }
 
 winnerTeamId():number {
-  const offset = this.bb!.__offset(this.bb_pos, 84);
+  const offset = this.bb!.__offset(this.bb_pos, 82);
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
 practiceTelemetry(obj?:PracticeTelemetryDelta):PracticeTelemetryDelta|null {
-  const offset = this.bb!.__offset(this.bb_pos, 86);
+  const offset = this.bb!.__offset(this.bb_pos, 84);
   return offset ? (obj || new PracticeTelemetryDelta()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
 }
 
+beams(index: number, obj?:SPACompactBeam):SPACompactBeam|null {
+  const offset = this.bb!.__offset(this.bb_pos, 86);
+  return offset ? (obj || new SPACompactBeam()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 24, this.bb!) : null;
+}
+
+beamsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 86);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+fields(index: number, obj?:SPACompactField):SPACompactField|null {
+  const offset = this.bb!.__offset(this.bb_pos, 88);
+  return offset ? (obj || new SPACompactField()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 24, this.bb!) : null;
+}
+
+fieldsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 88);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
+fxEvents(index: number, obj?:SPACombatFxEvent):SPACombatFxEvent|null {
+  const offset = this.bb!.__offset(this.bb_pos, 90);
+  return offset ? (obj || new SPACombatFxEvent()).__init(this.bb!.__vector(this.bb_pos + offset) + index * 20, this.bb!) : null;
+}
+
+fxEventsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 90);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(42);
+  builder.startObject(44);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -420,24 +442,8 @@ static startProjectilesVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
-static addCryoClouds(builder:flatbuffers.Builder, cryoCloudsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(14, cryoCloudsOffset, 0);
-}
-
-static createCryoCloudsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
-  builder.startVector(4, data.length, 4);
-  for (let i = data.length - 1; i >= 0; i--) {
-    builder.addOffset(data[i]!);
-  }
-  return builder.endVector();
-}
-
-static startCryoCloudsVector(builder:flatbuffers.Builder, numElems:number) {
-  builder.startVector(4, numElems, 4);
-}
-
 static addCargoDrops(builder:flatbuffers.Builder, cargoDropsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(15, cargoDropsOffset, 0);
+  builder.addFieldOffset(14, cargoDropsOffset, 0);
 }
 
 static createCargoDropsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -453,7 +459,7 @@ static startCargoDropsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addSeats(builder:flatbuffers.Builder, seatsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(16, seatsOffset, 0);
+  builder.addFieldOffset(15, seatsOffset, 0);
 }
 
 static createSeatsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -469,7 +475,7 @@ static startSeatsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addEvents(builder:flatbuffers.Builder, eventsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(17, eventsOffset, 0);
+  builder.addFieldOffset(16, eventsOffset, 0);
 }
 
 static createEventsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -485,7 +491,7 @@ static startEventsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addEnvObjects(builder:flatbuffers.Builder, envObjectsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(18, envObjectsOffset, 0);
+  builder.addFieldOffset(17, envObjectsOffset, 0);
 }
 
 static createEnvObjectsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -501,31 +507,31 @@ static startEnvObjectsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addMapId(builder:flatbuffers.Builder, mapId:number) {
-  builder.addFieldInt32(19, mapId, 0);
+  builder.addFieldInt32(18, mapId, 0);
 }
 
 static addMatchTimeRemainingSec(builder:flatbuffers.Builder, matchTimeRemainingSec:number) {
-  builder.addFieldFloat32(20, matchTimeRemainingSec, 0.0);
+  builder.addFieldFloat32(19, matchTimeRemainingSec, 0.0);
 }
 
 static addHostSeatIndex(builder:flatbuffers.Builder, hostSeatIndex:number) {
-  builder.addFieldInt8(21, hostSeatIndex, -1);
+  builder.addFieldInt8(20, hostSeatIndex, -1);
 }
 
 static addRoundNumber(builder:flatbuffers.Builder, roundNumber:number) {
-  builder.addFieldInt16(22, roundNumber, 0);
+  builder.addFieldInt16(21, roundNumber, 0);
 }
 
 static addAllowInstantRematch(builder:flatbuffers.Builder, allowInstantRematch:boolean) {
-  builder.addFieldInt8(23, +allowInstantRematch, +false);
+  builder.addFieldInt8(22, +allowInstantRematch, +false);
 }
 
 static addCornerBaseMargin(builder:flatbuffers.Builder, cornerBaseMargin:number) {
-  builder.addFieldFloat32(24, cornerBaseMargin, 0.0);
+  builder.addFieldFloat32(23, cornerBaseMargin, 0.0);
 }
 
 static addCommsEvents(builder:flatbuffers.Builder, commsEventsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(25, commsEventsOffset, 0);
+  builder.addFieldOffset(24, commsEventsOffset, 0);
 }
 
 static createCommsEventsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -541,19 +547,19 @@ static startCommsEventsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addCampaignMissionId(builder:flatbuffers.Builder, campaignMissionId:number) {
-  builder.addFieldInt32(26, campaignMissionId, 0);
+  builder.addFieldInt32(25, campaignMissionId, 0);
 }
 
 static addSkirmishMode(builder:flatbuffers.Builder, skirmishMode:SkirmishMode) {
-  builder.addFieldInt8(27, skirmishMode, SkirmishMode.BaseDefense);
+  builder.addFieldInt8(26, skirmishMode, SkirmishMode.BaseDefense);
 }
 
 static addSnapshotKind(builder:flatbuffers.Builder, snapshotKind:SnapshotKind) {
-  builder.addFieldInt8(28, snapshotKind, SnapshotKind.Full);
+  builder.addFieldInt8(27, snapshotKind, SnapshotKind.Full);
 }
 
 static addUnitTypeTable(builder:flatbuffers.Builder, unitTypeTableOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(29, unitTypeTableOffset, 0);
+  builder.addFieldOffset(28, unitTypeTableOffset, 0);
 }
 
 static createUnitTypeTableVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
@@ -569,7 +575,7 @@ static startUnitTypeTableVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addCompactUnits(builder:flatbuffers.Builder, compactUnitsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(30, compactUnitsOffset, 0);
+  builder.addFieldOffset(29, compactUnitsOffset, 0);
 }
 
 static startCompactUnitsVector(builder:flatbuffers.Builder, numElems:number) {
@@ -577,15 +583,15 @@ static startCompactUnitsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addCompactProjectiles(builder:flatbuffers.Builder, compactProjectilesOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(31, compactProjectilesOffset, 0);
+  builder.addFieldOffset(30, compactProjectilesOffset, 0);
 }
 
 static startCompactProjectilesVector(builder:flatbuffers.Builder, numElems:number) {
-  builder.startVector(20, numElems, 4);
+  builder.startVector(24, numElems, 4);
 }
 
 static addCompactSeats(builder:flatbuffers.Builder, compactSeatsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(32, compactSeatsOffset, 0);
+  builder.addFieldOffset(31, compactSeatsOffset, 0);
 }
 
 static startCompactSeatsVector(builder:flatbuffers.Builder, numElems:number) {
@@ -593,7 +599,7 @@ static startCompactSeatsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addEnvPoses(builder:flatbuffers.Builder, envPosesOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(33, envPosesOffset, 0);
+  builder.addFieldOffset(32, envPosesOffset, 0);
 }
 
 static startEnvPosesVector(builder:flatbuffers.Builder, numElems:number) {
@@ -601,7 +607,7 @@ static startEnvPosesVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addRemovedEnvIds(builder:flatbuffers.Builder, removedEnvIdsOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(34, removedEnvIdsOffset, 0);
+  builder.addFieldOffset(33, removedEnvIdsOffset, 0);
 }
 
 static createRemovedEnvIdsVector(builder:flatbuffers.Builder, data:number[]|Uint32Array):flatbuffers.Offset;
@@ -622,31 +628,55 @@ static startRemovedEnvIdsVector(builder:flatbuffers.Builder, numElems:number) {
 }
 
 static addBgmTrack(builder:flatbuffers.Builder, bgmTrackOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(35, bgmTrackOffset, 0);
+  builder.addFieldOffset(34, bgmTrackOffset, 0);
 }
 
 static addReadyCountdownSec(builder:flatbuffers.Builder, readyCountdownSec:number) {
-  builder.addFieldInt16(36, readyCountdownSec, 0);
+  builder.addFieldInt16(35, readyCountdownSec, 0);
 }
 
 static addGameModeKey(builder:flatbuffers.Builder, gameModeKeyOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(37, gameModeKeyOffset, 0);
+  builder.addFieldOffset(36, gameModeKeyOffset, 0);
 }
 
 static addHostPlayerId(builder:flatbuffers.Builder, hostPlayerId:number) {
-  builder.addFieldInt32(38, hostPlayerId, 0);
+  builder.addFieldInt32(37, hostPlayerId, 0);
 }
 
 static addRoomOpen(builder:flatbuffers.Builder, roomOpen:boolean) {
-  builder.addFieldInt8(39, +roomOpen, +true);
+  builder.addFieldInt8(38, +roomOpen, +true);
 }
 
 static addWinnerTeamId(builder:flatbuffers.Builder, winnerTeamId:number) {
-  builder.addFieldInt8(40, winnerTeamId, 0);
+  builder.addFieldInt8(39, winnerTeamId, 0);
 }
 
 static addPracticeTelemetry(builder:flatbuffers.Builder, practiceTelemetryOffset:flatbuffers.Offset) {
-  builder.addFieldOffset(41, practiceTelemetryOffset, 0);
+  builder.addFieldOffset(40, practiceTelemetryOffset, 0);
+}
+
+static addBeams(builder:flatbuffers.Builder, beamsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(41, beamsOffset, 0);
+}
+
+static startBeamsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(24, numElems, 4);
+}
+
+static addFields(builder:flatbuffers.Builder, fieldsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(42, fieldsOffset, 0);
+}
+
+static startFieldsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(24, numElems, 4);
+}
+
+static addFxEvents(builder:flatbuffers.Builder, fxEventsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(43, fxEventsOffset, 0);
+}
+
+static startFxEventsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(20, numElems, 4);
 }
 
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {

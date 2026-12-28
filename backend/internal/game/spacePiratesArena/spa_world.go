@@ -8,14 +8,14 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-// WorldState wraps the shared dynamic envphysics.World for Space Pirate's Arena alongside Cryo clouds and stealable CargoDrops.
+// WorldState wraps the shared dynamic envphysics.World for Space Pirate's Arena alongside unified TacticalFields and stealable CargoDrops.
 type WorldState struct {
 	ArenaWidth  float64
 	ArenaHeight float64
 	Env         *envphysics.World
-	CryoClouds  []*CryoCloud
+	Fields      []*TacticalField
 	CargoDrops  []*CargoDrop
-	nextCloudID uint32
+	nextFieldID uint32
 	nextDropID  uint32
 }
 
@@ -30,7 +30,7 @@ func NewWorldState(arenaW, arenaH float64, targetClusterCount int, resources map
 		ArenaWidth:  envWorld.ArenaWidth,
 		ArenaHeight: envWorld.ArenaHeight,
 		Env:         envWorld,
-		CryoClouds:  make([]*CryoCloud, 0, 16),
+		Fields:      make([]*TacticalField, 0, MaxBroadcastFields),
 		CargoDrops:  make([]*CargoDrop, 0, 24),
 	}
 }
@@ -43,7 +43,7 @@ func NewWorldStateForArenaMap(mapID int, fallbackW, fallbackH float64, resources
 		ArenaWidth:  envWorld.ArenaWidth,
 		ArenaHeight: envWorld.ArenaHeight,
 		Env:         envWorld,
-		CryoClouds:  make([]*CryoCloud, 0, 16),
+		Fields:      make([]*TacticalField, 0, MaxBroadcastFields),
 		CargoDrops:  make([]*CargoDrop, 0, 24),
 	}
 }
@@ -127,14 +127,21 @@ func (w *WorldState) Step() map[uint32]bool {
 		detached = w.Env.StepDynamic()
 	}
 
-	activeClouds := w.CryoClouds[:0]
-	for _, cloud := range w.CryoClouds {
-		if cloud.RemainingTicks > 1 {
-			cloud.RemainingTicks--
-			activeClouds = append(activeClouds, cloud)
+	activeFields := w.Fields[:0]
+	for _, f := range w.Fields {
+		if f == nil || f.RemainingTicks <= 1 {
+			continue
 		}
+		f.RemainingTicks--
+		if f.ArmedAfterTicks > 0 {
+			f.ArmedAfterTicks--
+			if f.ArmedAfterTicks == 0 {
+				f.Flags |= 1
+			}
+		}
+		activeFields = append(activeFields, f)
 	}
-	w.CryoClouds = activeClouds
+	w.Fields = activeFields
 
 	activeDrops := w.CargoDrops[:0]
 	for _, drop := range w.CargoDrops {
@@ -292,27 +299,81 @@ func (w *WorldState) FindNearestCargoDrop(pos Vec2, maxDist float64) *CargoDrop 
 	return best
 }
 
-// --- CRYO FLAK CLOUDS ---
+// --- UNIFIED TACTICAL FIELDS (CAP 32) ---
+
+func (w *WorldState) SpawnField(
+	kind SpacePiratesArena.FieldKind,
+	ownerID string,
+	shooterUnitID string,
+	seatIdx int8,
+	pos Vec2,
+	radius float64,
+	durationTicks int,
+	strength float64,
+	damagePerTick float64,
+	armDelayTicks int,
+) *TacticalField {
+	if durationTicks <= 0 {
+		durationTicks = 330
+	}
+	if durationTicks > 65535 {
+		durationTicks = 65535
+	}
+	if radius <= 0 {
+		radius = 90.0
+	}
+	if armDelayTicks < 0 {
+		armDelayTicks = 0
+	}
+	if armDelayTicks > 65535 {
+		armDelayTicks = 65535
+	}
+	flags := uint8(0)
+	if armDelayTicks == 0 {
+		flags |= 1
+	}
+	w.nextFieldID++
+	f := &TacticalField{
+		ID:              w.nextFieldID,
+		OwnerID:         ownerID,
+		ShooterUnitID:   shooterUnitID,
+		SeatIndex:       seatIdx,
+		Kind:            kind,
+		Pos:             pos,
+		Radius:          radius,
+		RemainingTicks:  uint16(durationTicks),
+		MaxTicks:        uint16(durationTicks),
+		Strength:        strength,
+		DamagePerTick:   damagePerTick,
+		ArmedAfterTicks: uint16(armDelayTicks),
+		Flags:           flags,
+	}
+	// Hard pool cap (MaxBroadcastFields = 32): evict oldest entry in-place if full.
+	if len(w.Fields) >= MaxBroadcastFields {
+		copy(w.Fields, w.Fields[1:])
+		w.Fields[len(w.Fields)-1] = f
+		return f
+	}
+	w.Fields = append(w.Fields, f)
+	return f
+}
 
 func (w *WorldState) SpawnCryoCloud(ownerID string, seatIdx int8, pos Vec2, radius float64, durationTicks int, slowFactor float64, totalDamage float64) {
 	if durationTicks <= 0 {
 		durationTicks = 330
 	}
-	if radius <= 0 {
-		radius = 90.0
-	}
-	w.nextCloudID++
-	w.CryoClouds = append(w.CryoClouds, &CryoCloud{
-		ID:             w.nextCloudID,
-		OwnerID:        ownerID,
-		SeatIndex:      seatIdx,
-		Pos:            pos,
-		Radius:         radius,
-		RemainingTicks: uint16(durationTicks),
-		MaxTicks:       uint16(durationTicks),
-		SlowFactor:     slowFactor,
-		DamagePerTick:  totalDamage / float64(durationTicks),
-	})
+	w.SpawnField(
+		SpacePiratesArena.FieldKindCryo,
+		ownerID,
+		"",
+		seatIdx,
+		pos,
+		radius,
+		durationTicks,
+		slowFactor,
+		totalDamage/float64(durationTicks),
+		0,
+	)
 }
 
 func (w *WorldState) CryoSpeedMultiplier(pos Vec2, unitSeat int8) float64 {
@@ -328,12 +389,15 @@ func (w *WorldState) CryoSpeedMultiplierWithSeats(pos Vec2, unitSeat int8, minFl
 		minFloor = 0.25
 	}
 	scale := 1.0
-	for _, cloud := range w.CryoClouds {
-		if cloud.SeatIndex == unitSeat || (!friendlyFire && AreSeatsAllied(seats, cloud.SeatIndex, unitSeat)) {
+	for _, f := range w.Fields {
+		if f == nil || f.Kind != SpacePiratesArena.FieldKindCryo || f.RemainingTicks == 0 {
+			continue
+		}
+		if f.SeatIndex == unitSeat || (!friendlyFire && AreSeatsAllied(seats, f.SeatIndex, unitSeat)) {
 			continue // Friendly / allied cryo clouds don't slow teammates
 		}
-		if math.Hypot(pos.X-cloud.Pos.X, pos.Y-cloud.Pos.Y) <= cloud.Radius {
-			s := 1.0 - cloud.SlowFactor
+		if math.Hypot(pos.X-f.Pos.X, pos.Y-f.Pos.Y) <= f.Radius {
+			s := 1.0 - f.Strength
 			if s < scale {
 				scale = s
 			}

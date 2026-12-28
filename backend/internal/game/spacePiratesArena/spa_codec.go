@@ -79,6 +79,8 @@ type ServerStateSnapshot struct {
 	World                 *WorldState
 	Units                 map[string]*Unit
 	Projectiles           []*Projectile
+	Beams                 []ActiveBeam
+	FxEvents              []CombatFxEvent
 	Seats                 [MaxSeats]Seat
 	Events                []ArenaEvent
 	CommsEvents           []CommsEvent
@@ -134,7 +136,6 @@ type Codec struct {
 	builder         *flatbuffers.Builder
 	unitOffsets     []flatbuffers.UOffsetT
 	projOffsets     []flatbuffers.UOffsetT
-	cryoOffsets     []flatbuffers.UOffsetT
 	dropOffsets     []flatbuffers.UOffsetT
 	envObjOffsets   []flatbuffers.UOffsetT
 	envCompOffsets  []flatbuffers.UOffsetT
@@ -152,7 +153,6 @@ func NewCodec() *Codec {
 		builder:         flatbuffers.NewBuilder(16384),
 		unitOffsets:     make([]flatbuffers.UOffsetT, 0, 128),
 		projOffsets:     make([]flatbuffers.UOffsetT, 0, 192),
-		cryoOffsets:     make([]flatbuffers.UOffsetT, 0, 16),
 		dropOffsets:     make([]flatbuffers.UOffsetT, 0, 24),
 		envObjOffsets:   make([]flatbuffers.UOffsetT, 0, 16),
 		envCompOffsets:  make([]flatbuffers.UOffsetT, 0, 16),
@@ -177,6 +177,16 @@ func projKindToFB(projType string) SpacePiratesArena.ProjKind {
 		return SpacePiratesArena.ProjKindRotary
 	case "ion":
 		return SpacePiratesArena.ProjKindIon
+	case "plasma":
+		return SpacePiratesArena.ProjKindPlasma
+	case "flak":
+		return SpacePiratesArena.ProjKindFlak
+	case "vortex_mine":
+		return SpacePiratesArena.ProjKindVortexMine
+	case "phase_dart":
+		return SpacePiratesArena.ProjKindPhaseDart
+	case "nanite_pod":
+		return SpacePiratesArena.ProjKindNanitePod
 	default:
 		return SpacePiratesArena.ProjKindLaser
 	}
@@ -312,31 +322,9 @@ func (c *Codec) encodeEnvObjectsSlice(b *flatbuffers.Builder, objs []*envphysics
 	return b.EndVector(len(c.envObjOffsets))
 }
 
-func (c *Codec) encodeCryoAndDrops(b *flatbuffers.Builder, world *WorldState, omitCryoOwner bool) (cryoVec flatbuffers.UOffsetT, dropsVec flatbuffers.UOffsetT) {
-	c.cryoOffsets = c.cryoOffsets[:0]
+func (c *Codec) encodeDrops(b *flatbuffers.Builder, world *WorldState) flatbuffers.UOffsetT {
 	c.dropOffsets = c.dropOffsets[:0]
 	if world != nil {
-		for _, cl := range world.CryoClouds {
-			if cl == nil || cl.RemainingTicks == 0 {
-				continue
-			}
-			var ownerOff flatbuffers.UOffsetT
-			if !omitCryoOwner && cl.OwnerID != "" {
-				ownerOff = b.CreateString(cl.OwnerID)
-			}
-			SpacePiratesArena.SPACryoCloudStart(b)
-			SpacePiratesArena.SPACryoCloudAddId(b, cl.ID)
-			if ownerOff != 0 {
-				SpacePiratesArena.SPACryoCloudAddOwnerId(b, ownerOff)
-			}
-			SpacePiratesArena.SPACryoCloudAddSeatIndex(b, cl.SeatIndex)
-			SpacePiratesArena.SPACryoCloudAddPos(b, SpacePiratesArena.CreateVec2(b, float32(cl.Pos.X), float32(cl.Pos.Y)))
-			SpacePiratesArena.SPACryoCloudAddRadius(b, float32(cl.Radius))
-			SpacePiratesArena.SPACryoCloudAddRemainingTicks(b, cl.RemainingTicks)
-			SpacePiratesArena.SPACryoCloudAddMaxTicks(b, cl.MaxTicks)
-			c.cryoOffsets = append(c.cryoOffsets, SpacePiratesArena.SPACryoCloudEnd(b))
-		}
-
 		for _, dr := range world.CargoDrops {
 			if dr == nil || dr.Amount <= 0 || dr.RemainingTicks == 0 {
 				continue
@@ -360,21 +348,92 @@ func (c *Codec) encodeCryoAndDrops(b *flatbuffers.Builder, world *WorldState, om
 		}
 	}
 
-	if len(c.cryoOffsets) > 0 {
-		SpacePiratesArena.SPAServerStateStartCryoCloudsVector(b, len(c.cryoOffsets))
-		for i := len(c.cryoOffsets) - 1; i >= 0; i-- {
-			b.PrependUOffsetT(c.cryoOffsets[i])
-		}
-		cryoVec = b.EndVector(len(c.cryoOffsets))
-	}
 	if len(c.dropOffsets) > 0 {
 		SpacePiratesArena.SPAServerStateStartCargoDropsVector(b, len(c.dropOffsets))
 		for i := len(c.dropOffsets) - 1; i >= 0; i-- {
 			b.PrependUOffsetT(c.dropOffsets[i])
 		}
-		dropsVec = b.EndVector(len(c.dropOffsets))
+		return b.EndVector(len(c.dropOffsets))
 	}
-	return cryoVec, dropsVec
+	return 0
+}
+
+func (c *Codec) encodeCompactBeams(b *flatbuffers.Builder, beams []ActiveBeam) flatbuffers.UOffsetT {
+	n := len(beams)
+	if n == 0 {
+		return 0
+	}
+	if n > MaxBroadcastBeams {
+		n = MaxBroadcastBeams
+	}
+	SpacePiratesArena.SPAServerStateStartBeamsVector(b, n)
+	for i := n - 1; i >= 0; i-- {
+		bm := beams[i]
+		SpacePiratesArena.CreateSPACompactBeam(
+			b,
+			bm.SeatIndex,
+			bm.PayloadKind,
+			bm.CosmeticKitWireID,
+			float32(bm.Start.X),
+			float32(bm.Start.Y),
+			float32(bm.End.X),
+			float32(bm.End.Y),
+			bm.IntensityQ8,
+			bm.Flags,
+			0,
+		)
+	}
+	return b.EndVector(n)
+}
+
+func (c *Codec) encodeCompactFields(b *flatbuffers.Builder, world *WorldState) flatbuffers.UOffsetT {
+	if world == nil || len(world.Fields) == 0 {
+		return 0
+	}
+	n := 0
+	for _, f := range world.Fields {
+		if f != nil && f.RemainingTicks > 0 {
+			n++
+			if n >= MaxBroadcastFields {
+				break
+			}
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	SpacePiratesArena.SPAServerStateStartFieldsVector(b, n)
+	written := 0
+	for i := len(world.Fields) - 1; i >= 0 && written < n; i-- {
+		f := world.Fields[i]
+		if f == nil || f.RemainingTicks == 0 {
+			continue
+		}
+		var ratioQ16 uint16 = 65535
+		if f.MaxTicks > 0 {
+			r := float64(f.RemainingTicks) / float64(f.MaxTicks)
+			if r <= 0 {
+				ratioQ16 = 0
+			} else if r < 1 {
+				ratioQ16 = uint16(math.Round(r * 65535.0))
+			}
+		}
+		SpacePiratesArena.CreateSPACompactField(
+			b,
+			f.ID,
+			f.SeatIndex,
+			f.Kind,
+			f.Flags,
+			0,
+			float32(f.Pos.X),
+			float32(f.Pos.Y),
+			float32(f.Radius),
+			ratioQ16,
+			0,
+		)
+		written++
+	}
+	return b.EndVector(written)
 }
 
 func (c *Codec) encodeEventsAndComms(b *flatbuffers.Builder, events []ArenaEvent, comms []CommsEvent) (eventsVec flatbuffers.UOffsetT, commsVec flatbuffers.UOffsetT) {
@@ -590,11 +649,14 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 		compactUnitsVec = b.EndVector(len(c.unitScratch))
 	}
 
-	// 2. Compact Projectiles (inline 20 B structs)
+	// 2. Compact Projectiles (inline 24 B structs, hard cap MaxBroadcastProjectiles = 128)
 	c.projScratch = c.projScratch[:0]
 	for _, p := range snap.Projectiles {
 		if p != nil {
 			c.projScratch = append(c.projScratch, p)
+			if len(c.projScratch) >= MaxBroadcastProjectiles {
+				break
+			}
 		}
 	}
 	var compactProjsVec flatbuffers.UOffsetT
@@ -611,6 +673,9 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 				float32(p.Pos.Y),
 				float32(p.Vel.X),
 				float32(p.Vel.Y),
+				SpacePiratesArena.PayloadKind(p.Payload.Kind),
+				0,
+				0,
 			)
 		}
 		compactProjsVec = b.EndVector(len(c.projScratch))
@@ -698,8 +763,11 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	}
 
 	// 5. Sparse dynamic entities & events
-	cryoVec, dropsVec := c.encodeCryoAndDrops(b, snap.World, true)
+	dropsVec := c.encodeDrops(b, snap.World)
 	eventsVec, commsVec := c.encodeEventsAndComms(b, snap.Events, snap.CommsEvents)
+	beamsVec := c.encodeCompactBeams(b, snap.Beams)
+	fieldsVec := c.encodeCompactFields(b, snap.World)
+	fxEventsVec := c.encodeCombatFxEvents(b, snap.FxEvents)
 	practiceTelOff := c.encodePracticeTelemetry(b, snap.PracticeTelemetry)
 
 	// 6. Lean Root SPAServerState (Delta)
@@ -731,9 +799,6 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	if removedEnvVec != 0 {
 		SpacePiratesArena.SPAServerStateAddRemovedEnvIds(b, removedEnvVec)
 	}
-	if cryoVec != 0 {
-		SpacePiratesArena.SPAServerStateAddCryoClouds(b, cryoVec)
-	}
 	if dropsVec != 0 {
 		SpacePiratesArena.SPAServerStateAddCargoDrops(b, dropsVec)
 	}
@@ -745,6 +810,15 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	}
 	if practiceTelOff != 0 {
 		SpacePiratesArena.SPAServerStateAddPracticeTelemetry(b, practiceTelOff)
+	}
+	if beamsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddBeams(b, beamsVec)
+	}
+	if fieldsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddFields(b, fieldsVec)
+	}
+	if fxEventsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddFxEvents(b, fxEventsVec)
 	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
@@ -925,7 +999,7 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAServerStateStartEnvObjectsVector(b, 0)
 		envObjsVec = b.EndVector(0)
 	}
-	cryoVec, dropsVec := c.encodeCryoAndDrops(b, snap.World, false)
+	dropsVec := c.encodeDrops(b, snap.World)
 
 	// 4. Seats (authoritative map-driven anchor coordinates & seat availability)
 	anchors := snap.World.ResolveSeatAnchors(float64(snap.CornerBaseMargin))
@@ -1027,6 +1101,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 
 	// 5. Floating Arena Events & Comms Events
 	eventsVec, commsVec := c.encodeEventsAndComms(b, snap.Events, snap.CommsEvents)
+	beamsVec := c.encodeCompactBeams(b, snap.Beams)
+	fieldsVec := c.encodeCompactFields(b, snap.World)
+	fxEventsVec := c.encodeCombatFxEvents(b, snap.FxEvents)
 	practiceTelOff := c.encodePracticeTelemetry(b, snap.PracticeTelemetry)
 
 	// 5c. Unit Type String Table (data-driven mapping for compact Delta unit_type_idx)
@@ -1074,9 +1151,6 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	SpacePiratesArena.SPAServerStateAddMaxActiveUnitsPerSeat(b, snap.MaxActiveUnitsPerSeat)
 	SpacePiratesArena.SPAServerStateAddUnits(b, unitsVec)
 	SpacePiratesArena.SPAServerStateAddProjectiles(b, projsVec)
-	if cryoVec != 0 {
-		SpacePiratesArena.SPAServerStateAddCryoClouds(b, cryoVec)
-	}
 	if dropsVec != 0 {
 		SpacePiratesArena.SPAServerStateAddCargoDrops(b, dropsVec)
 	}
@@ -1118,6 +1192,15 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	if practiceTelOff != 0 {
 		SpacePiratesArena.SPAServerStateAddPracticeTelemetry(b, practiceTelOff)
 	}
+	if beamsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddBeams(b, beamsVec)
+	}
+	if fieldsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddFields(b, fieldsVec)
+	}
+	if fxEventsVec != 0 {
+		SpacePiratesArena.SPAServerStateAddFxEvents(b, fxEventsVec)
+	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -1125,6 +1208,31 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	out := make([]byte, len(raw))
 	copy(out, raw)
 	return out
+}
+
+func (c *Codec) encodeCombatFxEvents(b *flatbuffers.Builder, fx []CombatFxEvent) flatbuffers.UOffsetT {
+	n := len(fx)
+	if n == 0 {
+		return 0
+	}
+	if n > MaxBroadcastFxEvents {
+		n = MaxBroadcastFxEvents
+	}
+	SpacePiratesArena.SPAServerStateStartFxEventsVector(b, n)
+	for i := n - 1; i >= 0; i-- {
+		ev := fx[i]
+		SpacePiratesArena.CreateSPACombatFxEvent(
+			b,
+			ev.FxKind,
+			ev.SeatIndex,
+			ev.CosmeticKitWireID,
+			float32(ev.Pos.X),
+			float32(ev.Pos.Y),
+			float32(ev.Aux.X),
+			float32(ev.Aux.Y),
+		)
+	}
+	return b.EndVector(n)
 }
 
 func (c *Codec) encodePracticeTelemetry(b *flatbuffers.Builder, pt *PracticeTelemetrySnapshot) flatbuffers.UOffsetT {

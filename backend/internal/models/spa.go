@@ -1,6 +1,8 @@
 package models
 
 import (
+	"encoding/json"
+	"math"
 	"strings"
 	"time"
 )
@@ -362,6 +364,7 @@ type SPAUnitExtendedStats struct {
 	MaxThermalCapacity           float64                `json:"maxThermalCapacity"`
 	ThermalDissipationRate       float64                `json:"thermalDissipationRate"`
 	PowerGridAllocationWeight    float64                `json:"powerGridAllocationWeight"`
+	WeaponDeliveryType           string                 `json:"weaponDeliveryType"`
 	WeaponPayloadType            string                 `json:"weaponPayloadType"`
 	PayloadConfig                map[string]interface{} `json:"payloadConfig"`
 
@@ -415,6 +418,7 @@ func DefaultSPAUnitExtendedStats() SPAUnitExtendedStats {
 		MaxThermalCapacity:            100.0,
 		ThermalDissipationRate:        10.0,
 		PowerGridAllocationWeight:     1.0,
+		WeaponDeliveryType:            "single",
 		WeaponPayloadType:             "",
 		PayloadConfig:                 map[string]interface{}{},
 		VisionRange:                   600,
@@ -544,6 +548,8 @@ func NormalizeSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats 
 	if s.PowerGridAllocationWeight < 0 {
 		s.PowerGridAllocationWeight = 0
 	}
+	s.WeaponDeliveryType = NormalizeSPAWeaponDeliveryType(s.WeaponDeliveryType)
+	s.WeaponPayloadType = strings.ToLower(strings.TrimSpace(s.WeaponPayloadType))
 	if s.VisionRange < 0 {
 		s.VisionRange = 0
 	}
@@ -598,14 +604,361 @@ func NormalizeSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats 
 	return CloneSPAUnitExtendedStats(s)
 }
 
-// NormalizeSPAProjType coerces a unit's projectile archetype to one of the 6 canonical
-// FlatBuffers ProjKind values ("laser", "rotary", "ion", "railgun", "torpedo", "cryo") or "none".
+// DeliveryKind enum values compiled onto CompiledPayloadSpec for zero-allocation sim dispatch.
+const (
+	DeliverySingle          uint8 = 0
+	DeliveryBurstSalvo      uint8 = 1
+	DeliverySpreadFan       uint8 = 2
+	DeliveryRaycastBeam     uint8 = 3
+	DeliveryDeployableField uint8 = 4
+	DeliveryHitscanLance    uint8 = 5
+)
+
+// PayloadKind enum values matching FlatBuffers SpacePiratesArena.PayloadKind 1:1.
+const (
+	PayloadNone             uint8 = 0
+	PayloadKineticShred     uint8 = 1
+	PayloadThermalBurn      uint8 = 2
+	PayloadEmpDrain         uint8 = 3
+	PayloadOverpenPierce    uint8 = 4
+	PayloadConcussionSplash uint8 = 5
+	PayloadCryoField        uint8 = 6
+	PayloadCorrosivePool    uint8 = 7
+	PayloadRampThermalBeam  uint8 = 8
+	PayloadGravitonWell     uint8 = 9
+	PayloadSensorDecloak    uint8 = 10
+	PayloadShrapnelBurst    uint8 = 11
+	PayloadNaniteCloud      uint8 = 12
+)
+
+// FieldKind enum values matching FlatBuffers SpacePiratesArena.FieldKind 1:1.
+const (
+	FieldCryo          uint8 = 0
+	FieldGraviton      uint8 = 1
+	FieldPlasmaBurn    uint8 = 2
+	FieldEmpStatic     uint8 = 3
+	FieldNaniteCloud   uint8 = 4
+	FieldProximityMine uint8 = 5
+)
+
+// CompiledPayloadSpec is a flat value struct compiled once during SPACache load/reload
+// so the 60Hz simulation loop never performs string comparisons or JSONB map lookups.
+type CompiledPayloadSpec struct {
+	Kind                uint8
+	DeliveryKind        uint8
+	SplashRadius        float64
+	SplashFalloff       float64
+	PierceCount         int
+	PierceDamageDecay   float64
+	ArmorHardnessBypass float64
+	ArmorShredPct       float64
+	ArmorShredSec       float64
+	EmpDisableSec       float64
+	ShieldDrainMult     float64
+	DotDps              float64
+	DotDurationSec      float64
+	FieldKind           uint8
+	FieldRadius         float64
+	FieldDurationSec    float64
+	FieldStrength       float64
+	ProxTriggerRadius   float64
+	DecloakSec          float64
+	SalvoCount          int
+	BeamRampMaxMult     float64
+}
+
+// NormalizeSPAWeaponDeliveryType normalizes extended_stats.weaponDeliveryType to a supported delivery pattern.
+func NormalizeSPAWeaponDeliveryType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "single", "burst_salvo", "spread_fan", "raycast_beam", "deployable_field", "hitscan_lance":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return "single"
+	}
+}
+
+func parseDeliveryKind(raw string) uint8 {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "burst_salvo":
+		return DeliveryBurstSalvo
+	case "spread_fan":
+		return DeliverySpreadFan
+	case "raycast_beam":
+		return DeliveryRaycastBeam
+	case "deployable_field":
+		return DeliveryDeployableField
+	case "hitscan_lance":
+		return DeliveryHitscanLance
+	default:
+		return DeliverySingle
+	}
+}
+
+func parsePayloadKind(raw string) uint8 {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "kinetic_shred", "kineticshred":
+		return PayloadKineticShred
+	case "thermal_burn", "thermalburn":
+		return PayloadThermalBurn
+	case "emp_drain", "empdrain":
+		return PayloadEmpDrain
+	case "overpen_pierce", "overpenpierce":
+		return PayloadOverpenPierce
+	case "concussion_splash", "concussionsplash":
+		return PayloadConcussionSplash
+	case "cryo_field", "cryofield":
+		return PayloadCryoField
+	case "corrosive_pool", "corrosivepool":
+		return PayloadCorrosivePool
+	case "ramp_thermal_beam", "rampthermalbeam":
+		return PayloadRampThermalBeam
+	case "graviton_well", "gravitonwell":
+		return PayloadGravitonWell
+	case "sensor_decloak", "sensordecloak":
+		return PayloadSensorDecloak
+	case "shrapnel_burst", "shrapnelburst":
+		return PayloadShrapnelBurst
+	case "nanite_cloud", "nanitecloud":
+		return PayloadNaniteCloud
+	default:
+		return PayloadNone
+	}
+}
+
+func parseFieldKind(raw string) (uint8, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "cryo":
+		return FieldCryo, true
+	case "graviton":
+		return FieldGraviton, true
+	case "plasma_burn", "plasmaburn", "corrosive_pool":
+		return FieldPlasmaBurn, true
+	case "emp_static", "empstatic":
+		return FieldEmpStatic, true
+	case "nanite_cloud", "nanitecloud":
+		return FieldNaniteCloud, true
+	case "proximity_mine", "proximitymine":
+		return FieldProximityMine, true
+	default:
+		return 0, false
+	}
+}
+
+func payloadFloat(cfg map[string]interface{}, keys ...string) (float64, bool) {
+	if len(cfg) == 0 {
+		return 0, false
+	}
+	for _, k := range keys {
+		raw, ok := cfg[k]
+		if !ok || raw == nil {
+			continue
+		}
+		var v float64
+		switch n := raw.(type) {
+		case float64:
+			v = n
+		case float32:
+			v = float64(n)
+		case int:
+			v = float64(n)
+		case int64:
+			v = float64(n)
+		case uint64:
+			v = float64(n)
+		case json.Number:
+			parsed, err := n.Float64()
+			if err != nil {
+				continue
+			}
+			v = parsed
+		default:
+			continue
+		}
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			continue
+		}
+		return v, true
+	}
+	return 0, false
+}
+
+func payloadInt(cfg map[string]interface{}, keys ...string) (int, bool) {
+	v, ok := payloadFloat(cfg, keys...)
+	if !ok {
+		return 0, false
+	}
+	return int(math.Round(v)), true
+}
+
+func clampNonNeg(v float64) float64 {
+	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
+func clampUnit(v float64) float64 {
+	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+// CompilePayloadSpec compiles extended_stats.weaponDeliveryType, weaponPayloadType, and payloadConfig
+// into a flat value struct on SPAUnitConfig. Includes automatic Cryo fallback migration.
+func CompilePayloadSpec(u SPAUnitConfig) CompiledPayloadSpec {
+	ext := u.ExtendedStats
+	cfg := ext.PayloadConfig
+
+	spec := CompiledPayloadSpec{
+		DeliveryKind: parseDeliveryKind(ext.WeaponDeliveryType),
+		Kind:         parsePayloadKind(ext.WeaponPayloadType),
+	}
+
+	// Cryo migration: auto-compile legacy cryo projectile units with unset or legacy-default weaponPayloadType.
+	rawPayload := strings.ToLower(strings.TrimSpace(ext.WeaponPayloadType))
+	if u.ProjType == "cryo" && (rawPayload == "" || rawPayload == "kinetic_laser") {
+		spec.Kind = PayloadCryoField
+		spec.FieldKind = FieldCryo
+		spec.FieldRadius = clampNonNeg(u.CryoRadius)
+		spec.FieldDurationSec = clampNonNeg(u.CryoDurationSeconds)
+		spec.FieldStrength = clampUnit(u.CryoSlowFactor)
+	}
+
+	if v, ok := payloadFloat(cfg, "splashRadius", "splash_radius"); ok {
+		spec.SplashRadius = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "splashFalloff", "splash_falloff"); ok {
+		spec.SplashFalloff = clampUnit(v)
+	}
+	if v, ok := payloadInt(cfg, "pierceCount", "pierce_count"); ok && v > 0 {
+		spec.PierceCount = v
+	}
+	if v, ok := payloadFloat(cfg, "pierceDamageDecay", "pierce_damage_decay"); ok {
+		spec.PierceDamageDecay = clampUnit(v)
+	}
+	if v, ok := payloadFloat(cfg, "armorHardnessBypass", "armor_hardness_bypass"); ok {
+		spec.ArmorHardnessBypass = clampUnit(v)
+	}
+	if v, ok := payloadFloat(cfg, "armorShredPct", "armor_shred_pct"); ok {
+		spec.ArmorShredPct = clampUnit(v)
+		if spec.ArmorShredPct > 0.50 {
+			spec.ArmorShredPct = 0.50
+		}
+	}
+	if v, ok := payloadFloat(cfg, "armorShredSec", "armor_shred_sec"); ok {
+		spec.ArmorShredSec = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "empDisableSec", "emp_disable_sec"); ok {
+		spec.EmpDisableSec = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "shieldDrainMult", "shield_drain_mult"); ok {
+		spec.ShieldDrainMult = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "dotDps", "dot_dps"); ok {
+		spec.DotDps = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "dotDurationSec", "dot_duration_sec"); ok {
+		spec.DotDurationSec = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "fieldRadius", "field_radius"); ok {
+		spec.FieldRadius = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "fieldDurationSec", "field_duration_sec"); ok {
+		spec.FieldDurationSec = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "fieldStrength", "field_strength"); ok {
+		spec.FieldStrength = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "proxTriggerRadius", "prox_trigger_radius"); ok {
+		spec.ProxTriggerRadius = clampNonNeg(v)
+	}
+	if v, ok := payloadFloat(cfg, "decloakSec", "decloak_sec"); ok {
+		spec.DecloakSec = clampNonNeg(v)
+	}
+	if v, ok := payloadInt(cfg, "salvoCount", "salvo_count"); ok && v > 0 {
+		spec.SalvoCount = v
+	}
+	if v, ok := payloadFloat(cfg, "beamRampMaxMult", "beam_ramp_max_mult"); ok {
+		spec.BeamRampMaxMult = clampNonNeg(v)
+	}
+
+	// Resolve FieldKind default by payload kind unless explicitly overridden in payloadConfig.
+	fieldKindSet := false
+	if len(cfg) > 0 {
+		for _, k := range []string{"fieldKind", "field_kind"} {
+			if raw, ok := cfg[k]; ok && raw != nil {
+				switch val := raw.(type) {
+				case string:
+					if fk, valid := parseFieldKind(val); valid {
+						spec.FieldKind = fk
+						fieldKindSet = true
+					}
+				case float64:
+					if val >= 0 && val <= float64(FieldProximityMine) {
+						spec.FieldKind = uint8(math.Round(val))
+						fieldKindSet = true
+					}
+				case int:
+					if val >= 0 && val <= int(FieldProximityMine) {
+						spec.FieldKind = uint8(val)
+						fieldKindSet = true
+					}
+				}
+				if fieldKindSet {
+					break
+				}
+			}
+		}
+	}
+	if !fieldKindSet {
+		switch spec.Kind {
+		case PayloadCryoField:
+			spec.FieldKind = FieldCryo
+		case PayloadGravitonWell:
+			spec.FieldKind = FieldGraviton
+		case PayloadCorrosivePool:
+			spec.FieldKind = FieldPlasmaBurn
+		case PayloadNaniteCloud:
+			spec.FieldKind = FieldNaniteCloud
+		case PayloadEmpDrain:
+			if spec.DeliveryKind == DeliveryDeployableField {
+				spec.FieldKind = FieldEmpStatic
+			}
+		}
+	}
+
+	// Preserve Cryo fallback fields if explicitly tagged as cryo_field without overriding payloadConfig values.
+	if spec.Kind == PayloadCryoField {
+		if spec.FieldRadius <= 0 {
+			spec.FieldRadius = clampNonNeg(u.CryoRadius)
+		}
+		if spec.FieldDurationSec <= 0 {
+			spec.FieldDurationSec = clampNonNeg(u.CryoDurationSeconds)
+		}
+		if spec.FieldStrength <= 0 {
+			spec.FieldStrength = clampUnit(u.CryoSlowFactor)
+		}
+	}
+	if spec.Kind == PayloadGravitonWell && spec.FieldDurationSec <= 0 && ext.GravitonVortexDuration > 0 {
+		spec.FieldDurationSec = clampNonNeg(ext.GravitonVortexDuration)
+	}
+
+	return spec
+}
+
+// NormalizeSPAProjType coerces a unit's projectile archetype to one of the canonical
+// FlatBuffers ProjKind values or "none".
 func NormalizeSPAProjType(raw string, canFire bool) string {
 	if !canFire {
 		return "none"
 	}
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "laser", "rotary", "ion", "railgun", "torpedo", "cryo":
+	case "laser", "rotary", "ion", "railgun", "torpedo", "cryo",
+		"plasma", "flak", "vortex_mine", "phase_dart", "nanite_pod":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return "laser"
@@ -651,6 +1004,7 @@ type SPAUnitConfig struct {
 	DefaultBaseLoopSlug string               `json:"defaultBaseLoopSlug,omitempty"`
 	CompatibleDoctrines []string             `json:"compatibleDoctrines"`
 	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
+	CompiledPayload     CompiledPayloadSpec  `json:"-"`
 }
 
 // SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..8).

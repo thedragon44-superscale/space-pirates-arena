@@ -546,6 +546,8 @@ type ArenaRoom struct {
 
 	units               map[string]*Unit
 	projectiles         []*Projectile
+	activeBeams         []ActiveBeam
+	fxEvents            []CombatFxEvent
 	events              []ArenaEvent
 	commsEvents         []CommsEvent
 	sepScratch           []*Unit
@@ -637,6 +639,9 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		phase:                SpacePiratesArena.MatchPhaseLobby,
 		winnerSeat:           -1,
 		units:                make(map[string]*Unit, 128),
+		projectiles:          make([]*Projectile, 0, MaxBroadcastProjectiles),
+		activeBeams:          make([]ActiveBeam, 0, MaxBroadcastBeams),
+		fxEvents:             make([]CombatFxEvent, 0, MaxBroadcastFxEvents),
 		aiScratch:            newAITickScratch(),
 		skillEmittersScratch: make([]*Unit, 0, 16),
 		envPresentScratch:    make(map[uint32]bool, 24),
@@ -791,6 +796,7 @@ func (r *ArenaRoom) stepTick() {
 	if clientCount == 0 {
 		r.stateDirty = false
 		r.ticksSinceBroadcast = 0
+		r.fxEvents = r.fxEvents[:0]
 		r.emptyTicks++
 		shouldReap := !r.stopped && r.emptyTicks >= r.maxEmptyTicksLocked()
 		now := time.Now()
@@ -856,6 +862,8 @@ func (r *ArenaRoom) stepTick() {
 			c.syncedStaticVer = r.staticVersion
 		}
 	}
+	// Drain transient combat FX events once broadcast for this frame.
+	r.fxEvents = r.fxEvents[:0]
 	encDurNs := time.Since(encStart).Nanoseconds()
 
 	reportedBytes := len(deltaPayload)

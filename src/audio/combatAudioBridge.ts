@@ -1,9 +1,11 @@
 // src/audio/combatAudioBridge.ts
-// Zero-GC snapshot differ that routes live Arena & Campaign combat telemetry
-// (weapon fire, cryo detonations, shield hits/breaks, ship explosions, cargo payouts)
-// into SpacePiratesAudioEngine with stereo panning and warmup/reset suppression.
+// Zero-GC snapshot differ & binary FX/beam/field audio subscriber that routes live Arena &
+// Campaign combat telemetry into SpacePiratesAudioEngine with per-category throttle gates,
+// a 12-voice concurrency budget, camera-distance attenuation, and 100ms-ramped looping hums.
 import {
   ArenaEventKind,
+  CombatFxKind,
+  FieldKind,
   MatchPhase,
   type SPAServerStateSnapshot,
   type SPAUnitSnapshot,
@@ -11,8 +13,25 @@ import {
 import { getUnitSpriteSize } from '../renderer/spriteRegistry';
 import { spAudio } from './spacePiratesAudio';
 
+const MAX_CONCURRENT_COMBAT_VOICES = 12;
+const ATTENUATION_MAX_DIST = 1850;
+
+// Per-category throttle gates (ms)
+const FX_THROTTLE_MS: Readonly<Record<number, number>> = {
+  [CombatFxKind.KineticHit]: 50,
+  [CombatFxKind.ThermalHit]: 65,
+  [CombatFxKind.EmpHit]: 80,
+  [CombatFxKind.RailgunPierce]: 95,
+  [CombatFxKind.TorpedoDetonate]: 120,
+  [CombatFxKind.FlakBurst]: 85,
+  [CombatFxKind.ChainArc]: 80,
+  [CombatFxKind.FieldDeploy]: 100,
+  [CombatFxKind.ShieldBreak]: 90,
+};
+
 interface TrackedAudioUnit {
   x: number;
+  y: number;
   shieldRatio: number;
   size: number;
   isEnemy: boolean;
@@ -52,11 +71,15 @@ export class CombatAudioBridge {
   private prevKinProjCount = 0;
   private nextKinProjectiles: TrackedKinematicProjectile[] = [];
   private nextKinProjCount = 0;
-  private seenCryoIds = new Set<number>();
-  private nextCryoIds = new Set<number>();
+  private seenFieldIds = new Set<number>();
+  private nextFieldIds = new Set<number>();
   private seenEventIds = new Set<number>();
   private trackedUnits = new Map<string, TrackedAudioUnit>();
   private vanishedScratch: TrackedAudioUnit[] = [];
+
+  // Per-category throttle stamps & 12-voice concurrency ring (expiry timestamps in ms)
+  private lastFxCategoryMs = new Float64Array(16);
+  private voiceExpiryMs = new Float64Array(MAX_CONCURRENT_COMBAT_VOICES);
 
   public reset(): void {
     this.initialized = false;
@@ -67,11 +90,42 @@ export class CombatAudioBridge {
     this.nextProjectileIds.clear();
     this.prevKinProjCount = 0;
     this.nextKinProjCount = 0;
-    this.seenCryoIds.clear();
-    this.nextCryoIds.clear();
+    this.seenFieldIds.clear();
+    this.nextFieldIds.clear();
     this.seenEventIds.clear();
     this.trackedUnits.clear();
     this.vanishedScratch.length = 0;
+    this.lastFxCategoryMs.fill(0);
+    this.voiceExpiryMs.fill(0);
+    spAudio.stopContinuousHums();
+  }
+
+  private tryReserveVoice(nowMs: number, durationMs: number): boolean {
+    for (let i = 0; i < MAX_CONCURRENT_COMBAT_VOICES; i++) {
+      if (this.voiceExpiryMs[i] <= nowMs) {
+        this.voiceExpiryMs[i] = nowMs + durationMs;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private canTriggerFx(kind: CombatFxKind, nowMs: number, durationMs: number): boolean {
+    const idx = kind & 15;
+    const minGap = FX_THROTTLE_MS[kind] ?? 60;
+    if (nowMs - this.lastFxCategoryMs[idx] < minGap) {
+      return false;
+    }
+    if (!this.tryReserveVoice(nowMs, durationMs)) {
+      return false;
+    }
+    this.lastFxCategoryMs[idx] = nowMs;
+    return true;
+  }
+
+  private computeAttenuation(x: number, y: number, listenerX: number, listenerY: number): number {
+    const dist = Math.hypot(x - listenerX, y - listenerY);
+    return Math.max(0.12, Math.min(1.0, 1.0 - dist / ATTENUATION_MAX_DIST));
   }
 
   private matchPrevKinematicProjectile(
@@ -86,7 +140,6 @@ export class CombatAudioBridge {
     for (let j = 0; j < this.prevKinProjCount; j++) {
       const prev = this.prevKinProjectiles[j];
       if (prev.matched || prev.seatIndex !== seatIndex || prev.projType !== projType) continue;
-      // Projectile velocities are in px per 60Hz simulation tick
       const predX = prev.x + prev.vx * dtTicks;
       const predY = prev.y + prev.vy * dtTicks;
       const dx = x - predX;
@@ -142,7 +195,8 @@ export class CombatAudioBridge {
     arenaW: number,
     mySeatIndex: number,
     nowMs: number,
-    resetHistory: boolean
+    resetHistory: boolean,
+    listenerPos?: { x: number; y: number }
   ): void {
     // Only emit combat SFX during live Active matches
     if (snap.phase !== MatchPhase.Active) {
@@ -168,7 +222,21 @@ export class CombatAudioBridge {
     this.lastIngestMs = nowMs;
     this.seq++;
 
-    // 1. Projectiles -> weapon launch SFX (handles both keyed Keyframes and anonymous compact Deltas)
+    // Resolve listener focus (camera pos if passed, else player's flagship/base, else arena center)
+    let listenerX = listenerPos ? listenerPos.x : arenaW * 0.5;
+    let listenerY = listenerPos ? listenerPos.y : (snap.arenaHeight || 1800) * 0.5;
+    if (!listenerPos && mySeatIndex >= 0) {
+      for (let i = 0; i < snap.units.length; i++) {
+        const u = snap.units[i];
+        if (u.seatIndex === mySeatIndex && (u.manualControl || u.isBase)) {
+          listenerX = u.pos.x;
+          listenerY = u.pos.y;
+          if (u.manualControl || u.unitType === 'flagship') break;
+        }
+      }
+    }
+
+    // 1. Projectiles -> weapon launch SFX
     this.nextProjectileIds.clear();
     this.nextKinProjCount = 0;
     for (let i = 0; i < snap.projectiles.length; i++) {
@@ -190,7 +258,6 @@ export class CombatAudioBridge {
       if (!suppressAudio) {
         if (hasId) {
           if (!this.seenProjectileIds.has(p.id)) {
-            // Also check kinematic match so Delta -> Keyframe transitions do not double-fire
             isNew = !this.matchPrevKinematicProjectile(
               p.seatIndex,
               p.projType,
@@ -210,7 +277,7 @@ export class CombatAudioBridge {
         }
       }
 
-      if (isNew) {
+      if (isNew && this.tryReserveVoice(nowMs, 110)) {
         const isEnemy = mySeatIndex >= 0 && p.seatIndex !== mySeatIndex;
         switch (p.projType) {
           case 'torpedo':
@@ -220,12 +287,16 @@ export class CombatAudioBridge {
             spAudio.playWeaponRailgun(p.pos.x, arenaW, false);
             break;
           case 'cryo':
+          case 'vortex_mine':
+          case 'nanite_pod':
             spAudio.playWeaponCryoLaunch(p.pos.x, arenaW);
             break;
           case 'rotary':
+          case 'flak':
             spAudio.playWeaponRotary(p.pos.x, arenaW, isEnemy);
             break;
           case 'ion':
+          case 'phase_dart':
             spAudio.playWeaponLaser(p.pos.x, arenaW, 2, isEnemy);
             break;
           default:
@@ -244,20 +315,95 @@ export class CombatAudioBridge {
     this.prevKinProjCount = this.nextKinProjCount;
     this.nextKinProjCount = 0;
 
-    // 2. Cryo AoE clouds -> cryo detonation SFX
-    this.nextCryoIds.clear();
-    for (let i = 0; i < snap.cryoClouds.length; i++) {
-      const c = snap.cryoClouds[i];
-      this.nextCryoIds.add(c.id);
-      if (!suppressAudio && !this.seenCryoIds.has(c.id)) {
-        spAudio.playCryoDetonate(c.pos.x, arenaW);
+    // 2. Direct SPACombatFxEvent subscription with per-category throttle gates & distance attenuation
+    if (!suppressAudio && snap.fxEvents && snap.fxEvents.length > 0) {
+      for (let i = 0; i < snap.fxEvents.length; i++) {
+        const fx = snap.fxEvents[i];
+        const att = this.computeAttenuation(fx.pos.x, fx.pos.y, listenerX, listenerY);
+        switch (fx.fxKind) {
+          case CombatFxKind.KineticHit:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 55)) {
+              spAudio.playImpactKinetic(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.ThermalHit:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 90)) {
+              spAudio.playImpactThermal(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.EmpHit:
+          case CombatFxKind.ChainArc:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 150)) {
+              spAudio.playImpactEmp(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.RailgunPierce:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 160)) {
+              spAudio.playWeaponRailgun(fx.pos.x, arenaW, true);
+            }
+            break;
+          case CombatFxKind.TorpedoDetonate:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 300)) {
+              spAudio.playImpactTorpedoDetonate(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.FlakBurst:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 140)) {
+              spAudio.playImpactFlak(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.FieldDeploy:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 200)) {
+              spAudio.playFieldDeploy(fx.pos.x, arenaW, att);
+            }
+            break;
+          case CombatFxKind.ShieldBreak:
+            if (this.canTriggerFx(fx.fxKind, nowMs, 220)) {
+              spAudio.playShieldBreak(fx.pos.x, arenaW);
+            }
+            break;
+        }
       }
     }
-    const tmpCryo = this.seenCryoIds;
-    this.seenCryoIds = this.nextCryoIds;
-    this.nextCryoIds = tmpCryo;
 
-    // 3. Units -> shield impact, shield break, and destruction SFX
+    // 3. Unified Tactical Fields + Active Raycast Beams -> deploy SFX & 100ms-ramped looping hums
+    this.nextFieldIds.clear();
+    let maxFieldAtt = 0;
+    const fields = snap.fields ?? [];
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      this.nextFieldIds.add(f.id);
+      const att = this.computeAttenuation(f.pos.x, f.pos.y, listenerX, listenerY);
+      if (att > maxFieldAtt) maxFieldAtt = att;
+      if (!suppressAudio && !this.seenFieldIds.has(f.id) && this.tryReserveVoice(nowMs, 200)) {
+        if (f.fieldKind === FieldKind.Cryo) {
+          spAudio.playCryoDetonate(f.pos.x, arenaW);
+        } else {
+          spAudio.playFieldDeploy(f.pos.x, arenaW, att);
+        }
+      }
+    }
+    const tmpFields = this.seenFieldIds;
+    this.seenFieldIds = this.nextFieldIds;
+    this.nextFieldIds = tmpFields;
+
+    let maxBeamAtt = 0;
+    const beams = snap.beams ?? [];
+    for (let i = 0; i < beams.length; i++) {
+      const bm = beams[i];
+      const mx = (bm.start.x + bm.end.x) * 0.5;
+      const my = (bm.start.y + bm.end.y) * 0.5;
+      const att = this.computeAttenuation(mx, my, listenerX, listenerY) * (0.55 + 0.45 * (bm.intensityQ8 / 255));
+      if (att > maxBeamAtt) maxBeamAtt = att;
+    }
+
+    if (!suppressAudio) {
+      spAudio.syncContinuousHums(beams.length > 0, maxBeamAtt, fields.length > 0, maxFieldAtt);
+    } else {
+      spAudio.syncContinuousHums(false, 0, false, 0);
+    }
+
+    // 4. Units -> shield impact and destruction SFX
     const prevUnitCount = this.trackedUnits.size;
     for (let i = 0; i < snap.units.length; i++) {
       const u = snap.units[i];
@@ -269,13 +415,12 @@ export class CombatAudioBridge {
       const prev = this.trackedUnits.get(u.id);
       if (prev) {
         if (!suppressAudio && shieldRatio >= 0 && prev.shieldRatio >= 0) {
-          if (prev.shieldRatio > 0.01 && shieldRatio <= 0.001) {
-            spAudio.playShieldBreak(u.pos.x, arenaW);
-          } else if (prev.shieldRatio - shieldRatio > 0.02) {
+          if (prev.shieldRatio - shieldRatio > 0.025 && this.tryReserveVoice(nowMs, 95)) {
             spAudio.playShieldHit(u.pos.x, arenaW);
           }
         }
         prev.x = u.pos.x;
+        prev.y = u.pos.y;
         prev.shieldRatio = shieldRatio;
         prev.size = size;
         prev.isEnemy = isEnemy;
@@ -284,6 +429,7 @@ export class CombatAudioBridge {
       } else {
         this.trackedUnits.set(u.id, {
           x: u.pos.x,
+          y: u.pos.y,
           shieldRatio,
           size,
           isEnemy,
@@ -308,11 +454,13 @@ export class CombatAudioBridge {
     if (!suppressAudio && !isBulkReset) {
       for (let i = 0; i < this.vanishedScratch.length; i++) {
         const dead = this.vanishedScratch[i];
-        spAudio.playShipExplode(dead.x, arenaW, dead.size, dead.isEnemy, dead.isCapital);
+        if (this.tryReserveVoice(nowMs, dead.isCapital ? 420 : 240)) {
+          spAudio.playShipExplode(dead.x, arenaW, dead.size, dead.isEnemy, dead.isCapital);
+        }
       }
     }
 
-    // 4. Discrete Arena economy / elimination events
+    // 5. Discrete Arena economy / elimination events
     for (let i = 0; i < snap.events.length; i++) {
       const ev = snap.events[i];
       if (this.seenEventIds.has(ev.eventId)) continue;

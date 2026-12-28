@@ -52,7 +52,8 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	r.resolveSeparationLocked()
 	r.stepWeaponsLocked()
 	r.stepProjectilesLocked()
-	r.stepCryoDamageLocked()
+	r.stepTacticalFieldsLocked()
+	r.stepUnitStatusDebuffsLocked()
 	r.stepPassiveCapitalLocked()
 	r.syncResourceHealthBasesLocked()
 	r.cleanupDestroyedLocked()
@@ -566,13 +567,432 @@ func resolveInitialAmmo(cfg models.SPAUnitConfig) int {
 	return -1
 }
 
+func (r *ArenaRoom) spawnProjectileLocked(
+	u *Unit,
+	launchAngle float64,
+	ballisticRange float64,
+	kitWireID uint16,
+	spec models.CompiledPayloadSpec,
+	targetID string,
+	trackingTurn float64,
+) {
+	r.nextProjSeq++
+	muzzle := UnitHitboxRadius(u) * 0.9
+	life := 60
+	if u.ProjectileSpeed > 0 && ballisticRange > 0 {
+		life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
+	}
+	start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
+	remPierces := uint8(0)
+	if spec.Kind == models.PayloadOverpenPierce && spec.PierceCount > 0 {
+		if spec.PierceCount > 4 {
+			remPierces = 4
+		} else {
+			remPierces = uint8(spec.PierceCount)
+		}
+	}
+	r.PracticeRecordShotFiredLocked(u.SeatIndex)
+	r.projectiles = append(r.projectiles, &Projectile{
+		ID:                fmt.Sprintf("p%d", r.nextProjSeq),
+		OwnerID:           u.OwnerID,
+		ShooterUnitID:     u.ID,
+		SeatIndex:         u.SeatIndex,
+		ProjType:          u.ProjType,
+		CosmeticKitWireID: kitWireID,
+		Pos:               start,
+		PrevPos:           start,
+		JustSpawned:       true,
+		Vel:               Vec2{X: math.Cos(launchAngle) * u.ProjectileSpeed, Y: math.Sin(launchAngle) * u.ProjectileSpeed},
+		Life:              life,
+		Damage:            u.DamagePerShot,
+		ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
+		Payload:           spec,
+		RemainingPierces:  remPierces,
+		TargetUnitID:      targetID,
+		TrackingTurnRate:  trackingTurn,
+		CryoRadius:        u.CryoRadius,
+		CryoDuration:      u.CryoDuration,
+		CryoSlow:          u.CryoSlow,
+	})
+}
+
+func (r *ArenaRoom) fireHitscanLanceLocked(
+	u *Unit,
+	launchAngle float64,
+	ballisticRange float64,
+	kitWireID uint16,
+	spec models.CompiledPayloadSpec,
+) {
+	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
+	muzzle := UnitHitboxRadius(u) * 0.9
+	if ballisticRange <= 0 {
+		ballisticRange = 500.0
+	}
+	dirX := math.Cos(launchAngle)
+	dirY := math.Sin(launchAngle)
+	start := Vec2{X: u.Pos.X + dirX*muzzle, Y: u.Pos.Y + dirY*muzzle}
+	end := Vec2{X: start.X + dirX*ballisticRange, Y: start.Y + dirY*ballisticRange}
+
+	// Clip against solid env obstacles (rocks/planetoids) using zero-alloc swept check.
+	if r.world != nil && r.world.Env != nil {
+		vel := envphysics.Vec2{X: dirX, Y: dirY}
+		blocked, _, hitPos := envphysics.StepProjectileSwept(
+			envphysics.Vec2{X: start.X, Y: start.Y},
+			envphysics.Vec2{X: end.X, Y: end.Y},
+			&vel,
+			nil,
+			r.world.Env,
+		)
+		if blocked {
+			end = Vec2{X: hitPos.X, Y: hitPos.Y}
+		}
+	}
+
+	r.PracticeRecordShotFiredLocked(u.SeatIndex)
+
+	type lanceHit struct {
+		unit *Unit
+		t    float64
+		pos  Vec2
+	}
+	var hits [8]lanceHit
+	hitCount := 0
+
+	segX := end.X - start.X
+	segY := end.Y - start.Y
+	segLenSq := segX*segX + segY*segY
+	if segLenSq < 1e-6 {
+		r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindRailgunPierce, u.SeatIndex, kitWireID, start, end)
+		return
+	}
+
+	minX, maxX := start.X, end.X
+	if minX > maxX {
+		minX, maxX = maxX, minX
+	}
+	minY, maxY := start.Y, end.Y
+	if minY > maxY {
+		minY, maxY = maxY, minY
+	}
+
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
+			continue
+		}
+		for _, t := range r.unitsBySeatScratch[seatIdx] {
+			if t.IsDestroyed {
+				continue
+			}
+			rad := UnitHitboxRadius(t)
+			if t.Pos.X+rad < minX || t.Pos.X-rad > maxX || t.Pos.Y+rad < minY || t.Pos.Y-rad > maxY {
+				continue
+			}
+			if segmentPointDistSq(start, end, t.Pos) > rad*rad {
+				continue
+			}
+			projT := clampFloat(((t.Pos.X-start.X)*segX+(t.Pos.Y-start.Y)*segY)/segLenSq, 0, 1)
+			impactPos := Vec2{X: start.X + segX*projT, Y: start.Y + segY*projT}
+			cand := lanceHit{unit: t, t: projT, pos: impactPos}
+			// Insertion sort into fixed stack buffer (nearest targets first, zero alloc).
+			if hitCount < len(hits) {
+				idx := hitCount
+				for idx > 0 && hits[idx-1].t > cand.t {
+					hits[idx] = hits[idx-1]
+					idx--
+				}
+				hits[idx] = cand
+				hitCount++
+			} else if cand.t < hits[len(hits)-1].t {
+				idx := len(hits) - 1
+				for idx > 0 && hits[idx-1].t > cand.t {
+					hits[idx] = hits[idx-1]
+					idx--
+				}
+				hits[idx] = cand
+			}
+		}
+	}
+
+	maxTargets := 1
+	if spec.Kind == models.PayloadOverpenPierce && spec.PierceCount > 0 {
+		maxTargets = 1 + spec.PierceCount
+		if maxTargets > len(hits) {
+			maxTargets = len(hits)
+		}
+	}
+
+	dmg := u.DamagePerShot
+	decay := clampFloat(spec.PierceDamageDecay, 0, 0.9)
+	finalEnd := end
+	var synthProj Projectile
+	synthProj.OwnerID = u.OwnerID
+	synthProj.ShooterUnitID = u.ID
+	synthProj.SeatIndex = u.SeatIndex
+	synthProj.ProjType = u.ProjType
+	synthProj.CosmeticKitWireID = kitWireID
+	synthProj.Vel = Vec2{X: dirX, Y: dirY}
+	synthProj.ShieldPenetration = u.ExtendedStats.ShieldPenetrationFactor
+	synthProj.Payload = spec
+	synthProj.CryoRadius = u.CryoRadius
+	synthProj.CryoDuration = u.CryoDuration
+	synthProj.CryoSlow = u.CryoSlow
+
+	applied := 0
+	for i := 0; i < hitCount && applied < maxTargets; i++ {
+		h := hits[i]
+		synthProj.Damage = dmg
+		r.applyProjectilePayloadHitLocked(&synthProj, h.unit, h.pos, start, dmg, false)
+		applied++
+		finalEnd = h.pos
+		if applied < maxTargets {
+			dmg *= (1.0 - decay)
+			if dmg < 1.0 {
+				dmg = 1.0
+			}
+		}
+	}
+	if applied < maxTargets {
+		finalEnd = end
+	}
+	r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindRailgunPierce, u.SeatIndex, kitWireID, start, finalEnd)
+}
+
+func (r *ArenaRoom) stepRaycastBeamLocked(
+	u *Unit,
+	ballisticRange float64,
+	kitWireID uint16,
+	spec models.CompiledPayloadSpec,
+) {
+	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
+	muzzle := UnitHitboxRadius(u) * 0.9
+	if ballisticRange <= 0 {
+		ballisticRange = 460.0
+	}
+	dirX := math.Cos(u.Angle)
+	dirY := math.Sin(u.Angle)
+	start := Vec2{X: u.Pos.X + dirX*muzzle, Y: u.Pos.Y + dirY*muzzle}
+	end := Vec2{X: start.X + dirX*ballisticRange, Y: start.Y + dirY*ballisticRange}
+
+	// Clip against solid env obstacles
+	if r.world != nil && r.world.Env != nil {
+		vel := envphysics.Vec2{X: dirX, Y: dirY}
+		blocked, _, hitPos := envphysics.StepProjectileSwept(
+			envphysics.Vec2{X: start.X, Y: start.Y},
+			envphysics.Vec2{X: end.X, Y: end.Y},
+			&vel,
+			nil,
+			r.world.Env,
+		)
+		if blocked {
+			end = Vec2{X: hitPos.X, Y: hitPos.Y}
+		}
+	}
+
+	// Find nearest hostile along [start, end]
+	segX := end.X - start.X
+	segY := end.Y - start.Y
+	segLenSq := segX*segX + segY*segY
+	var bestTarget *Unit
+	bestT := 2.0
+	bestPos := end
+
+	if segLenSq >= 1e-6 {
+		minX, maxX := start.X, end.X
+		if minX > maxX {
+			minX, maxX = maxX, minX
+		}
+		minY, maxY := start.Y, end.Y
+		if minY > maxY {
+			minY, maxY = maxY, minY
+		}
+		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+			if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
+				continue
+			}
+			for _, t := range r.unitsBySeatScratch[seatIdx] {
+				if t.IsDestroyed {
+					continue
+				}
+				rad := UnitHitboxRadius(t)
+				if t.Pos.X+rad < minX || t.Pos.X-rad > maxX || t.Pos.Y+rad < minY || t.Pos.Y-rad > maxY {
+					continue
+				}
+				if segmentPointDistSq(start, end, t.Pos) > rad*rad {
+					continue
+				}
+				projT := clampFloat(((t.Pos.X-start.X)*segX+(t.Pos.Y-start.Y)*segY)/segLenSq, 0, 1)
+				if projT < bestT {
+					bestT = projT
+					bestTarget = t
+					bestPos = Vec2{X: start.X + segX*projT, Y: start.Y + segY*projT}
+				}
+			}
+		}
+	}
+
+	if bestTarget != nil {
+		end = bestPos
+	}
+
+	u.BeamActiveTicks++
+	u.BeamLastTick = r.tick
+	durTicks := int(math.Round(u.ExtendedStats.BeamRaycastDuration * TickRateHz))
+	if durTicks <= 0 {
+		durTicks = 120 // 2.0s default continuous beam duration
+	}
+	maxRamp := spec.BeamRampMaxMult
+	if maxRamp < 1.0 {
+		maxRamp = 1.0
+	}
+	rampProgress := clampFloat(float64(u.BeamActiveTicks)/float64(durTicks), 0, 1)
+	rampMult := 1.0 + (maxRamp-1.0)*rampProgress
+
+	// Tick beam damage every 6 sim ticks (10Hz)
+	if u.BeamActiveTicks%6 == 1 && bestTarget != nil {
+		var synthProj Projectile
+		synthProj.OwnerID = u.OwnerID
+		synthProj.ShooterUnitID = u.ID
+		synthProj.SeatIndex = u.SeatIndex
+		synthProj.ProjType = u.ProjType
+		synthProj.CosmeticKitWireID = kitWireID
+		synthProj.Vel = Vec2{X: dirX, Y: dirY}
+		synthProj.ShieldPenetration = u.ExtendedStats.ShieldPenetrationFactor
+		synthProj.Payload = spec
+		synthProj.Damage = u.DamagePerShot * rampMult
+		r.PracticeRecordShotFiredLocked(u.SeatIndex)
+		r.applyProjectilePayloadHitLocked(&synthProj, bestTarget, end, start, synthProj.Damage, true)
+	}
+
+	if len(r.activeBeams) < MaxBroadcastBeams {
+		intensity := uint8(math.Round(128.0 + 127.0*rampProgress))
+		r.activeBeams = append(r.activeBeams, ActiveBeam{
+			ShooterUnitID:     u.ID,
+			SeatIndex:         u.SeatIndex,
+			PayloadKind:       SpacePiratesArena.PayloadKind(spec.Kind),
+			CosmeticKitWireID: kitWireID,
+			Start:             start,
+			End:               end,
+			IntensityQ8:       intensity,
+			Flags:             0,
+		})
+	}
+
+	if u.BeamActiveTicks >= durTicks {
+		u.BeamActiveTicks = 0
+		cd := u.MaxCooldown
+		if cd < 1 {
+			cd = 1
+		}
+		u.Cooldown = cd
+	}
+}
+
+func (r *ArenaRoom) deployTacticalFieldFromSpecLocked(
+	ownerID string,
+	shooterUnitID string,
+	seatIdx int8,
+	kitWireID uint16,
+	pos Vec2,
+	baseDamage float64,
+	spec models.CompiledPayloadSpec,
+	fallbackRadius float64,
+	fallbackDurTicks int,
+	fallbackSlow float64,
+) {
+	if r.world == nil {
+		return
+	}
+	radius := spec.FieldRadius
+	if radius <= 0 {
+		radius = fallbackRadius
+	}
+	if radius <= 0 {
+		radius = 90.0
+	}
+	durTicks := int(math.Round(spec.FieldDurationSec * TickRateHz))
+	if durTicks <= 0 {
+		durTicks = fallbackDurTicks
+	}
+	if durTicks <= 0 {
+		durTicks = 300
+	}
+	strength := spec.FieldStrength
+	if strength <= 0 && spec.FieldKind == models.FieldCryo {
+		strength = fallbackSlow
+	}
+
+	var dmgPerTick float64
+	var armDelayTicks int
+	fk := SpacePiratesArena.FieldKind(spec.FieldKind)
+	switch fk {
+	case SpacePiratesArena.FieldKindCryo:
+		dmgPerTick = (baseDamage * r.config.Ruleset.Tuning.CryoDamageMult) / float64(durTicks)
+	case SpacePiratesArena.FieldKindGraviton:
+		if spec.DotDps > 0 {
+			dmgPerTick = spec.DotDps / TickRateHz
+		} else {
+			dmgPerTick = (baseDamage * 0.5) / float64(durTicks)
+		}
+		if strength <= 0 {
+			strength = 0.25
+		}
+	case SpacePiratesArena.FieldKindPlasmaBurn:
+		if spec.DotDps > 0 {
+			dmgPerTick = spec.DotDps / TickRateHz
+		} else {
+			dmgPerTick = (baseDamage * 1.2) / float64(durTicks)
+		}
+	case SpacePiratesArena.FieldKindEmpStatic:
+		if strength <= 0 {
+			strength = math.Max(8.0, baseDamage*0.35)
+		}
+	case SpacePiratesArena.FieldKindNaniteCloud:
+		if strength <= 0 {
+			strength = math.Max(18.0, baseDamage)
+		}
+	case SpacePiratesArena.FieldKindProximityMine:
+		armDelayTicks = TickRateHz // 1.0s arming delay
+		if strength <= 0 {
+			strength = math.Max(40.0, baseDamage)
+		}
+	}
+
+	r.world.SpawnField(
+		fk,
+		ownerID,
+		shooterUnitID,
+		seatIdx,
+		pos,
+		radius,
+		durTicks,
+		strength,
+		dmgPerTick,
+		armDelayTicks,
+	)
+	r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindFieldDeploy, seatIdx, kitWireID, pos, Vec2{X: radius, Y: float64(fk)})
+}
+
 func (r *ArenaRoom) stepWeaponsLocked() {
+	r.activeBeams = r.activeBeams[:0]
 	for _, u := range r.units {
 		if u.IsDestroyed || !u.CanFire {
 			continue
 		}
+		if u.EmpDisableTicks > 0 {
+			u.SalvoRemaining = 0
+			u.SalvoCooldownTicks = 0
+			u.BeamActiveTicks = 0
+			u.IsFiring = false
+			if u.Cooldown > 0 {
+				u.Cooldown--
+			}
+			continue
+		}
 		if u.ThermalCoolTicks > 0 {
 			u.ThermalCoolTicks--
+			u.SalvoRemaining = 0
+			u.SalvoCooldownTicks = 0
+			u.BeamActiveTicks = 0
 			u.IsFiring = false
 			if u.Cooldown > 0 {
 				u.Cooldown--
@@ -582,11 +1002,80 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		if !u.IsFiring && u.SustainedFireTicks > 0 {
 			u.SustainedFireTicks--
 		}
+		if !u.IsFiring && u.BeamActiveTicks > 0 {
+			u.BeamActiveTicks = 0
+		}
+
+		// Pilot Brain fire-time scalar multiplier (zero map lookups).
+		ballisticRange := u.ProjectileRange
+		if ballisticRange > 0 && u.Brain.Hydrated {
+			ballisticRange *= clampFloat(u.Brain.EffectiveRangeMult(), 0.5, 1.75)
+		}
+
+		// Active continuous raycast_beam channel takes priority while firing.
+		if u.CompiledPayload.DeliveryKind == models.DeliveryRaycastBeam && u.BeamActiveTicks > 0 {
+			if !u.IsFiring || u.AmmoRemaining == 0 || (u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25) {
+				u.BeamActiveTicks = 0
+				continue
+			}
+			_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
+			r.stepRaycastBeamLocked(u, ballisticRange, kitWireID, u.CompiledPayload)
+			continue
+		}
+
+		// Active burst_salvo continuation takes priority over main cooldown.
+		if u.SalvoRemaining > 0 {
+			if u.SalvoCooldownTicks > 0 {
+				u.SalvoCooldownTicks--
+				continue
+			}
+			if u.AmmoRemaining == 0 || (u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25) {
+				u.SalvoRemaining = 0
+				u.IsFiring = false
+				continue
+			}
+			if u.ProjectileSpeed <= 0 {
+				u.SalvoRemaining = 0
+				continue
+			}
+			if u.AmmoRemaining > 0 && !r.PracticeInfAmmoLocked() {
+				u.AmmoRemaining--
+			}
+			launchAngle := u.Angle
+			if u.ExtendedStats.WeaponDispersionBloom > 0 {
+				maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+				launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+			}
+			var trackingTurn float64
+			var targetID string
+			if u.ExtendedStats.ProjectileTrackingCapability > 0 && u.CachedTargetID != "" {
+				trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
+				targetID = u.CachedTargetID
+			}
+			_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
+			r.spawnProjectileLocked(u, launchAngle, ballisticRange, kitWireID, u.CompiledPayload, targetID, trackingTurn)
+			u.SalvoRemaining--
+			if u.SalvoRemaining > 0 {
+				gap := int(math.Round(u.ExtendedStats.BurstSalvoCooldown * TickRateHz))
+				if gap < 1 {
+					gap = 4
+				}
+				u.SalvoCooldownTicks = gap
+			} else {
+				cd := u.MaxCooldown
+				if cd < 1 {
+					cd = 1
+				}
+				u.Cooldown = cd
+			}
+			continue
+		}
+
 		if u.Cooldown > 0 {
 			u.Cooldown--
 			continue
 		}
-		if !u.IsFiring || u.ProjectileSpeed <= 0 {
+		if !u.IsFiring {
 			continue
 		}
 		if u.ProjType == "" || u.ProjType == "none" {
@@ -602,11 +1091,18 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			continue
 		}
 
+		spec := u.CompiledPayload
+		if spec.DeliveryKind != models.DeliveryHitscanLance &&
+			spec.DeliveryKind != models.DeliveryRaycastBeam &&
+			spec.DeliveryKind != models.DeliveryDeployableField &&
+			u.ProjectileSpeed <= 0 {
+			continue
+		}
+
 		cd := u.MaxCooldown
 		if cd < 1 {
 			cd = 1
 		}
-		u.Cooldown = cd
 		if u.AmmoRemaining > 0 && !r.PracticeInfAmmoLocked() {
 			u.AmmoRemaining--
 		}
@@ -634,49 +1130,324 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			}
 		}
 
-		launchAngle := u.Angle
-		if u.ExtendedStats.WeaponDispersionBloom > 0 {
-			maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
-			launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
-		}
-
 		var trackingTurn float64
 		var targetID string
 		if u.ExtendedStats.ProjectileTrackingCapability > 0 && u.CachedTargetID != "" {
 			trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
 			targetID = u.CachedTargetID
 		}
-
-		r.nextProjSeq++
-		muzzle := UnitHitboxRadius(u) * 0.9
-		life := 60
-		ballisticRange := u.ProjectileRange
-		if u.ProjectileSpeed > 0 && ballisticRange > 0 {
-			life = int(math.Ceil(ballisticRange / u.ProjectileSpeed))
-		}
-		start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
 		_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
-		r.PracticeRecordShotFiredLocked(u.SeatIndex)
-		r.projectiles = append(r.projectiles, &Projectile{
-			ID:                fmt.Sprintf("p%d", r.nextProjSeq),
-			OwnerID:           u.OwnerID,
-			ShooterUnitID:     u.ID,
-			SeatIndex:         u.SeatIndex,
-			ProjType:          u.ProjType,
-			CosmeticKitWireID: kitWireID,
-			Pos:               start,
-			PrevPos:           start,
-			JustSpawned:       true,
-			Vel:               Vec2{X: math.Cos(launchAngle) * u.ProjectileSpeed, Y: math.Sin(launchAngle) * u.ProjectileSpeed},
-			Life:              life,
-			Damage:            u.DamagePerShot,
-			ShieldPenetration: u.ExtendedStats.ShieldPenetrationFactor,
-			TargetUnitID:      targetID,
-			TrackingTurnRate:  trackingTurn,
-			CryoRadius:        u.CryoRadius,
-			CryoDuration:      u.CryoDuration,
-			CryoSlow:          u.CryoSlow,
-		})
+
+		switch spec.DeliveryKind {
+		case models.DeliveryRaycastBeam:
+			r.stepRaycastBeamLocked(u, ballisticRange, kitWireID, spec)
+
+		case models.DeliveryDeployableField:
+			u.Cooldown = cd
+			if u.ProjectileSpeed > 0 && spec.FieldKind != models.FieldProximityMine {
+				launchAngle := u.Angle
+				if u.ExtendedStats.WeaponDispersionBloom > 0 {
+					maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+					launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+				}
+				r.spawnProjectileLocked(u, launchAngle, ballisticRange, kitWireID, spec, targetID, trackingTurn)
+			} else {
+				muzzle := UnitHitboxRadius(u) * 0.9
+				dropPos := Vec2{X: u.Pos.X + math.Cos(u.Angle)*muzzle, Y: u.Pos.Y + math.Sin(u.Angle)*muzzle}
+				r.PracticeRecordShotFiredLocked(u.SeatIndex)
+				r.deployTacticalFieldFromSpecLocked(u.OwnerID, u.ID, u.SeatIndex, kitWireID, dropPos, u.DamagePerShot, spec, u.CryoRadius, u.CryoDuration, u.CryoSlow)
+			}
+
+		case models.DeliveryHitscanLance:
+			launchAngle := u.Angle
+			if u.ExtendedStats.WeaponDispersionBloom > 0 {
+				maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+				launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+			}
+			u.Cooldown = cd
+			r.fireHitscanLanceLocked(u, launchAngle, ballisticRange, kitWireID, spec)
+
+		case models.DeliverySpreadFan:
+			count := spec.SalvoCount
+			if count < 2 {
+				count = 3
+			}
+			if count > 12 {
+				count = 12
+			}
+			halfSpread := 0.16
+			if u.ExtendedStats.WeaponDispersionBloom > 0 {
+				halfSpread = clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.08, 0.06, 0.45)
+			}
+			stepAng := (halfSpread * 2.0) / float64(count-1)
+			u.Cooldown = cd
+			for i := 0; i < count; i++ {
+				ang := u.Angle - halfSpread + stepAng*float64(i)
+				r.spawnProjectileLocked(u, ang, ballisticRange, kitWireID, spec, targetID, trackingTurn)
+			}
+
+		case models.DeliveryBurstSalvo:
+			salvoCount := spec.SalvoCount
+			if salvoCount < 2 {
+				salvoCount = 3
+			}
+			gap := int(math.Round(u.ExtendedStats.BurstSalvoCooldown * TickRateHz))
+			if gap < 1 {
+				gap = 4
+			}
+			launchAngle := u.Angle
+			if u.ExtendedStats.WeaponDispersionBloom > 0 {
+				maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+				launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+			}
+			r.spawnProjectileLocked(u, launchAngle, ballisticRange, kitWireID, spec, targetID, trackingTurn)
+			u.SalvoRemaining = salvoCount - 1
+			u.SalvoCooldownTicks = gap
+
+		default: // DeliverySingle (and fallback for unimplemented Slice 3 deliveries)
+			launchAngle := u.Angle
+			if u.ExtendedStats.WeaponDispersionBloom > 0 {
+				maxSpread := clampFloat(u.ExtendedStats.WeaponDispersionBloom*0.05, 0, 0.35)
+				launchAngle += (rand.Float64()*2.0 - 1.0) * maxSpread
+			}
+			u.Cooldown = cd
+			r.spawnProjectileLocked(u, launchAngle, ballisticRange, kitWireID, spec, targetID, trackingTurn)
+		}
+	}
+}
+
+func hasPiercedTarget(p *Projectile, seqID uint32) bool {
+	if seqID == 0 {
+		return false
+	}
+	n := int(p.PiercedCount)
+	if n > len(p.PiercedIDs) {
+		n = len(p.PiercedIDs)
+	}
+	for i := 0; i < n; i++ {
+		if p.PiercedIDs[i] == seqID {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *ArenaRoom) applyProjectilePayloadHitLocked(
+	p *Projectile,
+	t *Unit,
+	impactPos Vec2,
+	fromPos Vec2,
+	dmg float64,
+	emitFx bool,
+) {
+	t.LastAttackerID = p.ShooterUnitID
+	t.LastAttackerSeat = p.SeatIndex
+	t.LastAttackedTick = r.tick
+	if t.IsBase {
+		if t.SeatIndex >= 0 && int(t.SeatIndex) < MaxSeats {
+			r.seats[t.SeatIndex].TelemetryTicks.BaseUnderAttackTick = r.tick
+		}
+		if r.tick > t.LastDamagedTick+3*TickRateHz {
+			r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
+		}
+	}
+
+	spec := p.Payload
+	opts := DamageOptions{
+		ShieldPenetration: p.ShieldPenetration,
+	}
+
+	// Pre-damage payload modifiers (Zero hardcoding: purely driven by CompiledPayloadSpec)
+	switch spec.Kind {
+	case models.PayloadKineticShred:
+		if spec.ArmorShredPct > 0 && spec.ArmorShredSec > 0 {
+			shred := clampFloat(spec.ArmorShredPct, 0, 0.50)
+			if shred > t.ArmorShredPct {
+				t.ArmorShredPct = shred
+			}
+			ticks := int(math.Round(spec.ArmorShredSec * TickRateHz))
+			if ticks > t.ArmorShredTicks {
+				t.ArmorShredTicks = ticks
+			}
+		}
+	case models.PayloadEmpDrain:
+		if spec.ShieldDrainMult > 0 {
+			opts.ShieldDrainMult = spec.ShieldDrainMult
+		}
+	case models.PayloadOverpenPierce:
+		opts.ArmorHardnessBypass = spec.ArmorHardnessBypass
+	}
+
+	var shieldBroken bool
+	if isResourceHealthBase(t) {
+		r.applyBaseRaidDamageLocked(t, dmg, p.SeatIndex, fromPos)
+	} else {
+		_, shieldBroken = ApplyDamageWithOptions(t, fromPos, dmg, opts, r.tick)
+	}
+
+	// Post-damage payload effects & CombatFxEvent emission
+	switch spec.Kind {
+	case models.PayloadKineticShred:
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindKineticHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{X: -p.Vel.X, Y: -p.Vel.Y})
+		}
+	case models.PayloadThermalBurn:
+		if spec.DotDps > 0 && spec.DotDurationSec > 0 && !t.IsDestroyed {
+			if spec.DotDps > t.BurnDotDps {
+				t.BurnDotDps = spec.DotDps
+			}
+			ticks := int(math.Round(spec.DotDurationSec * TickRateHz))
+			if ticks > t.BurnDotTicks {
+				t.BurnDotTicks = ticks
+			}
+			t.BurnAttackerSeat = p.SeatIndex
+			t.BurnAttackerID = p.ShooterUnitID
+		}
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindThermalHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{})
+		}
+	case models.PayloadEmpDrain:
+		if spec.EmpDisableSec > 0 && !t.IsDestroyed {
+			ticks := int(math.Round(spec.EmpDisableSec * TickRateHz))
+			if ticks > t.EmpDisableTicks {
+				t.EmpDisableTicks = ticks
+			}
+		}
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindEmpHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{X: UnitHitboxRadius(t), Y: 0})
+		}
+	case models.PayloadOverpenPierce:
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindRailgunPierce, p.SeatIndex, p.CosmeticKitWireID, fromPos, impactPos)
+		}
+	case models.PayloadCryoField, models.PayloadGravitonWell, models.PayloadCorrosivePool, models.PayloadNaniteCloud:
+		r.deployTacticalFieldFromSpecLocked(p.OwnerID, p.ShooterUnitID, p.SeatIndex, p.CosmeticKitWireID, impactPos, p.Damage, spec, p.CryoRadius, p.CryoDuration, p.CryoSlow)
+	case models.PayloadShrapnelBurst:
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindFlakBurst, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{X: math.Max(48, spec.SplashRadius), Y: 0})
+		}
+	case models.PayloadSensorDecloak:
+		if spec.DecloakSec > 0 && !t.IsDestroyed {
+			t.IsStealthed = false
+			until := r.tick + uint64(math.Round(spec.DecloakSec*TickRateHz))
+			if until > t.DecloakedUntilTick {
+				t.DecloakedUntilTick = until
+			}
+		}
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindEmpHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{})
+		}
+	default:
+		if p.ProjType == "cryo" {
+			r.detonateCryoLocked(p, impactPos)
+		}
+		if emitFx {
+			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindKineticHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{X: -p.Vel.X, Y: -p.Vel.Y})
+		}
+	}
+
+	if r.IsPracticeModeLocked() {
+		r.PracticeRecordDamageLocked(p.SeatIndex, t.SeatIndex, t, dmg, true)
+		r.PracticeApplySurvivalClampLocked(t)
+	}
+	if shieldBroken {
+		r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindShieldBreak, p.SeatIndex, p.CosmeticKitWireID, t.Pos, Vec2{X: UnitHitboxRadius(t), Y: 0})
+		if !t.IsBase {
+			t.LastQuadrantBreakTick = r.tick
+			r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+		}
+	}
+	r.checkFlagshipCriticalTelemetryLocked(t)
+}
+
+func (r *ArenaRoom) detonateSplashLocked(p *Projectile, detPos Vec2, friendlyFire bool) {
+	radius := p.Payload.SplashRadius
+	if radius <= 0 {
+		radius = 90.0
+	}
+	falloff := clampFloat(p.Payload.SplashFalloff, 0, 1)
+	r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindTorpedoDetonate, p.SeatIndex, p.CosmeticKitWireID, detPos, Vec2{X: radius, Y: 0})
+
+	opts := DamageOptions{
+		ShieldPenetration:   p.ShieldPenetration,
+		ArmorHardnessBypass: p.Payload.ArmorHardnessBypass,
+		ShieldDrainMult:     p.Payload.ShieldDrainMult,
+	}
+
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
+			continue
+		}
+		for _, t := range r.unitsBySeatScratch[seatIdx] {
+			if t.IsDestroyed {
+				continue
+			}
+			rad := UnitHitboxRadius(t)
+			dx := t.Pos.X - detPos.X
+			dy := t.Pos.Y - detPos.Y
+			maxR := radius + rad
+			d2 := dx*dx + dy*dy
+			if d2 > maxR*maxR {
+				continue
+			}
+			dist := math.Sqrt(d2)
+			surfDist := math.Max(0, dist-rad)
+			scale := 1.0 - falloff*clampFloat(surfDist/radius, 0, 1)
+			if scale < 0.15 {
+				scale = 0.15
+			}
+			aoeDmg := p.Damage * scale
+
+			t.LastAttackerID = p.ShooterUnitID
+			t.LastAttackerSeat = p.SeatIndex
+			t.LastAttackedTick = r.tick
+			if t.IsBase {
+				if t.SeatIndex >= 0 && int(t.SeatIndex) < MaxSeats {
+					r.seats[t.SeatIndex].TelemetryTicks.BaseUnderAttackTick = r.tick
+				}
+				if r.tick > t.LastDamagedTick+3*TickRateHz {
+					r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
+				}
+			}
+
+			var shieldBroken bool
+			if isResourceHealthBase(t) {
+				r.applyBaseRaidDamageLocked(t, aoeDmg, p.SeatIndex, detPos)
+			} else {
+				// Quadrant resolves from detonation-to-target vector (detPos -> t.Pos).
+				_, shieldBroken = ApplyDamageWithOptions(t, detPos, aoeDmg, opts, r.tick)
+			}
+
+			// Radial knockback impulse on mobile non-stationary ships.
+			if !t.IsDestroyed && !t.IsBase && !t.ExtendedStats.IsStationaryAfterDeployment {
+				var nx, ny float64
+				if dist > 1e-4 {
+					nx, ny = dx/dist, dy/dist
+				} else {
+					nx, ny = 1.0, 0.0
+				}
+				w := float64(t.WeightClass)
+				if w < 1.0 {
+					w = 1.0
+				}
+				impulse := (3.5 * scale) / w
+				t.Vel.X += nx * impulse
+				t.Vel.Y += ny * impulse
+			}
+
+			if r.IsPracticeModeLocked() {
+				r.PracticeRecordDamageLocked(p.SeatIndex, t.SeatIndex, t, aoeDmg, true)
+				r.PracticeApplySurvivalClampLocked(t)
+			}
+			if shieldBroken {
+				r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindShieldBreak, p.SeatIndex, p.CosmeticKitWireID, t.Pos, Vec2{X: rad, Y: 0})
+				if !t.IsBase {
+					t.LastQuadrantBreakTick = r.tick
+					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+				}
+			}
+			r.checkFlagshipCriticalTelemetryLocked(t)
+		}
 	}
 }
 
@@ -704,13 +1475,52 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 
 		blocked, _, hitPos := ApplyProjectileEnvPhysicsSwept(p.PrevPos, p, r.world)
 		if blocked {
-			if p.ProjType == "cryo" {
-				r.detonateCryoLocked(p, hitPos)
+			if p.Payload.Kind == models.PayloadConcussionSplash || p.Payload.Kind == models.PayloadShrapnelBurst {
+				r.detonateSplashLocked(p, hitPos, friendlyFire)
+			} else if isFieldDeployingPayload(p.Payload) || p.ProjType == "cryo" {
+				r.deployTacticalFieldFromSpecLocked(p.OwnerID, p.ShooterUnitID, p.SeatIndex, p.CosmeticKitWireID, hitPos, p.Damage, p.Payload, p.CryoRadius, p.CryoDuration, p.CryoSlow)
 			}
 			continue
 		}
 
-		hit := false
+		// Proximity fuse check for ConcussionSplash (Torpedo)
+		if p.Payload.Kind == models.PayloadConcussionSplash && p.Payload.ProxTriggerRadius > 0 {
+			proxTriggered := false
+			proxR := p.Payload.ProxTriggerRadius
+			minPX, maxPX := p.PrevPos.X-proxR, p.Pos.X+proxR
+			if p.PrevPos.X > p.Pos.X {
+				minPX, maxPX = p.Pos.X-proxR, p.PrevPos.X+proxR
+			}
+			minPY, maxPY := p.PrevPos.Y-proxR, p.Pos.Y+proxR
+			if p.PrevPos.Y > p.Pos.Y {
+				minPY, maxPY = p.Pos.Y-proxR, p.PrevPos.Y+proxR
+			}
+			for seatIdx := int8(0); seatIdx < MaxSeats && !proxTriggered; seatIdx++ {
+				if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
+					continue
+				}
+				for _, t := range r.unitsBySeatScratch[seatIdx] {
+					if t.IsDestroyed {
+						continue
+					}
+					rad := UnitHitboxRadius(t)
+					if t.Pos.X+rad < minPX || t.Pos.X-rad > maxPX || t.Pos.Y+rad < minPY || t.Pos.Y-rad > maxPY {
+						continue
+					}
+					trigR := rad + proxR
+					if segmentPointDistSq(p.PrevPos, p.Pos, t.Pos) <= trigR*trigR {
+						r.detonateSplashLocked(p, p.Pos, friendlyFire)
+						proxTriggered = true
+						break
+					}
+				}
+			}
+			if proxTriggered {
+				continue
+			}
+		}
+
+		consumed := false
 		minX, maxX := p.PrevPos.X, p.Pos.X
 		if minX > maxX {
 			minX, maxX = maxX, minX
@@ -719,12 +1529,15 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 		if minY > maxY {
 			minY, maxY = maxY, minY
 		}
-		for seatIdx := int8(0); seatIdx < MaxSeats && !hit; seatIdx++ {
+		for seatIdx := int8(0); seatIdx < MaxSeats && !consumed; seatIdx++ {
 			if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
 				continue
 			}
 			for _, t := range r.unitsBySeatScratch[seatIdx] {
 				if t.IsDestroyed {
+					continue
+				}
+				if p.Payload.Kind == models.PayloadOverpenPierce && hasPiercedTarget(p, t.SeqID) {
 					continue
 				}
 				rad := UnitHitboxRadius(t)
@@ -734,45 +1547,41 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 				if segmentPointDistSq(p.PrevPos, p.Pos, t.Pos) > rad*rad {
 					continue
 				}
-				if p.ProjType == "cryo" {
-					r.detonateCryoLocked(p, t.Pos)
+
+				if p.Payload.Kind == models.PayloadConcussionSplash {
+					r.detonateSplashLocked(p, t.Pos, friendlyFire)
+					consumed = true
+					break
 				}
-				t.LastAttackerID = p.ShooterUnitID
-				t.LastAttackerSeat = p.SeatIndex
-				t.LastAttackedTick = r.tick
-				if t.IsBase {
-					if t.SeatIndex >= 0 && int(t.SeatIndex) < MaxSeats {
-						r.seats[t.SeatIndex].TelemetryTicks.BaseUnderAttackTick = r.tick
+
+				r.applyProjectilePayloadHitLocked(p, t, t.Pos, p.PrevPos, p.Damage, true)
+
+				if p.Payload.Kind == models.PayloadOverpenPierce && p.RemainingPierces > 0 && int(p.PiercedCount) < len(p.PiercedIDs) {
+					p.PiercedIDs[p.PiercedCount] = t.SeqID
+					p.PiercedCount++
+					p.RemainingPierces--
+					decay := clampFloat(p.Payload.PierceDamageDecay, 0, 0.9)
+					p.Damage *= (1.0 - decay)
+					if p.Damage < 1.0 {
+						p.Damage = 1.0
 					}
-					if r.tick > t.LastDamagedTick+3*TickRateHz {
-						r.pushEventLocked(SpacePiratesArena.ArenaEventKindBaseUnderAttack, p.SeatIndex, t.SeatIndex, t.Pos, 0, SpacePiratesArena.ResourceTypeNone, "BASE UNDER ATTACK")
-					}
+					continue
 				}
-				var shieldBroken bool
-				if isResourceHealthBase(t) {
-					r.applyBaseRaidDamageLocked(t, p.Damage, p.SeatIndex, p.PrevPos)
-				} else {
-					_, shieldBroken = ApplyDamageWithPenetration(t, p.PrevPos, p.Damage, p.ShieldPenetration, r.tick)
-				}
-				if r.IsPracticeModeLocked() {
-					r.PracticeRecordDamageLocked(p.SeatIndex, t.SeatIndex, t, p.Damage, true)
-					r.PracticeApplySurvivalClampLocked(t)
-				}
-				if shieldBroken && !t.IsBase {
-					t.LastQuadrantBreakTick = r.tick
-					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
-				}
-				r.checkFlagshipCriticalTelemetryLocked(t)
-				hit = true
+
+				consumed = true
 				break
 			}
 		}
-		if hit {
+		if consumed {
 			continue
 		}
 		if p.Life <= 0 || p.Pos.X < -40 || p.Pos.Y < -40 || p.Pos.X > r.world.ArenaWidth+40 || p.Pos.Y > r.world.ArenaHeight+40 {
-			if p.ProjType == "cryo" && p.Life <= 0 {
-				r.detonateCryoLocked(p, p.Pos)
+			if p.Life <= 0 {
+				if p.Payload.Kind == models.PayloadConcussionSplash || p.Payload.Kind == models.PayloadShrapnelBurst {
+					r.detonateSplashLocked(p, p.Pos, friendlyFire)
+				} else if isFieldDeployingPayload(p.Payload) || p.ProjType == "cryo" {
+					r.deployTacticalFieldFromSpecLocked(p.OwnerID, p.ShooterUnitID, p.SeatIndex, p.CosmeticKitWireID, p.Pos, p.Damage, p.Payload, p.CryoRadius, p.CryoDuration, p.CryoSlow)
+				}
 			}
 			continue
 		}
@@ -782,50 +1591,249 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 	r.projectiles = alive
 }
 
-func (r *ArenaRoom) detonateCryoLocked(p *Projectile, pos Vec2) {
-	if p.CryoRadius <= 0 {
-		return
-	}
-	r.world.SpawnCryoCloud(p.OwnerID, p.SeatIndex, pos, p.CryoRadius, p.CryoDuration, p.CryoSlow, p.Damage*r.config.Ruleset.Tuning.CryoDamageMult)
-}
-
-func (r *ArenaRoom) stepCryoDamageLocked() {
-	if len(r.world.CryoClouds) == 0 {
-		return
-	}
-	baseDmgMult := r.config.Ruleset.Tuning.CryoBaseDamageMult
-	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
-	for _, cl := range r.world.CryoClouds {
-		if cl.DamagePerTick <= 0 {
+func (r *ArenaRoom) stepUnitStatusDebuffsLocked() {
+	for _, u := range r.units {
+		if u == nil || u.IsDestroyed {
 			continue
 		}
-		rSq := cl.Radius * cl.Radius
-		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-			if seatIdx == cl.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, cl.SeatIndex, seatIdx)) {
+		if u.EmpDisableTicks > 0 {
+			u.EmpDisableTicks--
+		}
+		if u.ArmorShredTicks > 0 {
+			u.ArmorShredTicks--
+			if u.ArmorShredTicks == 0 {
+				u.ArmorShredPct = 0
+			}
+		}
+		if u.BurnDotTicks > 0 {
+			u.BurnDotTicks--
+			if u.BurnDotDps > 0 {
+				dmg := u.BurnDotDps / TickRateHz
+				if u.BurnAttackerSeat >= 0 {
+					u.LastAttackerSeat = u.BurnAttackerSeat
+				}
+				if u.BurnAttackerID != "" {
+					u.LastAttackerID = u.BurnAttackerID
+				}
+				if isResourceHealthBase(u) {
+					r.applyBaseRaidDamageLocked(u, dmg, u.BurnAttackerSeat, u.Pos)
+				} else {
+					ApplyDamageWithOptions(u, u.Pos, dmg, DamageOptions{ShieldPenetration: 1.0}, r.tick)
+				}
+				if r.IsPracticeModeLocked() {
+					r.PracticeRecordDamageLocked(u.BurnAttackerSeat, u.SeatIndex, u, dmg, false)
+					r.PracticeApplySurvivalClampLocked(u)
+				}
+				r.checkFlagshipCriticalTelemetryLocked(u)
+			}
+			if u.BurnDotTicks == 0 {
+				u.BurnDotDps = 0
+			}
+		}
+	}
+}
+
+func isFieldDeployingPayload(spec models.CompiledPayloadSpec) bool {
+	if spec.DeliveryKind == models.DeliveryDeployableField {
+		return true
+	}
+	switch spec.Kind {
+	case models.PayloadCryoField, models.PayloadGravitonWell, models.PayloadCorrosivePool, models.PayloadNaniteCloud:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *ArenaRoom) detonateCryoLocked(p *Projectile, pos Vec2) {
+	r.deployTacticalFieldFromSpecLocked(p.OwnerID, p.ShooterUnitID, p.SeatIndex, p.CosmeticKitWireID, pos, p.Damage, p.Payload, p.CryoRadius, p.CryoDuration, p.CryoSlow)
+}
+
+func (r *ArenaRoom) stepTacticalFieldsLocked() {
+	if r.world == nil || len(r.world.Fields) == 0 {
+		return
+	}
+	mode := r.activeGameModeLocked()
+	rules := r.effectiveRulesLocked(mode)
+	friendlyFire := rules.FriendlyFireEnabled
+	sharedAlliedHealing := rules.SharedAlliedHealing
+	baseDmgMult := r.config.Ruleset.Tuning.CryoBaseDamageMult
+
+	for _, f := range r.world.Fields {
+		if f == nil || f.RemainingTicks == 0 {
+			continue
+		}
+		rSq := f.Radius * f.Radius
+
+		switch f.Kind {
+		case SpacePiratesArena.FieldKindNaniteCloud:
+			// Allied hull + ablative heal
+			healPerTick := f.Strength / TickRateHz
+			if healPerTick <= 0 {
 				continue
 			}
-			for _, u := range r.unitsBySeatScratch[seatIdx] {
-				if u.IsDestroyed {
+			for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+				if seatIdx != f.SeatIndex && (!sharedAlliedHealing || !AreSeatsAllied(&r.seats, f.SeatIndex, seatIdx)) {
 					continue
 				}
-				dx := u.Pos.X - cl.Pos.X
-				dy := u.Pos.Y - cl.Pos.Y
-				if dx*dx+dy*dy <= rSq {
-					dmg := cl.DamagePerTick
-					if u.IsBase {
-						dmg *= baseDmgMult
+				for _, u := range r.unitsBySeatScratch[seatIdx] {
+					if u.IsDestroyed || u.IsBase {
+						continue
 					}
-					u.LastAttackerSeat = cl.SeatIndex
-					if isResourceHealthBase(u) {
-						r.applyBaseRaidDamageLocked(u, dmg, cl.SeatIndex, cl.Pos)
-					} else {
-						ApplyDamage(u, cl.Pos, dmg, r.tick)
+					dx := u.Pos.X - f.Pos.X
+					dy := u.Pos.Y - f.Pos.Y
+					if dx*dx+dy*dy <= rSq {
+						applyUnitHeal(u, healPerTick, math.Inf(1))
+						if u.ExtendedStats.AblativePlatingDurability > 0 && u.AblativeRemaining < u.ExtendedStats.AblativePlatingDurability {
+							u.AblativeRemaining = math.Min(u.ExtendedStats.AblativePlatingDurability, u.AblativeRemaining+healPerTick*0.5)
+						}
 					}
-					if r.IsPracticeModeLocked() {
-						r.PracticeRecordDamageLocked(cl.SeatIndex, u.SeatIndex, u, dmg, false)
-						r.PracticeApplySurvivalClampLocked(u)
+				}
+			}
+
+		case SpacePiratesArena.FieldKindProximityMine:
+			// Arms after 1s (ArmedAfterTicks == 0 / Flags & 1 != 0); detonates on hostile entry
+			if f.ArmedAfterTicks > 0 || (f.Flags&1) == 0 {
+				continue
+			}
+			triggered := false
+			for seatIdx := int8(0); seatIdx < MaxSeats && !triggered; seatIdx++ {
+				if seatIdx == f.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, f.SeatIndex, seatIdx)) {
+					continue
+				}
+				for _, u := range r.unitsBySeatScratch[seatIdx] {
+					if u.IsDestroyed {
+						continue
 					}
-					r.checkFlagshipCriticalTelemetryLocked(u)
+					trigR := f.Radius + UnitHitboxRadius(u)
+					dx := u.Pos.X - f.Pos.X
+					dy := u.Pos.Y - f.Pos.Y
+					if dx*dx+dy*dy <= trigR*trigR {
+						triggered = true
+						break
+					}
+				}
+			}
+			if triggered {
+				var synth Projectile
+				synth.OwnerID = f.OwnerID
+				synth.ShooterUnitID = f.ShooterUnitID
+				synth.SeatIndex = f.SeatIndex
+				synth.Damage = f.Strength
+				synth.Payload = models.CompiledPayloadSpec{
+					Kind:          models.PayloadConcussionSplash,
+					SplashRadius:  f.Radius * 1.35,
+					SplashFalloff: 0.4,
+				}
+				r.detonateSplashLocked(&synth, f.Pos, friendlyFire)
+				f.RemainingTicks = 0
+			}
+
+		default:
+			// Hostile fields: Cryo, Graviton, PlasmaBurn, EmpStatic
+			for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+				if seatIdx == f.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, f.SeatIndex, seatIdx)) {
+					continue
+				}
+				for _, u := range r.unitsBySeatScratch[seatIdx] {
+					if u.IsDestroyed {
+						continue
+					}
+					dx := u.Pos.X - f.Pos.X
+					dy := u.Pos.Y - f.Pos.Y
+					d2 := dx*dx + dy*dy
+					if d2 > rSq {
+						continue
+					}
+
+					switch f.Kind {
+					case SpacePiratesArena.FieldKindCryo:
+						if f.DamagePerTick <= 0 {
+							continue
+						}
+						dmg := f.DamagePerTick
+						if u.IsBase {
+							dmg *= baseDmgMult
+						}
+						u.LastAttackerSeat = f.SeatIndex
+						if isResourceHealthBase(u) {
+							r.applyBaseRaidDamageLocked(u, dmg, f.SeatIndex, f.Pos)
+						} else {
+							ApplyDamage(u, f.Pos, dmg, r.tick)
+						}
+						if r.IsPracticeModeLocked() {
+							r.PracticeRecordDamageLocked(f.SeatIndex, u.SeatIndex, u, dmg, false)
+							r.PracticeApplySurvivalClampLocked(u)
+						}
+						r.checkFlagshipCriticalTelemetryLocked(u)
+
+					case SpacePiratesArena.FieldKindGraviton:
+						// Inward pull force on mobile ships + core DoT
+						if !u.IsBase && !u.ExtendedStats.IsStationaryAfterDeployment && d2 > 4.0 {
+							dist := math.Sqrt(d2)
+							w := float64(u.WeightClass)
+							if w < 1.0 {
+								w = 1.0
+							}
+							pull := (f.Strength * (1.0 - 0.5*(dist/f.Radius))) / w
+							u.Vel.X -= (dx / dist) * pull
+							u.Vel.Y -= (dy / dist) * pull
+						}
+						if f.DamagePerTick > 0 {
+							u.LastAttackerSeat = f.SeatIndex
+							if isResourceHealthBase(u) {
+								r.applyBaseRaidDamageLocked(u, f.DamagePerTick, f.SeatIndex, f.Pos)
+							} else {
+								ApplyDamage(u, f.Pos, f.DamagePerTick, r.tick)
+							}
+							if r.IsPracticeModeLocked() {
+								r.PracticeRecordDamageLocked(f.SeatIndex, u.SeatIndex, u, f.DamagePerTick, false)
+								r.PracticeApplySurvivalClampLocked(u)
+							}
+							r.checkFlagshipCriticalTelemetryLocked(u)
+						}
+
+					case SpacePiratesArena.FieldKindPlasmaBurn:
+						// Ablative plating melt + hull/shield DoT
+						if f.DamagePerTick <= 0 {
+							continue
+						}
+						if u.AblativeRemaining > 0 {
+							u.AblativeRemaining = math.Max(0, u.AblativeRemaining-f.DamagePerTick*2.0)
+						}
+						u.LastAttackerSeat = f.SeatIndex
+						if isResourceHealthBase(u) {
+							r.applyBaseRaidDamageLocked(u, f.DamagePerTick, f.SeatIndex, f.Pos)
+						} else {
+							ApplyDamage(u, f.Pos, f.DamagePerTick, r.tick)
+						}
+						if r.IsPracticeModeLocked() {
+							r.PracticeRecordDamageLocked(f.SeatIndex, u.SeatIndex, u, f.DamagePerTick, false)
+							r.PracticeApplySurvivalClampLocked(u)
+						}
+						r.checkFlagshipCriticalTelemetryLocked(u)
+
+					case SpacePiratesArena.FieldKindEmpStatic:
+						// Periodic 6Hz shield drain + EMP jam
+						if r.tick%10 != 0 {
+							continue
+						}
+						if u.EmpDisableTicks < 15 {
+							u.EmpDisableTicks = 15
+						}
+						drain := f.Strength
+						if drain > 0 {
+							if u.UnifiedVitals {
+								u.UnifiedShield = math.Max(0, u.UnifiedShield-drain)
+							} else {
+								u.Shields.Front = math.Max(0, u.Shields.Front-drain*0.5)
+								u.Shields.Rear = math.Max(0, u.Shields.Rear-drain*0.5)
+								u.Shields.Port = math.Max(0, u.Shields.Port-drain*0.5)
+								u.Shields.Starboard = math.Max(0, u.Shields.Starboard-drain*0.5)
+							}
+							u.LastDamagedTick = r.tick
+						}
+					}
 				}
 			}
 		}

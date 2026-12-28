@@ -217,28 +217,8 @@ func (rcv *SPAServerState) ProjectilesLength() int {
 	return 0
 }
 
-func (rcv *SPAServerState) CryoClouds(obj *SPACryoCloud, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(32))
-	if o != 0 {
-		x := rcv._tab.Vector(o)
-		x += flatbuffers.UOffsetT(j) * 4
-		x = rcv._tab.Indirect(x)
-		obj.Init(rcv._tab.Bytes, x)
-		return true
-	}
-	return false
-}
-
-func (rcv *SPAServerState) CryoCloudsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(32))
-	if o != 0 {
-		return rcv._tab.VectorLen(o)
-	}
-	return 0
-}
-
 func (rcv *SPAServerState) CargoDrops(obj *SPACargoDrop, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(34))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(32))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 4
@@ -250,7 +230,7 @@ func (rcv *SPAServerState) CargoDrops(obj *SPACargoDrop, j int) bool {
 }
 
 func (rcv *SPAServerState) CargoDropsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(34))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(32))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -258,7 +238,7 @@ func (rcv *SPAServerState) CargoDropsLength() int {
 }
 
 func (rcv *SPAServerState) Seats(obj *SPASeatState, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(36))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(34))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 4
@@ -270,7 +250,7 @@ func (rcv *SPAServerState) Seats(obj *SPASeatState, j int) bool {
 }
 
 func (rcv *SPAServerState) SeatsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(36))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(34))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -278,7 +258,7 @@ func (rcv *SPAServerState) SeatsLength() int {
 }
 
 func (rcv *SPAServerState) Events(obj *SPAArenaEvent, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(36))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 4
@@ -290,7 +270,7 @@ func (rcv *SPAServerState) Events(obj *SPAArenaEvent, j int) bool {
 }
 
 func (rcv *SPAServerState) EventsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(36))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -298,7 +278,7 @@ func (rcv *SPAServerState) EventsLength() int {
 }
 
 func (rcv *SPAServerState) EnvObjects(obj *SPAEnvObject, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(40))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 4
@@ -310,7 +290,7 @@ func (rcv *SPAServerState) EnvObjects(obj *SPAEnvObject, j int) bool {
 }
 
 func (rcv *SPAServerState) EnvObjectsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(40))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -318,7 +298,7 @@ func (rcv *SPAServerState) EnvObjectsLength() int {
 }
 
 func (rcv *SPAServerState) MapId() int32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(42))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(40))
 	if o != 0 {
 		return rcv._tab.GetInt32(o + rcv._tab.Pos)
 	}
@@ -326,11 +306,11 @@ func (rcv *SPAServerState) MapId() int32 {
 }
 
 func (rcv *SPAServerState) MutateMapId(n int32) bool {
-	return rcv._tab.MutateInt32Slot(42, n)
+	return rcv._tab.MutateInt32Slot(40, n)
 }
 
 func (rcv *SPAServerState) MatchTimeRemainingSec() float32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(44))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(42))
 	if o != 0 {
 		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
 	}
@@ -338,11 +318,11 @@ func (rcv *SPAServerState) MatchTimeRemainingSec() float32 {
 }
 
 func (rcv *SPAServerState) MutateMatchTimeRemainingSec(n float32) bool {
-	return rcv._tab.MutateFloat32Slot(44, n)
+	return rcv._tab.MutateFloat32Slot(42, n)
 }
 
 func (rcv *SPAServerState) HostSeatIndex() int8 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(46))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(44))
 	if o != 0 {
 		return rcv._tab.GetInt8(o + rcv._tab.Pos)
 	}
@@ -350,11 +330,11 @@ func (rcv *SPAServerState) HostSeatIndex() int8 {
 }
 
 func (rcv *SPAServerState) MutateHostSeatIndex(n int8) bool {
-	return rcv._tab.MutateInt8Slot(46, n)
+	return rcv._tab.MutateInt8Slot(44, n)
 }
 
 func (rcv *SPAServerState) RoundNumber() uint16 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(48))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(46))
 	if o != 0 {
 		return rcv._tab.GetUint16(o + rcv._tab.Pos)
 	}
@@ -362,11 +342,11 @@ func (rcv *SPAServerState) RoundNumber() uint16 {
 }
 
 func (rcv *SPAServerState) MutateRoundNumber(n uint16) bool {
-	return rcv._tab.MutateUint16Slot(48, n)
+	return rcv._tab.MutateUint16Slot(46, n)
 }
 
 func (rcv *SPAServerState) AllowInstantRematch() bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(50))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(48))
 	if o != 0 {
 		return rcv._tab.GetBool(o + rcv._tab.Pos)
 	}
@@ -374,11 +354,11 @@ func (rcv *SPAServerState) AllowInstantRematch() bool {
 }
 
 func (rcv *SPAServerState) MutateAllowInstantRematch(n bool) bool {
-	return rcv._tab.MutateBoolSlot(50, n)
+	return rcv._tab.MutateBoolSlot(48, n)
 }
 
 func (rcv *SPAServerState) CornerBaseMargin() float32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(52))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(50))
 	if o != 0 {
 		return rcv._tab.GetFloat32(o + rcv._tab.Pos)
 	}
@@ -386,11 +366,11 @@ func (rcv *SPAServerState) CornerBaseMargin() float32 {
 }
 
 func (rcv *SPAServerState) MutateCornerBaseMargin(n float32) bool {
-	return rcv._tab.MutateFloat32Slot(52, n)
+	return rcv._tab.MutateFloat32Slot(50, n)
 }
 
 func (rcv *SPAServerState) CommsEvents(obj *SPACommsEvent, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(52))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 4
@@ -402,7 +382,7 @@ func (rcv *SPAServerState) CommsEvents(obj *SPACommsEvent, j int) bool {
 }
 
 func (rcv *SPAServerState) CommsEventsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(52))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -410,7 +390,7 @@ func (rcv *SPAServerState) CommsEventsLength() int {
 }
 
 func (rcv *SPAServerState) CampaignMissionId() int32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(56))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
 	if o != 0 {
 		return rcv._tab.GetInt32(o + rcv._tab.Pos)
 	}
@@ -418,11 +398,11 @@ func (rcv *SPAServerState) CampaignMissionId() int32 {
 }
 
 func (rcv *SPAServerState) MutateCampaignMissionId(n int32) bool {
-	return rcv._tab.MutateInt32Slot(56, n)
+	return rcv._tab.MutateInt32Slot(54, n)
 }
 
 func (rcv *SPAServerState) SkirmishMode() SkirmishMode {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(58))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(56))
 	if o != 0 {
 		return SkirmishMode(rcv._tab.GetByte(o + rcv._tab.Pos))
 	}
@@ -430,11 +410,11 @@ func (rcv *SPAServerState) SkirmishMode() SkirmishMode {
 }
 
 func (rcv *SPAServerState) MutateSkirmishMode(n SkirmishMode) bool {
-	return rcv._tab.MutateByteSlot(58, byte(n))
+	return rcv._tab.MutateByteSlot(56, byte(n))
 }
 
 func (rcv *SPAServerState) SnapshotKind() SnapshotKind {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(60))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(58))
 	if o != 0 {
 		return SnapshotKind(rcv._tab.GetByte(o + rcv._tab.Pos))
 	}
@@ -442,11 +422,11 @@ func (rcv *SPAServerState) SnapshotKind() SnapshotKind {
 }
 
 func (rcv *SPAServerState) MutateSnapshotKind(n SnapshotKind) bool {
-	return rcv._tab.MutateByteSlot(60, byte(n))
+	return rcv._tab.MutateByteSlot(58, byte(n))
 }
 
 func (rcv *SPAServerState) UnitTypeTable(j int) []byte {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(62))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(60))
 	if o != 0 {
 		a := rcv._tab.Vector(o)
 		return rcv._tab.ByteVector(a + flatbuffers.UOffsetT(j*4))
@@ -455,7 +435,7 @@ func (rcv *SPAServerState) UnitTypeTable(j int) []byte {
 }
 
 func (rcv *SPAServerState) UnitTypeTableLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(62))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(60))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -463,7 +443,7 @@ func (rcv *SPAServerState) UnitTypeTableLength() int {
 }
 
 func (rcv *SPAServerState) CompactUnits(obj *SPACompactUnit, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(62))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 52
@@ -474,7 +454,7 @@ func (rcv *SPAServerState) CompactUnits(obj *SPACompactUnit, j int) bool {
 }
 
 func (rcv *SPAServerState) CompactUnitsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(62))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -482,10 +462,10 @@ func (rcv *SPAServerState) CompactUnitsLength() int {
 }
 
 func (rcv *SPAServerState) CompactProjectiles(obj *SPACompactProjectile, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(66))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
-		x += flatbuffers.UOffsetT(j) * 20
+		x += flatbuffers.UOffsetT(j) * 24
 		obj.Init(rcv._tab.Bytes, x)
 		return true
 	}
@@ -493,7 +473,7 @@ func (rcv *SPAServerState) CompactProjectiles(obj *SPACompactProjectile, j int) 
 }
 
 func (rcv *SPAServerState) CompactProjectilesLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(66))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(64))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -501,7 +481,7 @@ func (rcv *SPAServerState) CompactProjectilesLength() int {
 }
 
 func (rcv *SPAServerState) CompactSeats(obj *SPACompactSeat, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(68))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(66))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 40
@@ -512,7 +492,7 @@ func (rcv *SPAServerState) CompactSeats(obj *SPACompactSeat, j int) bool {
 }
 
 func (rcv *SPAServerState) CompactSeatsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(68))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(66))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -520,7 +500,7 @@ func (rcv *SPAServerState) CompactSeatsLength() int {
 }
 
 func (rcv *SPAServerState) EnvPoses(obj *SPAEnvPose, j int) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(68))
 	if o != 0 {
 		x := rcv._tab.Vector(o)
 		x += flatbuffers.UOffsetT(j) * 24
@@ -531,7 +511,7 @@ func (rcv *SPAServerState) EnvPoses(obj *SPAEnvPose, j int) bool {
 }
 
 func (rcv *SPAServerState) EnvPosesLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(68))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -539,7 +519,7 @@ func (rcv *SPAServerState) EnvPosesLength() int {
 }
 
 func (rcv *SPAServerState) RemovedEnvIds(j int) uint32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(72))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
 	if o != 0 {
 		a := rcv._tab.Vector(o)
 		return rcv._tab.GetUint32(a + flatbuffers.UOffsetT(j*4))
@@ -548,7 +528,7 @@ func (rcv *SPAServerState) RemovedEnvIds(j int) uint32 {
 }
 
 func (rcv *SPAServerState) RemovedEnvIdsLength() int {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(72))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
 	if o != 0 {
 		return rcv._tab.VectorLen(o)
 	}
@@ -556,7 +536,7 @@ func (rcv *SPAServerState) RemovedEnvIdsLength() int {
 }
 
 func (rcv *SPAServerState) MutateRemovedEnvIds(j int, n uint32) bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(72))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
 	if o != 0 {
 		a := rcv._tab.Vector(o)
 		return rcv._tab.MutateUint32(a+flatbuffers.UOffsetT(j*4), n)
@@ -565,7 +545,7 @@ func (rcv *SPAServerState) MutateRemovedEnvIds(j int, n uint32) bool {
 }
 
 func (rcv *SPAServerState) BgmTrack() []byte {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(74))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(72))
 	if o != 0 {
 		return rcv._tab.ByteVector(o + rcv._tab.Pos)
 	}
@@ -573,7 +553,7 @@ func (rcv *SPAServerState) BgmTrack() []byte {
 }
 
 func (rcv *SPAServerState) ReadyCountdownSec() uint16 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(76))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(74))
 	if o != 0 {
 		return rcv._tab.GetUint16(o + rcv._tab.Pos)
 	}
@@ -581,11 +561,11 @@ func (rcv *SPAServerState) ReadyCountdownSec() uint16 {
 }
 
 func (rcv *SPAServerState) MutateReadyCountdownSec(n uint16) bool {
-	return rcv._tab.MutateUint16Slot(76, n)
+	return rcv._tab.MutateUint16Slot(74, n)
 }
 
 func (rcv *SPAServerState) GameModeKey() []byte {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(78))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(76))
 	if o != 0 {
 		return rcv._tab.ByteVector(o + rcv._tab.Pos)
 	}
@@ -593,7 +573,7 @@ func (rcv *SPAServerState) GameModeKey() []byte {
 }
 
 func (rcv *SPAServerState) HostPlayerId() int32 {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(80))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(78))
 	if o != 0 {
 		return rcv._tab.GetInt32(o + rcv._tab.Pos)
 	}
@@ -601,11 +581,11 @@ func (rcv *SPAServerState) HostPlayerId() int32 {
 }
 
 func (rcv *SPAServerState) MutateHostPlayerId(n int32) bool {
-	return rcv._tab.MutateInt32Slot(80, n)
+	return rcv._tab.MutateInt32Slot(78, n)
 }
 
 func (rcv *SPAServerState) RoomOpen() bool {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(82))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(80))
 	if o != 0 {
 		return rcv._tab.GetBool(o + rcv._tab.Pos)
 	}
@@ -613,11 +593,11 @@ func (rcv *SPAServerState) RoomOpen() bool {
 }
 
 func (rcv *SPAServerState) MutateRoomOpen(n bool) bool {
-	return rcv._tab.MutateBoolSlot(82, n)
+	return rcv._tab.MutateBoolSlot(80, n)
 }
 
 func (rcv *SPAServerState) WinnerTeamId() byte {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(84))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(82))
 	if o != 0 {
 		return rcv._tab.GetByte(o + rcv._tab.Pos)
 	}
@@ -625,11 +605,11 @@ func (rcv *SPAServerState) WinnerTeamId() byte {
 }
 
 func (rcv *SPAServerState) MutateWinnerTeamId(n byte) bool {
-	return rcv._tab.MutateByteSlot(84, n)
+	return rcv._tab.MutateByteSlot(82, n)
 }
 
 func (rcv *SPAServerState) PracticeTelemetry(obj *PracticeTelemetryDelta) *PracticeTelemetryDelta {
-	o := flatbuffers.UOffsetT(rcv._tab.Offset(86))
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(84))
 	if o != 0 {
 		x := rcv._tab.Indirect(o + rcv._tab.Pos)
 		if obj == nil {
@@ -641,8 +621,65 @@ func (rcv *SPAServerState) PracticeTelemetry(obj *PracticeTelemetryDelta) *Pract
 	return nil
 }
 
+func (rcv *SPAServerState) Beams(obj *SPACompactBeam, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(86))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 24
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPAServerState) BeamsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(86))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) Fields(obj *SPACompactField, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(88))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 24
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPAServerState) FieldsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(88))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) FxEvents(obj *SPACombatFxEvent, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(90))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 20
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPAServerState) FxEventsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(90))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(42)
+	builder.StartObject(44)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -692,125 +729,137 @@ func SPAServerStateAddProjectiles(builder *flatbuffers.Builder, projectiles flat
 func SPAServerStateStartProjectilesVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
-func SPAServerStateAddCryoClouds(builder *flatbuffers.Builder, cryoClouds flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(14, flatbuffers.UOffsetT(cryoClouds), 0)
-}
-func SPAServerStateStartCryoCloudsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
-	return builder.StartVector(4, numElems, 4)
-}
 func SPAServerStateAddCargoDrops(builder *flatbuffers.Builder, cargoDrops flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(15, flatbuffers.UOffsetT(cargoDrops), 0)
+	builder.PrependUOffsetTSlot(14, flatbuffers.UOffsetT(cargoDrops), 0)
 }
 func SPAServerStateStartCargoDropsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddSeats(builder *flatbuffers.Builder, seats flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(16, flatbuffers.UOffsetT(seats), 0)
+	builder.PrependUOffsetTSlot(15, flatbuffers.UOffsetT(seats), 0)
 }
 func SPAServerStateStartSeatsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddEvents(builder *flatbuffers.Builder, events flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(17, flatbuffers.UOffsetT(events), 0)
+	builder.PrependUOffsetTSlot(16, flatbuffers.UOffsetT(events), 0)
 }
 func SPAServerStateStartEventsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddEnvObjects(builder *flatbuffers.Builder, envObjects flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(18, flatbuffers.UOffsetT(envObjects), 0)
+	builder.PrependUOffsetTSlot(17, flatbuffers.UOffsetT(envObjects), 0)
 }
 func SPAServerStateStartEnvObjectsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddMapId(builder *flatbuffers.Builder, mapId int32) {
-	builder.PrependInt32Slot(19, mapId, 0)
+	builder.PrependInt32Slot(18, mapId, 0)
 }
 func SPAServerStateAddMatchTimeRemainingSec(builder *flatbuffers.Builder, matchTimeRemainingSec float32) {
-	builder.PrependFloat32Slot(20, matchTimeRemainingSec, 0.0)
+	builder.PrependFloat32Slot(19, matchTimeRemainingSec, 0.0)
 }
 func SPAServerStateAddHostSeatIndex(builder *flatbuffers.Builder, hostSeatIndex int8) {
-	builder.PrependInt8Slot(21, hostSeatIndex, -1)
+	builder.PrependInt8Slot(20, hostSeatIndex, -1)
 }
 func SPAServerStateAddRoundNumber(builder *flatbuffers.Builder, roundNumber uint16) {
-	builder.PrependUint16Slot(22, roundNumber, 0)
+	builder.PrependUint16Slot(21, roundNumber, 0)
 }
 func SPAServerStateAddAllowInstantRematch(builder *flatbuffers.Builder, allowInstantRematch bool) {
-	builder.PrependBoolSlot(23, allowInstantRematch, false)
+	builder.PrependBoolSlot(22, allowInstantRematch, false)
 }
 func SPAServerStateAddCornerBaseMargin(builder *flatbuffers.Builder, cornerBaseMargin float32) {
-	builder.PrependFloat32Slot(24, cornerBaseMargin, 0.0)
+	builder.PrependFloat32Slot(23, cornerBaseMargin, 0.0)
 }
 func SPAServerStateAddCommsEvents(builder *flatbuffers.Builder, commsEvents flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(25, flatbuffers.UOffsetT(commsEvents), 0)
+	builder.PrependUOffsetTSlot(24, flatbuffers.UOffsetT(commsEvents), 0)
 }
 func SPAServerStateStartCommsEventsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddCampaignMissionId(builder *flatbuffers.Builder, campaignMissionId int32) {
-	builder.PrependInt32Slot(26, campaignMissionId, 0)
+	builder.PrependInt32Slot(25, campaignMissionId, 0)
 }
 func SPAServerStateAddSkirmishMode(builder *flatbuffers.Builder, skirmishMode SkirmishMode) {
-	builder.PrependByteSlot(27, byte(skirmishMode), 0)
+	builder.PrependByteSlot(26, byte(skirmishMode), 0)
 }
 func SPAServerStateAddSnapshotKind(builder *flatbuffers.Builder, snapshotKind SnapshotKind) {
-	builder.PrependByteSlot(28, byte(snapshotKind), 0)
+	builder.PrependByteSlot(27, byte(snapshotKind), 0)
 }
 func SPAServerStateAddUnitTypeTable(builder *flatbuffers.Builder, unitTypeTable flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(29, flatbuffers.UOffsetT(unitTypeTable), 0)
+	builder.PrependUOffsetTSlot(28, flatbuffers.UOffsetT(unitTypeTable), 0)
 }
 func SPAServerStateStartUnitTypeTableVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddCompactUnits(builder *flatbuffers.Builder, compactUnits flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(30, flatbuffers.UOffsetT(compactUnits), 0)
+	builder.PrependUOffsetTSlot(29, flatbuffers.UOffsetT(compactUnits), 0)
 }
 func SPAServerStateStartCompactUnitsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(52, numElems, 4)
 }
 func SPAServerStateAddCompactProjectiles(builder *flatbuffers.Builder, compactProjectiles flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(31, flatbuffers.UOffsetT(compactProjectiles), 0)
+	builder.PrependUOffsetTSlot(30, flatbuffers.UOffsetT(compactProjectiles), 0)
 }
 func SPAServerStateStartCompactProjectilesVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
-	return builder.StartVector(20, numElems, 4)
+	return builder.StartVector(24, numElems, 4)
 }
 func SPAServerStateAddCompactSeats(builder *flatbuffers.Builder, compactSeats flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(32, flatbuffers.UOffsetT(compactSeats), 0)
+	builder.PrependUOffsetTSlot(31, flatbuffers.UOffsetT(compactSeats), 0)
 }
 func SPAServerStateStartCompactSeatsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(40, numElems, 4)
 }
 func SPAServerStateAddEnvPoses(builder *flatbuffers.Builder, envPoses flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(33, flatbuffers.UOffsetT(envPoses), 0)
+	builder.PrependUOffsetTSlot(32, flatbuffers.UOffsetT(envPoses), 0)
 }
 func SPAServerStateStartEnvPosesVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(24, numElems, 4)
 }
 func SPAServerStateAddRemovedEnvIds(builder *flatbuffers.Builder, removedEnvIds flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(34, flatbuffers.UOffsetT(removedEnvIds), 0)
+	builder.PrependUOffsetTSlot(33, flatbuffers.UOffsetT(removedEnvIds), 0)
 }
 func SPAServerStateStartRemovedEnvIdsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
 }
 func SPAServerStateAddBgmTrack(builder *flatbuffers.Builder, bgmTrack flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(35, flatbuffers.UOffsetT(bgmTrack), 0)
+	builder.PrependUOffsetTSlot(34, flatbuffers.UOffsetT(bgmTrack), 0)
 }
 func SPAServerStateAddReadyCountdownSec(builder *flatbuffers.Builder, readyCountdownSec uint16) {
-	builder.PrependUint16Slot(36, readyCountdownSec, 0)
+	builder.PrependUint16Slot(35, readyCountdownSec, 0)
 }
 func SPAServerStateAddGameModeKey(builder *flatbuffers.Builder, gameModeKey flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(37, flatbuffers.UOffsetT(gameModeKey), 0)
+	builder.PrependUOffsetTSlot(36, flatbuffers.UOffsetT(gameModeKey), 0)
 }
 func SPAServerStateAddHostPlayerId(builder *flatbuffers.Builder, hostPlayerId int32) {
-	builder.PrependInt32Slot(38, hostPlayerId, 0)
+	builder.PrependInt32Slot(37, hostPlayerId, 0)
 }
 func SPAServerStateAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
-	builder.PrependBoolSlot(39, roomOpen, true)
+	builder.PrependBoolSlot(38, roomOpen, true)
 }
 func SPAServerStateAddWinnerTeamId(builder *flatbuffers.Builder, winnerTeamId byte) {
-	builder.PrependByteSlot(40, winnerTeamId, 0)
+	builder.PrependByteSlot(39, winnerTeamId, 0)
 }
 func SPAServerStateAddPracticeTelemetry(builder *flatbuffers.Builder, practiceTelemetry flatbuffers.UOffsetT) {
-	builder.PrependUOffsetTSlot(41, flatbuffers.UOffsetT(practiceTelemetry), 0)
+	builder.PrependUOffsetTSlot(40, flatbuffers.UOffsetT(practiceTelemetry), 0)
+}
+func SPAServerStateAddBeams(builder *flatbuffers.Builder, beams flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(41, flatbuffers.UOffsetT(beams), 0)
+}
+func SPAServerStateStartBeamsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(24, numElems, 4)
+}
+func SPAServerStateAddFields(builder *flatbuffers.Builder, fields flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(42, flatbuffers.UOffsetT(fields), 0)
+}
+func SPAServerStateStartFieldsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(24, numElems, 4)
+}
+func SPAServerStateAddFxEvents(builder *flatbuffers.Builder, fxEvents flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(43, flatbuffers.UOffsetT(fxEvents), 0)
+}
+func SPAServerStateStartFxEventsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(20, numElems, 4)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

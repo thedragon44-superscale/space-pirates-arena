@@ -42,9 +42,22 @@ func applyHullOverflow(u *Unit, hullOverflow, armorMit, hardness float64) float6
 	return hullDmg
 }
 
+// DamageOptions configures per-hit penetration, armor hardness bypass, and shield drain scaling.
+type DamageOptions struct {
+	ShieldPenetration   float64
+	ArmorHardnessBypass float64
+	ShieldDrainMult     float64
+}
+
 // ApplyDamageWithPenetration routes incoming damage with optional shield penetration [0..1]
 // and applies the target unit's AblativePlating, ArmorMitigation [0..0.95], and ArmorHardnessRating.
 func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldPenetration float64, currentTick uint64) (destroyed bool, quadrantShieldBroken bool) {
+	return ApplyDamageWithOptions(u, sourcePos, damage, DamageOptions{ShieldPenetration: shieldPenetration}, currentTick)
+}
+
+// ApplyDamageWithOptions routes incoming damage with full payload modifiers (shield drain multiplier,
+// active armor shred debuff, and armor hardness bypass) without heap allocations.
+func ApplyDamageWithOptions(u *Unit, sourcePos Vec2, damage float64, opts DamageOptions, currentTick uint64) (destroyed bool, shieldBroken bool) {
 	if u == nil || u.IsDestroyed || damage <= 0 {
 		return false, false
 	}
@@ -54,9 +67,19 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 	}
 	u.LastDamagedTick = currentTick
 
-	pen := clampFloat(shieldPenetration, 0, 1)
+	pen := clampFloat(opts.ShieldPenetration, 0, 1)
 	armorMit := clampFloat(u.ExtendedStats.ArmorMitigation, 0, 0.95)
-	hardness := math.Max(0, u.ExtendedStats.ArmorHardnessRating)
+	if u.ArmorShredTicks > 0 && u.ArmorShredPct > 0 {
+		shred := clampFloat(u.ArmorShredPct, 0, 0.50)
+		armorMit = clampFloat(armorMit-shred, 0, 0.95)
+	}
+	hardnessBypass := clampFloat(opts.ArmorHardnessBypass, 0, 1)
+	hardness := math.Max(0, u.ExtendedStats.ArmorHardnessRating) * (1.0 - hardnessBypass)
+	shieldMult := opts.ShieldDrainMult
+	if shieldMult <= 0 {
+		shieldMult = 1.0
+	}
+
 	shieldDmg := damage * (1.0 - pen)
 	directHullDmg := damage * pen
 
@@ -64,11 +87,14 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 	if u.UnifiedVitals {
 		hullOverflow := directHullDmg
 		if u.UnifiedShield > 0 && shieldDmg > 0 {
-			if u.UnifiedShield >= shieldDmg {
-				u.UnifiedShield -= shieldDmg
+			effShieldDmg := shieldDmg * shieldMult
+			if u.UnifiedShield > effShieldDmg {
+				u.UnifiedShield -= effShieldDmg
 			} else {
-				hullOverflow += shieldDmg - u.UnifiedShield
+				absorbedBase := u.UnifiedShield / shieldMult
+				hullOverflow += math.Max(0, shieldDmg-absorbedBase)
 				u.UnifiedShield = 0
+				shieldBroken = true
 			}
 		} else {
 			hullOverflow += shieldDmg
@@ -78,10 +104,10 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 			if u.UnifiedHull <= 0 {
 				u.UnifiedHull = 0
 				u.IsDestroyed = true
-				return true, false
+				return true, shieldBroken
 			}
 		}
-		return false, false
+		return false, shieldBroken
 	}
 
 	// Standard 4-Quadrant Shield + Hull Pool for mobile ships
@@ -100,12 +126,14 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 
 	hullOverflow := directHullDmg
 	if *shieldPtr > 0 && shieldDmg > 0 {
-		if *shieldPtr > shieldDmg {
-			*shieldPtr -= shieldDmg
+		effShieldDmg := shieldDmg * shieldMult
+		if *shieldPtr > effShieldDmg {
+			*shieldPtr -= effShieldDmg
 		} else {
-			hullOverflow += shieldDmg - *shieldPtr
+			absorbedBase := *shieldPtr / shieldMult
+			hullOverflow += math.Max(0, shieldDmg-absorbedBase)
 			*shieldPtr = 0
-			quadrantShieldBroken = true
+			shieldBroken = true
 		}
 	} else {
 		hullOverflow += shieldDmg
@@ -115,10 +143,10 @@ func ApplyDamageWithPenetration(u *Unit, sourcePos Vec2, damage float64, shieldP
 		if *hullPtr <= 0 {
 			*hullPtr = 0
 			u.IsDestroyed = true
-			return true, quadrantShieldBroken
+			return true, shieldBroken
 		}
 	}
-	return false, quadrantShieldBroken
+	return false, shieldBroken
 }
 
 // StepUnitEnvPhysics applies shared envphysics hazards, nebula stealth, gravity, and collisions to an Arena unit.

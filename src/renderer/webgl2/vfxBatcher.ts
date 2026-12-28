@@ -3,12 +3,14 @@
 // Renders all 11 analytic shader modes (bolts, rings, glow orbs, railguns, torpedoes,
 // ion EMP, cryo canisters, phase-darts, beams, cryo clouds, vortex/wormhole horizons).
 
+import { FieldKind } from '../../parsers/spacePiratesArenaCodec';
 import type { WorldBounds } from '../viewportCamera';
 import type {
   RenderBeam,
   RenderCryoCloud,
   RenderFaction,
   RenderProjectile,
+  RenderTacticalField,
   RenderUnit,
   RenderVortexMine,
   RenderWormhole,
@@ -43,7 +45,20 @@ type VfxInstanceMode =
   | 15
   | 16
   | 17
-  | 18;
+  | 18
+  | 19
+  | 20
+  | 21
+  | 22
+  | 23
+  | 24;
+
+// Competitive IFF perimeter ring colors (strictly locked; never overridden by Cosmetic Kits)
+const IFF_ALLY_RGB: readonly [number, number, number] = [0.16, 0.92, 0.88];
+const IFF_ENEMY_RGB: readonly [number, number, number] = [1.0, 0.28, 0.34];
+const IFF_NEUTRAL_RGB: readonly [number, number, number] = [0.95, 0.97, 1.0];
+const ACCENT_PLASMA_RGB: readonly [number, number, number] = [1.0, 0.48, 0.14];
+const ACCENT_NANITE_RGB: readonly [number, number, number] = [0.24, 0.96, 0.62];
 
 const ACCENT_TORPEDO_RGB: readonly [number, number, number] = [1.0, 0.62, 0.22];
 const ACCENT_RAILGUN_RGB: readonly [number, number, number] = [1.0, 0.94, 0.68];
@@ -177,7 +192,9 @@ export class VfxBatcher {
 
     this.instCount = 0;
 
-    if (frame.cryoClouds && frame.cryoClouds.length > 0) {
+    if (frame.tacticalFields && frame.tacticalFields.length > 0) {
+      this.renderTacticalFields(frame.tacticalFields, frame.now, bounds, allyMult, enemyMult);
+    } else if (frame.cryoClouds && frame.cryoClouds.length > 0) {
       this.queueCryoCloudInstances(frame.cryoClouds, frame.now, bounds, allyMult, enemyMult);
     }
     if (frame.vortexMines && frame.vortexMines.length > 0) {
@@ -261,6 +278,119 @@ export class VfxBatcher {
     d[o + 14] = ab;
     d[o + 15] = phase;
     this.instCount++;
+  }
+
+  private renderTacticalFields(
+    fields: readonly RenderTacticalField[],
+    now: number,
+    bounds: WorldBounds,
+    allyMult: number,
+    enemyMult: number
+  ): void {
+    for (let i = 0; i < fields.length; i++) {
+      const f = fields[i];
+      const pulse = 0.97 + 0.03 * Math.sin(now * 0.006 + f.id);
+      const rad = f.radius * pulse;
+      if (
+        f.x + rad * 1.18 < bounds.minX ||
+        f.x - rad * 1.18 > bounds.maxX ||
+        f.y + rad * 1.18 < bounds.minY ||
+        f.y - rad * 1.18 > bounds.maxY
+      ) {
+        continue;
+      }
+
+      const iffRgb =
+        f.faction === 'player'
+          ? IFF_ALLY_RGB
+          : f.faction === 'enemy'
+          ? IFF_ENEMY_RGB
+          : IFF_NEUTRAL_RGB;
+      const opMult = resolveFactionOpacity(f.faction, allyMult, enemyMult);
+      const phase = ((f.id * 0.173) % 1 + 1) % 1;
+      const diam = rad * 2.16;
+
+      let mode: VfxInstanceMode = 9;
+      let primary: readonly [number, number, number] = iffRgb;
+      let accent: readonly [number, number, number] = ACCENT_CRYO_RGB;
+      let param = f.ratio;
+
+      switch (f.fieldKind) {
+        case FieldKind.Cryo:
+          mode = 9;
+          primary = resolveCachedHexRGB(f.color, GLOW_RGB.ice);
+          accent = ACCENT_CRYO_RGB;
+          break;
+        case FieldKind.Graviton:
+          mode = 10;
+          primary = GLOW_RGB.violet;
+          accent = ACCENT_VORTEX_RGB;
+          break;
+        case FieldKind.PlasmaBurn:
+          mode = 21;
+          primary = ACCENT_PLASMA_RGB;
+          accent = GLOW_RGB.amber;
+          break;
+        case FieldKind.EmpStatic:
+          mode = 22;
+          primary = GLOW_RGB.cyan;
+          accent = ACCENT_ION_RGB;
+          break;
+        case FieldKind.NaniteCloud:
+          mode = 23;
+          primary = ACCENT_NANITE_RGB;
+          accent = GLOW_RGB.cyan;
+          break;
+        case FieldKind.ProximityMine:
+          mode = 24;
+          primary = iffRgb;
+          accent = f.armed ? GLOW_RGB.rose : GLOW_RGB.amber;
+          param = f.armed ? 1.0 : 0.25;
+          break;
+      }
+
+      const alpha = Math.max(0.22, Math.min(0.95, 0.28 + 0.68 * f.ratio)) * opMult;
+      this.pushInstance(
+        f.x,
+        f.y,
+        diam,
+        diam,
+        1,
+        0,
+        param,
+        mode,
+        primary[0],
+        primary[1],
+        primary[2],
+        alpha,
+        accent[0],
+        accent[1],
+        accent[2],
+        phase
+      );
+
+      // Competitive IFF Perimeter Lock: crisp 2px outer ring strictly in IFF color (bypasses Cosmetic Kits)
+      const ringDiam = rad * 2.38;
+      const normWidth = Math.max(0.025, Math.min(0.06, 2.6 / Math.max(24, rad)));
+      this.pushInstance(
+        f.x,
+        f.y,
+        ringDiam,
+        ringDiam,
+        1,
+        0,
+        normWidth,
+        1,
+        iffRgb[0],
+        iffRgb[1],
+        iffRgb[2],
+        Math.min(0.92, (0.48 + 0.44 * f.ratio) * opMult),
+        iffRgb[0],
+        iffRgb[1],
+        iffRgb[2],
+        0
+      );
+    }
   }
 
   private queueCryoCloudInstances(
@@ -675,12 +805,36 @@ export class VfxBatcher {
         length = thickness;
         shiftBack = 0;
         accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_CRYO_RGB);
-      } else if (p.kind === 'sabotage') {
+      } else if (p.kind === 'sabotage' || p.kind === 'phase_dart') {
         mode = 7;
         thickness = Math.max(18, baseR * 5.0);
         length = Math.max(28, spd * 1.5 + 16);
         shiftBack = 0.28;
         accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_SABOTAGE_RGB);
+      } else if (p.kind === 'plasma') {
+        mode = 12;
+        thickness = Math.max(18, baseR * 5.2);
+        length = thickness;
+        shiftBack = 0;
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_PLASMA_RGB);
+      } else if (p.kind === 'flak') {
+        mode = 0;
+        thickness = Math.max(14, baseR * 4.4);
+        length = Math.max(22, spd * 1.25 + 12);
+        shiftBack = 0.3;
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_ARTILLERY_RGB);
+      } else if (p.kind === 'vortex_mine') {
+        mode = 10;
+        thickness = Math.max(22, baseR * 5.8);
+        length = thickness;
+        shiftBack = 0;
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_VORTEX_RGB);
+      } else if (p.kind === 'nanite_pod') {
+        mode = 12;
+        thickness = Math.max(16, baseR * 4.8);
+        length = thickness;
+        shiftBack = 0;
+        accent = kit?.projCoreRgb ?? resolveCachedHexRGB(p.accentColor, ACCENT_NANITE_RGB);
       } else if (p.kind === 'artillery') {
         mode = 0;
         thickness = Math.max(18, baseR * 5.2);
@@ -871,6 +1025,92 @@ export class VfxBatcher {
         accentRgb[0],
         accentRgb[1],
         accentRgb[2]
+      );
+    });
+
+    // Fading railgun lances (120ms)
+    vfxEngine.forEachLance(bounds, (x0, y0, x1, y1, ratio, color, kitId) => {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const kit = kitId > 0 ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit?.projGlowRgb ?? GLOW_RGB[color];
+      const accent = kit?.projCoreRgb ?? ACCENT_RAILGUN_RGB;
+      const thick = 14 + 12 * ratio;
+      this.pushInstance(
+        (x0 + x1) * 0.5,
+        (y0 + y1) * 0.5,
+        len,
+        thick,
+        dx / len,
+        dy / len,
+        len / thick,
+        3,
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        ratio * 0.96 * ringMult,
+        accent[0],
+        accent[1],
+        accent[2],
+        0
+      );
+    });
+
+    // EMP / chain lightning filaments (mode 20)
+    vfxEngine.forEachLightningArc(bounds, (x0, y0, x1, y1, ratio, seed, color, kitId) => {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const kit = kitId > 0 ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit?.projGlowRgb ?? GLOW_RGB[color];
+      const accent = kit?.projCoreRgb ?? ACCENT_ION_RGB;
+      const thick = Math.max(18, len * 0.26);
+      this.pushInstance(
+        (x0 + x1) * 0.5,
+        (y0 + y1) * 0.5,
+        len,
+        thick,
+        dx / len,
+        dy / len,
+        len / thick,
+        20,
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        ratio * 0.95 * ringMult,
+        accent[0],
+        accent[1],
+        accent[2],
+        seed
+      );
+    });
+
+    // Flak 8-spike radial airburst flashes (mode 19)
+    vfxEngine.forEachFlakBurst(bounds, (x, y, radius, age, seed, color, kitId) => {
+      const kit = kitId > 0 ? resolveCosmeticKit(kitId) : null;
+      const rgb = kit?.explosionRgb ?? GLOW_RGB[color];
+      const accent = kit?.explosionSecondaryRgb ?? GLOW_RGB.white;
+      const diam = radius * (1.2 + age * 0.9);
+      this.pushInstance(
+        x,
+        y,
+        diam,
+        diam,
+        1,
+        0,
+        age,
+        19,
+        rgb[0],
+        rgb[1],
+        rgb[2],
+        Math.max(0, 1 - age) * 0.96 * ringMult,
+        accent[0],
+        accent[1],
+        accent[2],
+        seed
       );
     });
   }

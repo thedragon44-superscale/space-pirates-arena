@@ -52,8 +52,109 @@ export const PROJ_TYPE_OPTIONS: readonly UnitSelectOpt[] = [
   { value: 'railgun', label: 'Railgun', dotColor: '#a78bfa' },
   { value: 'torpedo', label: 'Torpedo', dotColor: '#fb923c' },
   { value: 'cryo', label: 'Cryo AoE', dotColor: '#67e8f9' },
+  { value: 'plasma', label: 'Plasma', dotColor: '#f97316' },
+  { value: 'flak', label: 'Flak', dotColor: '#facc15' },
+  { value: 'vortex_mine', label: 'Vortex Mine', dotColor: '#c084fc' },
+  { value: 'phase_dart', label: 'Phase Dart', dotColor: '#e879f9' },
+  { value: 'nanite_pod', label: 'Nanite Pod', dotColor: '#34d399' },
   { value: 'none', label: 'None', dotColor: '#64748b' },
 ];
+
+export const WEAPON_DELIVERY_OPTIONS: readonly UnitSelectOpt[] = [
+  { value: 'single', label: 'Single Shot', dotColor: '#38bdf8' },
+  { value: 'burst_salvo', label: 'Burst Salvo', dotColor: '#fbbf24' },
+  { value: 'spread_fan', label: 'Spread Fan', dotColor: '#fb923c' },
+  { value: 'raycast_beam', label: 'Raycast Beam', dotColor: '#f43f5e' },
+  { value: 'deployable_field', label: 'Deployable Field', dotColor: '#c084fc' },
+  { value: 'hitscan_lance', label: 'Hitscan Lance', dotColor: '#a78bfa' },
+];
+
+export const WEAPON_PAYLOAD_OPTIONS: readonly UnitSelectOpt[] = [
+  { value: '', label: 'None (Standard)', dotColor: '#64748b' },
+  { value: 'kinetic_shred', label: 'Kinetic Shred', dotColor: '#fbbf24' },
+  { value: 'thermal_burn', label: 'Thermal Burn', dotColor: '#f97316' },
+  { value: 'emp_drain', label: 'EMP Drain', dotColor: '#22d3ee' },
+  { value: 'overpen_pierce', label: 'Overpen Pierce', dotColor: '#a78bfa' },
+  { value: 'concussion_splash', label: 'Concussion Splash', dotColor: '#fb7185' },
+  { value: 'cryo_field', label: 'Cryo Field', dotColor: '#67e8f9' },
+  { value: 'corrosive_pool', label: 'Corrosive Pool', dotColor: '#fb923c' },
+  { value: 'ramp_thermal_beam', label: 'Ramp Thermal Beam', dotColor: '#f43f5e' },
+  { value: 'graviton_well', label: 'Graviton Well', dotColor: '#c084fc' },
+  { value: 'sensor_decloak', label: 'Sensor Decloak', dotColor: '#e879f9' },
+  { value: 'shrapnel_burst', label: 'Shrapnel Burst', dotColor: '#facc15' },
+  { value: 'nanite_cloud', label: 'Nanite Cloud', dotColor: '#34d399' },
+];
+
+export interface PayloadParamSchema {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  unit?: string;
+  default: number;
+  isPercent?: boolean;
+  integer?: boolean;
+}
+
+export const PAYLOAD_UI_SCHEMAS: Readonly<Record<string, readonly PayloadParamSchema[]>> = {
+  kinetic_shred: [
+    { key: 'armorShredPct', label: 'Armor Shred', min: 0.05, max: 0.5, step: 0.05, unit: '%', default: 0.25, isPercent: true },
+    { key: 'armorShredSec', label: 'Shred Duration', min: 0.5, max: 12, step: 0.5, unit: 's', default: 3.0 },
+  ],
+  thermal_burn: [
+    { key: 'dotDps', label: 'Burn Hull DPS', min: 2, max: 150, step: 2, unit: '/s', default: 18 },
+    { key: 'dotDurationSec', label: 'Burn Duration', min: 0.5, max: 12, step: 0.5, unit: 's', default: 3.0 },
+  ],
+  emp_drain: [
+    { key: 'shieldDrainMult', label: 'Shield Drain Mult', min: 1.0, max: 4.0, step: 0.1, unit: 'x', default: 1.75 },
+    { key: 'empDisableSec', label: 'EMP Stall Duration', min: 0.2, max: 6, step: 0.2, unit: 's', default: 1.2 },
+  ],
+  overpen_pierce: [
+    { key: 'pierceCount', label: 'Max Pierced Hulls', min: 1, max: 4, step: 1, default: 2, integer: true },
+    { key: 'pierceDamageDecay', label: 'Pierce Damage Decay', min: 0, max: 0.75, step: 0.05, unit: '%', default: 0.25, isPercent: true },
+    { key: 'armorHardnessBypass', label: 'Hardness Bypass', min: 0, max: 1.0, step: 0.05, unit: '%', default: 0.75, isPercent: true },
+  ],
+  concussion_splash: [
+    { key: 'splashRadius', label: 'Blast Radius', min: 30, max: 320, step: 10, unit: 'px', default: 110, integer: true },
+    { key: 'splashFalloff', label: 'Edge Falloff', min: 0, max: 0.85, step: 0.05, unit: '%', default: 0.5, isPercent: true },
+    { key: 'proxTriggerRadius', label: 'Proximity Fuse', min: 0, max: 120, step: 5, unit: 'px', default: 35, integer: true },
+  ],
+  cryo_field: [
+    { key: 'fieldRadius', label: 'Cryo Field Radius', min: 20, max: 400, step: 5, unit: 'px', default: 95, integer: true },
+    { key: 'fieldDurationSec', label: 'Cryo Duration', min: 0.5, max: 20, step: 0.5, unit: 's', default: 5.5 },
+    { key: 'fieldStrength', label: 'Cryo Slow Factor', min: 0.1, max: 0.85, step: 0.05, unit: '%', default: 0.45, isPercent: true },
+  ],
+  corrosive_pool: [
+    { key: 'fieldRadius', label: 'Pool Radius', min: 25, max: 300, step: 5, unit: 'px', default: 85, integer: true },
+    { key: 'fieldDurationSec', label: 'Pool Duration', min: 1, max: 15, step: 0.5, unit: 's', default: 5.0 },
+    { key: 'dotDps', label: 'Ablative / Hull DPS', min: 4, max: 160, step: 2, unit: '/s', default: 28 },
+  ],
+  ramp_thermal_beam: [
+    { key: 'beamRampMaxMult', label: 'Max Thermal Ramp', min: 1.0, max: 4.0, step: 0.1, unit: 'x', default: 2.2 },
+    { key: 'dotDps', label: 'Residual Burn DPS', min: 0, max: 120, step: 2, unit: '/s', default: 14 },
+    { key: 'dotDurationSec', label: 'Burn Duration', min: 0, max: 8, step: 0.5, unit: 's', default: 2.0 },
+  ],
+  graviton_well: [
+    { key: 'fieldRadius', label: 'Vortex Radius', min: 40, max: 360, step: 10, unit: 'px', default: 140, integer: true },
+    { key: 'fieldDurationSec', label: 'Vortex Duration', min: 1, max: 15, step: 0.5, unit: 's', default: 5.0 },
+    { key: 'fieldStrength', label: 'Pull Strength', min: 0.1, max: 2.5, step: 0.1, default: 0.6 },
+    { key: 'dotDps', label: 'Core Crush DPS', min: 0, max: 100, step: 2, unit: '/s', default: 12 },
+  ],
+  sensor_decloak: [
+    { key: 'decloakSec', label: 'Decloak Duration', min: 1, max: 15, step: 0.5, unit: 's', default: 5.0 },
+    { key: 'empDisableSec', label: 'Sensor Jam', min: 0, max: 5, step: 0.2, unit: 's', default: 0.8 },
+  ],
+  shrapnel_burst: [
+    { key: 'splashRadius', label: 'Airburst Radius', min: 25, max: 240, step: 5, unit: 'px', default: 80, integer: true },
+    { key: 'splashFalloff', label: 'Edge Falloff', min: 0, max: 0.85, step: 0.05, unit: '%', default: 0.45, isPercent: true },
+  ],
+  nanite_cloud: [
+    { key: 'fieldRadius', label: 'Repair Cloud Radius', min: 30, max: 320, step: 10, unit: 'px', default: 110, integer: true },
+    { key: 'fieldDurationSec', label: 'Cloud Duration', min: 1, max: 15, step: 0.5, unit: 's', default: 6.0 },
+    { key: 'fieldStrength', label: 'Allied Heal / Sec', min: 5, max: 200, step: 5, unit: '/s', default: 45 },
+  ],
+};
 
 // Unified Ctrl+K & dirty-tab mapping covering all active SPAUnitConfig and SPAUnitExtendedStats fields
 export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
@@ -99,6 +200,11 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.cryoRadius': 'weapons',
   'units.cryoDurationSeconds': 'weapons',
   'units.cryoSlowFactor': 'weapons',
+  'units.ext.weaponDeliveryType': 'weapons',
+  'units.ext.weaponPayloadType': 'weapons',
+  'units.ext.payloadConfig': 'weapons',
+  'units.ext.burstSalvoCooldown': 'weapons',
+  'units.ext.beamRaycastDuration': 'weapons',
   'units.ext.shieldPenetrationFactor': 'weapons',
   'units.ext.weaponDispersionBloom': 'weapons',
   'units.ext.projectileTrackingCapability': 'weapons',

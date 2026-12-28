@@ -590,7 +590,7 @@ func isRepairUnit(u *Unit) bool {
 // stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.
 // Bases, Flagships, and mobile ships each use their own separate spa_unit_configs values (0 disables regen).
 func stepUnitShieldRegen(u *Unit, currentTick uint64) {
-	if u == nil || u.IsDestroyed || u.ShieldRegenRate <= 0 || u.ShieldBase <= 0 {
+	if u == nil || u.IsDestroyed || u.ShieldRegenRate <= 0 || u.ShieldBase <= 0 || u.EmpDisableTicks > 0 {
 		return
 	}
 	delaySec := u.ShieldRegenDelaySec

@@ -2,6 +2,7 @@
 // Zero-GC dynamic point-light (32-light std140 UBO) and space-time distortion collector for WebGL2Renderer.
 // Linearizes harvested light colors for physically-based Cook-Torrance GGX shading.
 
+import { FieldKind } from '../../parsers/spacePiratesArenaCodec';
 import { ENV_OBJECT_TYPE, RenderableEnvObject } from '../../utils/envRenderer';
 import type { WorldBounds } from '../viewportCamera';
 import type { ViewportFrameState } from '../viewportRenderer';
@@ -108,13 +109,13 @@ export class SceneLightingCollector {
       return 0;
     }
 
-    // 1. High-priority explosion flashes
+    // Tier 1 (always): Capital kills & Torpedo detonations (large explosion rings)
     vfxEngine.collectBrightLights(bounds, this.lightSamples, Math.min(6, cap));
 
     const reserveForProjectiles = cap >= 8 ? 2 : 0;
     const nonProjCap = Math.max(1, cap - reserveForProjectiles);
 
-    // 2. Continuous raycast beams emit strong dynamic lights along their endpoints
+    // Tier 1 (always): Continuous raycast beams emit strong dynamic lights along their endpoints
     if (frame.beams && frame.beams.length > 0) {
       for (let i = 0; i < frame.beams.length && this.lightSamples.length < nonProjCap; i++) {
         const bm = frame.beams[i];
@@ -145,6 +146,32 @@ export class SceneLightingCollector {
             b: rgb[2] * 1.55,
           });
         }
+      }
+    }
+
+    // Tier 1 (always): Graviton & PlasmaBurn tactical fields
+    if (frame.tacticalFields && frame.tacticalFields.length > 0) {
+      for (let i = 0; i < frame.tacticalFields.length && this.lightSamples.length < nonProjCap; i++) {
+        const f = frame.tacticalFields[i];
+        if (f.fieldKind !== FieldKind.Graviton && f.fieldKind !== FieldKind.PlasmaBurn) continue;
+        if (
+          f.x + f.radius < bounds.minX ||
+          f.x - f.radius > bounds.maxX ||
+          f.y + f.radius < bounds.minY ||
+          f.y - f.radius > bounds.maxY
+        ) {
+          continue;
+        }
+        const rgb = f.fieldKind === FieldKind.Graviton ? GLOW_RGB.violet : GLOW_RGB.amber;
+        const intensity = 0.85 + 0.55 * f.ratio;
+        this.lightSamples.push({
+          x: f.x,
+          y: f.y,
+          radius: Math.max(210, f.radius * 2.1),
+          r: rgb[0] * intensity * 1.3,
+          g: rgb[1] * intensity * 1.3,
+          b: rgb[2] * intensity * 1.3,
+        });
       }
     }
 
@@ -189,8 +216,38 @@ export class SceneLightingCollector {
       }
     }
 
-    // 5. Cryo Flak clouds cast faction-tinted icy dynamic point lights
-    if (frame.cryoClouds && frame.cryoClouds.length > 0) {
+    // Tier 2 (remaining): Secondary tactical fields (Cryo, EmpStatic, NaniteCloud) + legacy Cryo fallback
+    if (frame.tacticalFields && frame.tacticalFields.length > 0) {
+      for (let i = 0; i < frame.tacticalFields.length && this.lightSamples.length < nonProjCap; i++) {
+        const f = frame.tacticalFields[i];
+        if (f.fieldKind === FieldKind.Graviton || f.fieldKind === FieldKind.PlasmaBurn || f.fieldKind === FieldKind.ProximityMine) {
+          continue;
+        }
+        if (
+          f.x + f.radius < bounds.minX ||
+          f.x - f.radius > bounds.maxX ||
+          f.y + f.radius < bounds.minY ||
+          f.y - f.radius > bounds.maxY
+        ) {
+          continue;
+        }
+        const rgb =
+          f.fieldKind === FieldKind.NaniteCloud
+            ? GLOW_RGB.emerald
+            : f.fieldKind === FieldKind.EmpStatic
+            ? GLOW_RGB.cyan
+            : ACCENT_CRYO_RGB;
+        const intensity = 0.65 + 0.45 * f.ratio;
+        this.lightSamples.push({
+          x: f.x,
+          y: f.y,
+          radius: Math.max(180, f.radius * 2.0),
+          r: rgb[0] * intensity * 1.1,
+          g: rgb[1] * intensity * 1.1,
+          b: rgb[2] * intensity * 1.1,
+        });
+      }
+    } else if (frame.cryoClouds && frame.cryoClouds.length > 0) {
       for (let i = 0; i < frame.cryoClouds.length && this.lightSamples.length < nonProjCap; i++) {
         const cl = frame.cryoClouds[i];
         if (
@@ -214,7 +271,12 @@ export class SceneLightingCollector {
       }
     }
 
-    // 6. Unit muzzle flashes and harvesting beams
+    // Tier 2 (remaining): EMP / lightning hit flashes
+    if (this.lightSamples.length < nonProjCap) {
+      vfxEngine.collectEmpLights(bounds, this.lightSamples, nonProjCap);
+    }
+
+    // Tier 2 (remaining): Unit muzzle flashes and harvesting beams
     for (let i = 0; i < frame.units.length && this.lightSamples.length < nonProjCap; i++) {
       const u = frame.units[i];
       if (u.x < bounds.minX || u.x > bounds.maxX || u.y < bounds.minY || u.y > bounds.maxY) continue;
@@ -419,21 +481,23 @@ export class SceneLightingCollector {
       }
     }
 
-    // 1d. Active Cryo Flak Clouds: subtle frost lensing shimmer
-    if (frame.cryoClouds && frame.cryoClouds.length > 0) {
-      for (let i = 0; i < frame.cryoClouds.length && count < MAX_DISTORTIONS; i++) {
-        const cl = frame.cryoClouds[i];
-        const r = Math.max(55, cl.radius * 1.05);
+    // 1d. Active Graviton Tactical Fields: strictly reserved gravitational lensing wells (mode 0)
+    // (Cryo/Plasma/EMP/Nanite fields intentionally do not consume the 8-well distortion budget)
+    if (frame.tacticalFields && frame.tacticalFields.length > 0) {
+      for (let i = 0; i < frame.tacticalFields.length && count < MAX_DISTORTIONS; i++) {
+        const f = frame.tacticalFields[i];
+        if (f.fieldKind !== FieldKind.Graviton) continue;
+        const r = Math.max(60, f.radius * 1.12);
         if (
-          cl.x + r < bounds.minX ||
-          cl.x - r > bounds.maxX ||
-          cl.y + r < bounds.minY ||
-          cl.y - r > bounds.maxY
+          f.x + r < bounds.minX ||
+          f.x - r > bounds.maxX ||
+          f.y + r < bounds.minY ||
+          f.y - r > bounds.maxY
         ) {
           continue;
         }
-        const sx = (cl.x - camX) * scale + w * 0.5;
-        const sy = (cl.y - camY) * scale + h * 0.5;
+        const sx = (f.x - camX) * scale + w * 0.5;
+        const sy = (f.y - camY) * scale + h * 0.5;
         const radNormH = (r * scale) / Math.max(1, h);
 
         const o = count * 4;
@@ -442,8 +506,8 @@ export class SceneLightingCollector {
         this.distortPosRadBuf[o + 2] = radNormH;
         this.distortPosRadBuf[o + 3] = 0;
 
-        this.distortParamsBuf[o] = 0.014 * (0.4 + 0.6 * cl.ratio);
-        this.distortParamsBuf[o + 1] = 0;
+        this.distortParamsBuf[o] = 0.032 * (0.45 + 0.55 * f.ratio);
+        this.distortParamsBuf[o + 1] = 0; // mode 0 = gravitational lensing
         this.distortParamsBuf[o + 2] = 0;
         this.distortParamsBuf[o + 3] = 0;
         count++;

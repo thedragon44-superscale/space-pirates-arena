@@ -186,7 +186,49 @@ enum ProjKind : ubyte {
   Cryo = 2,
   Railgun = 3,
   Rotary = 4,
-  Ion = 5
+  Ion = 5,
+  Plasma = 6,
+  Flak = 7,
+  VortexMine = 8,
+  PhaseDart = 9,
+  NanitePod = 10
+}
+
+enum PayloadKind : ubyte {
+  None = 0,
+  KineticShred = 1,
+  ThermalBurn = 2,
+  EmpDrain = 3,
+  OverpenPierce = 4,
+  ConcussionSplash = 5,
+  CryoField = 6,
+  CorrosivePool = 7,
+  RampThermalBeam = 8,
+  GravitonWell = 9,
+  SensorDecloak = 10,
+  ShrapnelBurst = 11,
+  NaniteCloud = 12
+}
+
+enum FieldKind : ubyte {
+  Cryo = 0,
+  Graviton = 1,
+  PlasmaBurn = 2,
+  EmpStatic = 3,
+  NaniteCloud = 4,
+  ProximityMine = 5
+}
+
+enum CombatFxKind : ubyte {
+  KineticHit = 0,
+  ThermalHit = 1,
+  EmpHit = 2,
+  RailgunPierce = 3,
+  TorpedoDetonate = 4,
+  FlakBurst = 5,
+  ChainArc = 6,
+  FieldDeploy = 7,
+  ShieldBreak = 8
 }
 
 // --- SHARED STRUCTS ---
@@ -238,6 +280,40 @@ struct SPACompactProjectile {
   cosmetic_kit_id: ushort;
   pos: Vec2;
   vel: Vec2;
+  payload_kind: PayloadKind;
+  flags: ubyte;
+  reserved: ushort;
+}
+
+struct SPACompactBeam {
+  seat_index: byte;
+  payload_kind: PayloadKind;
+  cosmetic_kit_id: ushort;
+  start: Vec2;
+  end: Vec2;
+  intensity_q8: ubyte;
+  flags: ubyte;
+  reserved: ushort;
+}
+
+struct SPACompactField {
+  id: uint;
+  seat_index: byte;
+  field_kind: FieldKind;
+  flags: ubyte;
+  reserved: ubyte;
+  pos: Vec2;
+  radius: float;
+  life_ratio_q16: ushort;
+  reserved2: ushort;
+}
+
+struct SPACombatFxEvent {
+  fx_kind: CombatFxKind;
+  seat_index: byte;
+  cosmetic_kit_id: ushort;
+  pos: Vec2;
+  aux: Vec2;
 }
 
 struct SPAEnvPose {
@@ -319,16 +395,6 @@ table SPAProjectile {
   pos: Vec2;
   vel: Vec2;
   cosmetic_kit_id: ushort = 0;
-}
-
-table SPACryoCloud {
-  id: uint;
-  owner_id: string;
-  seat_index: byte = -1;
-  pos: Vec2;
-  radius: float;
-  remaining_ticks: ushort;
-  max_ticks: ushort;
 }
 
 table SPACargoDrop {
@@ -523,7 +589,6 @@ table SPAServerState {
 
   units: [SPAUnit];
   projectiles: [SPAProjectile];
-  cryo_clouds: [SPACryoCloud];
   cargo_drops: [SPACargoDrop];
   seats: [SPASeatState];
   events: [SPAArenaEvent];
@@ -551,6 +616,9 @@ table SPAServerState {
   room_open: bool = true;
   winner_team_id: ubyte = 0;
   practice_telemetry: PracticeTelemetryDelta;
+  beams: [SPACompactBeam];
+  fields: [SPACompactField];
+  fx_events: [SPACombatFxEvent];
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---

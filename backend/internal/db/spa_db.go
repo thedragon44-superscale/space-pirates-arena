@@ -256,6 +256,7 @@ func LoadSPAConfigCache() error {
 			_ = json.Unmarshal(extRaw, &u.ExtendedStats)
 		}
 		u.ExtendedStats = models.NormalizeSPAUnitExtendedStats(u.ExtendedStats)
+		u.CompiledPayload = models.CompilePayloadSpec(u)
 		allUnits[u.UnitClass] = u
 		if u.IsEnabled {
 			units[u.UnitClass] = u
@@ -1761,6 +1762,7 @@ func NormalizeSPAUnitConfig(u models.SPAUnitConfig) models.SPAUnitConfig {
 	}
 	u.DefaultBaseLoopSlug = strings.TrimSpace(u.DefaultBaseLoopSlug)
 	u.CompatibleDoctrines = models.NormalizeSPACompatibleDoctrines(u.CompatibleDoctrines, u.IsBase, u.IsHarvester, u.HealRatePerSec)
+	u.CompiledPayload = models.CompilePayloadSpec(u)
 	return u
 }
 

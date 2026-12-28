@@ -7,30 +7,45 @@ import "strconv"
 type ProjKind byte
 
 const (
-	ProjKindLaser   ProjKind = 0
-	ProjKindTorpedo ProjKind = 1
-	ProjKindCryo    ProjKind = 2
-	ProjKindRailgun ProjKind = 3
-	ProjKindRotary  ProjKind = 4
-	ProjKindIon     ProjKind = 5
+	ProjKindLaser      ProjKind = 0
+	ProjKindTorpedo    ProjKind = 1
+	ProjKindCryo       ProjKind = 2
+	ProjKindRailgun    ProjKind = 3
+	ProjKindRotary     ProjKind = 4
+	ProjKindIon        ProjKind = 5
+	ProjKindPlasma     ProjKind = 6
+	ProjKindFlak       ProjKind = 7
+	ProjKindVortexMine ProjKind = 8
+	ProjKindPhaseDart  ProjKind = 9
+	ProjKindNanitePod  ProjKind = 10
 )
 
 var EnumNamesProjKind = map[ProjKind]string{
-	ProjKindLaser:   "Laser",
-	ProjKindTorpedo: "Torpedo",
-	ProjKindCryo:    "Cryo",
-	ProjKindRailgun: "Railgun",
-	ProjKindRotary:  "Rotary",
-	ProjKindIon:     "Ion",
+	ProjKindLaser:      "Laser",
+	ProjKindTorpedo:    "Torpedo",
+	ProjKindCryo:       "Cryo",
+	ProjKindRailgun:    "Railgun",
+	ProjKindRotary:     "Rotary",
+	ProjKindIon:        "Ion",
+	ProjKindPlasma:     "Plasma",
+	ProjKindFlak:       "Flak",
+	ProjKindVortexMine: "VortexMine",
+	ProjKindPhaseDart:  "PhaseDart",
+	ProjKindNanitePod:  "NanitePod",
 }
 
 var EnumValuesProjKind = map[string]ProjKind{
-	"Laser":   ProjKindLaser,
-	"Torpedo": ProjKindTorpedo,
-	"Cryo":    ProjKindCryo,
-	"Railgun": ProjKindRailgun,
-	"Rotary":  ProjKindRotary,
-	"Ion":     ProjKindIon,
+	"Laser":      ProjKindLaser,
+	"Torpedo":    ProjKindTorpedo,
+	"Cryo":       ProjKindCryo,
+	"Railgun":    ProjKindRailgun,
+	"Rotary":     ProjKindRotary,
+	"Ion":        ProjKindIon,
+	"Plasma":     ProjKindPlasma,
+	"Flak":       ProjKindFlak,
+	"VortexMine": ProjKindVortexMine,
+	"PhaseDart":  ProjKindPhaseDart,
+	"NanitePod":  ProjKindNanitePod,
 }
 
 func (v ProjKind) String() string {
