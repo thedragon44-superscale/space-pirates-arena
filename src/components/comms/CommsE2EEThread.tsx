@@ -31,6 +31,23 @@ import {
 import { CommsVaultCard } from './CommsVaultDialogs';
 import type { DecryptedChatMessage, E2EEVaultController } from './useE2EEVault';
 
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      setVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+  return visible;
+}
+
 export interface CommsE2EEThreadProps {
   player: PlayerSession;
   peerId: number;
@@ -75,11 +92,14 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
   const [sendingE2EE, setSendingE2EE] = useState(false);
   const [threadError, setThreadError] = useState<string | null>(null);
 
+  const documentVisible = useDocumentVisible();
+  const effectiveVisible = isVisible && documentVisible;
+
   const peerIdRef = useRef(peerId);
   peerIdRef.current = peerId;
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
-  const prevVisibleRef = useRef(isVisible);
+  const effectiveVisibleRef = useRef(effectiveVisible);
+  effectiveVisibleRef.current = effectiveVisible;
+  const prevVisibleRef = useRef(effectiveVisible);
   const onInboxRefreshRef = useRef(onInboxRefresh);
   onInboxRefreshRef.current = onInboxRefresh;
   const onUpdatePeerKeysRef = useRef(onUpdatePeerKeys);
@@ -90,12 +110,37 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
   const lastMarkedReadIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTypingSentAtRef = useRef<number>(0);
+  const isLocalTypingRef = useRef<boolean>(false);
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLocalTyping = useCallback(
+    (targetPeerId: number) => {
+      if (typingIdleTimerRef.current) {
+        clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      if (isLocalTypingRef.current) {
+        isLocalTypingRef.current = false;
+        lastTypingSentAtRef.current = 0;
+        sendWsFrame({ type: 'typing', receiverId: targetPeerId, isTyping: false });
+      }
+    },
+    [sendWsFrame]
+  );
 
   useEffect(() => {
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    const pid = peerId;
+    return () => {
+      clearLocalTyping(pid);
+    };
+  }, [peerId, clearLocalTyping]);
 
   // Load E2EE thread whenever peerId changes or vault unlocks
   const loadE2EEThread = useCallback(
@@ -139,7 +184,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
         if (decrypted.length > 0) {
           const latestId = decrypted[decrypted.length - 1].id;
           lastSeenE2EEMsgIdRef.current = latestId;
-          if (isVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
+          if (effectiveVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
             lastMarkedReadIdRef.current = latestId;
             void markConversationRead(targetPeerId, latestId)
               .then(() => onInboxRefreshRef.current())
@@ -164,11 +209,11 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
     void loadE2EEThread(peerId);
   }, [peerId, vault.vaultStatus, vault.localKeysNonce, loadE2EEThread]);
 
-  // Mark latest message read when thread transitions from hidden -> visible
+  // Mark latest message read when thread transitions from hidden -> visible (gated on document visibility)
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
-    prevVisibleRef.current = isVisible;
-    if (!isVisible || wasVisible || vault.vaultStatus !== 'ready') return;
+    prevVisibleRef.current = effectiveVisible;
+    if (!effectiveVisible || wasVisible || vault.vaultStatus !== 'ready') return;
     const latestId = lastSeenE2EEMsgIdRef.current;
     if (latestId > 0 && latestId > lastMarkedReadIdRef.current) {
       lastMarkedReadIdRef.current = latestId;
@@ -179,7 +224,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
           .catch(() => {});
       }
     }
-  }, [isVisible, peerId, vault.vaultStatus, sendWsFrame]);
+  }, [effectiveVisible, peerId, vault.vaultStatus, sendWsFrame]);
 
   // Gap backfill on reconnect for active E2EE thread (refetches peer keys if rotated offline)
   useEffect(() => {
@@ -238,7 +283,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
           for (const m of fresh) byId.set(m.id || m.clientMsgId, m);
           return Array.from(byId.values()).sort((a, b) => a.id - b.id);
         });
-        if (isVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
+        if (effectiveVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
           lastMarkedReadIdRef.current = latestId;
           const sent = sendWsFrame({ type: 'read', peerId: curPeerId, upToMessageId: latestId });
           if (!sent) {
@@ -309,7 +354,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
             return [...filtered, dec].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
           });
           setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
-          if (env.receiverId === player.id && isVisibleRef.current) {
+          if (env.receiverId === player.id && effectiveVisibleRef.current) {
             lastMarkedReadIdRef.current = Math.max(lastMarkedReadIdRef.current, dec.id);
             sendWsFrame({ type: 'read', peerId: msgPeerId, upToMessageId: dec.id });
           }
@@ -495,6 +540,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
     e.preventDefault();
     const body = draftText.trim();
     if (!body) return;
+    clearLocalTyping(peerId);
     await sendE2EEPlaintext(body, e2eeReplyTo?.id ?? null);
   };
 
@@ -777,12 +823,32 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
           value={draftText}
           disabled={!peerActiveKey || sendingE2EE}
           onChange={(e) => {
-            setDraftText(e.target.value);
-            sendWsFrame({
-              type: 'typing',
-              receiverId: peerId,
-              isTyping: e.target.value.trim().length > 0,
-            });
+            const val = e.target.value;
+            setDraftText(val);
+            if (val.trim().length === 0) {
+              clearLocalTyping(peerId);
+              return;
+            }
+            const now = Date.now();
+            if (!isLocalTypingRef.current || now - lastTypingSentAtRef.current >= 2000) {
+              sendWsFrame({
+                type: 'typing',
+                receiverId: peerId,
+                isTyping: true,
+              });
+              lastTypingSentAtRef.current = now;
+              isLocalTypingRef.current = true;
+            }
+            if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+            const targetPid = peerId;
+            typingIdleTimerRef.current = setTimeout(() => {
+              typingIdleTimerRef.current = null;
+              if (isLocalTypingRef.current) {
+                isLocalTypingRef.current = false;
+                lastTypingSentAtRef.current = 0;
+                sendWsFrame({ type: 'typing', receiverId: targetPid, isTyping: false });
+              }
+            }, 2500);
           }}
           placeholder={
             peerActiveKey

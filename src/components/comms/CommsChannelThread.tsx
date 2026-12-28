@@ -49,6 +49,23 @@ type ThreadChannelMessage = CommsChannelMessage & {
   deliveryStatus?: MessageDeliveryStatus;
 };
 
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibilityChange = () => {
+      setVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+  return visible;
+}
+
 export interface CommsChannelThreadProps {
   playerId: number;
   channel: CommsChannelSummary;
@@ -96,15 +113,43 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   const [loadingRooms, setLoadingRooms] = useState(false);
   const [manualRoomId, setManualRoomId] = useState('');
 
+  const documentVisible = useDocumentVisible();
+  const effectiveVisible = isVisible && documentVisible;
+
   const onChannelMutatedRef = useRef(onChannelMutated);
   onChannelMutatedRef.current = onChannelMutated;
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
-  const prevVisibleRef = useRef(isVisible);
+  const effectiveVisibleRef = useRef(effectiveVisible);
+  effectiveVisibleRef.current = effectiveVisible;
+  const prevVisibleRef = useRef(effectiveVisible);
   const lastSeenIdRef = useRef<number>(0);
   const lastMarkedReadIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+  const lastTypingSentAtRef = useRef<number>(0);
+  const isLocalTypingRef = useRef<boolean>(false);
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearLocalTyping = useCallback(
+    (targetChannelId: number) => {
+      if (typingIdleTimerRef.current) {
+        clearTimeout(typingIdleTimerRef.current);
+        typingIdleTimerRef.current = null;
+      }
+      if (isLocalTypingRef.current) {
+        isLocalTypingRef.current = false;
+        lastTypingSentAtRef.current = 0;
+        sendWsFrame({ type: 'channel.typing', channelId: targetChannelId, isTyping: false });
+      }
+    },
+    [sendWsFrame]
+  );
+
+  useEffect(() => {
+    const cid = channel.id;
+    return () => {
+      clearLocalTyping(cid);
+    };
+  }, [channel.id, clearLocalTyping]);
 
   useEffect(() => {
     setIsMuted(channel.myIsMuted);
@@ -132,7 +177,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
         if (page.messages.length > 0) {
           const latestId = page.messages[page.messages.length - 1].id;
           lastSeenIdRef.current = latestId;
-          if (isVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
+          if (effectiveVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
             lastMarkedReadIdRef.current = latestId;
             void markChannelReadHttp(channel.id, latestId)
               .then(() => onChannelMutatedRef.current?.())
@@ -153,11 +198,11 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     };
   }, [channel.id]);
 
-  // Mark latest message read when thread transitions from hidden -> visible
+  // Mark latest message read when thread transitions from hidden -> visible (gated on document visibility)
   useEffect(() => {
     const wasVisible = prevVisibleRef.current;
-    prevVisibleRef.current = isVisible;
-    if (!isVisible || wasVisible) return;
+    prevVisibleRef.current = effectiveVisible;
+    if (!effectiveVisible || wasVisible) return;
     const latestId = lastSeenIdRef.current;
     if (latestId > 0 && latestId > lastMarkedReadIdRef.current) {
       lastMarkedReadIdRef.current = latestId;
@@ -172,7 +217,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           .catch(() => {});
       }
     }
-  }, [isVisible, channel.id, sendWsFrame]);
+  }, [effectiveVisible, channel.id, sendWsFrame]);
 
   // Reconnect gap backfill
   useEffect(() => {
@@ -191,7 +236,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           for (const m of page.messages) byKey.set(m.id || m.clientMsgId, m);
           return Array.from(byKey.values()).sort((a, b) => a.id - b.id);
         });
-        if (isVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
+        if (effectiveVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
           lastMarkedReadIdRef.current = latestId;
           const sent = sendWsFrame({
             type: 'channel.read',
@@ -242,7 +287,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           return [...filtered, nextMsg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
         });
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
-        if (msg.senderId !== playerId && isVisibleRef.current) {
+        if (msg.senderId !== playerId && effectiveVisibleRef.current) {
           lastMarkedReadIdRef.current = Math.max(lastMarkedReadIdRef.current, msg.id);
           sendWsFrame({ type: 'channel.read', channelId: channel.id, upToMessageId: msg.id });
         }
@@ -440,7 +485,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     if (!draft.trim()) return;
     const text = draft;
     setDraft('');
-    sendWsFrame({ type: 'channel.typing', channelId: channel.id, isTyping: false });
+    clearLocalTyping(channel.id);
     await dispatchMessage(text, 'text');
   };
 
@@ -827,12 +872,32 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           value={draft}
           disabled={sending}
           onChange={(e) => {
-            setDraft(e.target.value);
-            sendWsFrame({
-              type: 'channel.typing',
-              channelId: channel.id,
-              isTyping: e.target.value.trim().length > 0,
-            });
+            const val = e.target.value;
+            setDraft(val);
+            if (val.trim().length === 0) {
+              clearLocalTyping(channel.id);
+              return;
+            }
+            const now = Date.now();
+            if (!isLocalTypingRef.current || now - lastTypingSentAtRef.current >= 2000) {
+              sendWsFrame({
+                type: 'channel.typing',
+                channelId: channel.id,
+                isTyping: true,
+              });
+              lastTypingSentAtRef.current = now;
+              isLocalTypingRef.current = true;
+            }
+            if (typingIdleTimerRef.current) clearTimeout(typingIdleTimerRef.current);
+            const targetCid = channel.id;
+            typingIdleTimerRef.current = setTimeout(() => {
+              typingIdleTimerRef.current = null;
+              if (isLocalTypingRef.current) {
+                isLocalTypingRef.current = false;
+                lastTypingSentAtRef.current = 0;
+                sendWsFrame({ type: 'channel.typing', channelId: targetCid, isTyping: false });
+              }
+            }, 2500);
           }}
           placeholder={
             compactMode

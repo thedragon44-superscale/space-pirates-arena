@@ -227,7 +227,7 @@ func CommsUsersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for i := range users {
-		users[i].PresenceStatus = globalCommsHub.resolveEffectivePresence(users[i].PlayerID, users[i].PresenceStatus, "")
+		users[i].PresenceStatus = globalCommsHub.resolveEffectivePresence(users[i].PlayerID, users[i].PresenceStatus, users[i].ActivityStatus)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})

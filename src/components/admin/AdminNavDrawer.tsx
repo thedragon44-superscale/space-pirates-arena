@@ -10,12 +10,9 @@ import {
   Crown,
   Gamepad2,
   GitBranch,
-  Image as ImageIcon,
   Layers,
   LayoutTemplate,
   Menu,
-  Mic,
-  Music,
   Orbit,
   Package,
   PanelLeftClose,
@@ -26,14 +23,11 @@ import {
   SlidersHorizontal,
   Swords,
   UserPlus,
-  UserSquare2,
   Users,
-  Volume2,
   X,
 } from 'lucide-react';
 import type { AdminConfigTab } from '../../constants/variableDocs';
 import { useShellStore } from '../../config/shellStore';
-import type { NarrativeAssetCategory } from '../../services/campaignAdminService';
 import { cn } from '@/lib/utils';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
@@ -46,7 +40,6 @@ import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
 export type SPAAdminTab =
   | Exclude<AdminConfigTab, 'game-modes'>
-  | 'media'
   | 'store'
   | 'login-spread';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
@@ -58,7 +51,6 @@ export interface AdminNavRoute {
   arenaConfigSubTab: ArenaConfigSubTab;
   loreSubTab: LoreAISubTab;
   pilotSubTab: PilotCreatorSubTab;
-  mediaCategory: NarrativeAssetCategory;
 }
 
 const ARENA_SUB_LABELS: Record<ArenaConfigSubTab, string> = {
@@ -77,14 +69,6 @@ const PILOT_SUB_LABELS: Record<PilotCreatorSubTab, string> = {
   evo: 'Evo Trees',
   packs: 'Requisition Packs',
   catalog: 'Ranks & Catalogs',
-};
-
-const MEDIA_CAT_LABELS: Record<NarrativeAssetCategory, string> = {
-  music: 'Music (BGM)',
-  sfx: 'Sound Effects',
-  voice: 'Voice Clips',
-  portrait: 'Portraits',
-  backdrop: 'Backdrops',
 };
 
 const TOP_TAB_META: Record<
@@ -116,11 +100,6 @@ const TOP_TAB_META: Record<
     accent: 'amber',
     icon: <Crown className="size-3.5" />,
   },
-  media: {
-    label: 'Media Library',
-    accent: 'cyan',
-    icon: <Music className="size-3.5" />,
-  },
   'login-spread': {
     label: 'Login Spread',
     accent: 'cyan',
@@ -143,8 +122,6 @@ export function getAdminBreadcrumb(route: AdminNavRoute): string[] {
         return [top, 'Pilot Creator', PILOT_SUB_LABELS[route.pilotSubTab]];
       }
       return [top, LORE_SUB_LABELS[route.loreSubTab]];
-    case 'media':
-      return [top, MEDIA_CAT_LABELS[route.mediaCategory]];
     default:
       return [top];
   }
@@ -269,19 +246,7 @@ export interface AdminNavDrawerProps {
   canOpenFieldManual?: boolean;
 }
 
-type ExpandableGroupKey = 'rulesets' | 'lore-ai' | 'lore-pilots' | 'media';
-
-const MEDIA_ITEMS: ReadonlyArray<{
-  id: NarrativeAssetCategory;
-  label: string;
-  icon: React.ReactNode;
-}> = [
-  { id: 'music', label: 'Music (BGM)', icon: <Music className="size-3.5" /> },
-  { id: 'sfx', label: 'Sound Effects', icon: <Volume2 className="size-3.5" /> },
-  { id: 'voice', label: 'Voice Clips', icon: <Mic className="size-3.5" /> },
-  { id: 'portrait', label: 'Portraits', icon: <UserSquare2 className="size-3.5" /> },
-  { id: 'backdrop', label: 'Backdrops', icon: <ImageIcon className="size-3.5" /> },
-];
+type ExpandableGroupKey = 'rulesets' | 'lore-ai' | 'lore-pilots';
 
 const PILOT_ITEMS: ReadonlyArray<{
   id: PilotCreatorSubTab;
@@ -308,7 +273,6 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
     rulesets: true,
     'lore-ai': false,
     'lore-pilots': false,
-    media: false,
   });
 
   // Auto-expand the branch containing the current route whenever the drawer opens
@@ -320,7 +284,6 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
       'lore-ai': prev['lore-ai'] || route.tab === 'lore-ai',
       'lore-pilots':
         prev['lore-pilots'] || (route.tab === 'lore-ai' && route.loreSubTab === 'pilots'),
-      media: prev.media || route.tab === 'media',
     }));
   }, [open, route.tab, route.loreSubTab]);
 
@@ -630,61 +593,7 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               )}
             </div>
 
-            {/* 6. MEDIA LIBRARY (Submenu) */}
-            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
-              <button
-                type="button"
-                onClick={() => toggleGroup('media')}
-                aria-expanded={expanded.media}
-                className={cn(
-                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
-                  route.tab === 'media'
-                    ? 'bg-[rgba(0,229,255,0.12)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
-                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <Music className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
-                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
-                    Media Library
-                  </span>
-                </span>
-                {expanded.media ? (
-                  <ChevronDown className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
-                ) : (
-                  <ChevronRight className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
-                )}
-              </button>
-
-              {expanded.media && (
-                <div className="mt-1 ml-3.5 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
-                  {MEDIA_ITEMS.map((item) => {
-                    const active =
-                      route.tab === 'media' && route.mediaCategory === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() =>
-                          navigate({ tab: 'media', mediaCategory: item.id })
-                        }
-                        className={cn(
-                          'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
-                          active
-                            ? 'bg-[rgba(0,229,255,0.16)] text-[var(--spa-cyan)] border border-[var(--spa-border-cyan)]'
-                            : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
-                        )}
-                      >
-                        <span className="shrink-0 opacity-85">{item.icon}</span>
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* 7. LOGIN SPREAD */}
+            {/* 6. LOGIN SPREAD */}
             <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
               <button
                 type="button"
@@ -930,54 +839,9 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
     ],
   },
   {
-    id: 'media-library',
-    title: 'Media Library',
+    id: 'showcase',
+    title: 'Showcase',
     items: [
-      {
-        id: 'media-music',
-        label: 'Music (BGM)',
-        shortTitle: 'Music',
-        icon: <Music className="size-4" />,
-        accent: 'cyan',
-        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'music',
-        patch: { tab: 'media', mediaCategory: 'music' },
-      },
-      {
-        id: 'media-sfx',
-        label: 'Sound Effects',
-        shortTitle: 'SFX',
-        icon: <Volume2 className="size-4" />,
-        accent: 'cyan',
-        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'sfx',
-        patch: { tab: 'media', mediaCategory: 'sfx' },
-      },
-      {
-        id: 'media-voice',
-        label: 'Voice Clips',
-        shortTitle: 'Voice',
-        icon: <Mic className="size-4" />,
-        accent: 'cyan',
-        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'voice',
-        patch: { tab: 'media', mediaCategory: 'voice' },
-      },
-      {
-        id: 'media-portrait',
-        label: 'Portraits',
-        shortTitle: 'Portraits',
-        icon: <UserSquare2 className="size-4" />,
-        accent: 'cyan',
-        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'portrait',
-        patch: { tab: 'media', mediaCategory: 'portrait' },
-      },
-      {
-        id: 'media-backdrop',
-        label: 'Backdrops',
-        shortTitle: 'Backdrops',
-        icon: <ImageIcon className="size-4" />,
-        accent: 'cyan',
-        isActive: (r) => r.tab === 'media' && r.mediaCategory === 'backdrop',
-        patch: { tab: 'media', mediaCategory: 'backdrop' },
-      },
       {
         id: 'login-spread',
         label: 'Login Spread',
@@ -1163,7 +1027,7 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
         {/* Bottom Collapse Hint */}
         {expanded && (
           <div className="shrink-0 px-3 py-1.5 border-t-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center justify-between text-[9px] font-mono text-[var(--spa-text-muted)]">
-            <span>[15 WORKSPACES · 5 BAYS]</span>
+            <span>[10 WORKSPACES · 5 BAYS]</span>
             <ChevronLeft className="size-3" />
           </div>
         )}

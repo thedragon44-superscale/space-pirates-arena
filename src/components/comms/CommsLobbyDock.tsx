@@ -190,9 +190,27 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
             [matching.id]: (prev[matching.id] ?? 0) + 1,
           }));
         }
+      } else if (evt.type === 'channel.updated') {
+        const chId = Number(evt.channelId);
+        if (!chId) return;
+        const matched = dockedThreadsRef.current.filter(
+          (d) => (d.target.kind === 'party' || d.target.kind === 'group') && d.target.channelId === chId
+        );
+        if (matched.length === 0) return;
+        const removedSelf =
+          Boolean(evt.disbanded) ||
+          Number(evt.kickedId) === player.id ||
+          Number(evt.leftId) === player.id;
+        if (removedSelf) {
+          for (const dock of matched) {
+            closeDockThread(dock.id);
+          }
+        } else {
+          void resolveDockedChannels();
+        }
       }
     });
-  }, [player.id]);
+  }, [player.id, closeDockThread, resolveDockedChannels]);
 
   if (dockedThreads.length === 0) {
     return null;
@@ -230,7 +248,8 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
             : channelsById[target.channelId];
 
         const unread = unreadByDockId[dock.id] ?? 0;
-        const initial = (dock.title || '?').slice(0, 1).toUpperCase();
+        const displayTitle = (!isDm && resolvedChannel?.name) || dock.title;
+        const initial = (displayTitle || '?').slice(0, 1).toUpperCase();
 
         if (dock.minimized) {
           return (
@@ -246,7 +265,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                 type="button"
                 onClick={() => toggleDockMinimize(dock.id)}
                 className="flex-1 min-w-0 h-full flex items-center gap-2 text-left cursor-pointer"
-                title={`Restore ${dock.title}`}
+                title={`Restore ${displayTitle}`}
               >
                 {isDm ? (
                   <PresenceDot state={peerPresence} size="sm" />
@@ -256,7 +275,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   <Hash className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
                 )}
                 <span className="font-mono text-[11px] font-semibold text-[var(--spa-text-primary)] truncate">
-                  {dock.title}
+                  {displayTitle}
                 </span>
                 {isE2ee && <Lock className="size-3 text-[var(--spa-emerald)] shrink-0" />}
                 {unread > 0 && (
@@ -330,7 +349,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                 </div>
                 <div className="min-w-0 flex items-center gap-1.5">
                   <span className="font-mono text-xs font-semibold text-[var(--spa-text-primary)] truncate">
-                    {dock.title}
+                    {displayTitle}
                   </span>
                   {isE2ee && <Lock className="size-3 text-[var(--spa-emerald)] shrink-0" />}
                 </div>

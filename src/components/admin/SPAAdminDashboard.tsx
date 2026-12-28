@@ -47,6 +47,7 @@ import {
 } from '../../services/spaService';
 import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
 import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
+import { useMediaLibraryStore } from '../../stores/useMediaLibraryStore';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -81,14 +82,12 @@ import {
 import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPALoginSpreadPanel } from './SPALoginSpreadPanel';
-import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
 import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
 import { SpacePiratesArenaUnitsEditor } from './SpacePiratesArenaUnitsEditor';
-import { MediaPickerModal } from './campaign/MediaPickerModal';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -295,11 +294,9 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     arenaConfigSubTab: 'rulesets',
     loreSubTab: 'commanders',
     pilotSubTab: 'editor',
-    mediaCategory: 'music',
   });
   const [navDrawerOpen, setNavDrawerOpen] = useState<boolean>(false);
   const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
-  const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -365,9 +362,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined =
-      activeTab === 'media' ||
-      activeTab === 'store' ||
-      activeTab === 'login-spread'
+      activeTab === 'store' || activeTab === 'login-spread'
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
@@ -407,7 +402,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   const anyModalOpen =
     rulesPreviewOpen ||
-    bgmPickerOpen ||
     navDrawerOpen ||
     confirmAction !== null ||
     pendingRulesetId !== null;
@@ -1451,7 +1445,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                                 size="sm"
                                 onClick={() => {
                                   useAdminAudioStore.getState().stop();
-                                  setBgmPickerOpen(true);
+                                  useMediaLibraryStore.getState().open({
+                                    category: 'music',
+                                    lockCategory: false,
+                                    mode: 'browse',
+                                    title: 'Select or Upload Arena Match BGM',
+                                    currentValue: rulesetDraft.bgmTrack || BGM_TRACK_DEFAULT,
+                                    autoSelectOnUpload: true,
+                                    onSelect: (asset) => {
+                                      commitDraftEdit((p) => ({ ...p, bgmTrack: asset.filePath }));
+                                    },
+                                  });
                                 }}
                                 title="Upload new Opus BGM to MinIO or browse Music Library"
                               >
@@ -2002,10 +2006,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <SPAStorefrontAdminPanel />
               </div>
-            ) : activeTab === 'media' && spaAdminConfig ? (
-              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-                <SPAMediaLibraryPanel category={navRoute.mediaCategory} />
-              </div>
             ) : activeTab === 'login-spread' ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
                 <SPALoginSpreadPanel />
@@ -2047,19 +2047,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           onClose={() => setRulesPreviewOpen(false)}
           config={previewConfig}
           availableModes={spaAdminConfig?.gameModes}
-        />
-
-        <MediaPickerModal
-          open={bgmPickerOpen}
-          initialCategory="music"
-          title="Select or Upload Arena Match BGM"
-          currentValue={rulesetDraft?.bgmTrack || BGM_TRACK_DEFAULT}
-          onSelect={(asset) => {
-            if (rulesetDraft) {
-              commitDraftEdit((p) => ({ ...p, bgmTrack: asset.filePath }));
-            }
-          }}
-          onClose={() => setBgmPickerOpen(false)}
         />
 
         <AdminConfirmDialog

@@ -1030,6 +1030,7 @@ func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2
 		       COALESCE(k.key_version, 0),
 		       COALESCE(ss.e2ee_opt_in, FALSE),
 		       COALESCE(ss.presence_status, 'online'),
+		       COALESCE(ss.activity_status, ''),
 		       COALESCE(ss.custom_status, ''),
 		       CASE
 		           WHEN blk_me.blocked_id IS NOT NULL THEN 'blocked'
@@ -1074,7 +1075,7 @@ func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2
 		var activeVer int
 		if err := rows.Scan(
 			&u.PlayerID, &u.Username, &u.RankTitle, &u.RankAbbreviation,
-			&activeVer, &u.E2EEOptIn, &u.PresenceStatus, &u.CustomStatus, &u.RelationshipStatus,
+			&activeVer, &u.E2EEOptIn, &u.PresenceStatus, &u.ActivityStatus, &u.CustomStatus, &u.RelationshipStatus,
 		); err != nil {
 			return nil, err
 		}

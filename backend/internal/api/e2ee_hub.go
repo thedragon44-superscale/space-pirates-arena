@@ -253,19 +253,8 @@ func (h *commsHub) notifyPresenceToPeers(playerID int) {
 	}
 
 	recipients := []int{playerID}
-	if friends, err := db.GetFriendIDs(playerID); err == nil {
-		recipients = append(recipients, friends...)
-	}
-	if channels, err := db.ListMyChannels(playerID, ""); err == nil {
-		for _, ch := range channels {
-			if ch.Kind == models.ChannelKindDM && ch.PeerPlayerID > 0 {
-				recipients = append(recipients, ch.PeerPlayerID)
-			} else if ch.Kind == models.ChannelKindParty || ch.Kind == models.ChannelKindGroup {
-				if mids, err := db.GetChannelMemberIDs(ch.ID); err == nil {
-					recipients = append(recipients, mids...)
-				}
-			}
-		}
+	if peers, err := db.GetPresencePeerIDs(playerID); err == nil {
+		recipients = append(recipients, peers...)
 	}
 
 	h.broadcastToPlayers(recipients, map[string]any{

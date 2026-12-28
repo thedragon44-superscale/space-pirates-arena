@@ -459,7 +459,12 @@ export class RibbonTrailBatcher {
         ? fallbackRgb
         : resolveCachedHexRGB(u.factionColor, fallbackRgb);
 
-      const outerRgb = kit?.trailOuterRgb ?? kit?.trailCoreRgb ?? defaultRgb;
+      const outerRgb =
+        kit?.trailOuterRgb ??
+        kit?.trailCoreRgb ??
+        kit?.emissiveRgb ??
+        kit?.primaryRgb ??
+        defaultRgb;
       const coreRgb = kit?.trailCoreRgb ?? [
         outerRgb[0] + (1 - outerRgb[0]) * 0.58,
         outerRgb[1] + (1 - outerRgb[1]) * 0.58,

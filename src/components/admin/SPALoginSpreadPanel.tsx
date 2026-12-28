@@ -41,7 +41,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { MediaPickerModal } from './campaign/MediaPickerModal';
+import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 import { DeckButton, DeckIconButton } from './ui';
 
 type PickerTarget =
@@ -126,7 +126,6 @@ export const SPALoginSpreadPanel: React.FC = () => {
   const [resetArmed, setResetArmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<PickerTarget | null>(null);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -315,35 +314,51 @@ export const SPALoginSpreadPanel: React.FC = () => {
   };
 
   // --- Shared Media Library Asset Selection ---
-  const handleAssetSelected = (asset: NarrativeAsset) => {
-    if (!pickerTarget) return;
-    const resolvedImage = resolveShowcaseAssetUrl(asset.filePath);
-    const resolvedThumb = resolveShowcaseAssetUrl(asset.thumbnailPath || asset.filePath);
+  const openAssetPicker = (target: PickerTarget) => {
+    const category = target.kind === 'crest' ? 'portrait' : 'backdrop';
+    const title =
+      target.kind === 'crest'
+        ? 'Select Faction / Esports Crest Emblem'
+        : target.kind === 'wildCardFallback'
+        ? 'Select Wild Card Fallback Artwork'
+        : 'Select Hero Spread Slide Artwork';
 
-    if (pickerTarget.kind === 'slide') {
-      updateSlide(pickerTarget.index, {
-        assetId: String(asset.id),
-        imageUrl: resolvedImage,
-        thumbnailUrl: resolvedThumb,
-      });
-    } else if (pickerTarget.kind === 'wildCardFallback') {
-      setNotice(null);
-      setDraft((prev) => ({
-        ...prev,
-        wildCard: {
-          ...prev.wildCard,
-          fallbackAssetId: String(asset.id),
-          fallbackImageUrl: resolvedImage,
-        },
-      }));
-    } else {
-      updateCrest(pickerTarget.index, {
-        assetId: String(asset.id),
-        imageUrl: resolvedImage,
-        thumbnailUrl: resolvedThumb,
-      });
-    }
-    setPickerTarget(null);
+    useMediaLibraryStore.getState().open({
+      category,
+      lockCategory: false,
+      mode: 'browse',
+      title,
+      currentValue: target.currentPath,
+      autoSelectOnUpload: true,
+      onSelect: (asset: NarrativeAsset) => {
+        const resolvedImage = resolveShowcaseAssetUrl(asset.filePath);
+        const resolvedThumb = resolveShowcaseAssetUrl(asset.thumbnailPath || asset.filePath);
+
+        if (target.kind === 'slide') {
+          updateSlide(target.index, {
+            assetId: String(asset.id),
+            imageUrl: resolvedImage,
+            thumbnailUrl: resolvedThumb,
+          });
+        } else if (target.kind === 'wildCardFallback') {
+          setNotice(null);
+          setDraft((prev) => ({
+            ...prev,
+            wildCard: {
+              ...prev.wildCard,
+              fallbackAssetId: String(asset.id),
+              fallbackImageUrl: resolvedImage,
+            },
+          }));
+        } else {
+          updateCrest(target.index, {
+            assetId: String(asset.id),
+            imageUrl: resolvedImage,
+            thumbnailUrl: resolvedThumb,
+          });
+        }
+      },
+    });
   };
 
   const enabledSlidesCount = draft.heroSlides.filter((s) => s.enabled).length;
@@ -688,7 +703,7 @@ export const SPALoginSpreadPanel: React.FC = () => {
                                   size="sm"
                                   className="flex-1"
                                   onClick={() =>
-                                    setPickerTarget({
+                                    openAssetPicker({
                                       kind: 'slide',
                                       index: idx,
                                       currentPath: slide.imageUrl,
@@ -887,7 +902,7 @@ export const SPALoginSpreadPanel: React.FC = () => {
                       variant="secondary"
                       size="sm"
                       onClick={() =>
-                        setPickerTarget({
+                        openAssetPicker({
                           kind: 'wildCardFallback',
                           currentPath: draft.wildCard.fallbackImageUrl,
                         })
@@ -1029,7 +1044,7 @@ export const SPALoginSpreadPanel: React.FC = () => {
                                   size="sm"
                                   className="flex-1 px-2 text-[10px]"
                                   onClick={() =>
-                                    setPickerTarget({
+                                    openAssetPicker({
                                       kind: 'crest',
                                       index: idx,
                                       currentPath: crest.imageUrl,
@@ -1190,22 +1205,6 @@ export const SPALoginSpreadPanel: React.FC = () => {
           )}
         </div>
       </ScrollArea>
-
-      {/* Shared Existing Narrative Media Library Picker Modal */}
-      <MediaPickerModal
-        open={Boolean(pickerTarget)}
-        initialCategory={pickerTarget?.kind === 'crest' ? 'portrait' : 'backdrop'}
-        title={
-          pickerTarget?.kind === 'crest'
-            ? 'Select Faction / Esports Crest Emblem'
-            : pickerTarget?.kind === 'wildCardFallback'
-            ? 'Select Wild Card Fallback Artwork'
-            : 'Select Hero Spread Slide Artwork'
-        }
-        currentValue={pickerTarget?.currentPath}
-        onSelect={handleAssetSelected}
-        onClose={() => setPickerTarget(null)}
-      />
     </div>
   );
 };

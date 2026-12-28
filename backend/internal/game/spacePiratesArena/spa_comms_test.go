@@ -83,6 +83,81 @@ func TestBarkArbiterCooldownsPriorityAndOncePerMatch(t *testing.T) {
 	}
 }
 
+func TestBarkArbiterPerCommanderPriorityPreemptionAndReset(t *testing.T) {
+	chars := []models.NarrativeCharacter{
+		{ID: 1, Slug: "cmd_alpha", Name: "Cmdr Alpha", FactionID: intPtr(1), FrameStyle: "iun"},
+		{ID: 2, Slug: "cmd_beta", Name: "Cmdr Beta", FactionID: intPtr(2), FrameStyle: "corsair"},
+	}
+	commanders := []models.SPAAICommander{
+		{CommanderID: 1, Name: "Cmdr Alpha", NationID: 1, IsEnabled: true},
+		{CommanderID: 2, Name: "Cmdr Beta", NationID: 2, IsEnabled: true},
+	}
+	barks := []models.TelemetryBark{
+		{ID: 1, CommanderID: intPtr(1), TriggerKey: "alpha_base", LineText: "Alpha opening", Priority: 60, CooldownSec: 1},
+		{ID: 2, CommanderID: intPtr(2), TriggerKey: "beta_low", LineText: "Beta chatter", Priority: 30, CooldownSec: 1},
+		{ID: 3, CommanderID: intPtr(1), TriggerKey: "alpha_mid", LineText: "Alpha mid", Priority: 70, CooldownSec: 1},
+		{ID: 4, CommanderID: intPtr(1), TriggerKey: "alpha_high", LineText: "Alpha urgent", Priority: 80, CooldownSec: 1},
+	}
+	arb := NewBarkArbiter(barks, chars, commanders)
+
+	// Tick 100: Commander 1 fires priority 60 (per-commander CD active until tick 580)
+	if _, ok := arb.Evaluate("alpha_base", 1, 1, false, 100); !ok {
+		t.Fatal("expected alpha_base to fire")
+	}
+	// Tick 470: Past global 360t CD, Commander 2 fires priority 30 (drops lastGlobalPriority to 30)
+	if _, ok := arb.Evaluate("beta_low", 2, 2, false, 470); !ok {
+		t.Fatal("expected beta_low to fire after global cooldown")
+	}
+	// Tick 500: Still inside Commander 1's 480t CD. Priority 70 clears global (+40 >= +15)
+	// but must be blocked because it is < Commander 1's own last priority 60 + 20 (80).
+	if _, ok := arb.Evaluate("alpha_mid", 1, 1, false, 500); ok {
+		t.Fatal("expected alpha_mid (priority 70) to be blocked by Commander 1's per-commander priority (60 + 20)")
+	}
+	// Tick 500: Priority 80 meets Commander 1's 60 + 20 threshold and should preempt.
+	if _, ok := arb.Evaluate("alpha_high", 1, 1, false, 500); !ok {
+		t.Fatal("expected alpha_high (priority 80) to preempt Commander 1's cooldown")
+	}
+
+	// Reset must clear per-commander priority history as well as cooldowns
+	arb.Reset()
+	if len(arb.lastCommanderPriority) != 0 {
+		t.Fatalf("expected Reset to clear lastCommanderPriority, got %v", arb.lastCommanderPriority)
+	}
+	if _, ok := arb.Evaluate("alpha_base", 1, 1, false, 10); !ok {
+		t.Fatal("expected alpha_base to fire immediately after Reset")
+	}
+}
+
+func TestBarkArbiterCommanderNameMatching(t *testing.T) {
+	chars := []models.NarrativeCharacter{
+		{ID: 10, Slug: "admiral_alice", Name: "Admiral Alice"},
+		{ID: 11, Slug: "capt_vexlar", Name: "Capt. Vexlar"},
+		{ID: 12, Slug: "capt_elena_vance", Name: "Capt. Elena Vance"},
+		{ID: 13, Slug: "elena_solo", Name: "Elena"},
+		{ID: 14, Slug: "lt_vex", Name: "Lt. Vex"},
+	}
+	commanders := []models.SPAAICommander{
+		{CommanderID: 1, Name: "Al"},          // must NOT match "Admiral Alice"
+		{CommanderID: 2, Name: "Elena"},       // exact match ID 13 before token match ID 12
+		{CommanderID: 3, Name: "Elena Vance"}, // whole-word token match ID 12
+		{CommanderID: 4, Name: "Vex"},         // whole-word token match ID 14, NOT "Capt. Vexlar" (ID 11)
+	}
+	arb := NewBarkArbiter(nil, chars, commanders)
+
+	if got := arb.ResolveCharacterIDForCommander(1); got != 0 {
+		t.Fatalf("expected short name 'Al' to remain unmapped, got character %d", got)
+	}
+	if got := arb.ResolveCharacterIDForCommander(2); got != 13 {
+		t.Fatalf("expected exact name 'Elena' to map to char 13, got %d", got)
+	}
+	if got := arb.ResolveCharacterIDForCommander(3); got != 12 {
+		t.Fatalf("expected 'Elena Vance' to whole-word match char 12, got %d", got)
+	}
+	if got := arb.ResolveCharacterIDForCommander(4); got != 14 {
+		t.Fatalf("expected 'Vex' to whole-word match char 14 (not Vexlar), got %d", got)
+	}
+}
+
 func TestCampaignAllowedUnitsEnforcementAndVictoryResult(t *testing.T) {
 	r := newStartedRoom(t)
 	r.mu.Lock()

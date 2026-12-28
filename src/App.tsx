@@ -43,6 +43,7 @@ import { useShellStore } from './config/shellStore';
 import { useSettingsStore } from './config/settingsStore';
 import { useStoreCartStore } from './config/storeCartStore';
 import { useCommsUiStore } from './stores/useCommsUiStore';
+import { useMediaLibraryStore } from './stores/useMediaLibraryStore';
 import { useCommsBadgeStore } from './services/commsService';
 import { useCommsRealtimeStore } from './services/commsSocialService';
 import { clearE2EEMemoryCache } from './services/e2eeClient';
@@ -118,6 +119,14 @@ const LazyAccountsAdminDashboard = __ENABLE_ADMIN_TOOLS__
     )
   : null;
 
+const LazyUnifiedMediaLibraryWindow = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('./components/common/UnifiedMediaLibraryWindow').then((m) => ({
+        default: m.UnifiedMediaLibraryWindow,
+      }))
+    )
+  : null;
+
 const LazyUniversalMapBuilder = React.lazy(() =>
   import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
     default: m.UniversalMapBuilder,
@@ -164,6 +173,7 @@ export default function App() {
   hasActiveSessionRef.current = Boolean(player || readySession);
 
   const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
+  const mediaLibraryOpen = useMediaLibraryStore((s) => s.isOpen);
 
   const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
 
@@ -240,6 +250,7 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       useCommsUiStore.getState().reset();
+      useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
       setTestMissionId(null);
       setView('login');
@@ -265,6 +276,7 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       useCommsUiStore.getState().reset();
+      useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
       setTestMissionId(null);
       setPendingNavConfirm(null);
@@ -397,6 +409,7 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       useCommsUiStore.getState().reset();
+      useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
       setTestMissionId(null);
       setPendingNavConfirm(null);
@@ -997,6 +1010,16 @@ export default function App() {
           isAdmin={playerCanAccessDev}
         />
       )}
+
+      {/* Shell-level Floating Unified Media Library & Pre-Save Cutout Uploader (admin only) */}
+      {__ENABLE_ADMIN_TOOLS__ &&
+        playerIsAdmin &&
+        mediaLibraryOpen &&
+        LazyUnifiedMediaLibraryWindow && (
+          <Suspense fallback={null}>
+            <LazyUnifiedMediaLibraryWindow boundsRef={shellContainerRef} />
+          </Suspense>
+        )}
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}
       <Dialog

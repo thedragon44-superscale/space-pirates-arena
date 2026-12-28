@@ -35,7 +35,7 @@ import {
   TacticalSwitchRow,
   UnsavedChangesGuardDialog,
 } from '../ui';
-import { MediaPickerModal } from './MediaPickerModal';
+import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 
 export interface TelemetryTriggerMatrixPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -63,7 +63,6 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
   const [pendingTrigger, setPendingTrigger] = useState<string | null>(null);
-  const [barkAudioPickerOpen, setBarkAudioPickerOpen] = useState<boolean>(false);
   const [testEvent, setTestEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [testSeq, setTestSeq] = useState<number>(1);
   const [busy, setBusy] = useState<boolean>(false);
@@ -597,7 +596,27 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                     type="button"
                     size="sm"
                     variant="magenta"
-                    onClick={() => setBarkAudioPickerOpen(true)}
+                    onClick={() =>
+                      useMediaLibraryStore.getState().open({
+                        category: 'voice',
+                        lockCategory: false,
+                        mode: 'browse',
+                        title: 'Assign Bark Voice Clip',
+                        currentValue: editingBark?.audioPath,
+                        autoSelectOnUpload: true,
+                        onSelect: (asset) => {
+                          setEditingBark((prev) =>
+                            prev ? { ...prev, audioPath: asset.filePath } : prev
+                          );
+                          void loadVoiceAssets();
+                          onMediaRefresh?.();
+                        },
+                        onUploaded: () => {
+                          void loadVoiceAssets();
+                          onMediaRefresh?.();
+                        },
+                      })
+                    }
                   >
                     <Volume2 className="size-3" />
                     <span>Library</span>
@@ -754,22 +773,6 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             setPendingTrigger(null);
             setSelectedTrigger(next);
           }
-        }}
-      />
-
-      {/* Voice Clip Media Picker */}
-      <MediaPickerModal
-        open={barkAudioPickerOpen}
-        initialCategory="voice"
-        title="Assign Bark Voice Clip"
-        currentValue={editingBark?.audioPath}
-        onSelect={(asset) => {
-          setEditingBark((prev) => (prev ? { ...prev, audioPath: asset.filePath } : prev));
-        }}
-        onClose={() => {
-          setBarkAudioPickerOpen(false);
-          void loadVoiceAssets();
-          onMediaRefresh?.();
         }}
       />
     </div>

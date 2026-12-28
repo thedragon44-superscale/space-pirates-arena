@@ -7,6 +7,7 @@ import type { WorldBounds } from '../viewportCamera';
 import type { ViewportFrameState } from '../viewportRenderer';
 import type { VfxDistortionSample, VfxEngine, VfxLightSample } from '../vfxEngine';
 import { GlowColor, resolveGlowColor } from '../vfxSprites';
+import { resolveCosmeticKit } from './cosmeticKitLut';
 import { parseHexRGB } from './glUtils';
 import { MAX_DISTORTIONS } from './postProcess';
 
@@ -220,7 +221,12 @@ export class SceneLightingCollector {
       if (u.isFiring || u.flagshipMuzzleFlash) {
         const isEnemy = u.faction === 'enemy';
         const fallbackRgb = isEnemy ? GLOW_RGB.rose : GLOW_RGB.cyan;
-        const rgb = resolveCachedHexRGB(u.factionColor, fallbackRgb);
+        const kit = resolveCosmeticKit(u.cosmeticKitId);
+        const rgb =
+          kit?.muzzleRgb ??
+          kit?.projGlowRgb ??
+          kit?.projCoreRgb ??
+          resolveCachedHexRGB(u.factionColor, fallbackRgb);
         const nose = u.size * 0.48;
         this.lightSamples.push({
           x: u.x + Math.cos(u.angle) * nose,
@@ -255,7 +261,11 @@ export class SceneLightingCollector {
       for (let i = 0; i < projs.length && this.lightSamples.length < cap; i += step) {
         const p = projs[i];
         if (p.x < bounds.minX || p.x > bounds.maxX || p.y < bounds.minY || p.y > bounds.maxY) continue;
-        const rgb = resolveCachedHexRGB(p.color, GLOW_RGB[resolveGlowColor(p.color)]);
+        const kit = resolveCosmeticKit(p.cosmeticKitId);
+        const rgb =
+          kit?.projGlowRgb ??
+          kit?.projCoreRgb ??
+          resolveCachedHexRGB(p.color, GLOW_RGB[resolveGlowColor(p.color)]);
         this.lightSamples.push({
           x: p.x,
           y: p.y,

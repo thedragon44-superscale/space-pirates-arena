@@ -40,6 +40,7 @@ import {
   sendFriendRequest,
   setChannelMuted,
   setPartyReady,
+  subscribeCommsWsEvents,
   unblockPlayer,
   useCommsRealtimeStore,
 } from '../../services/commsSocialService';
@@ -99,27 +100,50 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
     target.kind === 'dm' ? channel?.id ?? target.channelId : target.channelId;
 
   useEffect(() => {
-    setDetail(channel ?? null);
+    setDetail((prev) => {
+      if (!channel) return null;
+      if (prev && prev.id === channel.id) {
+        return {
+          ...channel,
+          members: channel.members?.length ? channel.members : prev.members,
+        };
+      }
+      return channel;
+    });
     setIsMuted(channel?.myIsMuted ?? false);
     setError(null);
   }, [channel]);
 
-  // Hydrate full member roster for party/group channels
+  // Hydrate full member roster for party/group channels and keep live on memberCount / channel.updated changes
+  const channelMemberCount = channel?.memberCount;
   useEffect(() => {
     if (target.kind === 'dm' || !channelId) return;
     let active = true;
-    void fetchChannelDetail(channelId)
-      .then((res) => {
-        if (active) {
-          setDetail(res);
-          setIsMuted(res.myIsMuted);
-        }
-      })
-      .catch(() => {});
+    const hydrate = () => {
+      void fetchChannelDetail(channelId)
+        .then((res) => {
+          if (active) {
+            setDetail(res);
+            setIsMuted(res.myIsMuted);
+          }
+        })
+        .catch(() => {});
+    };
+
+    hydrate();
+
+    const unsub = subscribeCommsWsEvents((frame) => {
+      if (frame.type !== 'channel.updated') return;
+      if (Number(frame.channelId) !== channelId) return;
+      if (Boolean(frame.disbanded)) return;
+      hydrate();
+    });
+
     return () => {
       active = false;
+      unsub();
     };
-  }, [target.kind, channelId]);
+  }, [target.kind, channelId, channelMemberCount]);
 
   const refreshDetail = async () => {
     if (!channelId) return;
@@ -132,15 +156,22 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
     }
   };
 
-  const runAction = async (fn: () => Promise<unknown>, after?: () => void | Promise<void>) => {
-    if (busy) return;
+  const runAction = async (
+    fn: () => Promise<unknown>,
+    after?: () => void | Promise<void>,
+    onError?: () => void
+  ): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     setError(null);
     try {
       await fn();
       await after?.();
+      return true;
     } catch (e) {
+      onError?.();
       setError(e instanceof Error ? e.message : 'Action failed.');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -304,12 +335,14 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => {
+                    if (busy) return;
                     const next = !isMuted;
                     setIsMuted(next);
                     void runAction(
                       () => setChannelMuted(channelId, next),
-                      () => onChannelMutatedRef.current()
-                    ).catch(() => setIsMuted(!next));
+                      () => onChannelMutatedRef.current(),
+                      () => setIsMuted(!next)
+                    );
                   }}
                   className="w-full flex items-center justify-between px-2.5 py-1.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-amber)] text-[11px] font-mono text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 >
@@ -591,12 +624,14 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => {
+                    if (busy) return;
                     const next = !isMuted;
                     setIsMuted(next);
                     void runAction(
                       () => setChannelMuted(activeChannel.id, next),
-                      () => onChannelMutatedRef.current()
-                    ).catch(() => setIsMuted(!next));
+                      () => onChannelMutatedRef.current(),
+                      () => setIsMuted(!next)
+                    );
                   }}
                   title={isMuted ? 'Unmute Group' : 'Mute Group'}
                   className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] text-[var(--spa-text-secondary)] spa-snap cursor-pointer shrink-0"

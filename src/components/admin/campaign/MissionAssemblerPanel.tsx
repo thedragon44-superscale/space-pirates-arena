@@ -40,7 +40,7 @@ import {
   WorkbenchCommitBar,
   useUndoStack,
 } from '../ui';
-import { MediaPickerModal } from './MediaPickerModal';
+import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 
 export interface MissionAssemblerPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -177,7 +177,6 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
 
   const [isCreatingNew, setIsCreatingNew] = useState<boolean>(false);
   const [overridesJsonValid, setOverridesJsonValid] = useState<boolean>(true);
-  const [musicPickerOpen, setMusicPickerOpen] = useState<boolean>(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [campaignEditorMode, setCampaignEditorMode] = useState<null | 'create' | 'edit'>(null);
   const [campSlug, setCampSlug] = useState<string>('');
@@ -999,7 +998,23 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                         type="button"
                         size="md"
                         variant="magenta"
-                        onClick={() => setMusicPickerOpen(true)}
+                        onClick={() =>
+                          useMediaLibraryStore.getState().open({
+                            category: 'music',
+                            lockCategory: false,
+                            mode: 'browse',
+                            title: 'Choose Mission Battle Music Track',
+                            currentValue: currentBattleMusicTrack,
+                            autoSelectOnUpload: true,
+                            onSelect: (asset) => {
+                              setBattleMusicTrack(asset.filePath);
+                              onMediaRefresh?.();
+                            },
+                            onUploaded: () => {
+                              onMediaRefresh?.();
+                            },
+                          })
+                        }
                       >
                         <Music className="size-3" />
                         <span>Track</span>
@@ -1198,7 +1213,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               onCommit={() => void handleSaveMission()}
               commitLabel={draft.id > 0 ? 'COMMIT MISSION' : 'CREATE MISSION'}
               hotkeysDisabled={
-                musicPickerOpen || deleteDialogOpen || deleteCampaignOpen || pendingAction !== null
+                deleteDialogOpen || deleteCampaignOpen || pendingAction !== null
               }
             />
           </>
@@ -1208,18 +1223,6 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
           </div>
         )}
       </div>
-
-      <MediaPickerModal
-        open={musicPickerOpen}
-        initialCategory="music"
-        title="Choose Mission Battle Music Track"
-        currentValue={currentBattleMusicTrack}
-        onSelect={(asset) => setBattleMusicTrack(asset.filePath)}
-        onClose={() => {
-          setMusicPickerOpen(false);
-          onMediaRefresh?.();
-        }}
-      />
 
       <AdminConfirmDialog
         open={deleteDialogOpen && Boolean(draft)}

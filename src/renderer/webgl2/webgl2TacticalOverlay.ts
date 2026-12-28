@@ -27,7 +27,6 @@ import type {
   RenderWreckField,
   ViewportFrameState,
 } from '../viewportRenderer';
-import type { VfxEngine } from '../vfxEngine';
 import { isGpuShieldRing } from './shieldShaders';
 
 // Bundled @fontsource typography stacks (imported in src/main.tsx)
@@ -163,7 +162,6 @@ export function renderTacticalOverlay2D(
   frame: ViewportFrameState,
   envObjects: readonly RenderableEnvObject[],
   envParentById: ReadonlyMap<number, RenderableEnvObject>,
-  vfxEngine: VfxEngine,
   scale: number,
   offsetX: number,
   offsetY: number,
@@ -264,23 +262,7 @@ export function renderTacticalOverlay2D(
     drawWormholes2D(ctx, frame.wormholes, frame.now, bounds, zoomStrokeMult);
   }
 
-  // Directional segmented shield impact flash arcs
-  ctx.save();
-  ctx.lineCap = 'round';
-  vfxEngine.forEachShieldArc(bounds, (x, y, radius, startA, endA, ratio) => {
-    ctx.strokeStyle = `rgba(56, 189, 248, ${(ratio * 0.92).toFixed(3)})`;
-    ctx.lineWidth = (4.2 * ratio + 1.2) * zoomStrokeMult;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, startA, endA);
-    ctx.stroke();
-
-    ctx.strokeStyle = `rgba(224, 242, 254, ${(ratio * 0.95).toFixed(3)})`;
-    ctx.lineWidth = (1.6 * ratio + 0.6) * zoomStrokeMult;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, startA + 0.08, endA - 0.08);
-    ctx.stroke();
-  });
-  ctx.restore();
+  // Active GPU shields & kit impact ripples render in Pass 4b (ShieldBatcher).
 
   let lastUnitLabelFont = '';
   for (let i = 0; i < frame.units.length; i++) {

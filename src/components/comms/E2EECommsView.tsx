@@ -75,6 +75,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   const serverScope = getApiBaseUrl();
 
   const wsConnected = useCommsRealtimeStore((s) => s.wsConnected);
+  const reconnectNonce = useCommsRealtimeStore((s) => s.reconnectNonce);
   const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
   const sendWsFrame = useCommsRealtimeStore((s) => s.sendFrame);
   const connectRealtime = useCommsRealtimeStore((s) => s.connect);
@@ -229,6 +230,14 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   useEffect(() => {
     void loadInbox();
   }, [loadInbox]);
+
+  // Resync workspace inbox & social graph after WebSocket reconnect
+  useEffect(() => {
+    if (reconnectNonce > 0) {
+      void loadSocialStateRef.current();
+      void loadInboxRef.current();
+    }
+  }, [reconnectNonce]);
 
   // Decrypt E2EE inbox previews separately when vault/keys or inbox change
   useEffect(() => {

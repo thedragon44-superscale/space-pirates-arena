@@ -2,7 +2,7 @@
 // Slim WebGL2 ViewportRenderer orchestrator:
 //  - Pass 1/1b: Linear-space seamless nebula backdrop + 260-star GPU point-sprite field
 //  - Pass 2: Unlit soft EnvObjects + Cook-Torrance GGX lit solid EnvObjects (32-light UBO)
-//  - Pass 3: HDR additive thruster plumes
+//  - Pass 3: GPU tapered thruster ribbon trails (RibbonTrailBatcher)
 //  - Pass 4: 1-draw-call GPU-instanced PBR ships via TEXTURE_2D_ARRAY (ShipBatcher)
 //  - Pass 5: 1-draw-call GPU-instanced VFX (VfxBatcher)
 //  - Pass 5b: FP16 HDR Dual-Kawase Bloom + Distortion + AgX + FXAA 3.11 (PostProcessPipeline)
@@ -872,7 +872,19 @@ export class WebGL2Renderer implements ViewportRenderer {
     });
     const renderPasses = effectiveDisplay.values.renderPasses;
 
-    this.vfxEngine.update(frame.units, frame.now, baseCamX, baseCamY, frame.worldWidth, frame.worldHeight);
+    this.vfxEngine.update(
+      frame.units,
+      frame.now,
+      baseCamX,
+      baseCamY,
+      frame.worldWidth,
+      frame.worldHeight,
+      {
+        emitEngineMotes: false,
+        emitMuzzleFlashes: false,
+        emitShieldImpacts: false,
+      }
+    );
     const rawShake = this.vfxEngine.getCameraShake();
     const shake = renderPasses.screenShake ? rawShake : { x: 0, y: 0 };
     const camX = baseCamX - shake.x / scale;
@@ -1085,7 +1097,7 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.drawSolidEnvPassGL(gl, bounds);
     }
 
-    // --- PASS 3: GPU Tapered Thruster Ribbon Trails + 1-Draw-Call Instanced Engine Plumes (Behind Ships) ---
+    // --- PASS 3: GPU Tapered Thruster Ribbon Trails (Behind Ships; full kit trailStyle 0..9) ---
     if (renderPasses.projectileTrails) {
       this.ribbonTrails.render(
         gl,
@@ -1100,18 +1112,6 @@ export class WebGL2Renderer implements ViewportRenderer {
         linearMode
       );
     }
-    this.vfxBatcher.renderPlumes(
-      gl,
-      frame.units,
-      frame.now,
-      w,
-      h,
-      camX,
-      camY,
-      scale,
-      bounds,
-      linearMode
-    );
     gl.bindVertexArray(this.quadVAO);
 
     // --- PASS 4a: GPU-Lit Command Bases & 3D Cargo Crates (GGX + 32-light UBO + HDR Emissive) ---
@@ -1262,7 +1262,6 @@ export class WebGL2Renderer implements ViewportRenderer {
         frame,
         this.envObjects,
         this.envParentById,
-        this.vfxEngine,
         scale,
         offsetX + shake.x,
         offsetY + shake.y,

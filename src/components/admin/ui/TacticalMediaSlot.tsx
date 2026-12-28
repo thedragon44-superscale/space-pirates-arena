@@ -33,7 +33,10 @@ import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl'
 import { cn } from '@/lib/utils';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { buildSpriteTransformStyle } from '@/components/campaign/factionStyles';
-import { MediaPickerModal } from '../campaign/MediaPickerModal';
+import {
+  type MediaLibraryMode,
+  useMediaLibraryStore,
+} from '@/stores/useMediaLibraryStore';
 import { TacticalAudioStrip } from './TacticalAudioStrip';
 
 export type TacticalMediaVariant = 'portrait' | 'backdrop' | 'audio' | 'batch';
@@ -70,6 +73,9 @@ export interface TacticalMediaSlotProps {
   alphaCutout?: TacticalMediaAlphaConfig;
   /** Optional tags & custom-label metadata row for batch variant (default false when compact). */
   showBatchMeta?: boolean;
+  /** Optional pre-queued files for batch variant (auto-processed once on mount/change). */
+  initialFiles?: File[];
+  onConsumedInitialFiles?: () => void;
   frameClassName?: string;
   borderClassName?: string;
   onChange?: (nextPath: string) => void;
@@ -127,6 +133,8 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   pickerTitle,
   alphaCutout,
   showBatchMeta,
+  initialFiles,
+  onConsumedInitialFiles,
   frameClassName,
   borderClassName,
   onChange,
@@ -157,9 +165,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   const [imgError, setImgError] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [copied, setCopied] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [cutoutOpen, setCutoutOpen] = useState(false);
-  const [pendingCutoutFile, setPendingCutoutFile] = useState<File | null>(null);
   const [batchCutoutMode, setBatchCutoutMode] = useState<CutoutMode>(
     alphaCutout?.defaultMode ?? 'none'
   );
@@ -170,6 +176,32 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
   const resolvedUrl = resolveNarrativeMediaUrl(value);
   const hasValue = Boolean(value.trim());
+
+  const openUnifiedMediaLibrary = (
+    targetMode: MediaLibraryMode,
+    extra?: { initialFile?: File | null; initialFiles?: File[] }
+  ) => {
+    if (disabled) return;
+    useMediaLibraryStore.getState().open({
+      category: effectiveCategory,
+      lockCategory: false,
+      mode: targetMode,
+      title:
+        pickerTitle ||
+        (label ? `Media Library · ${label}` : `Select or Upload ${effectiveCategory}`),
+      currentValue: value || undefined,
+      defaultTags: tags.length > 0 ? tags : undefined,
+      initialFile: extra?.initialFile ?? null,
+      initialFiles: extra?.initialFiles ?? [],
+      autoSelectOnUpload: true,
+      onSelect: (asset) => {
+        setImgError(false);
+        setRetryNonce(0);
+        onChange?.(asset.filePath);
+        onUploaded?.(asset);
+      },
+    });
+  };
 
   useEffect(() => {
     setImgError(false);
@@ -327,30 +359,22 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       return;
     }
 
-    const file = files[0];
-    if (alphaEnabled) {
-      setPendingCutoutFile(file);
-      setCutoutOpen(true);
+    // Non-batch slots route all dropped/picked files through the unified floating Media Library
+    // so images always pass through pre-save background snipping + Label/Tags first.
+    if (isImage) {
+      openUnifiedMediaLibrary('cutout', { initialFile: files[0] });
       return;
     }
-
-    setUploading(true);
-    setProgressPct(0);
-    setSavingsBadge(null);
-    try {
-      const asset = await uploadSingleFile(file);
-      setImgError(false);
-      setRetryNonce(0);
-      onChange?.(asset.filePath);
-      onUploaded?.(asset);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Upload failed';
-      setUploadError(msg);
-      onError?.(msg);
-    } finally {
-      setUploading(false);
-    }
+    openUnifiedMediaLibrary('upload', { initialFiles: files });
   };
+
+  useEffect(() => {
+    if (!isBatch || !initialFiles || initialFiles.length === 0) return;
+    const queued = [...initialFiles];
+    onConsumedInitialFiles?.();
+    void handleFiles(queued);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBatch, initialFiles]);
 
   const handleConfirmCutout = async (processedFile: File, thumbnail?: File) => {
     setUploading(true);
@@ -484,22 +508,24 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         </div>
       )}
 
-      {/* Hidden File Input */}
-      <input
-        ref={inputRef}
-        type="file"
-        multiple={isBatch}
-        accept={getAcceptForCategory(
-          effectiveCategory,
-          alphaEnabled || (batchAlphaAvailable && batchCutoutMode !== 'none')
-        )}
-        disabled={disabled}
-        className="hidden"
-        onChange={(e) => {
-          void handleFiles(e.target.files);
-          e.target.value = '';
-        }}
-      />
+      {/* Hidden File Input (batch mode inside Media Library only) */}
+      {isBatch && (
+        <input
+          ref={inputRef}
+          type="file"
+          multiple
+          accept={getAcceptForCategory(
+            effectiveCategory,
+            batchAlphaAvailable && batchCutoutMode !== 'none'
+          )}
+          disabled={disabled}
+          className="hidden"
+          onChange={(e) => {
+            void handleFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+      )}
 
       {/* Keyboard-Focusable Dropzone / Preview Frame */}
       <div
@@ -507,13 +533,22 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         tabIndex={disabled ? -1 : 0}
         aria-label={label ? `Upload ${label}` : 'Upload media asset'}
         onClick={() => {
-          if (!disabled && !uploading) inputRef.current?.click();
+          if (disabled || uploading) return;
+          if (isBatch) {
+            inputRef.current?.click();
+          } else {
+            openUnifiedMediaLibrary(isImage ? 'cutout' : 'upload');
+          }
         }}
         onKeyDown={(e) => {
           if (disabled || uploading) return;
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            inputRef.current?.click();
+            if (isBatch) {
+              inputRef.current?.click();
+            } else {
+              openUnifiedMediaLibrary(isImage ? 'cutout' : 'upload');
+            }
           }
         }}
         onDragEnter={(e) => {
@@ -628,17 +663,17 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           <button
             type="button"
             disabled={disabled || uploading}
-            onClick={() => inputRef.current?.click()}
+            onClick={() => openUnifiedMediaLibrary(isImage ? 'cutout' : 'upload')}
             className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] hover:bg-[var(--spa-amber)] text-[var(--spa-amber-hot)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
           >
-            <UploadCloud className="size-3" />
-            <span>Upload</span>
+            {isImage ? <Scissors className="size-3" /> : <UploadCloud className="size-3" />}
+            <span>{isImage ? 'Snip & Upload' : 'Upload'}</span>
           </button>
 
           <button
             type="button"
             disabled={disabled}
-            onClick={() => setPickerOpen(true)}
+            onClick={() => openUnifiedMediaLibrary('browse')}
             className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] hover:bg-[var(--spa-cyan)] text-[var(--spa-cyan)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
           >
             <FolderOpen className="size-3" />
@@ -650,10 +685,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
               type="button"
               disabled={disabled || uploading}
               onClick={() => {
-                setPendingCutoutFile(null);
                 setCutoutOpen(true);
               }}
-              title="Open Alpha & Background Cutout Studio for this asset"
+              title="Re-cut background / alpha on the currently assigned asset"
               className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-emerald-400/70 bg-emerald-950/40 hover:bg-emerald-400 text-emerald-300 hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
             >
               <Scissors className="size-3" />
@@ -759,33 +793,15 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
         </div>
       )}
 
-      {/* Media Library Picker Modal */}
-      {pickerOpen && (
-        <MediaPickerModal
-          open={pickerOpen}
-          initialCategory={effectiveCategory}
-          title={pickerTitle || `Select ${label || effectiveCategory}`}
-          currentValue={value}
-          onSelect={(asset) => {
-            onChange?.(asset.filePath);
-            onUploaded?.(asset);
-            setPickerOpen(false);
-          }}
-          onClose={() => setPickerOpen(false)}
-        />
-      )}
-
-      {/* Client-Side Alpha & Background Removal Modal */}
+      {/* Client-Side Alpha & Background Removal Modal (re-cut existing assigned URL) */}
       {alphaEnabled && cutoutOpen && (
         <AlphaCutoutDialog
           open={cutoutOpen}
           onOpenChange={(nextOpen) => {
             setCutoutOpen(nextOpen);
-            if (!nextOpen) setPendingCutoutFile(null);
           }}
           title={label ? `Alpha Cutout — ${label}` : 'Alpha & Background Cutout Studio'}
-          initialFile={pendingCutoutFile}
-          sourceUrl={pendingCutoutFile ? null : resolvedUrl || null}
+          sourceUrl={resolvedUrl || null}
           defaultMode={alphaCutout?.defaultMode ?? 'solid_key'}
           defaultAspect={alphaCutout?.defaultAspect ?? 'portrait_3_4'}
           maxDim={alphaCutout?.maxDim ?? 1024}

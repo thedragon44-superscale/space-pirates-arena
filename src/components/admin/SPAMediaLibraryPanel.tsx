@@ -37,9 +37,11 @@ import {
 } from '../../audio/sfxBank';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../utils/mediaUrl';
 import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
+import type { MediaLibraryMode } from '../../stores/useMediaLibraryStore';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
+import { SmartAssetDropzone } from '@/components/shared/SmartAssetDropzone';
 import {
   DeckButton,
   DeckIconButton,
@@ -127,9 +129,31 @@ function cleanLabelFromFilename(filename: string): string {
 
 export interface SPAMediaLibraryPanelProps {
   category: NarrativeAssetCategory;
+  mode: MediaLibraryMode;
+  currentValue?: string;
+  defaultTags?: string[];
+  initialFile?: File | null;
+  initialFiles?: File[];
+  autoSelectOnUpload?: boolean;
+  onModeChange: (mode: MediaLibraryMode) => void;
+  onSelect?: (asset: NarrativeAsset) => void;
+  onUploaded?: (created: NarrativeAsset[]) => void;
+  onConsumedInitialMedia?: () => void;
 }
 
-export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ category }) => {
+export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
+  category,
+  mode,
+  currentValue,
+  defaultTags = [],
+  initialFile = null,
+  initialFiles,
+  autoSelectOnUpload = false,
+  onModeChange,
+  onSelect,
+  onUploaded,
+  onConsumedInitialMedia,
+}) => {
   const [query, setQuery] = useState<string>('');
   const [codecFilter, setCodecFilter] = useState<string>('ALL');
   const [tagFilter, setTagFilter] = useState<string>('ALL');
@@ -138,7 +162,6 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
   const [assets, setAssets] = useState<NarrativeAsset[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [showDropzone, setShowDropzone] = useState<boolean>(true);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [brokenById, setBrokenById] = useState<Record<number, string>>({});
   const [thumbFallbackById, setThumbFallbackById] = useState<Record<number, boolean>>({});
@@ -150,11 +173,14 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
   } | null>(null);
   const [busyBindingAssetId, setBusyBindingAssetId] = useState<number | null>(null);
   const [armedUnbind, setArmedUnbind] = useState<{ assetId: number; cueKey: string } | null>(null);
-  const [cutoutTarget, setCutoutTarget] = useState<
-    | null
-    | { kind: 'new' }
-    | { kind: 'existing'; asset: NarrativeAsset }
-  >(null);
+  const [existingCutoutAsset, setExistingCutoutAsset] = useState<NarrativeAsset | null>(null);
+
+  const defaultTagsKey = defaultTags.join(', ');
+
+  // Pre-save image workbench metadata (reset on category change)
+  const [customLabel, setCustomLabel] = useState<string>('');
+  const [customTags, setCustomTags] = useState<string>(defaultTagsKey);
+  const [uploadingCutout, setUploadingCutout] = useState<boolean>(false);
 
   const sfxBankVersion = useSfxBankVersion();
   const sfxBindings = useMemo(() => getSfxBindingsList(), [sfxBankVersion]);
@@ -177,14 +203,40 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
     return () => window.clearTimeout(timer);
   }, [armedUnbind]);
 
-  // Reset category-scoped filters when switching category
+  // Reset category-scoped filters & pre-save metadata when switching category
   useEffect(() => {
     setCodecFilter('ALL');
     setTagFilter('ALL');
     setUnassignedOnly(false);
     setArmedUnbind(null);
-    setCutoutTarget(null);
+    setExistingCutoutAsset(null);
+    setCustomLabel('');
+    setCustomTags('');
   }, [category]);
+
+  useEffect(() => {
+    if (defaultTagsKey) {
+      setCustomTags(defaultTagsKey);
+    }
+  }, [defaultTagsKey]);
+
+  const handleAssetsCreated = useCallback(
+    (created: NarrativeAsset[]) => {
+      if (!created.length) return;
+      setAssets((prev) => {
+        const existingIds = new Set(prev.map((a) => a.id));
+        const fresh = created.filter((c) => !existingIds.has(c.id));
+        return [...fresh, ...prev];
+      });
+      onUploaded?.(created);
+      if (category === 'music') {
+        void loadRemoteBgmTracks(true);
+      } else if (category === 'sfx' || category === 'voice') {
+        void loadSfxBank(true);
+      }
+    },
+    [category, onUploaded]
+  );
 
   const fetchSeqRef = useRef<number>(0);
 
@@ -232,6 +284,23 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
   );
 
   const isAudioCategory = category === 'music' || category === 'voice' || category === 'sfx';
+  const effectiveMode: MediaLibraryMode =
+    isAudioCategory && mode === 'cutout' ? 'upload' : mode;
+
+  const modeOptions = useMemo(
+    () =>
+      isAudioCategory
+        ? [
+            { value: 'browse' as const, label: 'Browse' },
+            { value: 'upload' as const, label: 'Batch Upload' },
+          ]
+        : [
+            { value: 'browse' as const, label: 'Browse' },
+            { value: 'cutout' as const, label: 'Snip & Upload' },
+            { value: 'upload' as const, label: 'Batch Upload' },
+          ],
+    [isAudioCategory]
+  );
 
   // Dynamic codecs present in loaded assets (falls back to category defaults when empty)
   const codecOptions = useMemo(() => {
@@ -413,50 +482,38 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
           </div>
 
           <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[240px]">
-            <div className="relative flex-1 max-w-xs min-w-[180px]">
-              <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={`Search ${activeCategoryMeta.label.toLowerCase()}...`}
-                aria-label="Search media library"
-                className="h-8 pl-8 pr-7 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
-                >
-                  <X className="size-3" />
-                </button>
-              )}
-            </div>
-
-            {!isAudioCategory && (
-              <DeckButton
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setCutoutTarget({ kind: 'new' })}
-                title="Open interactive Alpha Cutout Studio to snip background before uploading"
-              >
-                <Scissors className="size-3.5 text-[var(--spa-cyan)]" />
-                <span>Snip &amp; Upload</span>
-              </DeckButton>
+            {effectiveMode === 'browse' && (
+              <div className="relative flex-1 max-w-xs min-w-[160px]">
+                <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={`Search ${activeCategoryMeta.label.toLowerCase()}...`}
+                  aria-label="Search media library"
+                  className="h-8 pl-8 pr-7 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
             )}
 
-            <DeckButton
-              type="button"
-              variant={showDropzone ? 'emerald' : 'secondary'}
+            <TacticalSegmentedControl
               size="sm"
-              onClick={() => setShowDropzone((v) => !v)}
-            >
-              <UploadCloud className="size-3.5" />
-              <span>{showDropzone ? 'Hide Upload' : 'Upload'}</span>
-            </DeckButton>
+              accent="cyan"
+              value={effectiveMode}
+              onValueChange={(next) => onModeChange(next)}
+              options={modeOptions}
+              ariaLabel="Media library mode"
+            />
 
             <DeckIconButton
               type="button"
@@ -470,76 +527,63 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
           </div>
         </div>
 
-        {/* Filter Bar: Codec + Tag + Unassigned SFX */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {codecOptions.length > 2 && (
-              <TacticalSegmentedControl
-                size="sm"
-                accent="cyan"
-                value={codecFilter}
-                onValueChange={setCodecFilter}
-                options={codecOptions}
-                ariaLabel="Filter by codec"
-              />
-            )}
+        {/* Filter Bar: Codec + Tag + Unassigned SFX (Browse mode only) */}
+        {effectiveMode === 'browse' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {codecOptions.length > 2 && (
+                <TacticalSegmentedControl
+                  size="sm"
+                  accent="cyan"
+                  value={codecFilter}
+                  onValueChange={setCodecFilter}
+                  options={codecOptions}
+                  ariaLabel="Filter by codec"
+                />
+              )}
 
-            {tagOptions.length > 1 && (
-              <TacticalSelect
-                size="sm"
-                searchable
-                accent="cyan"
-                value={tagFilter}
-                onValueChange={setTagFilter}
-                options={tagOptions}
-                ariaLabel="Filter by tag"
-                className="w-40"
-              />
-            )}
+              {tagOptions.length > 1 && (
+                <TacticalSelect
+                  size="sm"
+                  searchable
+                  accent="cyan"
+                  value={tagFilter}
+                  onValueChange={setTagFilter}
+                  options={tagOptions}
+                  ariaLabel="Filter by tag"
+                  className="w-40"
+                />
+              )}
 
-            {category === 'sfx' && (
-              <DeckButton
-                type="button"
-                variant={unassignedOnly ? 'amber' : 'outline'}
-                size="sm"
-                onClick={() => setUnassignedOnly((v) => !v)}
-                title="Show only sound effects not yet assigned to any UI or Combat cue"
-              >
-                <span>UNASSIGNED ONLY ({unassignedSfxCount})</span>
-              </DeckButton>
-            )}
+              {category === 'sfx' && (
+                <DeckButton
+                  type="button"
+                  variant={unassignedOnly ? 'amber' : 'outline'}
+                  size="sm"
+                  onClick={() => setUnassignedOnly((v) => !v)}
+                  title="Show only sound effects not yet assigned to any UI or Combat cue"
+                >
+                  <span>UNASSIGNED ONLY ({unassignedSfxCount})</span>
+                </DeckButton>
+              )}
 
-            {hasActiveFilters && (
-              <DeckButton type="button" variant="ghost" size="sm" onClick={handleClearFilters}>
-                <X className="size-3" />
-                <span>CLEAR FILTERS</span>
-              </DeckButton>
-            )}
+              {hasActiveFilters && (
+                <DeckButton type="button" variant="ghost" size="sm" onClick={handleClearFilters}>
+                  <X className="size-3" />
+                  <span>CLEAR FILTERS</span>
+                </DeckButton>
+              )}
+            </div>
+
+            <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
+              {activeCategoryMeta.hint}
+            </span>
           </div>
-
-          <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-            {activeCategoryMeta.hint}
-          </span>
-        </div>
+        )}
       </div>
 
       {/* Scrollable Main Region */}
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
-        {/* Integrated Batch Upload Dropzone */}
-        {showDropzone && (
-          <TacticalMediaSlot
-            key={category}
-            variant="batch"
-            category={category}
-            label={`Batch Upload · ${activeCategoryMeta.label}`}
-            showBatchMeta
-            onBatchUploaded={(created) => {
-              setAssets((prev) => [...created, ...prev]);
-            }}
-            onError={(msg) => setError(msg)}
-          />
-        )}
-
         {/* Error Banner */}
         {error && (
           <div className="px-3 py-2 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-text-primary)] text-xs font-mono flex items-center justify-between gap-2">
@@ -605,15 +649,133 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
           </div>
         )}
 
-        {/* Asset List / Grid */}
-        {loading && assets.length === 0 ? (
+        {/* MODE: PRE-SAVE IMAGE CUTOUT WORKBENCH */}
+        {effectiveMode === 'cutout' && !isAudioCategory ? (
+          <div className="flex flex-col gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-text-secondary)]">
+                  Custom Label (Optional)
+                </span>
+                <Input
+                  type="text"
+                  value={customLabel}
+                  disabled={uploadingCutout}
+                  onChange={(e) => setCustomLabel(e.target.value)}
+                  placeholder="Defaults to cleaned filename..."
+                  className="h-8 rounded-none bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-text-secondary)]">
+                  Tags (Comma-Separated)
+                </span>
+                <Input
+                  type="text"
+                  value={customTags}
+                  disabled={uploadingCutout}
+                  onChange={(e) => setCustomTags(e.target.value)}
+                  placeholder="e.g. corsair, commander, hero"
+                  className="h-8 rounded-none bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                />
+              </label>
+            </div>
+
+            <SmartAssetDropzone
+              key={category}
+              label={`Pre-Save Snip & Upload · ${activeCategoryMeta.label}`}
+              initialFile={initialFile}
+              disabled={uploadingCutout}
+              defaultMode="solid_key"
+              defaultAspect={category === 'portrait' ? 'portrait_3_4' : 'free'}
+              maxDim={category === 'portrait' ? 1024 : 1920}
+              confirmLabel={
+                autoSelectOnUpload && onSelect ? 'Save & Select WebP' : 'Confirm & Upload WebP'
+              }
+              onCancel={() => {
+                onConsumedInitialMedia?.();
+                onModeChange('browse');
+              }}
+              onConfirmFile={async (file, _previewUrl, thumbnail) => {
+                setError(null);
+                setUploadingCutout(true);
+                try {
+                  const parsedTags = customTags
+                    .split(',')
+                    .map((t) => t.trim())
+                    .filter(Boolean);
+                  const created = await adminUploadNarrativeAsset({
+                    file,
+                    thumbnail,
+                    category,
+                    label: customLabel.trim() || cleanLabelFromFilename(file.name),
+                    tags: parsedTags,
+                  });
+                  handleAssetsCreated([created]);
+                  onConsumedInitialMedia?.();
+                  if (autoSelectOnUpload && onSelect) {
+                    onSelect(created);
+                  } else {
+                    setCustomLabel('');
+                    setCustomTags('');
+                    onModeChange('browse');
+                  }
+                } catch (e) {
+                  setError(e instanceof Error ? e.message : 'Failed to upload image asset');
+                  throw e;
+                } finally {
+                  setUploadingCutout(false);
+                }
+              }}
+            />
+          </div>
+        ) : effectiveMode === 'upload' ? (
+          /* MODE: BATCH UPLOAD */
+          <div className="flex flex-col gap-3">
+            <TacticalMediaSlot
+              key={category}
+              variant="batch"
+              category={category}
+              label={`Batch Upload · ${activeCategoryMeta.label}`}
+              tags={defaultTags}
+              showBatchMeta
+              initialFiles={initialFiles}
+              onConsumedInitialFiles={onConsumedInitialMedia}
+              onBatchUploaded={(created) => {
+                handleAssetsCreated(created);
+                if (autoSelectOnUpload && onSelect && created.length > 0) {
+                  onSelect(created[0]);
+                }
+              }}
+              onError={(msg) => setError(msg)}
+            />
+          </div>
+        ) : loading && assets.length === 0 ? (
           <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-secondary)]">
             Loading {activeCategoryMeta.label.toLowerCase()}...
           </div>
         ) : assets.length === 0 ? (
-          <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)] border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
-            No {activeCategoryMeta.label.toLowerCase()} uploaded yet. Drop files above to upload to
-            MinIO.
+          <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)] border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-3">
+            <span>No {activeCategoryMeta.label.toLowerCase()} uploaded yet.</span>
+            <DeckButton
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => onModeChange(isAudioCategory ? 'upload' : 'cutout')}
+            >
+              {isAudioCategory ? (
+                <>
+                  <UploadCloud className="size-3.5" />
+                  <span>Batch Upload {activeCategoryMeta.label}</span>
+                </>
+              ) : (
+                <>
+                  <Scissors className="size-3.5" />
+                  <span>Snip &amp; Upload {activeCategoryMeta.label}</span>
+                </>
+              )}
+            </DeckButton>
           </div>
         ) : filteredAssets.length === 0 ? (
           <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)] border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-2.5">
@@ -627,11 +789,17 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
             {filteredAssets.map((asset) => {
               const codec = formatCodecBadge(asset.mimeType, asset.filePath);
               const boundCues = cuesByAssetId.get(asset.id) ?? [];
+              const isSelected = Boolean(currentValue && currentValue === asset.filePath);
 
               return (
                 <div
                   key={asset.id}
-                  className="p-3 border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)] flex flex-col gap-2 spa-snap"
+                  className={cn(
+                    'p-3 border-2 bg-[var(--spa-surface-well)] flex flex-col gap-2 spa-snap',
+                    isSelected
+                      ? 'border-[var(--spa-emerald)]'
+                      : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                  )}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
@@ -713,6 +881,17 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {onSelect && (
+                        <DeckButton
+                          type="button"
+                          size="sm"
+                          variant={isSelected ? 'emerald' : 'primary'}
+                          onClick={() => onSelect(asset)}
+                        >
+                          {isSelected ? 'ASSIGNED' : 'SELECT'}
+                        </DeckButton>
+                      )}
+
                       {category === 'sfx' && (
                         <TacticalSelect
                           size="sm"
@@ -776,11 +955,21 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
               const url = withMediaRetryParam(baseUrl, retryNonce);
               const brokenUrl = brokenById[asset.id];
               const codec = formatCodecBadge(asset.mimeType, asset.filePath);
+              const isSelected = Boolean(currentValue && currentValue === asset.filePath);
 
               return (
                 <div
                   key={asset.id}
-                  className="rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)] flex flex-col spa-snap"
+                  onDoubleClick={() => {
+                    if (onSelect) onSelect(asset);
+                  }}
+                  className={cn(
+                    'rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
+                    isSelected
+                      ? 'border-[var(--spa-emerald)]'
+                      : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]',
+                    onSelect && 'cursor-pointer'
+                  )}
                 >
                   {brokenUrl ? (
                     <div
@@ -836,6 +1025,12 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                         }}
                         className="w-full h-full object-cover"
                       />
+                      {isSelected && (
+                        <span className="absolute top-1.5 left-1.5 h-4 px-1.5 inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase bg-[var(--spa-emerald)] text-[#06070a]">
+                          <Check className="size-2.5" />
+                          <span>ASSIGNED</span>
+                        </span>
+                      )}
                       <span className="absolute top-1.5 right-1.5 h-4 px-1.5 inline-flex items-center font-mono text-[8px] font-bold uppercase bg-[var(--spa-surface-void)]/90 border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
                         {codec}
                         {useThumb ? ' · THUMB' : ''}
@@ -868,7 +1063,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                         <DeckIconButton
                           type="button"
                           variant="secondary"
-                          onClick={() => setCutoutTarget({ kind: 'existing', asset })}
+                          onClick={() => setExistingCutoutAsset(asset)}
                           title="Remove background / alpha cutout"
                           ariaLabel={`Alpha cutout for ${asset.label}`}
                         >
@@ -895,6 +1090,17 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
                         />
                       </div>
                     </div>
+                    {onSelect && (
+                      <DeckButton
+                        type="button"
+                        size="sm"
+                        variant={isSelected ? 'emerald' : 'primary'}
+                        onClick={() => onSelect(asset)}
+                        className="w-full mt-0.5"
+                      >
+                        {isSelected ? 'ASSIGNED' : 'SELECT'}
+                      </DeckButton>
+                    )}
                   </div>
                 </div>
               );
@@ -903,45 +1109,33 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({ cate
         )}
       </div>
 
-      {cutoutTarget && !isAudioCategory && (
+      {existingCutoutAsset && !isAudioCategory && (
         <AlphaCutoutDialog
-          open={Boolean(cutoutTarget)}
+          open={Boolean(existingCutoutAsset)}
           onOpenChange={(open) => {
-            if (!open) setCutoutTarget(null);
+            if (!open) setExistingCutoutAsset(null);
           }}
-          title={
-            cutoutTarget.kind === 'existing'
-              ? `Alpha Cutout — ${cutoutTarget.asset.label}`
-              : `Snip & Upload — ${activeCategoryMeta.label}`
-          }
-          sourceUrl={
-            cutoutTarget.kind === 'existing'
-              ? resolveNarrativeMediaUrl(cutoutTarget.asset.filePath)
-              : null
-          }
-          sourceFilename={
-            cutoutTarget.kind === 'existing'
-              ? `${cutoutTarget.asset.slug || cutoutTarget.asset.label}.webp`
-              : undefined
-          }
+          title={`Alpha Cutout — ${existingCutoutAsset.label}`}
+          sourceUrl={resolveNarrativeMediaUrl(existingCutoutAsset.filePath)}
+          sourceFilename={`${existingCutoutAsset.slug || existingCutoutAsset.label}.webp`}
           defaultMode="solid_key"
           defaultAspect={category === 'portrait' ? 'portrait_3_4' : 'free'}
           maxDim={category === 'portrait' ? 1024 : 1920}
           confirmLabel={
-            cutoutTarget.kind === 'existing' ? 'Upload Cutout Copy' : 'Confirm & Upload WebP'
+            autoSelectOnUpload && onSelect ? 'Save & Select Cutout' : 'Upload Cutout Copy'
           }
           onConfirm={async (file, thumbnail) => {
             const created = await adminUploadNarrativeAsset({
               file,
               thumbnail,
               category,
-              label:
-                cutoutTarget.kind === 'existing'
-                  ? `${cutoutTarget.asset.label} (Cutout)`
-                  : cleanLabelFromFilename(file.name),
-              tags: cutoutTarget.kind === 'existing' ? cutoutTarget.asset.tags : [],
+              label: `${existingCutoutAsset.label} (Cutout)`,
+              tags: existingCutoutAsset.tags,
             });
-            setAssets((prev) => [created, ...prev]);
+            handleAssetsCreated([created]);
+            if (autoSelectOnUpload && onSelect) {
+              onSelect(created);
+            }
           }}
         />
       )}

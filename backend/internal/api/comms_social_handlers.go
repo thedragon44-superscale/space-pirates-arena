@@ -460,7 +460,7 @@ func CommsChannelsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
-		ch, err := db.CreateGroupChannelTx(claims.PlayerID, req.Name, req.MemberIDs)
+		ch, invitedIDs, err := db.CreateGroupChannelTx(claims.PlayerID, req.Name, req.MemberIDs)
 		if err != nil {
 			writeSocialError(w, err)
 			return
@@ -472,9 +472,9 @@ func CommsChannelsHandler(w http.ResponseWriter, r *http.Request) {
 			"channelId": ch.ID,
 			"kind":      ch.Kind,
 		})
-		// Notify any non-friend invitees too
-		for _, id := range req.MemberIDs {
-			globalCommsHub.broadcastToPlayer(id, map[string]any{
+		// Notify only non-blocked, non-friend invitees for whom a pending invite was actually created
+		if len(invitedIDs) > 0 {
+			globalCommsHub.broadcastToPlayers(invitedIDs, map[string]any{
 				"type":      "channel.invite",
 				"channelId": ch.ID,
 			})

@@ -121,5 +121,6 @@ type E2EEUserDirectoryEntry struct {
 	ActiveKeyVersion   int    `json:"activeKeyVersion,omitempty"`
 	RelationshipStatus string `json:"relationshipStatus,omitempty"` // none | friend | pending_in | pending_out | blocked
 	PresenceStatus     string `json:"presenceStatus,omitempty"`
+	ActivityStatus     string `json:"activityStatus,omitempty"`
 	CustomStatus       string `json:"customStatus,omitempty"`
 }

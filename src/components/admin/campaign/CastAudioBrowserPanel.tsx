@@ -50,13 +50,12 @@ import {
   TacticalCombobox,
   type TacticalComboboxOption,
   TacticalField,
-  TacticalMediaSlot,
   TacticalSegmentedControl,
   TacticalSelect,
   TacticalSliderField,
   UnsavedChangesGuardDialog,
 } from '../ui';
-import { MediaPickerModal } from './MediaPickerModal';
+import { type MediaLibraryMode, useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 
 export interface CastAudioBrowserPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -133,8 +132,6 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     )
   );
   const [framingTab, setFramingTab] = useState<'comms' | 'stage'>('comms');
-  const [pickerOpen, setPickerOpen] = useState<'portrait' | 'voice' | null>(null);
-  const [swapTargetExpr, setSwapTargetExpr] = useState<NarrativeExpression | null>(null);
   const [portraitAssets, setPortraitAssets] = useState<NarrativeAsset[]>([]);
   const [voiceAssets, setVoiceAssets] = useState<NarrativeAsset[]>([]);
   const [brokenImgByKey, setBrokenImgByKey] = useState<Record<string, string>>({});
@@ -771,8 +768,42 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                             title="Swap Portrait Image"
                             onClick={() => {
                               loadExpressionIntoEditor(ex);
-                              setSwapTargetExpr(ex);
-                              setPickerOpen('portrait');
+                              const cfg = (ex.framingJson || {}) as ExpressionFramingConfig;
+                              const nextStage = mergeSpriteFraming(
+                                defaultSpriteFraming(false),
+                                cfg.stage
+                              );
+                              const nextComms = mergeSpriteFraming(
+                                defaultSpriteFraming(false),
+                                cfg.comms
+                              );
+                              const targetTag = ex.expressionTag.trim().toLowerCase() || 'neutral';
+                              useMediaLibraryStore.getState().open({
+                                category: 'portrait',
+                                lockCategory: false,
+                                mode: 'browse',
+                                title: `Swap Portrait for "${ex.expressionTag}"`,
+                                currentValue: ex.spritePath,
+                                defaultTags: selectedChar
+                                  ? [selectedChar.slug, selectedChar.frameStyle]
+                                  : undefined,
+                                autoSelectOnUpload: true,
+                                onSelect: (asset) => {
+                                  setExprTag(targetTag);
+                                  setExprPath(asset.filePath);
+                                  setStageFraming(nextStage);
+                                  setCommsFraming(nextComms);
+                                  void saveExpressionRecord({
+                                    tag: targetTag,
+                                    spritePath: asset.filePath,
+                                    stage: nextStage,
+                                    comms: nextComms,
+                                    successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
+                                  });
+                                  void loadRegistryAssets();
+                                  onMediaRefresh();
+                                },
+                              });
                             }}
                           >
                             <ImageIcon className="size-3" />
@@ -828,8 +859,31 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                   variant="secondary"
                   className="w-full"
                   onClick={() => {
-                    setSwapTargetExpr(null);
-                    setPickerOpen('portrait');
+                    const targetTag = exprTag.trim().toLowerCase() || 'neutral';
+                    useMediaLibraryStore.getState().open({
+                      category: 'portrait',
+                      lockCategory: false,
+                      mode: 'browse',
+                      title: 'Choose Character Portrait Sprite',
+                      currentValue: exprPath,
+                      defaultTags: selectedChar
+                        ? [selectedChar.slug, selectedChar.frameStyle]
+                        : undefined,
+                      autoSelectOnUpload: true,
+                      onSelect: (asset) => {
+                        setExprTag(targetTag);
+                        setExprPath(asset.filePath);
+                        void saveExpressionRecord({
+                          tag: targetTag,
+                          spritePath: asset.filePath,
+                          stage: stageFraming,
+                          comms: commsFraming,
+                          successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
+                        });
+                        void loadRegistryAssets();
+                        onMediaRefresh();
+                      },
+                    });
                   }}
                 >
                   <ImageIcon className="size-3" />
@@ -1096,30 +1150,46 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t-2 border-[var(--spa-border-dim)]">
-              <TacticalMediaSlot
-                variant="batch"
-                category="portrait"
-                label="Upload Expression Sprite"
-                compact
-                tags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
-                onBatchUploaded={(uploaded) => {
-                  if (uploaded[0]) {
-                    const targetTag = exprTag.trim().toLowerCase() || 'neutral';
-                    setExprTag(targetTag);
-                    setExprPath(uploaded[0].filePath);
-                    void saveExpressionRecord({
-                      tag: targetTag,
-                      spritePath: uploaded[0].filePath,
-                      stage: stageFraming,
-                      comms: commsFraming,
-                      successMessage: `Uploaded & saved portrait "${uploaded[0].label}" for expression "${targetTag}".`,
-                    });
-                  }
-                  void loadRegistryAssets();
-                  onMediaRefresh();
+            <div className="pt-2 border-t-2 border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                Upload a new expression sprite through the unified Pre-Save Cutout Studio:
+              </span>
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={busy}
+                onClick={() => {
+                  const targetTag = exprTag.trim().toLowerCase() || 'neutral';
+                  useMediaLibraryStore.getState().open({
+                    category: 'portrait',
+                    lockCategory: false,
+                    mode: 'cutout' as MediaLibraryMode,
+                    title: `Snip & Upload Expression Sprite ("${targetTag}")`,
+                    currentValue: exprPath,
+                    defaultTags: selectedChar
+                      ? [selectedChar.slug, selectedChar.frameStyle]
+                      : undefined,
+                    autoSelectOnUpload: true,
+                    onSelect: (asset) => {
+                      setExprTag(targetTag);
+                      setExprPath(asset.filePath);
+                      void saveExpressionRecord({
+                        tag: targetTag,
+                        spritePath: asset.filePath,
+                        stage: stageFraming,
+                        comms: commsFraming,
+                        successMessage: `Uploaded & saved portrait "${asset.label}" for expression "${targetTag}".`,
+                      });
+                      void loadRegistryAssets();
+                      onMediaRefresh();
+                    },
+                  });
                 }}
-              />
+              >
+                <ImageIcon className="size-3" />
+                <span>Snip &amp; Upload Expression Sprite</span>
+              </DeckButton>
             </div>
           </section>
         )}
@@ -1133,33 +1203,59 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                 bundled)
               </h3>
               <p className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-                Batch drop .ogg / .opus / .wav / .mp3 voice clips and audition clean or with
-                tactical radio bandpass.
+                Upload .ogg / .opus / .wav / .mp3 voice clips via the floating Media Library and
+                audition clean or with tactical radio bandpass.
               </p>
             </div>
-            <DeckButton
-              type="button"
-              size="sm"
-              variant="magenta"
-              onClick={() => setPickerOpen('voice')}
-            >
-              <FolderOpen className="size-3" />
-              <span>Media Library</span>
-            </DeckButton>
+            <div className="flex items-center gap-1.5">
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="primary"
+                onClick={() =>
+                  useMediaLibraryStore.getState().open({
+                    category: 'voice',
+                    lockCategory: false,
+                    mode: 'upload',
+                    title: 'Upload Voice Clips',
+                    defaultTags: selectedChar
+                      ? [selectedChar.slug, selectedChar.frameStyle]
+                      : undefined,
+                    onUploaded: (uploaded) => {
+                      void loadRegistryAssets();
+                      onMediaRefresh();
+                      setMsg(`Uploaded ${uploaded.length} voice clip(s) to narrative registry.`);
+                    },
+                  })
+                }
+              >
+                <span>Batch Upload</span>
+              </DeckButton>
+              <DeckButton
+                type="button"
+                size="sm"
+                variant="magenta"
+                onClick={() =>
+                  useMediaLibraryStore.getState().open({
+                    category: 'voice',
+                    lockCategory: false,
+                    mode: 'browse',
+                    title: 'Browse Voice Clips',
+                    defaultTags: selectedChar
+                      ? [selectedChar.slug, selectedChar.frameStyle]
+                      : undefined,
+                    onUploaded: () => {
+                      void loadRegistryAssets();
+                      onMediaRefresh();
+                    },
+                  })
+                }
+              >
+                <FolderOpen className="size-3" />
+                <span>Media Library</span>
+              </DeckButton>
+            </div>
           </div>
-
-          <TacticalMediaSlot
-            variant="batch"
-            category="voice"
-            label="Batch Upload Voice Clips"
-            compact
-            tags={selectedChar ? [selectedChar.slug, selectedChar.frameStyle] : []}
-            onBatchUploaded={(uploaded) => {
-              void loadRegistryAssets();
-              onMediaRefresh();
-              setMsg(`Uploaded ${uploaded.length} voice clip(s) to narrative registry.`);
-            }}
-          />
 
           <div className="max-h-64 overflow-y-auto pr-1 grid grid-cols-1 md:grid-cols-2 gap-2">
             {voiceAssets.map((asset) => (
@@ -1185,53 +1281,6 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
           </div>
         </section>
       </div>
-
-      <MediaPickerModal
-        open={pickerOpen !== null}
-        initialCategory={pickerOpen || 'portrait'}
-        title={
-          pickerOpen === 'portrait'
-            ? swapTargetExpr
-              ? `Swap Portrait for "${swapTargetExpr.expressionTag}"`
-              : 'Choose Character Portrait Sprite'
-            : 'Browse Voice Clips'
-        }
-        currentValue={
-          pickerOpen === 'portrait' ? swapTargetExpr?.spritePath || exprPath : undefined
-        }
-        onSelect={(asset) => {
-          if (pickerOpen === 'portrait') {
-            const targetTag =
-              (swapTargetExpr?.expressionTag || exprTag).trim().toLowerCase() || 'neutral';
-            const cfg = (swapTargetExpr?.framingJson || {}) as ExpressionFramingConfig;
-            const nextStage = swapTargetExpr
-              ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.stage)
-              : stageFraming;
-            const nextComms = swapTargetExpr
-              ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.comms)
-              : commsFraming;
-            setExprTag(targetTag);
-            setExprPath(asset.filePath);
-            setStageFraming(nextStage);
-            setCommsFraming(nextComms);
-            void saveExpressionRecord({
-              tag: targetTag,
-              spritePath: asset.filePath,
-              stage: nextStage,
-              comms: nextComms,
-              successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
-            });
-          }
-          setSwapTargetExpr(null);
-          void loadRegistryAssets();
-        }}
-        onClose={() => {
-          setSwapTargetExpr(null);
-          setPickerOpen(null);
-          void loadRegistryAssets();
-          onMediaRefresh();
-        }}
-      />
 
       <UnsavedChangesGuardDialog
         open={pendingSelectChar !== null}

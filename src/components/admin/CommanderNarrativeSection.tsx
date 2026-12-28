@@ -47,7 +47,7 @@ import {
   mergeSpriteFraming,
   resolvePortraitPath,
 } from '../campaign/factionStyles';
-import { MediaPickerModal } from './campaign/MediaPickerModal';
+import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 import {
   DeckButton,
   DeckIconButton,
@@ -137,8 +137,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
   const [stageFraming, setStageFraming] = useState<SpriteFraming>(() => defaultSpriteFraming(false));
   const [commsFraming, setCommsFraming] = useState<SpriteFraming>(() => defaultSpriteFraming(false));
   const [framingTab, setFramingTab] = useState<'comms' | 'stage'>('comms');
-  const [portraitPickerOpen, setPortraitPickerOpen] = useState<boolean>(false);
-  const [swapTargetExpr, setSwapTargetExpr] = useState<NarrativeExpression | null>(null);
   const [portraitAssets, setPortraitAssets] = useState<NarrativeAsset[]>([]);
   const [brokenImgByKey, setBrokenImgByKey] = useState<Record<string, string>>({});
   const [imgRetryByKey, setImgRetryByKey] = useState<Record<string, number>>({});
@@ -146,7 +144,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
   // Telemetry Bark Matrix state
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
-  const [barkAudioPickerOpen, setBarkAudioPickerOpen] = useState<boolean>(false);
   const [testEvent, setTestEvent] = useState<SPACommsEventSnapshot | null>(null);
   const [testSeq, setTestSeq] = useState<number>(1);
 
@@ -689,8 +686,34 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                           title="Swap Portrait Image"
                           onClick={() => {
                             loadExpressionIntoEditor(ex);
-                            setSwapTargetExpr(ex);
-                            setPortraitPickerOpen(true);
+                            const cfg = (ex.framingJson || {}) as ExpressionFramingConfig;
+                            const nextStage = mergeSpriteFraming(defaultSpriteFraming(false), cfg.stage);
+                            const nextComms = mergeSpriteFraming(defaultSpriteFraming(false), cfg.comms);
+                            const targetTag = ex.expressionTag.trim().toLowerCase() || 'neutral';
+                            useMediaLibraryStore.getState().open({
+                              category: 'portrait',
+                              lockCategory: false,
+                              mode: 'browse',
+                              title: `Swap Portrait for "${ex.expressionTag}"`,
+                              currentValue: ex.spritePath,
+                              defaultTags: uploadTags,
+                              autoSelectOnUpload: true,
+                              onSelect: (asset) => {
+                                setExprTag(targetTag);
+                                setExprPath(asset.filePath);
+                                setStageFraming(nextStage);
+                                setCommsFraming(nextComms);
+                                void saveExpressionRecord({
+                                  tag: targetTag,
+                                  spritePath: asset.filePath,
+                                  stage: nextStage,
+                                  comms: nextComms,
+                                  successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
+                                });
+                                void loadPortraitRegistry();
+                                onMediaRefresh();
+                              },
+                            });
                           }}
                         >
                           <ImageIcon className="size-3" />
@@ -1182,7 +1205,21 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
                         type="button"
                         size="sm"
                         variant="magenta"
-                        onClick={() => setBarkAudioPickerOpen(true)}
+                        onClick={() =>
+                          useMediaLibraryStore.getState().open({
+                            category: 'voice',
+                            lockCategory: false,
+                            mode: 'browse',
+                            title: 'Assign Bark Voice Clip',
+                            currentValue: editingBark?.audioPath,
+                            autoSelectOnUpload: true,
+                            onSelect: (asset) => {
+                              setEditingBark((prev) =>
+                                prev ? { ...prev, audioPath: asset.filePath } : prev
+                              );
+                            },
+                          })
+                        }
                       >
                         <Volume2 className="size-3" />
                         <span>Library</span>
@@ -1308,58 +1345,6 @@ export const CommanderNarrativeSection: React.FC<CommanderNarrativeSectionProps>
 
       {/* Live non-blocking Comms-HUD Preview */}
       <CommsHudOverlay incomingEvent={testEvent} bottomOffsetPx={20} />
-
-      {/* Expression Portrait Picker */}
-      <MediaPickerModal
-        open={portraitPickerOpen}
-        initialCategory="portrait"
-        title={
-          swapTargetExpr
-            ? `Swap Portrait for "${swapTargetExpr.expressionTag}"`
-            : 'Choose Expression Portrait Sprite'
-        }
-        currentValue={swapTargetExpr?.spritePath || exprPath}
-        onSelect={(asset) => {
-          const targetTag =
-            (swapTargetExpr?.expressionTag || exprTag).trim().toLowerCase() || 'neutral';
-          const cfg = (swapTargetExpr?.framingJson || {}) as ExpressionFramingConfig;
-          const nextStage = swapTargetExpr
-            ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.stage)
-            : stageFraming;
-          const nextComms = swapTargetExpr
-            ? mergeSpriteFraming(defaultSpriteFraming(false), cfg.comms)
-            : commsFraming;
-          setExprTag(targetTag);
-          setExprPath(asset.filePath);
-          setStageFraming(nextStage);
-          setCommsFraming(nextComms);
-          void saveExpressionRecord({
-            tag: targetTag,
-            spritePath: asset.filePath,
-            stage: nextStage,
-            comms: nextComms,
-            successMessage: `Assigned "${asset.label}" to expression "${targetTag}".`,
-          });
-          setSwapTargetExpr(null);
-          void loadPortraitRegistry();
-        }}
-        onClose={() => {
-          setSwapTargetExpr(null);
-          setPortraitPickerOpen(false);
-        }}
-      />
-
-      {/* Bark Voice Clip Picker */}
-      <MediaPickerModal
-        open={barkAudioPickerOpen}
-        initialCategory="voice"
-        title="Assign Bark Voice Clip"
-        currentValue={editingBark?.audioPath}
-        onSelect={(asset) => {
-          setEditingBark((prev) => (prev ? { ...prev, audioPath: asset.filePath } : prev));
-        }}
-        onClose={() => setBarkAudioPickerOpen(false)}
-      />
     </div>
   );
 };

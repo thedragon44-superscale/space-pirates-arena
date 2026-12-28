@@ -13,7 +13,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { ChamferButton } from '@/components/ui/tactical';
@@ -247,22 +246,22 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                       <PresenceDot state={pState} size="md" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-100 truncate">
+                          <span className="text-xs font-bold text-[var(--spa-text-primary)] truncate">
                             {u.username}
                           </span>
                           {u.rankTitle && (
-                            <Badge variant="outline" className="text-[9px] font-mono border-slate-700 text-slate-400">
+                            <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-text-secondary)]">
                               {u.rankTitle}
-                            </Badge>
+                            </span>
                           )}
                           {u.hasE2eeKey && (
-                            <Badge variant="outline" className="text-[9px] font-mono border-emerald-500/40 text-emerald-300">
-                              <Lock className="size-2.5 mr-0.5" />
+                            <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]">
+                              <Lock className="size-2.5" />
                               E2EE
-                            </Badge>
+                            </span>
                           )}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                        <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                           {formatPresenceLabel(pState)}
                           {u.customStatus ? ` · ${u.customStatus}` : ''}
                         </div>
@@ -326,37 +325,37 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                         </ChamferButton>
                       )}
                       {u.relationshipStatus === 'pending_out' && (
-                        <Badge variant="outline" className="text-[10px] font-mono border-amber-500/40 text-amber-300">
+                        <span className="spa-comms-chip px-1.5 py-0.5 text-[10px] border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]">
                           Request Sent
-                        </Badge>
+                        </span>
                       )}
                       {u.relationshipStatus === 'friend' && (
-                        <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/40 text-emerald-300">
+                        <span className="spa-comms-chip px-1.5 py-0.5 text-[10px] border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]">
                           Friends
-                        </Badge>
+                        </span>
                       )}
                       {u.relationshipStatus === 'blocked' && (
-                        <Badge variant="outline" className="text-[10px] font-mono border-rose-500/40 text-rose-300">
+                        <span className="spa-comms-chip px-1.5 py-0.5 text-[10px] border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[var(--spa-danger)]">
                           Blocked
-                        </Badge>
+                        </span>
                       )}
                     </div>
                   </div>
                 );
               })}
               {!searching && searchResults.length === 0 && (
-                <div className="py-8 text-center font-mono text-xs text-slate-500">
+                <div className="py-8 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                   No commanders matching &quot;{searchQuery}&quot;.
                 </div>
               )}
             </>
           ) : loading ? (
-            <div className="py-10 text-center font-mono text-xs text-slate-400">
+            <div className="py-10 text-center font-mono text-xs text-[var(--spa-text-secondary)]">
               Loading friends roster...
             </div>
           ) : subTab === 'online' || subTab === 'all' ? (
             visibleFriends.length === 0 ? (
-              <div className="py-10 text-center font-mono text-xs text-slate-500">
+              <div className="py-10 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                 {subTab === 'online'
                   ? 'No friends currently online. Switch to "All" or search above to add commanders.'
                   : 'No friends yet. Search for a commander above to send a friend request.'}
@@ -374,16 +373,16 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                       <PresenceDot state={pState} size="md" />
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-100 truncate">
+                          <span className="text-xs font-bold text-[var(--spa-text-primary)] truncate">
                             {f.username}
                           </span>
                           {f.rankTitle && (
-                            <Badge variant="outline" className="text-[9px] font-mono border-slate-700 text-slate-400">
+                            <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-text-secondary)]">
                               {f.rankTitle}
-                            </Badge>
+                            </span>
                           )}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400 truncate">
+                        <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                           {formatPresenceLabel(pState)}
                           {cStatus ? ` · ${cStatus}` : ''}
                         </div>
@@ -421,7 +420,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                           }
                           title="Open Opt-In E2EE Secret Chat"
                         >
-                          <Lock className="size-3 text-emerald-400" />
+                          <Lock className="size-3 text-[var(--spa-emerald)]" />
                         </ChamferButton>
                       )}
                       {activePartyId && (
@@ -441,7 +440,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                           }
                           title="Invite to Active Party"
                         >
-                          <Users className="size-3 text-amber-300" />
+                          <Users className="size-3 text-[var(--spa-amber-hot)]" />
                         </ChamferButton>
                       )}
                       <button
@@ -454,7 +453,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                             `Removed ${f.username} from friends.`
                           )
                         }
-                        className="p-1.5 text-slate-400 hover:text-amber-300 cursor-pointer"
+                        className="p-1.5 text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
                         title="Remove Friend"
                       >
                         <UserMinus className="size-3.5" />
@@ -469,7 +468,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                             `Blocked ${f.username}.`
                           )
                         }
-                        className="p-1.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                        className="p-1.5 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
                         title="Block Commander"
                       >
                         <Ban className="size-3.5" />
@@ -482,11 +481,11 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
           ) : subTab === 'pending' ? (
             <div className="flex flex-col gap-4">
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 mb-1.5 px-1">
+                <div className="text-[10px] font-mono spa-tabular uppercase tracking-wider text-[var(--spa-emerald)] mb-1.5 px-1">
                   Incoming Requests ({overview.incomingRequests.length})
                 </div>
                 {overview.incomingRequests.length === 0 ? (
-                  <div className="py-4 text-center font-mono text-xs text-slate-500">
+                  <div className="py-4 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                     No incoming friend requests.
                   </div>
                 ) : (
@@ -494,13 +493,13 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                     {overview.incomingRequests.map((req) => (
                       <div
                         key={req.playerId}
-                        className="p-2.5 spa-chamfer-sm border border-emerald-500/35 bg-emerald-950/20 flex items-center justify-between gap-2"
+                        className="p-2.5 spa-surface-well spa-comms-row spa-comms-signal-emerald spa-chamfer-sm border border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-100 truncate">
+                          <div className="text-xs font-bold text-[var(--spa-text-primary)] truncate">
                             {req.username}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400">
+                          <div className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                             {req.rankTitle || 'Commander'} · Wants to connect
                           </div>
                         </div>
@@ -543,11 +542,11 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
               </div>
 
               <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 mb-1.5 px-1">
+                <div className="text-[10px] font-mono spa-tabular uppercase tracking-wider text-[var(--spa-amber-hot)] mb-1.5 px-1">
                   Outgoing Requests ({overview.outgoingRequests.length})
                 </div>
                 {overview.outgoingRequests.length === 0 ? (
-                  <div className="py-4 text-center font-mono text-xs text-slate-500">
+                  <div className="py-4 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                     No outgoing friend requests.
                   </div>
                 ) : (
@@ -555,9 +554,9 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                     {overview.outgoingRequests.map((req) => (
                       <div
                         key={req.playerId}
-                        className="p-2.5 spa-chamfer-sm border border-slate-800 bg-slate-950/70 flex items-center justify-between gap-2"
+                        className="p-2.5 spa-surface-well spa-comms-row spa-comms-signal-amber spa-chamfer-sm border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
                       >
-                        <div className="text-xs font-semibold text-slate-200 truncate">
+                        <div className="text-xs font-semibold text-[var(--spa-text-primary)] truncate">
                           {req.username}
                         </div>
                         <ChamferButton
@@ -580,18 +579,18 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
               </div>
             </div>
           ) : overview.blocked.length === 0 ? (
-            <div className="py-10 text-center font-mono text-xs text-slate-500">
+            <div className="py-10 text-center font-mono text-xs text-[var(--spa-text-muted)]">
               No blocked commanders.
             </div>
           ) : (
             overview.blocked.map((b) => (
               <div
                 key={b.playerId}
-                className="p-2.5 spa-chamfer-sm border border-rose-500/30 bg-rose-950/15 flex items-center justify-between gap-2"
+                className="p-2.5 spa-surface-well spa-comms-row spa-comms-signal-danger spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-200 truncate">{b.username}</div>
-                  <div className="text-[10px] font-mono text-slate-500">
+                  <div className="text-xs font-bold text-[var(--spa-text-primary)] truncate">{b.username}</div>
+                  <div className="text-[10px] font-mono text-[var(--spa-text-muted)]">
                     Blocked {new Date(b.blockedAt).toLocaleDateString()}
                   </div>
                 </div>

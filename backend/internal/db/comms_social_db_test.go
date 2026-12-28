@@ -85,3 +85,23 @@ func TestValidateReactionEmoji(t *testing.T) {
 		t.Fatal("expected oversized emoji to fail")
 	}
 }
+
+func TestGetPresencePeerIDsAndCreateGroupChannelTxGuards(t *testing.T) {
+	origConn := Conn
+	Conn = nil
+	t.Cleanup(func() { Conn = origConn })
+
+	peers, err := GetPresencePeerIDs(42)
+	if err != nil || peers != nil {
+		t.Fatalf("expected (nil, nil) when Conn is nil, got (%v, %v)", peers, err)
+	}
+	peers, err = GetPresencePeerIDs(0)
+	if err != nil || peers != nil {
+		t.Fatalf("expected (nil, nil) for non-positive playerID, got (%v, %v)", peers, err)
+	}
+
+	ch, invitedIDs, err := CreateGroupChannelTx(1, "Strike Group", []int{2, 3})
+	if err == nil || ch != nil || invitedIDs != nil {
+		t.Fatalf("expected error and nil outputs when Conn is nil, got (%v, %v, %v)", ch, invitedIDs, err)
+	}
+}

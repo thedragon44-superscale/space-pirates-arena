@@ -85,6 +85,15 @@ export interface SignatureDeathPreviewOptions {
   deathFxStyle?: number;
 }
 
+export interface VfxEngineUpdateOptions {
+  /** Emit legacy Canvas2D engine exhaust orb motes (disabled in WebGL2 where RibbonTrailBatcher owns thruster trails). */
+  emitEngineMotes?: boolean;
+  /** Emit legacy Canvas2D muzzle flash orbs/sparks (disabled in WebGL2 where VfxBatcher owns kit muzzle styles). */
+  emitMuzzleFlashes?: boolean;
+  /** Emit legacy Canvas2D cyan shield impact rings/arcs (disabled in WebGL2 where ShieldBatcher owns kit shield ripples). */
+  emitShieldImpacts?: boolean;
+}
+
 export interface VfxLightSample {
   x: number;
   y: number;
@@ -904,8 +913,12 @@ export class VfxEngine {
     camX?: number,
     camY?: number,
     worldWidth?: number,
-    worldHeight?: number
+    worldHeight?: number,
+    options?: VfxEngineUpdateOptions
   ): void {
+    const emitEngineMotes = options?.emitEngineMotes ?? true;
+    const emitMuzzleFlashes = options?.emitMuzzleFlashes ?? true;
+    const emitShieldImpacts = options?.emitShieldImpacts ?? true;
     if (camX !== undefined && camY !== undefined) {
       this.camX = camX;
       this.camY = camY;
@@ -944,13 +957,13 @@ export class VfxEngine {
         if (density > 0 && shieldRatio >= 0 && prev.shieldRatio >= 0) {
           if (prev.shieldRatio > 0.01 && shieldRatio <= 0.001) {
             this.spawnShieldBreak(u, density);
-          } else if (prev.shieldRatio - shieldRatio > 0.015) {
+          } else if (emitShieldImpacts && prev.shieldRatio - shieldRatio > 0.015) {
             this.spawnShieldImpact(u, density);
           }
         }
 
         // Reactive weapon muzzle burst (throttled per unit)
-        if (density > 0 && u.isFiring && now - prev.lastMuzzleMs >= 110) {
+        if (emitMuzzleFlashes && density > 0 && u.isFiring && now - prev.lastMuzzleMs >= 110) {
           prev.lastMuzzleMs = now;
           this.spawnMuzzleFlash(u, density);
         }
@@ -1047,8 +1060,8 @@ export class VfxEngine {
       }
     }
 
-    // 3. Emit lightweight engine exhaust motes when simulation is actively moving
-    if (density > 0 && movedCount > 0 && dt > 0) {
+    // 3. Emit lightweight engine exhaust motes when simulation is actively moving (Canvas2D fallback only)
+    if (emitEngineMotes && density > 0 && movedCount > 0 && dt > 0) {
       this.trailAccum += dt * 45 * density;
       if (this.trailAccum >= 1) {
         const emitSteps = Math.min(2, Math.floor(this.trailAccum));

@@ -631,6 +631,45 @@ func GetFriendIDs(playerID int) ([]int, error) {
 	return ids, nil
 }
 
+// GetPresencePeerIDs returns all distinct peer player IDs (accepted friends + co-members of active channels)
+// in a single SQL query for live presence fan-out.
+func GetPresencePeerIDs(playerID int) ([]int, error) {
+	if Conn == nil || playerID <= 0 {
+		return nil, nil
+	}
+	rows, err := Conn.Query(`
+		SELECT CASE WHEN user_low_id = $1 THEN user_high_id ELSE user_low_id END AS peer_id
+		  FROM public.player_relationships
+		 WHERE (user_low_id = $1 OR user_high_id = $1)
+		   AND status = 'accepted'
+		UNION
+		SELECT m2.player_id AS peer_id
+		  FROM public.comms_channel_members m1
+		  JOIN public.comms_channels c ON c.id = m1.channel_id
+		  JOIN public.comms_channel_members m2 ON m2.channel_id = c.id
+		 WHERE m1.player_id = $1
+		   AND c.is_active = TRUE
+		   AND m2.player_id <> $1
+	`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
 // ============================================================================
 // Standard (TLS) DM Channels, Parties & Group Channels
 // ============================================================================
@@ -766,18 +805,20 @@ func CreatePartyTx(leaderID int, name string, maxMembers int) (*models.CommsChan
 }
 
 // CreateGroupChannelTx creates a persistent named Group Chat and optionally invites/adds initial members.
-func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.CommsChannelSummary, error) {
+// Returns the created channel detail and the slice of non-blocked, non-friend player IDs for whom a
+// pending channel invitation row was actually inserted.
+func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.CommsChannelSummary, []int, error) {
 	if Conn == nil {
-		return nil, errors.New("database connection not initialized")
+		return nil, nil, errors.New("database connection not initialized")
 	}
 	cleanName, err := ValidateChannelName(name, true)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	tx, err := Conn.Begin()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -787,18 +828,19 @@ func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.Co
 		VALUES ('group', $1, $2, $3, TRUE)
 		RETURNING id
 	`, cleanName, ownerID, DefaultGroupMaxMembers).Scan(&chID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if _, err := tx.Exec(`
 		INSERT INTO public.comms_channel_members (channel_id, player_id, role)
 		VALUES ($1, $2, 'leader')
 	`, chID, ownerID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Add invited non-blocked active friends directly, or create pending invite for non-friends
 	seen := map[int]bool{ownerID: true}
+	invitedIDs := make([]int, 0)
 	added := 1
 	for _, mid := range memberIDs {
 		if mid <= 0 || seen[mid] || added >= DefaultGroupMaxMembers {
@@ -823,22 +865,31 @@ func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.Co
 				added++
 			}
 		} else {
-			_, _ = tx.Exec(`
+			res, err := tx.Exec(`
 				INSERT INTO public.comms_channel_invites (channel_id, inviter_id, invitee_id, status)
 				VALUES ($1, $2, $3, 'pending')
 				ON CONFLICT DO NOTHING
 			`, chID, ownerID, mid)
+			if err == nil {
+				if aff, _ := res.RowsAffected(); aff > 0 {
+					invitedIDs = append(invitedIDs, mid)
+				}
+			}
 		}
 	}
 
 	if err := insertSystemChannelMsgTx(tx, chID, fmt.Sprintf("Group channel \"%s\" created.", cleanName)); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return GetChannelDetail(ownerID, chID)
+	ch, err := GetChannelDetail(ownerID, chID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ch, invitedIDs, nil
 }
 
 func insertSystemChannelMsgTx(tx *sql.Tx, channelID int64, body string) error {

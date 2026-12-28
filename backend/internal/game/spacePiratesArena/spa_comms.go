@@ -4,6 +4,7 @@ import (
 	"log"
 	"math/rand"
 	"strings"
+	"unicode"
 
 	"space-pirates-arena-server/internal/db"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
@@ -48,11 +49,12 @@ type BarkArbiter struct {
 	defaultAllyChar *models.NarrativeCharacter
 
 	// Per-match dynamic cooldown & once_per_match state
-	lastGlobalTick     uint64
-	lastGlobalPriority int16
-	lastCommanderTick  map[int]uint64 // commanderID (0 = ally XO) -> tick
-	lastBarkTick       map[int]uint64 // barkID -> tick
-	firedOnce          map[int]bool   // barkID -> fired
+	lastGlobalTick        uint64
+	lastGlobalPriority    int16
+	lastCommanderTick     map[int]uint64 // commanderID (0 = ally XO) -> tick
+	lastCommanderPriority map[int]int16  // commanderID (0 = ally XO) -> priority
+	lastBarkTick          map[int]uint64 // barkID -> tick
+	firedOnce             map[int]bool   // barkID -> fired
 }
 
 // NewBarkArbiter builds a match-local BarkArbiter from immutable narrative/lore snapshots.
@@ -69,10 +71,11 @@ func NewBarkArbiter(
 		cmdToCharID:       make(map[int]int, len(commanders)),
 		charToCmdID:       make(map[int]int, len(characters)),
 		cmdToFactionID:    make(map[int]int, len(commanders)),
-		cmdsByID:          make(map[int]models.SPAAICommander, len(commanders)),
-		lastCommanderTick: make(map[int]uint64),
-		lastBarkTick:      make(map[int]uint64),
-		firedOnce:         make(map[int]bool),
+		cmdsByID:              make(map[int]models.SPAAICommander, len(commanders)),
+		lastCommanderTick:     make(map[int]uint64),
+		lastCommanderPriority: make(map[int]int16),
+		lastBarkTick:          make(map[int]uint64),
+		firedOnce:             make(map[int]bool),
 	}
 
 	for _, c := range characters {
@@ -96,6 +99,9 @@ func NewBarkArbiter(
 			a.cmdToFactionID[cmd.CommanderID] = cmd.NationID
 		}
 		cmdNorm := strings.ToLower(strings.TrimSpace(cmd.Name))
+		if cmdNorm == "" {
+			continue
+		}
 		cmdSlug := strings.ReplaceAll(cmdNorm, " ", "_")
 		if ch, ok := a.charsBySlug[cmdSlug]; ok {
 			a.cmdToCharID[cmd.CommanderID] = ch.ID
@@ -104,8 +110,28 @@ func NewBarkArbiter(
 			}
 			continue
 		}
+		// 1) Exact lowercased name match first
+		matched := false
 		for _, ch := range characters {
-			if strings.Contains(strings.ToLower(ch.Name), cmdNorm) {
+			if strings.ToLower(strings.TrimSpace(ch.Name)) == cmdNorm {
+				a.cmdToCharID[cmd.CommanderID] = ch.ID
+				if _, exists := a.charToCmdID[ch.ID]; !exists {
+					a.charToCmdID[ch.ID] = cmd.CommanderID
+				}
+				matched = true
+				break
+			}
+		}
+		if matched {
+			continue
+		}
+		// 2) Whole-word token subsequence match (prevents short names mis-mapping onto unrelated characters)
+		cmdTokens := tokenizeNameWords(cmdNorm)
+		if len(cmdTokens) == 0 {
+			continue
+		}
+		for _, ch := range characters {
+			if hasWholeWordTokenSequence(tokenizeNameWords(ch.Name), cmdTokens) {
 				a.cmdToCharID[cmd.CommanderID] = ch.ID
 				if _, exists := a.charToCmdID[ch.ID]; !exists {
 					a.charToCmdID[ch.ID] = cmd.CommanderID
@@ -118,6 +144,31 @@ func NewBarkArbiter(
 	return a
 }
 
+func tokenizeNameWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+func hasWholeWordTokenSequence(haystack, needle []string) bool {
+	if len(needle) == 0 || len(needle) > len(haystack) {
+		return false
+	}
+	for i := 0; i <= len(haystack)-len(needle); i++ {
+		ok := true
+		for j := range needle {
+			if haystack[i+j] != needle[j] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Reset clears per-match cooldown and once_per_match trackers for a fresh round.
 func (a *BarkArbiter) Reset() {
 	if a == nil {
@@ -126,6 +177,7 @@ func (a *BarkArbiter) Reset() {
 	a.lastGlobalTick = 0
 	a.lastGlobalPriority = 0
 	a.lastCommanderTick = make(map[int]uint64)
+	a.lastCommanderPriority = make(map[int]int16)
 	a.lastBarkTick = make(map[int]uint64)
 	a.firedOnce = make(map[int]bool)
 }
@@ -280,7 +332,7 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		chanKey = -characterID
 	}
 	if lastCmdTick, ok := a.lastCommanderTick[chanKey]; ok && currentTick < lastCmdTick+defaultCommanderCommsCD {
-		if chosen.Priority < a.lastGlobalPriority+20 {
+		if chosen.Priority < a.lastCommanderPriority[chanKey]+20 {
 			return CommsEvent{}, false
 		}
 	}
@@ -289,6 +341,7 @@ func (a *BarkArbiter) EvaluateForIdentity(
 	a.lastGlobalTick = currentTick
 	a.lastGlobalPriority = chosen.Priority
 	a.lastCommanderTick[chanKey] = currentTick
+	a.lastCommanderPriority[chanKey] = chosen.Priority
 	a.lastBarkTick[chosen.ID] = currentTick
 	if chosen.OncePerMatch {
 		a.firedOnce[chosen.ID] = true

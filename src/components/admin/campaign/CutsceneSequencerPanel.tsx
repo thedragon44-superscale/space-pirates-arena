@@ -18,7 +18,6 @@ import {
 import {
   CampaignAdminSnapshot,
   NarrativeAsset,
-  NarrativeAssetCategory,
   StudioMediaListing,
   adminDeleteCutscene,
   adminListNarrativeAssets,
@@ -55,7 +54,7 @@ import {
   WorkbenchCommitBar,
   useUndoStack,
 } from '../ui';
-import { MediaPickerModal } from './MediaPickerModal';
+import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 
 export interface CutsceneSequencerPanelProps {
   snapshot: CampaignAdminSnapshot;
@@ -112,13 +111,6 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [previewStartBeatIdx, setPreviewStartBeatIdx] = useState<number>(0);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [pendingSelect, setPendingSelect] = useState<{ kind: 'id'; id: number } | { kind: 'new' } | null>(null);
-  const [pickerTarget, setPickerTarget] = useState<
-    | null
-    | { kind: 'backdrop' }
-    | { kind: 'music' }
-    | { kind: 'beat-audio'; beatIdx: number }
-    | { kind: 'beat-backdrop'; beatIdx: number }
-  >(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -641,7 +633,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         type="button"
                         size="sm"
                         variant="secondary"
-                        onClick={() => setPickerTarget({ kind: 'backdrop' })}
+                        onClick={() =>
+                          useMediaLibraryStore.getState().open({
+                            category: 'backdrop',
+                            lockCategory: false,
+                            mode: 'browse',
+                            title: 'Choose Cutscene Backdrop',
+                            currentValue: draft.defaultBackdropPath,
+                            autoSelectOnUpload: true,
+                            onSelect: (asset) => {
+                              updateDraft((p) => ({ ...p, defaultBackdropPath: asset.filePath }));
+                              void loadRegistryMedia();
+                              onMediaRefresh?.();
+                            },
+                            onUploaded: () => {
+                              void loadRegistryMedia();
+                              onMediaRefresh?.();
+                            },
+                          })
+                        }
                       >
                         <ImageIcon className="size-3" />
                         <span>Library</span>
@@ -667,7 +677,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                         type="button"
                         size="sm"
                         variant="magenta"
-                        onClick={() => setPickerTarget({ kind: 'music' })}
+                        onClick={() =>
+                          useMediaLibraryStore.getState().open({
+                            category: 'music',
+                            lockCategory: false,
+                            mode: 'browse',
+                            title: 'Choose Cutscene Music Track',
+                            currentValue: draft.musicTrack,
+                            autoSelectOnUpload: true,
+                            onSelect: (asset) => {
+                              updateDraft((p) => ({ ...p, musicTrack: asset.filePath }));
+                              void loadRegistryMedia();
+                              onMediaRefresh?.();
+                            },
+                            onUploaded: () => {
+                              void loadRegistryMedia();
+                              onMediaRefresh?.();
+                            },
+                          })
+                        }
                       >
                         <Music className="size-3" />
                         <span>Music</span>
@@ -883,7 +911,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               type="button"
                               size="sm"
                               variant="magenta"
-                              onClick={() => setPickerTarget({ kind: 'beat-audio', beatIdx: idx })}
+                              onClick={() =>
+                                useMediaLibraryStore.getState().open({
+                                  category: 'voice',
+                                  lockCategory: false,
+                                  mode: 'browse',
+                                  title: `Assign Voice Clip to Beat #${idx + 1}`,
+                                  currentValue: beat.audioPath,
+                                  autoSelectOnUpload: true,
+                                  onSelect: (asset) => {
+                                    updateBeat(idx, { audioPath: asset.filePath });
+                                    void loadRegistryMedia();
+                                    onMediaRefresh?.();
+                                  },
+                                  onUploaded: () => {
+                                    void loadRegistryMedia();
+                                    onMediaRefresh?.();
+                                  },
+                                })
+                              }
                             >
                               <Volume2 className="size-3" />
                               <span>Voice</span>
@@ -893,7 +939,30 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                               size="sm"
                               variant="secondary"
                               onClick={() =>
-                                setPickerTarget({ kind: 'beat-backdrop', beatIdx: idx })
+                                useMediaLibraryStore.getState().open({
+                                  category: 'backdrop',
+                                  lockCategory: false,
+                                  mode: 'browse',
+                                  title: `Choose Backdrop Override for Beat #${idx + 1}`,
+                                  currentValue: ((beat.stageCueJson || {}) as CutsceneStageCue)
+                                    .backdropOverride,
+                                  autoSelectOnUpload: true,
+                                  onSelect: (asset) => {
+                                    const prevCue = (beat.stageCueJson || {}) as Record<
+                                      string,
+                                      unknown
+                                    >;
+                                    updateBeat(idx, {
+                                      stageCueJson: { ...prevCue, backdropOverride: asset.filePath },
+                                    });
+                                    void loadRegistryMedia();
+                                    onMediaRefresh?.();
+                                  },
+                                  onUploaded: () => {
+                                    void loadRegistryMedia();
+                                    onMediaRefresh?.();
+                                  },
+                                })
                               }
                               title="Pick backdropOverride from Media Library"
                             >
@@ -963,7 +1032,6 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
               commitLabel={draft.id > 0 ? 'COMMIT CUTSCENE' : 'CREATE CUTSCENE'}
               hotkeysDisabled={
                 previewOpen ||
-                pickerTarget !== null ||
                 deleteDialogOpen ||
                 pendingSelect !== null
               }
@@ -987,60 +1055,6 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           onComplete={() => setPreviewOpen(false)}
         />
       )}
-
-      {/* Integrated Media Picker Modal */}
-      <MediaPickerModal
-        open={pickerTarget !== null}
-        initialCategory={
-          pickerTarget?.kind === 'music'
-            ? ('music' as NarrativeAssetCategory)
-            : pickerTarget?.kind === 'beat-audio'
-            ? ('voice' as NarrativeAssetCategory)
-            : ('backdrop' as NarrativeAssetCategory)
-        }
-        title={
-          pickerTarget?.kind === 'music'
-            ? 'Choose Cutscene Music Track'
-            : pickerTarget?.kind === 'beat-audio'
-            ? `Assign Voice Clip to Beat #${pickerTarget.beatIdx + 1}`
-            : pickerTarget?.kind === 'beat-backdrop'
-            ? `Choose Backdrop Override for Beat #${pickerTarget.beatIdx + 1}`
-            : 'Choose Cutscene Backdrop'
-        }
-        currentValue={
-          pickerTarget?.kind === 'backdrop'
-            ? draft?.defaultBackdropPath
-            : pickerTarget?.kind === 'music'
-            ? draft?.musicTrack
-            : pickerTarget?.kind === 'beat-audio'
-            ? draft?.beats[pickerTarget.beatIdx]?.audioPath
-            : pickerTarget?.kind === 'beat-backdrop'
-            ? ((draft?.beats[pickerTarget.beatIdx]?.stageCueJson || {}) as CutsceneStageCue)
-                .backdropOverride
-            : undefined
-        }
-        onSelect={(asset) => {
-          if (!pickerTarget || !draft) return;
-          if (pickerTarget.kind === 'backdrop') {
-            updateDraft((p) => ({ ...p, defaultBackdropPath: asset.filePath }));
-          } else if (pickerTarget.kind === 'music') {
-            updateDraft((p) => ({ ...p, musicTrack: asset.filePath }));
-          } else if (pickerTarget.kind === 'beat-audio') {
-            updateBeat(pickerTarget.beatIdx, { audioPath: asset.filePath });
-          } else if (pickerTarget.kind === 'beat-backdrop') {
-            const idx = pickerTarget.beatIdx;
-            const prevCue = (draft.beats[idx]?.stageCueJson || {}) as Record<string, unknown>;
-            updateBeat(idx, {
-              stageCueJson: { ...prevCue, backdropOverride: asset.filePath },
-            });
-          }
-        }}
-        onClose={() => {
-          setPickerTarget(null);
-          void loadRegistryMedia();
-          onMediaRefresh?.();
-        }}
-      />
 
       <AdminConfirmDialog
         open={deleteDialogOpen && Boolean(draft)}
