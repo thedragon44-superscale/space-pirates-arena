@@ -276,7 +276,7 @@ export interface UseSpacePiratesArenaSocketResult {
   resetMatch: () => void;
   rematch: () => void;
   deploySquad: (compId: number) => void;
-  practiceInit: (config: PracticeRoomConfigInput) => void;
+  practiceInit: (config: PracticeRoomConfigInput) => boolean;
   sendPracticeCommand: (command: PracticeCommandInput) => void;
 }
 
@@ -814,11 +814,13 @@ export function useSpacePiratesArenaSocket(
     };
   }, [roomId, matchMode, dispatchNewComms, dispatchServerEvents, sendSyncAck, syncHudFromDecoded]);
 
-  const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>) => {
+  const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>): boolean => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(payload);
+      return true;
     }
+    return false;
   }, []);
 
   const closeRoom = useCallback(() => {
@@ -909,8 +911,8 @@ export function useSpacePiratesArenaSocket(
   );
 
   const practiceInit = useCallback(
-    (config: PracticeRoomConfigInput) => {
-      sendBinary(encodeSPAPracticeInit(config));
+    (config: PracticeRoomConfigInput): boolean => {
+      return sendBinary(encodeSPAPracticeInit(config));
     },
     [sendBinary]
   );

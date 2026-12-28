@@ -374,16 +374,24 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [matchMode, status, roomId, hud.roomId, hud.phase, hud.mapId, hud.hostPlayerId, hud.seats, isHost, arenaMaps, config?.ruleset?.defaultArenaMapId, handleSetMap]
   );
 
-  // Send pending PracticeInit payload immediately when the Practice room WebSocket connects
+  // Send pending PracticeInit payload ONLY once the new Practice room WebSocket is truly OPEN
+  // and has delivered its first snapshot (hud.tick > 0), avoiding the stale 'connected' race from the prior room.
   useEffect(() => {
     const pending = pendingPracticeConfigRef.current;
     if (!pending) return;
-    if (status === 'connected' && matchMode === 'practice' && roomId === pending.roomId) {
-      pendingPracticeConfigRef.current = null;
-      practiceInit(pending.config);
-      setPracticeLaunching(false);
+    if (
+      status === 'connected' &&
+      matchMode === 'practice' &&
+      roomId === pending.roomId &&
+      hud.roomId === pending.roomId &&
+      hud.tick > 0
+    ) {
+      if (practiceInit(pending.config)) {
+        pendingPracticeConfigRef.current = null;
+        setPracticeLaunching(false);
+      }
     }
-  }, [status, matchMode, roomId, practiceInit]);
+  }, [status, matchMode, roomId, hud.roomId, hud.tick, practiceInit]);
 
   // Refresh client-side config snapshot on rematch round transitions so deck costs match reloaded server rules
   useEffect(() => {
@@ -511,6 +519,13 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           return;
         }
         const created = await createSPARoom('practice');
+        if (created.mode !== 'practice') {
+          setPracticeLaunching(false);
+          setPracticeLaunchError(
+            'Server returned a PvE room instead of Practice Mode — rebuild & restart the Go backend server.'
+          );
+          return;
+        }
         if (isHost && matchMode === 'pvp' && roomId) {
           intentionalCloseRef.current = true;
           closeRoom();
@@ -870,7 +885,25 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   if (hud.phase === MatchPhase.Lobby) {
     if (matchMode === 'practice') {
-      return <ArenaLoadingScreen />;
+      return (
+        <div className="relative w-full h-full">
+          <ArenaLoadingScreen />
+          <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2">
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="sm"
+              onClick={() => {
+                pendingPracticeConfigRef.current = null;
+                setPracticeLaunching(false);
+                setPracticeStagingOpen(true);
+              }}
+            >
+              <span>Back to Practice Staging</span>
+            </ChamferButton>
+          </div>
+        </div>
+      );
     }
     return (
       <>
