@@ -6,74 +6,22 @@ import (
 	"strconv"
 	"strings"
 
+	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena/practice"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 )
 
 const (
 	// ModePractice identifies isolated single-player Practice Mode rooms.
-	ModePractice = "practice"
+	ModePractice = practice.ModePractice
 
-	practicePlayerSeat int8 = 0
-	practiceEnemySeat  int8 = 1
-
-	practiceAutoRespawnTicks     uint64 = 2 * TickRateHz // 2000ms
-	practiceWaveLoopTicks        uint64 = 3 * TickRateHz // 3000ms
-	practiceTelemetryWindowTicks        = 5 * TickRateHz // 5s rolling window (300 ticks)
-	practiceUncappedMaxUnits            = 200
+	practicePlayerSeat int8 = practice.PlayerSeat
+	practiceEnemySeat  int8 = practice.EnemySeat
 )
 
-// PracticePendingRespawn tracks one friendly unit awaiting AUTO_RESPAWN after destruction.
-type PracticePendingRespawn struct {
-	RespawnAtTick     uint64
-	UnitClass         string
-	PilotID           int
-	SlotIdx           int
-	SquadID           int32
-	BattalionID       int32
-	DockID            int
-	IsLeader          bool
-	IsFlagship        bool
-	Formation         string
-	Doctrine          string
-	DoctrineTargetRef string
-	SlotOffset        int
-	WasManualControl  bool
-	SpawnPos          Vec2
-}
-
-// PracticeState holds all Practice Mode runtime settings, respawn queues, wave loops,
-// and zero-allocation 5-second rolling telemetry buffers. Nil on non-Practice rooms.
-type PracticeState struct {
-	Initialized           bool
-	Config                PracticeRoomConfig
-	DeployScope           SpacePiratesArena.PracticeDeployScope
-	SurvivalMode          SpacePiratesArena.PracticeSurvivalMode
-	SurvivalScope         SpacePiratesArena.PracticeSurvivalScope
-	InfAmmo               bool
-	AIFrozen              bool
-	WaveLoopEnabled       bool
-	DeployCapUncapped     bool
-	EnforceChainOfCommand bool
-
-	ControlledEntityID  uint32
-	ActiveSquadID       int32
-	ActiveSquadDoctrine string
-	SquadSlotEntityIDs  [5]uint32
-	SquadSlotCount      int
-
-	PendingRespawns     []PracticePendingRespawn
-	LastWave            *PracticeWaveSpec
-	WaveLoopRespawnTick uint64
-
-	// Zero-allocation 5s rolling DPS & accuracy telemetry
-	DmgDealtRing     [practiceTelemetryWindowTicks]float64
-	DmgTakenRing     [practiceTelemetryWindowTicks]float64
-	LastRingTick     uint64
-	ShotsFired       uint64
-	ShotsHit         uint64
-	LastTTKMs        uint32
-	ActiveEnemyCount uint16
+func practiceTickToMs(tick uint64) int64 {
+	return int64(math.Round(float64(tick) * 1000.0 / float64(TickRateHz)))
 }
 
 // IsPracticeModeLocked reports whether this room is running isolated Practice Mode.
@@ -81,16 +29,11 @@ func (r *ArenaRoom) IsPracticeModeLocked() bool {
 	return r.matchMode == ModePractice
 }
 
-func (r *ArenaRoom) ensurePracticeStateLocked() *PracticeState {
-	if r.practice == nil {
-		r.practice = &PracticeState{
-			SurvivalMode:        SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN,
-			SurvivalScope:       SpacePiratesArena.PracticeSurvivalScopePLAYER_ONLY,
-			ActiveSquadDoctrine: "nearest_threat",
-			PendingRespawns:     make([]PracticePendingRespawn, 0, 8),
-		}
+func (r *ArenaRoom) ensurePracticeCtrlLocked() *practice.Controller {
+	if r.practiceCtrl == nil {
+		r.practiceCtrl = practice.NewController()
 	}
-	return r.practice
+	return r.practiceCtrl
 }
 
 // InitPracticeLocked initializes (or re-initializes via SWAP_LOADOUT) a Practice Mode room
@@ -104,15 +47,7 @@ func (r *ArenaRoom) InitPracticeLocked(
 	resolvedSlot uint8,
 	preserveSimToggles bool,
 ) {
-	ps := r.ensurePracticeStateLocked()
-
-	prevSurvivalMode := ps.SurvivalMode
-	prevSurvivalScope := ps.SurvivalScope
-	prevInfAmmo := ps.InfAmmo
-	prevAIFrozen := ps.AIFrozen
-	prevWaveLoop := ps.WaveLoopEnabled
-	prevUncapped := ps.DeployCapUncapped
-	prevLastWave := ps.LastWave
+	ctrl := r.ensurePracticeCtrlLocked()
 
 	// Optional map switch (supports both Arena and Theatre maps from Universal Map Builder)
 	if parsedMapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && parsedMapID > 0 && parsedMapID != r.mapID {
@@ -176,27 +111,8 @@ func (r *ArenaRoom) InitPracticeLocked(
 	e1.ResourceCurrent = 5000
 	e1.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
 
-	// Reset PracticeState
-	*ps = PracticeState{
-		Initialized:           true,
-		Config:                cfg,
-		DeployScope:           cfg.DeployScope,
-		SurvivalMode:          SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN,
-		SurvivalScope:         SpacePiratesArena.PracticeSurvivalScopePLAYER_ONLY,
-		EnforceChainOfCommand: cfg.EnforceChainOfCommand,
-		ActiveSquadDoctrine:   "nearest_threat",
-		PendingRespawns:       make([]PracticePendingRespawn, 0, 8),
-		LastRingTick:          r.tick,
-	}
-	if preserveSimToggles {
-		ps.SurvivalMode = prevSurvivalMode
-		ps.SurvivalScope = prevSurvivalScope
-		ps.InfAmmo = prevInfAmmo
-		ps.AIFrozen = prevAIFrozen
-		ps.WaveLoopEnabled = prevWaveLoop
-		ps.DeployCapUncapped = prevUncapped
-		ps.LastWave = prevLastWave
-	}
+	// Reset controller state
+	ctrl.ResetForInit(cfg, r.world.ArenaWidth, r.world.ArenaHeight, practiceTickToMs(r.tick), preserveSimToggles)
 
 	// Compute friendly spawn anchor (safe position on the left/player side of the map)
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
@@ -207,6 +123,7 @@ func (r *ArenaRoom) InitPracticeLocked(
 	p0.HasSpawnPos = true
 	e1.SpawnPos = enemyAnchor
 	e1.HasSpawnPos = true
+	ctrl.SetPlayerFocus(practice.Point{X: playerAnchor.X, Y: playerAnchor.Y})
 
 	// Transition immediately to Active (bypass lobby ready-check & countdown)
 	r.phase = SpacePiratesArena.MatchPhaseActive
@@ -214,18 +131,18 @@ func (r *ArenaRoom) InitPracticeLocked(
 
 	switch cfg.DeployScope {
 	case SpacePiratesArena.PracticeDeployScopeSOLO:
-		r.spawnPracticeSoloLocked(ps, cfg, playerAnchor)
+		r.spawnPracticeSoloLocked(ctrl, cfg, playerAnchor)
 	case SpacePiratesArena.PracticeDeployScopeSQUAD:
-		r.spawnPracticeSquadLocked(ps, cfg, resolvedLoadout, playerAnchor)
+		r.spawnPracticeSquadLocked(ctrl, cfg, resolvedLoadout, playerAnchor)
 	case SpacePiratesArena.PracticeDeployScopeFULL_FLEET:
-		r.spawnPracticeFullFleetLocked(ps, cfg, resolvedLoadout, resolvedSlot, playerAnchor)
+		r.spawnPracticeFullFleetLocked(ctrl, cfg, resolvedLoadout, resolvedSlot, playerAnchor)
 	default:
-		r.spawnPracticeSoloLocked(ps, cfg, playerAnchor)
+		r.spawnPracticeSoloLocked(ctrl, cfg, playerAnchor)
 	}
 
 	r.markStaticDirtyLocked()
 	log.Printf("🎯 Practice[%s] initialized (player=%d, scope=%d, map=%d, controlled=%d, chain=%v)",
-		r.roomID, playerID, cfg.DeployScope, r.mapID, ps.ControlledEntityID, ps.EnforceChainOfCommand)
+		r.roomID, playerID, cfg.DeployScope, r.mapID, ctrl.ControlledEntityID, ctrl.EnforceChainOfCommand)
 }
 
 func (r *ArenaRoom) resolvePracticeUnitClassLocked(requested string) string {
@@ -261,18 +178,6 @@ func (r *ArenaRoom) resolvePracticeUnitClassLocked(requested string) string {
 	return ""
 }
 
-func parsePilotIDString(raw string) int {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return 0
-	}
-	id, err := strconv.Atoi(raw)
-	if err != nil || id <= 0 {
-		return 0
-	}
-	return id
-}
-
 func (r *ArenaRoom) hydratePracticeUnitPilotLocked(u *Unit, pilotID int) {
 	if u == nil {
 		return
@@ -295,14 +200,14 @@ func (r *ArenaRoom) hydratePracticeUnitPilotLocked(u *Unit, pilotID int) {
 	resolveUnitCosmeticsCached(u, &r.seats)
 }
 
-func (r *ArenaRoom) spawnPracticeSoloLocked(ps *PracticeState, cfg PracticeRoomConfig, anchor Vec2) {
+func (r *ArenaRoom) spawnPracticeSoloLocked(ctrl *practice.Controller, cfg PracticeRoomConfig, anchor Vec2) {
 	unitClass := r.resolvePracticeUnitClassLocked(cfg.SoloUnitTemplateID)
 	if unitClass == "" {
 		return
 	}
-	pilotID := parsePilotIDString(cfg.SoloPilotID)
+	pilotID := practice.ParsePilotID(cfg.SoloPilotID)
 	runtimeSquadID := r.nextRuntimeGroupID()
-	ps.ActiveSquadID = runtimeSquadID
+	ctrl.ActiveSquadID = runtimeSquadID
 
 	pos := r.findNearestSafeSpawnPointLocked(anchor, 42.0, 120.0, 36.0)
 	u := r.spawnUnitLocked(practicePlayerSeat, unitClass, pos, runtimeSquadID, 1, true, "wedge", "nearest_threat", 0)
@@ -315,13 +220,13 @@ func (r *ArenaRoom) spawnPracticeSoloLocked(ps *PracticeState, cfg PracticeRoomC
 	r.hydratePracticeUnitPilotLocked(u, pilotID)
 	r.refillPracticeUnitVitalsLocked(u)
 
-	ps.ControlledEntityID = u.SeqID
-	ps.SquadSlotEntityIDs[0] = u.SeqID
-	ps.SquadSlotCount = 1
+	ctrl.SetControlledEntity(u.SeqID)
+	ctrl.SetSquadSlot(0, u.SeqID)
+	ctrl.SquadSlotCount = 1
 }
 
 func (r *ArenaRoom) spawnPracticeSquadLocked(
-	ps *PracticeState,
+	ctrl *practice.Controller,
 	cfg PracticeRoomConfig,
 	resolvedLoadout *models.SPAPlayerLoadout,
 	anchor Vec2,
@@ -333,7 +238,7 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 				continue
 			}
 			for i, cls := range sq.Units {
-				if i >= 5 {
+				if i >= practice.MaxSquadSlots {
 					break
 				}
 				var pid string
@@ -355,13 +260,13 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 			slots = []PracticeSlotSpec{{UnitTemplateID: fallback, SlotIndex: 0}}
 		}
 	}
-	if len(slots) > 5 {
-		slots = slots[:5]
+	if len(slots) > practice.MaxSquadSlots {
+		slots = slots[:practice.MaxSquadSlots]
 	}
 
 	runtimeSquadID := r.nextRuntimeGroupID()
-	ps.ActiveSquadID = runtimeSquadID
-	ps.SquadSlotCount = len(slots)
+	ctrl.ActiveSquadID = runtimeSquadID
+	ctrl.SquadSlotCount = len(slots)
 
 	initIdx := int(cfg.InitialControlSlotIdx)
 	if initIdx < 0 || initIdx >= len(slots) {
@@ -386,7 +291,6 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 			offset = wingOffset
 			wingOffset++
 		}
-		// Spread ships cleanly in a compact wedge around anchor
 		lateral := (float64(i) - float64(len(slots)-1)*0.5) * 76.0
 		back := math.Abs(lateral) * 0.35
 		rawPos := Vec2{
@@ -394,28 +298,26 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 			Y: anchor.Y + perpY*lateral - fwdY*back,
 		}
 		pos := r.findNearestSafeSpawnPointLocked(rawPos, 36.0, 100.0, 24.0)
-		u := r.spawnUnitLocked(practicePlayerSeat, cls, pos, runtimeSquadID, 1, isLeader, "wedge", ps.ActiveSquadDoctrine, offset)
+		u := r.spawnUnitLocked(practicePlayerSeat, cls, pos, runtimeSquadID, 1, isLeader, "wedge", ctrl.ActiveSquadDoctrine, offset)
 		if u == nil {
 			continue
 		}
 		u.DockID = 1
 		u.PracticeSlotIdx = i
 		u.PracticeSpawnPos = pos
-		u.Brain.PilotID = parsePilotIDString(slot.PilotID)
+		u.Brain.PilotID = practice.ParsePilotID(slot.PilotID)
 		u.CosmeticResolved = false
 		if i == initIdx {
 			u.ManualControl = true
-			ps.ControlledEntityID = u.SeqID
+			ctrl.SetControlledEntity(u.SeqID)
 		}
-		ps.SquadSlotEntityIDs[i] = u.SeqID
+		ctrl.SetSquadSlot(i, u.SeqID)
 		spawned = append(spawned, u)
 	}
 
 	if len(spawned) > 0 {
-		// Hydrate full 5-layer pilot brains + cosmetics across the squad
 		r.rehydrateSeatEchelonsLocked(practicePlayerSeat)
 		for _, u := range spawned {
-			// If a Grand Admiral was slotted into a practice squad ship, apply their perks cleanly
 			if u.Brain.PilotID > 0 {
 				if pilot, ok := r.config.PilotCatalog.PilotsByID[u.Brain.PilotID]; ok {
 					if rank, hasRank := r.config.PilotCatalog.RanksBySlug[pilot.RankSlug]; hasRank && isFlagshipOnlyRank(rank) {
@@ -426,16 +328,14 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 			resolveUnitCosmeticsCached(u, &r.seats)
 			r.refillPracticeUnitVitalsLocked(u)
 		}
-		// Squad Lead Override when enforce_chain_of_command == false:
-		// player acts as Squad Lead and unlocks all 8 map-driven doctrines regardless of officer ranks.
-		if !ps.EnforceChainOfCommand {
-			r.applyPracticeSquadDoctrineLocked(ps.ActiveSquadDoctrine)
+		if !ctrl.EnforceChainOfCommand {
+			r.applyPracticeSquadDoctrineLocked(ctrl.ActiveSquadDoctrine)
 		}
 	}
 }
 
 func (r *ArenaRoom) spawnPracticeFullFleetLocked(
-	ps *PracticeState,
+	ctrl *practice.Controller,
 	cfg PracticeRoomConfig,
 	resolvedLoadout *models.SPAPlayerLoadout,
 	resolvedSlot uint8,
@@ -457,14 +357,12 @@ func (r *ArenaRoom) spawnPracticeFullFleetLocked(
 		s.BaseAlive = true
 		flag.PracticeSlotIdx = -1
 		flag.PracticeSpawnPos = anchor
-		// Default FULL_FLEET starts in RTS command view (initial_control_slot_idx == -1).
-		// If explicitly >= 0, start with direct Flagship control.
 		if cfg.InitialControlSlotIdx >= 0 {
 			flag.ManualControl = true
-			ps.ControlledEntityID = flag.SeqID
+			ctrl.SetControlledEntity(flag.SeqID)
 		} else {
 			flag.ManualControl = false
-			ps.ControlledEntityID = 0
+			ctrl.ReleaseDirectControl()
 		}
 	}
 }
@@ -480,7 +378,7 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 	if !r.IsPracticeModeLocked() {
 		return
 	}
-	ps := r.ensurePracticeStateLocked()
+	ctrl := r.ensurePracticeCtrlLocked()
 
 	switch cmd.Action {
 	case SpacePiratesArena.PracticeActionSPAWN_WAVE:
@@ -490,20 +388,20 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 		r.clearPracticeEnemiesLocked()
 
 	case SpacePiratesArena.PracticeActionSET_SURVIVAL_MODE:
-		ps.SurvivalMode = cmd.SurvivalMode
+		ctrl.SetSurvivalMode(cmd.SurvivalMode)
 		r.stateDirty = true
 
 	case SpacePiratesArena.PracticeActionSET_SURVIVAL_SCOPE:
-		ps.SurvivalScope = cmd.SurvivalScope
+		ctrl.SetSurvivalScope(cmd.SurvivalScope)
 		r.stateDirty = true
 
 	case SpacePiratesArena.PracticeActionSET_INF_AMMO:
-		ps.InfAmmo = cmd.FlagValue
+		ctrl.ApplyToggle(cmd.Action, cmd.FlagValue)
 		r.stateDirty = true
 
 	case SpacePiratesArena.PracticeActionTOGGLE_AI_FREEZE:
-		ps.AIFrozen = cmd.FlagValue
-		if ps.AIFrozen {
+		ctrl.ApplyToggle(cmd.Action, cmd.FlagValue)
+		if ctrl.AIFrozen {
 			for _, u := range r.units {
 				if u != nil && !u.IsDestroyed && u.SeatIndex == practiceEnemySeat {
 					u.Vel = Vec2{}
@@ -515,14 +413,11 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 		r.stateDirty = true
 
 	case SpacePiratesArena.PracticeActionTOGGLE_WAVE_LOOP:
-		ps.WaveLoopEnabled = cmd.FlagValue
-		if !ps.WaveLoopEnabled {
-			ps.WaveLoopRespawnTick = 0
-		}
+		ctrl.ApplyToggle(cmd.Action, cmd.FlagValue)
 		r.stateDirty = true
 
 	case SpacePiratesArena.PracticeActionTOGGLE_DEPLOY_CAP:
-		ps.DeployCapUncapped = cmd.FlagValue
+		ctrl.ApplyToggle(cmd.Action, cmd.FlagValue)
 		r.markStaticDirtyLocked()
 
 	case SpacePiratesArena.PracticeActionRESET_PLAYER:
@@ -545,8 +440,8 @@ func (r *ArenaRoom) HandlePracticeCommandLocked(
 }
 
 func (r *ArenaRoom) swapPracticeControlledEntityLocked(targetEntityID uint32) {
-	ps := r.practice
-	if ps == nil || targetEntityID == 0 {
+	ctrl := r.practiceCtrl
+	if ctrl == nil || targetEntityID == 0 {
 		return
 	}
 	var target *Unit
@@ -559,8 +454,6 @@ func (r *ArenaRoom) swapPracticeControlledEntityLocked(targetEntityID uint32) {
 	if target == nil {
 		return
 	}
-	// Clear ManualControl on all previously controlled units so they immediately resume
-	// their slotted pilot AI or set-and-forget base loop under the active squad doctrine.
 	for _, u := range r.units {
 		if u != nil && u.SeatIndex == practicePlayerSeat && u.ManualControl {
 			u.ManualControl = false
@@ -568,12 +461,12 @@ func (r *ArenaRoom) swapPracticeControlledEntityLocked(targetEntityID uint32) {
 		}
 	}
 	target.ManualControl = true
-	ps.ControlledEntityID = target.SeqID
-	// In SQUAD mode with Squad Lead override, make the piloted ship the squad anchor leader
-	if ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD && !ps.EnforceChainOfCommand && target.SquadID == ps.ActiveSquadID {
+	ctrl.SetControlledEntity(target.SeqID)
+
+	if ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD && !ctrl.EnforceChainOfCommand && target.SquadID == ctrl.ActiveSquadID {
 		wingSlot := 1
 		for _, u := range r.units {
-			if u == nil || u.IsDestroyed || u.SeatIndex != practicePlayerSeat || u.SquadID != ps.ActiveSquadID {
+			if u == nil || u.IsDestroyed || u.SeatIndex != practicePlayerSeat || u.SquadID != ctrl.ActiveSquadID {
 				continue
 			}
 			if u.SeqID == target.SeqID {
@@ -591,8 +484,8 @@ func (r *ArenaRoom) swapPracticeControlledEntityLocked(targetEntityID uint32) {
 }
 
 func (r *ArenaRoom) releasePracticeDirectControlLocked() {
-	ps := r.practice
-	if ps == nil {
+	ctrl := r.practiceCtrl
+	if ctrl == nil {
 		return
 	}
 	for _, u := range r.units {
@@ -601,7 +494,7 @@ func (r *ArenaRoom) releasePracticeDirectControlLocked() {
 			u.IsFiring = false
 		}
 	}
-	ps.ControlledEntityID = 0
+	ctrl.ReleaseDirectControl()
 	s := &r.seats[practicePlayerSeat]
 	s.ManualMoveForward = 0
 	s.ManualMoveStrafe = 0
@@ -639,24 +532,22 @@ func (r *ArenaRoom) refillPracticeUnitVitalsLocked(u *Unit) {
 }
 
 func (r *ArenaRoom) resetPracticePlayerLocked() {
-	ps := r.practice
-	if ps == nil {
+	ctrl := r.practiceCtrl
+	if ctrl == nil {
 		return
 	}
-	// Restore controlled entity, or entire active squad in SQUAD scope / all friendlies if ALL_FRIENDLY
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.SeatIndex != practicePlayerSeat {
 			continue
 		}
-		if ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD ||
-			ps.SurvivalScope == SpacePiratesArena.PracticeSurvivalScopeALL_FRIENDLY ||
+		if ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD ||
+			ctrl.SurvivalScope == SpacePiratesArena.PracticeSurvivalScopeALL_FRIENDLY ||
 			u.ManualControl ||
-			(ps.ControlledEntityID != 0 && u.SeqID == ps.ControlledEntityID) ||
-			(ps.ControlledEntityID == 0 && u.IsBase) {
+			(ctrl.ControlledEntityID != 0 && u.SeqID == ctrl.ControlledEntityID) ||
+			(ctrl.ControlledEntityID == 0 && u.IsBase) {
 			r.refillPracticeUnitVitalsLocked(u)
 		}
 	}
-	// Refill FULL_FLEET capital meter so player can immediately test deployments again
 	s := &r.seats[practicePlayerSeat]
 	if s.ResourceMax > 0 {
 		s.ResourceCurrent = s.ResourceMax
@@ -665,126 +556,243 @@ func (r *ArenaRoom) resetPracticePlayerLocked() {
 	r.stateDirty = true
 }
 
-// applyPracticeSquadDoctrineLocked sets one of the 8 map-driven squad doctrines on the Practice squad.
-// When enforce_chain_of_command == false, player acts as Squad Lead and overrides officer macro/targeting.
 func (r *ArenaRoom) applyPracticeSquadDoctrineLocked(doctrineRaw string) {
-	ps := r.practice
-	if ps == nil {
+	ctrl := r.practiceCtrl
+	if ctrl == nil {
 		return
 	}
-	doc := strings.TrimSpace(doctrineRaw)
-	if doc == "" {
-		doc = "nearest_threat"
-	}
-	// When strict chain-of-command is enforced, officer AI brains remain authoritative.
-	if ps.EnforceChainOfCommand && ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD {
+	order, applied := ctrl.SetDoctrine(doctrineRaw)
+	if !applied {
 		return
 	}
-	ps.ActiveSquadDoctrine = doc
-
-	targetRef := ""
-	switch doc {
-	case "base_defense", "defend_ally_base":
-		doc = "base"
-		targetRef = "ally"
-	case "assault_base", "attack_enemy_base":
-		doc = "base"
-		targetRef = "enemy"
-	case "escort_harvesters", "defend_ally_harvesters":
-		doc = "harvester_escort"
-	case "raid_harvesters", "attack_enemy_harvesters":
-		doc = "harvester_hunter"
-	case "hunt_cargo":
-		doc = "cargo_hunter"
-	case "defend_flagship":
-		doc = "defend_ally_flagship"
-	case "assault_flagship":
-		doc = "flagship"
-	case "skirmish_seek", "skirmish_nearest":
-		doc = "nearest_threat"
-	}
-
 	for _, u := range r.units {
 		if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != practicePlayerSeat {
 			continue
 		}
-		if ps.ActiveSquadID > 0 && u.SquadID != ps.ActiveSquadID {
+		if ctrl.ActiveSquadID > 0 && u.SquadID != ctrl.ActiveSquadID {
 			continue
 		}
-		u.Doctrine = doc
-		u.DoctrineTargetRef = targetRef
+		u.Doctrine = order.Doctrine
+		u.DoctrineTargetRef = order.TargetRef
 		u.CachedTargetID = ""
 		u.NextTargetEvalTick = 0
-		// Unlock brain macro/targeting degradation under Squad Lead override so AI wingmen execute the order
 		u.Brain.MacroDegraded = false
 		u.Brain.TargetingDegraded = false
-		switch doc {
-		case "base":
-			if targetRef == "ally" {
-				u.Brain.MacroObjective = "defend_ally_base"
-				u.Brain.TargetPriority = "ally_base_defense"
-			} else {
-				u.Brain.MacroObjective = "attack_enemy_base"
-				u.Brain.TargetPriority = "enemy_base"
-			}
-		case "defend_ally_flagship":
-			u.Brain.MacroObjective = "defend_ally_flagship"
-			u.Brain.TargetPriority = "nearest_threat"
-		case "flagship":
-			u.Brain.MacroObjective = "attack_enemy_flagship"
-			u.Brain.TargetPriority = "flagship"
-		case "harvester_escort":
-			u.Brain.MacroObjective = "defend_ally_harvesters"
-			u.Brain.TargetPriority = "ally_harvester_escort"
-		case "harvester_hunter":
-			u.Brain.MacroObjective = "attack_enemy_harvesters"
-			u.Brain.TargetPriority = "harvesters"
-		case "cargo_hunter":
-			u.Brain.MacroObjective = "cargo_raid"
-			u.Brain.TargetPriority = "cargo_carriers"
-		case "map_control":
-			u.Brain.MacroObjective = "map_control"
-			u.Brain.TargetPriority = "nearest_threat"
-		default:
-			u.Brain.MacroObjective = "skirmish"
-			u.Brain.TargetPriority = "nearest_threat"
-		}
+		u.Brain.MacroObjective = order.MacroObjective
+		u.Brain.TargetPriority = order.TargetPriority
 	}
 	r.stateDirty = true
 }
 
-// isUnitCoveredByPracticeSurvivalLocked returns true when SurvivalMode applies to u.
-func (r *ArenaRoom) isUnitCoveredByPracticeSurvivalLocked(u *Unit) bool {
-	ps := r.practice
-	if ps == nil || u == nil || u.SeatIndex != practicePlayerSeat {
+func (r *ArenaRoom) playerFocusPointLocked() practice.Point {
+	if r.practiceCtrl != nil && r.practiceCtrl.ControlledEntityID != 0 {
+		for _, u := range r.units {
+			if u != nil && !u.IsDestroyed && u.SeatIndex == practicePlayerSeat && u.SeqID == r.practiceCtrl.ControlledEntityID {
+				return practice.Point{X: u.Pos.X, Y: u.Pos.Y}
+			}
+		}
+	}
+	var sx, sy float64
+	n := 0
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == practicePlayerSeat {
+			sx += u.Pos.X
+			sy += u.Pos.Y
+			n++
+		}
+	}
+	if n > 0 {
+		return practice.Point{X: sx / float64(n), Y: sy / float64(n)}
+	}
+	if r.seats[practicePlayerSeat].HasSpawnPos {
+		sp := r.seats[practicePlayerSeat].SpawnPos
+		return practice.Point{X: sp.X, Y: sp.Y}
+	}
+	return practice.Point{X: r.world.ArenaWidth * 0.5, Y: r.world.ArenaHeight * 0.5}
+}
+
+func (r *ArenaRoom) spawnPracticeWaveLocked(spec *PracticeWaveSpec) int {
+	if !r.IsPracticeModeLocked() || spec == nil {
+		return 0
+	}
+	ctrl := r.ensurePracticeCtrlLocked()
+
+	var presetClasses []string
+	var commanderID int
+	if strings.TrimSpace(spec.PresetID) != "" {
+		lore := db.SnapshotLoreAI(false)
+		if preset, ok := practice.ResolveWavePreset(spec.PresetID, lore.Commanders, r.config.AIPresets, r.resolvePracticeUnitClassLocked); ok {
+			presetClasses = preset.UnitClasses
+			commanderID = preset.CommanderID
+		}
+	}
+
+	fallbackClass := ""
+	if len(presetClasses) == 0 {
+		fallbackClass = r.resolvePracticeUnitClassLocked(spec.UnitTemplateID)
+	}
+
+	reqs := ctrl.PrepareWave(
+		*spec,
+		presetClasses,
+		commanderID,
+		fallbackClass,
+		r.playerFocusPointLocked(),
+		r.world.ArenaWidth,
+		r.world.ArenaHeight,
+	)
+	return r.executePracticeSpawnRequestsLocked(reqs)
+}
+
+func (r *ArenaRoom) executePracticeSpawnRequestsLocked(reqs []practice.SpawnRequest) int {
+	if len(reqs) == 0 {
+		return 0
+	}
+	ctrl := r.ensurePracticeCtrlLocked()
+	if reqs[0].CommanderID > 0 {
+		r.seats[practiceEnemySeat].AICommanderID = reqs[0].CommanderID
+	}
+
+	runtimeSquadID := r.nextRuntimeGroupID()
+	spawnedCount := 0
+	for _, req := range reqs {
+		pos := r.findNearestSafeSpawnPointLocked(Vec2{X: req.Pos.X, Y: req.Pos.Y}, 36.0, 96.0, 24.0)
+		u := r.spawnUnitLocked(practiceEnemySeat, req.UnitClass, pos, runtimeSquadID, 1, req.IsLeader, "line", "nearest_threat", req.SlotIndex)
+		if u == nil {
+			continue
+		}
+		u.PracticeEnemyAI = req.AIState
+		u.PracticeSlotIdx = -1
+		u.PracticeSpawnPos = pos
+		u.Angle = req.Angle
+
+		if len(r.config.PilotCatalog.DoctrinesByID) > 0 || len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 {
+			HydrateSoloEnsignBrain(u, &r.config.PilotCatalog, 0)
+		}
+		if req.Frozen || ctrl.AIFrozen || req.AIState == SpacePiratesArena.PracticeEnemyAIStatePASSIVE_DUMMY {
+			u.Vel = Vec2{}
+			u.IsFiring = false
+			if req.Frozen || ctrl.AIFrozen {
+				u.AIState = "FROZEN"
+			} else {
+				u.AIState = "DUMMY"
+			}
+		}
+		spawnedCount++
+	}
+
+	ctrl.ActiveEnemyCount += uint16(spawnedCount)
+	r.stateDirty = true
+	return spawnedCount
+}
+
+func (r *ArenaRoom) clearPracticeEnemiesLocked() {
+	if !r.IsPracticeModeLocked() {
+		return
+	}
+	for id, u := range r.units {
+		if u != nil && u.SeatIndex == practiceEnemySeat {
+			delete(r.units, id)
+		}
+	}
+	aliveProjs := r.projectiles[:0]
+	for _, p := range r.projectiles {
+		if p != nil && p.SeatIndex != practiceEnemySeat {
+			aliveProjs = append(aliveProjs, p)
+		}
+	}
+	r.projectiles = aliveProjs
+
+	if r.world != nil && len(r.world.CryoClouds) > 0 {
+		aliveClouds := r.world.CryoClouds[:0]
+		for _, cl := range r.world.CryoClouds {
+			if cl != nil && cl.SeatIndex != practiceEnemySeat {
+				aliveClouds = append(aliveClouds, cl)
+			}
+		}
+		r.world.CryoClouds = aliveClouds
+	}
+
+	if r.practiceCtrl != nil {
+		r.practiceCtrl.ClearEnemies()
+	}
+	r.stateDirty = true
+}
+
+// stepPracticeEnemyUnitAI handles Practice-only enemy overrides (Frozen, Passive Dummy, Patrol).
+// Returns true when handled (caller skips normal combat AI); returns false for AGGRESSIVE enemies.
+func stepPracticeEnemyUnitAI(u *Unit, aiFrozen bool, world *WorldState, tuning models.SPATuningConfig, currentTick uint64) bool {
+	if u == nil || u.SeatIndex != practiceEnemySeat {
 		return false
 	}
-	if ps.SurvivalScope == SpacePiratesArena.PracticeSurvivalScopeALL_FRIENDLY {
+	if aiFrozen {
+		u.Vel = Vec2{}
+		u.IsFiring = false
+		u.AIState = "FROZEN"
 		return true
 	}
-	// PLAYER_ONLY: strictly the actively controlled ship (or solo ship)
-	if u.ManualControl {
+	switch u.PracticeEnemyAI {
+	case SpacePiratesArena.PracticeEnemyAIStatePASSIVE_DUMMY:
+		u.Vel = Vec2{}
+		u.IsFiring = false
+		u.AIState = "DUMMY"
 		return true
-	}
-	if ps.ControlledEntityID != 0 && u.SeqID == ps.ControlledEntityID {
+
+	case SpacePiratesArena.PracticeEnemyAIStatePATROL:
+		u.IsFiring = false
+		u.AIState = "PATROL"
+		anchor := u.PracticeSpawnPos
+		if anchor.X == 0 && anchor.Y == 0 {
+			anchor = u.Pos
+			u.PracticeSpawnPos = anchor
+		}
+		effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning) * 0.65
+		if effSpeed <= 0 {
+			u.Vel = Vec2{}
+			return true
+		}
+		phase := float64(currentTick)*0.015 + float64(u.SeqID%12)*0.52
+		patrolR := 170.0
+		targetX := clampFloat(anchor.X+math.Cos(phase)*patrolR, 96.0, world.ArenaWidth-96.0)
+		targetY := clampFloat(anchor.Y+math.Sin(phase)*patrolR, 96.0, world.ArenaHeight-96.0)
+		dx := targetX - u.Pos.X
+		dy := targetY - u.Pos.Y
+		dist := math.Hypot(dx, dy)
+		if dist > 6.0 {
+			desiredAng := math.Atan2(dy, dx)
+			turnRate := u.TurnRate
+			if turnRate <= 0 {
+				turnRate = 0.08
+			}
+			u.Angle = rotateTowards(u.Angle, desiredAng, turnRate)
+			spd := effSpeed
+			if dist < 60.0 {
+				spd *= dist / 60.0
+			}
+			u.Vel.X += (math.Cos(u.Angle)*spd - u.Vel.X) * 0.14
+			u.Vel.Y += (math.Sin(u.Angle)*spd - u.Vel.Y) * 0.14
+		} else {
+			u.Vel.X *= 0.85
+			u.Vel.Y *= 0.85
+		}
+		clampUnitPos(u, world)
 		return true
+
+	default:
+		return false
 	}
-	if ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSOLO {
-		return true
-	}
-	return false
 }
 
 // PracticeApplySurvivalClampLocked enforces INVINCIBLE_FLOOR (>= 1 HP) after damage & shield breaks
 // have been calculated so dps_taken and defensive skill triggers stay 100% accurate.
 func (r *ArenaRoom) PracticeApplySurvivalClampLocked(u *Unit) {
-	if !r.IsPracticeModeLocked() || r.practice == nil {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil || u == nil {
 		return
 	}
-	if r.practice.SurvivalMode != SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR {
+	if r.practiceCtrl.SurvivalMode != SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR {
 		return
 	}
-	if !r.isUnitCoveredByPracticeSurvivalLocked(u) {
+	if !r.practiceCtrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, u.ManualControl) {
 		return
 	}
 	floorHP := 1.0
@@ -815,40 +823,27 @@ func (r *ArenaRoom) PracticeApplySurvivalClampLocked(u *Unit) {
 // PracticeOnUnitDestroyedLocked records TTK on enemy kills and schedules 2000ms AUTO_RESPAWN
 // for covered friendly units before cleanup deletes them from r.units.
 func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
-	if !r.IsPracticeModeLocked() || r.practice == nil || u == nil {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil || u == nil {
 		return
 	}
-	ps := r.practice
+	ctrl := r.practiceCtrl
 	if u.SeatIndex == practiceEnemySeat {
-		if u.PracticeFirstHitTick > 0 && r.tick >= u.PracticeFirstHitTick {
-			ticks := r.tick - u.PracticeFirstHitTick
-			ms := uint32(math.Round(float64(ticks) * 1000.0 / float64(TickRateHz)))
-			if ms == 0 {
-				ms = 1
-			}
-			ps.LastTTKMs = ms
-		}
+		ctrl.RecordTargetKilled(u.SeqID, practiceTickToMs(r.tick))
 		return
 	}
 	if u.SeatIndex != practicePlayerSeat {
 		return
 	}
 
-	wasManual := u.ManualControl || (ps.ControlledEntityID != 0 && u.SeqID == ps.ControlledEntityID)
-	if wasManual {
-		ps.ControlledEntityID = 0
-	}
-	if u.PracticeSlotIdx >= 0 && u.PracticeSlotIdx < 5 && ps.SquadSlotEntityIDs[u.PracticeSlotIdx] == u.SeqID {
-		ps.SquadSlotEntityIDs[u.PracticeSlotIdx] = 0
-	}
-
-	if ps.SurvivalMode == SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN && r.isUnitCoveredByPracticeSurvivalLocked(u) {
+	wasManual := ctrl.ClearDestroyedFriendly(u.SeqID, u.PracticeSlotIdx, u.ManualControl)
+	if ctrl.SurvivalMode == SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN &&
+		ctrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, wasManual) {
 		spawnPos := u.PracticeSpawnPos
 		if spawnPos.X == 0 && spawnPos.Y == 0 {
 			spawnPos = r.seats[practicePlayerSeat].SpawnPos
 		}
-		ps.PendingRespawns = append(ps.PendingRespawns, PracticePendingRespawn{
-			RespawnAtTick:     r.tick + practiceAutoRespawnTicks,
+		ctrl.QueueRespawn(practice.PendingRespawn{
+			RespawnAtTick:     r.tick + practice.AutoRespawnTicks,
 			UnitClass:         u.UnitType,
 			PilotID:           u.Brain.PilotID,
 			SlotIdx:           u.PracticeSlotIdx,
@@ -862,29 +857,23 @@ func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
 			DoctrineTargetRef: u.DoctrineTargetRef,
 			SlotOffset:        u.SlotOffset,
 			WasManualControl:  wasManual,
-			SpawnPos:          spawnPos,
+			SpawnPos:          practice.Point{X: spawnPos.X, Y: spawnPos.Y},
 		})
 	}
 }
 
 // StepPracticeLocked advances Practice Mode timers (respawns, wave loop, 5s telemetry ring).
 func (r *ArenaRoom) StepPracticeLocked() {
-	if !r.IsPracticeModeLocked() || r.practice == nil {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil {
 		return
 	}
-	ps := r.practice
-	r.advancePracticeTelemetryRingLocked()
+	ctrl := r.practiceCtrl
 
 	// 1. Process 2000ms AUTO_RESPAWN queue
-	if len(ps.PendingRespawns) > 0 {
-		remaining := ps.PendingRespawns[:0]
+	if due := ctrl.PopDueRespawns(r.tick); len(due) > 0 {
 		rehydrateNeeded := false
-		for _, pr := range ps.PendingRespawns {
-			if r.tick < pr.RespawnAtTick {
-				remaining = append(remaining, pr)
-				continue
-			}
-			pos := r.findNearestSafeSpawnPointLocked(pr.SpawnPos, 42.0, 100.0, 28.0)
+		for _, pr := range due {
+			pos := r.findNearestSafeSpawnPointLocked(Vec2{X: pr.SpawnPos.X, Y: pr.SpawnPos.Y}, 42.0, 100.0, 28.0)
 			var u *Unit
 			if pr.IsFlagship {
 				rules := r.effectiveRulesLocked(r.activeGameModeLocked())
@@ -902,25 +891,22 @@ func (r *ArenaRoom) StepPracticeLocked() {
 			u.DockID = pr.DockID
 			u.DoctrineTargetRef = pr.DoctrineTargetRef
 			u.PracticeSlotIdx = pr.SlotIdx
-			u.PracticeSpawnPos = pr.SpawnPos
+			u.PracticeSpawnPos = Vec2{X: pr.SpawnPos.X, Y: pr.SpawnPos.Y}
 			if pr.PilotID > 0 && !pr.IsFlagship {
 				u.Brain.PilotID = pr.PilotID
 				u.CosmeticResolved = false
 				rehydrateNeeded = true
 			}
-			if pr.SlotIdx >= 0 && pr.SlotIdx < 5 {
-				ps.SquadSlotEntityIDs[pr.SlotIdx] = u.SeqID
-			}
-			if pr.WasManualControl && ps.ControlledEntityID == 0 {
+			ctrl.SetSquadSlot(pr.SlotIdx, u.SeqID)
+			if pr.WasManualControl && ctrl.ControlledEntityID == 0 {
 				u.ManualControl = true
-				ps.ControlledEntityID = u.SeqID
+				ctrl.SetControlledEntity(u.SeqID)
 			}
 			r.refillPracticeUnitVitalsLocked(u)
 			r.stateDirty = true
 		}
-		ps.PendingRespawns = remaining
 		if rehydrateNeeded {
-			if ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSOLO {
+			if ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeSOLO {
 				for _, u := range r.units {
 					if u != nil && !u.IsDestroyed && u.SeatIndex == practicePlayerSeat && !u.IsBase {
 						r.hydratePracticeUnitPilotLocked(u, u.Brain.PilotID)
@@ -934,40 +920,28 @@ func (r *ArenaRoom) StepPracticeLocked() {
 						resolveUnitCosmeticsCached(u, &r.seats)
 					}
 				}
-				if !ps.EnforceChainOfCommand && ps.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD {
-					r.applyPracticeSquadDoctrineLocked(ps.ActiveSquadDoctrine)
+				if !ctrl.EnforceChainOfCommand && ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeSQUAD {
+					r.applyPracticeSquadDoctrineLocked(ctrl.ActiveSquadDoctrine)
 				}
 			}
 		}
 	}
 
-	// 2. Count live enemies & run 3000ms Wave Loop countdown
-	var enemies uint16
+	// 2. Count live enemies & tick 3000ms Wave Loop
+	enemies := 0
 	for _, u := range r.units {
 		if u != nil && !u.IsDestroyed && u.SeatIndex == practiceEnemySeat {
 			enemies++
 		}
 	}
-	ps.ActiveEnemyCount = enemies
-
-	if ps.WaveLoopEnabled && ps.LastWave != nil {
-		if enemies == 0 {
-			if ps.WaveLoopRespawnTick == 0 {
-				ps.WaveLoopRespawnTick = r.tick + practiceWaveLoopTicks
-			} else if r.tick >= ps.WaveLoopRespawnTick {
-				ps.WaveLoopRespawnTick = 0
-				waveCopy := *ps.LastWave
-				r.spawnPracticeWaveLocked(&waveCopy)
-			}
-		} else {
-			ps.WaveLoopRespawnTick = 0
-		}
-	} else {
-		ps.WaveLoopRespawnTick = 0
+	ctrl.SetArenaBounds(r.world.ArenaWidth, r.world.ArenaHeight)
+	ctrl.SetPlayerFocus(r.playerFocusPointLocked())
+	if reqs := ctrl.TickWaves(1.0/float64(TickRateHz), enemies); len(reqs) > 0 {
+		r.executePracticeSpawnRequestsLocked(reqs)
 	}
 
-	// 3. Keep FULL_FLEET capital topped up gently if low so sandbox testing never stalls bankrupt
-	if ps.DeployScope == SpacePiratesArena.PracticeDeployScopeFULL_FLEET {
+	// 3. Keep FULL_FLEET capital topped up so sandbox testing never stalls bankrupt
+	if ctrl.DeployScope == SpacePiratesArena.PracticeDeployScopeFULL_FLEET {
 		s := &r.seats[practicePlayerSeat]
 		if s.ResourceMax > 0 && s.ResourceCurrent < s.ResourceMax {
 			s.ResourceCurrent = s.ResourceMax
@@ -975,68 +949,73 @@ func (r *ArenaRoom) StepPracticeLocked() {
 	}
 }
 
+// PracticeRecordShotFiredLocked increments rolling player shot tally for hit_accuracy_pct.
+func (r *ArenaRoom) PracticeRecordShotFiredLocked(shooterSeat int8) {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil || shooterSeat != practicePlayerSeat {
+		return
+	}
+	r.practiceCtrl.RecordShotFired(practiceTickToMs(r.tick))
+}
+
+// PracticeRecordDamageLocked updates rolling 5s DPS dealt/taken, hit accuracy, and per-enemy TTK start timestamp.
+func (r *ArenaRoom) PracticeRecordDamageLocked(attackerSeat, victimSeat int8, victim *Unit, rawDamage float64, fromProjectile bool) {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil || rawDamage <= 0 {
+		return
+	}
+	nowMs := practiceTickToMs(r.tick)
+	if attackerSeat == practicePlayerSeat && victimSeat == practiceEnemySeat {
+		r.practiceCtrl.RecordDamageDealt(nowMs, rawDamage)
+		if fromProjectile {
+			r.practiceCtrl.RecordShotHit(nowMs)
+		}
+		if victim != nil {
+			r.practiceCtrl.RecordTargetEngaged(victim.SeqID, nowMs)
+		}
+	} else if attackerSeat == practiceEnemySeat && victimSeat == practicePlayerSeat {
+		r.practiceCtrl.RecordDamageTaken(nowMs, rawDamage)
+	}
+}
+
 // PracticeEffectiveMaxUnitsLocked returns the active unit cap for Practice Mode
 // (honoring TOGGLE_DEPLOY_CAP to lift the 15-unit cap in FULL_FLEET).
 func (r *ArenaRoom) PracticeEffectiveMaxUnitsLocked(defaultCap int) int {
-	if r.IsPracticeModeLocked() && r.practice != nil && r.practice.DeployCapUncapped {
-		return practiceUncappedMaxUnits
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil {
+		return defaultCap
 	}
-	return defaultCap
+	return r.practiceCtrl.EffectiveMaxUnits(defaultCap)
 }
 
 // PracticeInfAmmoLocked reports whether Practice Mode infinite ammo is currently enabled.
 func (r *ArenaRoom) PracticeInfAmmoLocked() bool {
-	return r.IsPracticeModeLocked() && r.practice != nil && r.practice.InfAmmo
+	return r.IsPracticeModeLocked() && r.practiceCtrl != nil && r.practiceCtrl.InfAmmo
 }
 
-// BuildPracticeTelemetryLocked projects PracticeState into the FlatBuffers PracticeTelemetrySnapshot.
+// BuildPracticeTelemetryLocked projects practice.Controller state & rolling metrics into FlatBuffers wire struct.
 func (r *ArenaRoom) BuildPracticeTelemetryLocked() *PracticeTelemetrySnapshot {
-	if !r.IsPracticeModeLocked() || r.practice == nil {
+	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil {
 		return nil
 	}
-	ps := r.practice
-	var sumDealt, sumTaken float64
-	for i := 0; i < practiceTelemetryWindowTicks; i++ {
-		sumDealt += ps.DmgDealtRing[i]
-		sumTaken += ps.DmgTakenRing[i]
-	}
-	const windowSec = float64(practiceTelemetryWindowTicks) / float64(TickRateHz) // 5.0s
-	dpsDealt := float32(sumDealt / windowSec)
-	dpsTaken := float32(sumTaken / windowSec)
-
-	var acc float32
-	if ps.ShotsFired > 0 {
-		acc = float32(math.Min(100.0, (float64(ps.ShotsHit)*100.0)/float64(ps.ShotsFired)))
-	}
-
-	var loopMs uint16
-	if ps.WaveLoopEnabled && ps.WaveLoopRespawnTick > r.tick {
-		remTicks := ps.WaveLoopRespawnTick - r.tick
-		ms := uint64(math.Round(float64(remTicks) * 1000.0 / float64(TickRateHz)))
-		if ms > 65535 {
-			ms = 65535
-		}
-		loopMs = uint16(ms)
-	}
+	ctrl := r.practiceCtrl
+	snap := ctrl.Snapshot(practiceTickToMs(r.tick))
 
 	return &PracticeTelemetrySnapshot{
-		DPSDealt:              dpsDealt,
-		DPSTaken:              dpsTaken,
-		HitAccuracyPct:        acc,
-		LastTTKMs:             ps.LastTTKMs,
-		ActiveEnemyCount:      ps.ActiveEnemyCount,
-		WaveLoopCountdownMs:   loopMs,
-		DeployScope:           ps.DeployScope,
-		SurvivalMode:          ps.SurvivalMode,
-		SurvivalScope:         ps.SurvivalScope,
-		InfAmmo:               ps.InfAmmo,
-		AIFrozen:              ps.AIFrozen,
-		WaveLoopEnabled:       ps.WaveLoopEnabled,
-		DeployCapUncapped:     ps.DeployCapUncapped,
-		EnforceChainOfCommand: ps.EnforceChainOfCommand,
-		ControlledEntityID:    ps.ControlledEntityID,
-		ActiveSquadDoctrine:   ps.ActiveSquadDoctrine,
-		SquadSlotEntityIDs:    ps.SquadSlotEntityIDs,
-		SquadSlotCount:        ps.SquadSlotCount,
+		DPSDealt:              snap.DpsDealt,
+		DPSTaken:              snap.DpsTaken,
+		HitAccuracyPct:        snap.HitAccuracyPct,
+		LastTTKMs:             snap.LastTtkMs,
+		ActiveEnemyCount:      ctrl.ActiveEnemyCount,
+		WaveLoopCountdownMs:   ctrl.WaveLoopCountdownMs(),
+		DeployScope:           ctrl.DeployScope,
+		SurvivalMode:          ctrl.SurvivalMode,
+		SurvivalScope:         ctrl.SurvivalScope,
+		InfAmmo:               ctrl.InfAmmo,
+		AIFrozen:              ctrl.AIFrozen,
+		WaveLoopEnabled:       ctrl.WaveLoopEnabled,
+		DeployCapUncapped:     ctrl.DeployCapUncapped,
+		EnforceChainOfCommand: ctrl.EnforceChainOfCommand,
+		ControlledEntityID:    ctrl.ControlledEntityID,
+		ActiveSquadDoctrine:   ctrl.ActiveSquadDoctrine,
+		SquadSlotEntityIDs:    ctrl.SquadSlotEntityIDs,
+		SquadSlotCount:        ctrl.SquadSlotCount,
 	}
 }

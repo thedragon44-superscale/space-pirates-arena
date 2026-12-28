@@ -4,6 +4,7 @@
 import React from 'react';
 import {
   Clapperboard,
+  Crosshair,
   Shield,
   SlidersHorizontal,
   UserCog,
@@ -91,6 +92,14 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
       label: 'SPA Admin',
       shortLabel: 'Admin',
       icon: <Shield className="size-3" />,
+      accent: 'amber',
+      visible: canHouse,
+    },
+    {
+      id: 'admin-practice-lab',
+      label: 'Unit Lab',
+      shortLabel: 'Lab',
+      icon: <Crosshair className="size-3" />,
       accent: 'amber',
       visible: canHouse,
     },

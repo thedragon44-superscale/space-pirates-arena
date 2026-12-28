@@ -515,7 +515,8 @@ export function useSpacePiratesArenaSocket(
       prev.campaignMissionId !== lastDecoded.campaignMissionId ||
       (lastDecoded.phase === MatchPhase.Countdown &&
         Math.ceil(prev.countdownTicks / 60) !== Math.ceil(lastDecoded.countdownTicks / 60)) ||
-      seatsChangedStructurally(prev.seats, lastDecoded.seats);
+      seatsChangedStructurally(prev.seats, lastDecoded.seats) ||
+      practiceTelemetryChangedUrgently(prev.practiceTelemetry, lastDecoded.practiceTelemetry);
 
     if (urgentChange) {
       if (urgentTimerRef.current === null) {

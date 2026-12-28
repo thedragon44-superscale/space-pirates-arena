@@ -1,13 +1,18 @@
 // src/components/spacePiratesArena/ArenaMatchHud.tsx
-// Minimal unobtrusive top-right live HUD trigger pill + Fortnite-style pop-out Live Pause Modal
-// housing full match/seat telemetry, 4x2 squad command deck, live Comms & Party terminal, and pause commands.
-import React, { useEffect, useState } from 'react';
+// Universal Top-Right Live HUD Trigger Pill + Full-Tactical-Parity Live Pause Menu.
+// Houses standard Arena/Campaign Telemetry, Comms & Audio tabs, plus the unified
+// Practice Mode & Admin Practice Unit-Config Lab workbench tabs when matchMode === 'practice'.
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import {
   Activity,
+  Anchor,
   BarChart3,
   Clock,
+  Crosshair,
+  LayoutGrid,
   LogOut,
+  Map as MapIcon,
   Menu,
   MessageSquare,
   MessageSquareOff,
@@ -15,8 +20,11 @@ import {
   Radio,
   RotateCcw,
   SlidersHorizontal,
+  Trash2,
+  Users,
   Volume2,
   VolumeX,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
@@ -35,6 +43,10 @@ import {
 import {
   EliminationReason,
   MatchPhase,
+  PracticeAction,
+  type PracticeCommandInput,
+  PracticeDeployScope,
+  type PracticeRoomConfigInput,
   SPASeatSnapshot,
   SPAServerStateSnapshot,
   SeatKind,
@@ -42,19 +54,26 @@ import {
 } from '../../parsers/spacePiratesArenaCodec';
 import { useCommsBadgeStore } from '../../services/commsService';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import {
+import type { MapDefinition } from '../../services/mapService';
+import type {
+  LoreAISnapshot,
   SPAConfigSnapshot,
   SPAPlayerLoadout,
+  SPAUnitConfig,
 } from '../../services/spaService';
-import type { PlayerSession } from '../../services/walletService';
+import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import { E2EECommsView } from '../comms/E2EECommsView';
+import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import {
   ChamferButton,
   TacticalFrame,
+  TacticalKeycap,
+  TacticalTabBar,
+  type TacticalTabItem,
   TelemetryWell,
 } from '@/components/ui/tactical';
 import {
@@ -64,8 +83,35 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { ArenaCommandCard } from './ArenaCommandCard';
+import {
+  PracticeSandboxPanel,
+  type PracticeWaveBuilderState,
+  createDefaultPracticeWaveState,
+} from './practice/PracticeSandboxPanel';
+import { PracticeUnitLibraryPanel } from './practice/PracticeUnitLibraryPanel';
+import { PracticeSectorPanel } from './practice/PracticeSectorPanel';
+import { PracticeFleetDockerPanel } from './practice/PracticeFleetDockerPanel';
+import { PracticePilotLibraryPanel } from './practice/PracticePilotLibraryPanel';
 
-export type ArenaMatchPauseTab = 'telemetry' | 'comms' | 'settings';
+// Compile-time guarded lazy Admin Unit Config Lab — completely tree-shaken from player builds
+const LazyAdminPracticeUnitsTab = __ENABLE_ADMIN_TOOLS__
+  ? React.lazy(() =>
+      import('../admin/AdminPracticeUnitsTab').then((m) => ({
+        default: m.AdminPracticeUnitsTab,
+      }))
+    )
+  : null;
+
+export type ArenaMatchPauseTab =
+  | 'sandbox'
+  | 'unit-config'
+  | 'unit-library'
+  | 'fleet-docker'
+  | 'pilot-library'
+  | 'sector'
+  | 'telemetry'
+  | 'comms'
+  | 'settings';
 
 export interface ArenaMatchHudProps {
   player: PlayerSession;
@@ -75,7 +121,7 @@ export interface ArenaMatchHudProps {
   latestStateRef?: React.MutableRefObject<SPAServerStateSnapshot | null>;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
-  /** Controlled open state of the Fortnite-style live pause & telemetry pop-out modal */
+  /** Controlled open state of the live pause & telemetry pop-out modal */
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Suppress both trigger pill and pop-out when victory/defeat/room-closed owns the screen */
@@ -88,6 +134,8 @@ export interface ArenaMatchHudProps {
   roundNumber?: number;
   isHost?: boolean;
   matchMode?: 'pve' | 'pvp' | 'practice';
+  /** Enables the Admin Practice & Unit Config Lab tabs inside the Pause Menu (admin builds + house admin role only) */
+  adminPracticeLab?: boolean;
   onRematch?: () => void;
   onResetMatch?: () => void;
   onOpenSettings?: () => void;
@@ -110,6 +158,22 @@ export interface ArenaMatchHudProps {
   telemetryEvents?: readonly MatchTelemetryEntry[];
   deployCooldownEndMs?: number;
   deployCooldownDurationMs?: number;
+  /** Practice Mode & Admin Practice Lab configuration props */
+  loreAI?: LoreAISnapshot | null;
+  loadouts?: SPAPlayerLoadout[];
+  arenaMaps?: MapDefinition[];
+  activePracticeConfig?: PracticeRoomConfigInput | null;
+  showCompactPracticeDps?: boolean;
+  onToggleCompactPracticeDps?: (show: boolean) => void;
+  onSendPracticeCommand?: (cmd: PracticeCommandInput) => void;
+  onApplyPracticeConfig?: (
+    cfg: PracticeRoomConfigInput,
+    selectedMap: MapDefinition | null,
+    closeAfter?: boolean
+  ) => void;
+  onLoadoutSaved?: (saved: SPAPlayerLoadout) => void;
+  onAdminUnitsConfigSaved?: () => Promise<void>;
+  onRespawnPracticeWithLatestConfig?: () => void;
 }
 
 function formatEliminationLabel(reason: EliminationReason): string {
@@ -132,8 +196,8 @@ const TELEMETRY_TONE_BG: Record<MatchTelemetryTone, string> = {
   cyan: '#00e5ff',
 };
 
-const SEGMENTED_METER_BG =
-  'repeating-linear-gradient(90deg, transparent 0px, transparent 9px, rgba(255,255,255,0.09) 9px, rgba(255,255,255,0.09) 10px)';
+const PAUSE_DIALOG_POPUP_CLASS =
+  'fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[80] w-[min(96vw,1380px)] h-[min(92vh,860px)]';
 
 export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
   ({
@@ -153,6 +217,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     roundNumber = 1,
     isHost = false,
     matchMode = 'pve',
+    adminPracticeLab = false,
     onRematch,
     onResetMatch,
     onOpenSettings,
@@ -173,10 +238,44 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     telemetryEvents = [],
     deployCooldownEndMs = 0,
     deployCooldownDurationMs = 0,
+    loreAI = null,
+    loadouts = [],
+    arenaMaps = [],
+    activePracticeConfig = null,
+    showCompactPracticeDps = true,
+    onToggleCompactPracticeDps,
+    onSendPracticeCommand,
+    onApplyPracticeConfig,
+    onLoadoutSaved,
+    onAdminUnitsConfigSaved,
+    onRespawnPracticeWithLatestConfig,
   }) => {
-    const [activeTab, setActiveTab] = useState<ArenaMatchPauseTab>('telemetry');
+    const isPracticeMode = matchMode === 'practice' || hud.matchMode === 'practice';
+    const isAdminLabActive = Boolean(
+      __ENABLE_ADMIN_TOOLS__ &&
+        isPracticeMode &&
+        adminPracticeLab &&
+        isHouseAdminRole(player.role) &&
+        LazyAdminPracticeUnitsTab
+    );
+
+    const defaultTab: ArenaMatchPauseTab = isAdminLabActive
+      ? 'unit-config'
+      : isPracticeMode
+      ? 'sandbox'
+      : 'telemetry';
+
+    const [activeTab, setActiveTab] = useState<ArenaMatchPauseTab>(defaultTab);
     const [commsMountedForPlayerId, setCommsMountedForPlayerId] = useState<number | null>(null);
     const [confirmExit, setConfirmExit] = useState(false);
+
+    // Persistent Practice Sandbox wave builder state (survives opening/closing pause menu & tab switches)
+    const [waveState, setWaveState] = useState<PracticeWaveBuilderState>(() =>
+      createDefaultPracticeWaveState(config, hud.arenaWidth, hud.arenaHeight)
+    );
+    const [editingUnitClass, setEditingUnitClass] = useState<string | null>(null);
+    const [inspectingPilotId, setInspectingPilotId] = useState<number | null>(null);
+    const [adminAllUnits, setAdminAllUnits] = useState<Record<string, SPAUnitConfig> | null>(null);
 
     const audioMuted = useSettingsStore((s) => s.audioMuted);
     const sfxVolume = useSettingsStore((s) => s.sfxVolume);
@@ -191,6 +290,23 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
     const unreadComms = useCommsBadgeStore((s) => s.unreadCount);
 
+    // Switch default tab cleanly when entering/leaving Practice or Admin Practice Lab
+    useEffect(() => {
+      setActiveTab(defaultTab);
+    }, [defaultTab]);
+
+    // Ensure waveState has a valid default enemy unit once config hydrates
+    useEffect(() => {
+      if (!config || waveState.enemyUnitClass) return;
+      const fallback = createDefaultPracticeWaveState(config, hud.arenaWidth, hud.arenaHeight);
+      if (fallback.enemyUnitClass) {
+        setWaveState((prev) => ({
+          ...prev,
+          enemyUnitClass: prev.enemyUnitClass || fallback.enemyUnitClass,
+        }));
+      }
+    }, [config, hud.arenaWidth, hud.arenaHeight, waveState.enemyUnitClass]);
+
     // Lazy-mount live E2EE/Party Comms view only on first open of the Comms & Party tab
     useEffect(() => {
       if (open && activeTab === 'comms' && commsMountedForPlayerId !== player.id) {
@@ -203,6 +319,170 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         setConfirmExit(false);
       }
     }, [open]);
+
+    const handleWaveStateChange = useCallback((patch: Partial<PracticeWaveBuilderState>) => {
+      setWaveState((prev) => ({ ...prev, ...patch }));
+    }, []);
+
+    const handlePilotSoloUnit = useCallback(
+      (unitClass: string, resumeAfter = false) => {
+        if (!onApplyPracticeConfig) return;
+        const nextCfg: PracticeRoomConfigInput = {
+          mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
+          deployScope: PracticeDeployScope.SOLO,
+          soloUnitTemplateId: unitClass,
+          soloPilotId: activePracticeConfig?.soloPilotId ?? '',
+          initialControlSlotIdx: 0,
+          enforceChainOfCommand: false,
+        };
+        onApplyPracticeConfig(nextCfg, null, resumeAfter);
+      },
+      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+    );
+
+    const handleTestPilotSolo = useCallback(
+      (unitClass: string, pilotId: number, resumeAfter = true) => {
+        if (!onApplyPracticeConfig) return;
+        const nextCfg: PracticeRoomConfigInput = {
+          mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
+          deployScope: PracticeDeployScope.SOLO,
+          soloUnitTemplateId: unitClass,
+          soloPilotId: pilotId > 0 ? String(pilotId) : '',
+          initialControlSlotIdx: 0,
+          enforceChainOfCommand: false,
+        };
+        onApplyPracticeConfig(nextCfg, null, resumeAfter);
+      },
+      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+    );
+
+    const handleDeployFullFleet = useCallback(
+      (slotIndex: number, resumeAfter = true) => {
+        if (!onApplyPracticeConfig) return;
+        const nextCfg: PracticeRoomConfigInput = {
+          mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
+          deployScope: PracticeDeployScope.FULL_FLEET,
+          fleetPresetId: String(slotIndex),
+          initialControlSlotIdx: -1,
+          enforceChainOfCommand: activePracticeConfig?.enforceChainOfCommand ?? true,
+        };
+        onApplyPracticeConfig(nextCfg, null, resumeAfter);
+      },
+      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+    );
+
+    const handleDeployPracticeSquad = useCallback(
+      (units: string[], pilotIds: number[], resumeAfter = true) => {
+        if (!onApplyPracticeConfig || units.length === 0) return;
+        const nextCfg: PracticeRoomConfigInput = {
+          mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
+          deployScope: PracticeDeployScope.SQUAD,
+          squadSlots: units.slice(0, 5).map((u, idx) => ({
+            unitTemplateId: u,
+            pilotId: pilotIds[idx] && pilotIds[idx] > 0 ? String(pilotIds[idx]) : '',
+            slotIndex: idx,
+          })),
+          initialControlSlotIdx: 0,
+          enforceChainOfCommand: activePracticeConfig?.enforceChainOfCommand ?? false,
+        };
+        onApplyPracticeConfig(nextCfg, null, resumeAfter);
+      },
+      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+    );
+
+    const handleSpawnEnemyUnit = useCallback(
+      (unitClass: string, count: number) => {
+        if (!onSendPracticeCommand) return;
+        setWaveState((prev) => ({ ...prev, enemyUnitClass: unitClass, waveCount: count }));
+        onSendPracticeCommand({
+          action: PracticeAction.SPAWN_WAVE,
+          wave: {
+            unitTemplateId: unitClass,
+            count,
+            spawnPattern: waveState.spawnPattern,
+            aiState: waveState.aiState,
+            spawnX: waveState.spawnX,
+            spawnY: waveState.spawnY,
+          },
+        });
+      },
+      [onSendPracticeCommand, waveState]
+    );
+
+    const handleEditUnitFromLibrary = useCallback((unitClass: string) => {
+      setEditingUnitClass(unitClass);
+      setActiveTab('unit-config');
+    }, []);
+
+    const handleInspectPilotFromDocker = useCallback((pilotId: number) => {
+      setInspectingPilotId(pilotId);
+      setActiveTab('pilot-library');
+    }, []);
+
+    const navTabs = useMemo<TacticalTabItem<ArenaMatchPauseTab>[]>(() => {
+      if (!isPracticeMode) {
+        return [
+          { id: 'telemetry', label: 'Telemetry', icon: <BarChart3 className="size-3" />, accent: 'cyan' },
+          {
+            id: 'comms',
+            label: 'Comms & Party',
+            icon: <Radio className="size-3" />,
+            accent: 'emerald',
+            badge:
+              unreadComms > 0 ? (
+                <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-none spa-tabular">
+                  {unreadComms > 99 ? '99+' : unreadComms}
+                </span>
+              ) : undefined,
+          },
+          { id: 'settings', label: 'Audio & Match', icon: <SlidersHorizontal className="size-3" />, accent: 'amber' },
+        ];
+      }
+
+      const items: TacticalTabItem<ArenaMatchPauseTab>[] = [
+        {
+          id: 'sandbox',
+          label: 'Sandbox',
+          icon: <Crosshair className="size-3" />,
+          accent: 'amber',
+          badge:
+            (hud.practiceTelemetry?.activeEnemyCount ?? 0) > 0
+              ? hud.practiceTelemetry?.activeEnemyCount
+              : undefined,
+        },
+      ];
+
+      if (isAdminLabActive) {
+        items.push({
+          id: 'unit-config',
+          label: 'Unit Config',
+          icon: <Wrench className="size-3" />,
+          accent: 'amber',
+        });
+      }
+
+      items.push(
+        { id: 'unit-library', label: 'Unit Library', icon: <LayoutGrid className="size-3" />, accent: 'cyan' },
+        { id: 'fleet-docker', label: 'Fleet Docker', icon: <Anchor className="size-3" />, accent: 'amber' },
+        { id: 'pilot-library', label: 'Pilot Library', icon: <Users className="size-3" />, accent: 'emerald' },
+        { id: 'sector', label: 'Sector', icon: <MapIcon className="size-3" />, accent: 'cyan' },
+        { id: 'telemetry', label: 'Telemetry', icon: <BarChart3 className="size-3" />, accent: 'cyan' },
+        {
+          id: 'comms',
+          label: 'Comms',
+          icon: <Radio className="size-3" />,
+          accent: 'emerald',
+          badge:
+            unreadComms > 0 ? (
+              <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-none spa-tabular">
+                {unreadComms > 99 ? '99+' : unreadComms}
+              </span>
+            ) : undefined,
+        },
+        { id: 'settings', label: 'Audio', icon: <SlidersHorizontal className="size-3" />, accent: 'amber' }
+      );
+      return items;
+    }, [isPracticeMode, isAdminLabActive, hud.practiceTelemetry?.activeEnemyCount, unreadComms]);
 
     // Yield cleanly on match finish or when Victory/Defeat/RoomClosed owns the viewport
     if (disabled || hud.phase === MatchPhase.Finished) {
@@ -313,6 +593,13 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     const shouldMountComms =
       commsMountedForPlayerId === player.id || (open && activeTab === 'comms');
 
+    const practiceScopeLabel =
+      hud.practiceTelemetry?.deployScope === PracticeDeployScope.FULL_FLEET
+        ? 'FLEET'
+        : hud.practiceTelemetry?.deployScope === PracticeDeployScope.SQUAD
+        ? 'SQUAD'
+        : 'SOLO';
+
     const renderSeatCard = (seat: SPASeatSnapshot) => {
       const idx = seat.seatIndex;
       const color = seatColors[idx] ?? '#00e5ff';
@@ -331,22 +618,14 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
       const nearCapitalGoal = seat.resourceMax > 0 && resPct >= 75;
 
       return (
-        <div
+        <TelemetryWell
           key={idx}
-          className={`relative bg-[#080b13] border pl-2.5 pr-2 py-2 min-w-0 ${
-            seat.eliminated
-              ? 'border-[#ff3b5c]/70 opacity-75'
-              : nearCapitalGoal
-              ? 'border-[#ffb000]'
-              : 'border-[#2b3040]'
-          }`}
+          compact
+          tone={seat.eliminated ? 'danger' : nearCapitalGoal ? 'amber' : 'default'}
+          pipColor={seat.eliminated ? '#ff3b5c' : color}
+          className={seat.eliminated ? 'opacity-75' : undefined}
+          contentClassName="pl-3 pr-2 py-2 min-w-0"
         >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-            style={{ backgroundColor: seat.eliminated ? '#ff3b5c' : color }}
-          />
-
           <div className="flex items-center justify-between gap-2 leading-none">
             <div className="flex items-center gap-1.5 min-w-0">
               <span
@@ -389,10 +668,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                     <span className="text-[#00e5ff] font-bold">SHD</span>
                     <span className="text-[#f4f5f0]">{shPct}%</span>
                   </div>
-                  <div
-                    className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                    style={{ backgroundImage: SEGMENTED_METER_BG }}
-                  >
+                  <div className="spa-meter-track h-2 border">
                     <div className="h-full bg-[#00e5ff]" style={{ width: `${shPct}%` }} />
                   </div>
                 </div>
@@ -401,10 +677,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                     <span className="text-[#22f59e] font-bold">HULL</span>
                     <span className="text-[#f4f5f0]">{hpPct}%</span>
                   </div>
-                  <div
-                    className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                    style={{ backgroundImage: SEGMENTED_METER_BG }}
-                  >
+                  <div className="spa-meter-track h-2 border">
                     <div className="h-full bg-[#22f59e]" style={{ width: `${hpPct}%` }} />
                   </div>
                 </div>
@@ -424,120 +697,181 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
               </div>
             </>
           )}
-        </div>
+        </TelemetryWell>
       );
     };
 
     return (
       <TooltipProvider delay={150}>
-        {/* Minimal Corner Live HUD Trigger Pill (unobstructed playfield — pop out modal at leisure) */}
+        {/* Tactical Armored Top-Right Live HUD Trigger Dock */}
         <div
           aria-label="Live Match HUD Trigger"
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           onWheel={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.stopPropagation()}
-          className="fixed top-2.5 right-3 z-20 select-none flex items-center gap-1.5 bg-[#070a12]/95 border border-[#2b3040] px-2 py-1 shadow-[3px_3px_0px_#000000]"
+          className="fixed top-2 right-3 z-20 select-none p-[5px]"
         >
           <span
-            title={`Link Status: ${status.toUpperCase()}`}
-            className={`inline-block size-2 shrink-0 border border-[#06070a] ${
-              status === 'connected' ? 'bg-[#22f59e]' : 'bg-[#ffb000]'
-            }`}
+            aria-hidden="true"
+            className={cn(
+              'spa-inlet-chrome spa-inlet-chrome-compact',
+              isPracticeMode ? 'spa-inlet-tone-amber' : 'spa-inlet-tone-cyan'
+            )}
           />
+          <div className="relative z-10 flex items-center gap-1.5 bg-[rgba(7,10,18,0.96)] px-2.5 py-1">
+            <span
+              title={`Link Status: ${status.toUpperCase()}`}
+              className={`inline-block size-2 shrink-0 border border-[#06070a] ${
+                status === 'connected' ? 'bg-[#22f59e]' : 'bg-[#ffb000]'
+              }`}
+            />
 
-          <div
-            className={`inline-flex items-center gap-1 font-mono font-extrabold text-[13px] leading-none spa-tabular ${
-              timerUrgent
-                ? 'text-[#ff3b5c]'
-                : hasTimeLimit
-                ? 'text-[#ffb000]'
-                : 'text-[#00e5ff]'
-            }`}
-          >
-            {hasTimeLimit && <Clock className="size-3 shrink-0" />}
-            <span>{timerStr}</span>
-          </div>
-
-          {resolvedMySeat && !resolvedMySeat.eliminated && resolvedMySeat.resourceMax > 0 && (
-            <div className="flex items-center gap-1 pl-1.5 border-l border-[#2b3040] font-mono leading-none spa-tabular">
-              <span className="text-[12px] font-extrabold text-[#ffb000]">
-                ${resolvedMySeat.resourceCurrent.toLocaleString()}
-              </span>
-              {resolvedMySeat.inTransitCargo > 0 && (
-                <span className="text-[9px] font-bold text-[#22f59e]">
-                  +${resolvedMySeat.inTransitCargo.toLocaleString()}
+            {isPracticeMode ? (
+              <div className="flex items-center gap-1.5 font-mono leading-none">
+                <span className="relative h-5 px-2.5 inline-flex items-center text-[9px] font-display font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                  <span aria-hidden="true" className="spa-nav-pill-bg spa-nav-pill-bg-sm" />
+                  <span className="relative z-10">
+                    {isAdminLabActive ? 'UNIT LAB' : 'PRACTICE'} · {practiceScopeLabel}
+                  </span>
                 </span>
-              )}
-            </div>
-          )}
+                <span className="text-[10px] text-[var(--spa-text-secondary)] spa-tabular">
+                  AI <strong className="text-white">{hud.practiceTelemetry?.activeEnemyCount ?? 0}</strong>
+                </span>
+              </div>
+            ) : (
+              <>
+                <div
+                  className={`inline-flex items-center gap-1 font-mono font-extrabold text-[13px] leading-none spa-tabular ${
+                    timerUrgent
+                      ? 'text-[#ff3b5c]'
+                      : hasTimeLimit
+                      ? 'text-[#ffb000]'
+                      : 'text-[#00e5ff]'
+                  }`}
+                >
+                  {hasTimeLimit && <Clock className="size-3 shrink-0" />}
+                  <span>{timerStr}</span>
+                </div>
 
-          {resolvedMySeat && !resolvedMySeat.eliminated && (
-            <span className="hidden sm:inline pl-1.5 border-l border-[#2b3040] font-mono text-[10px] text-[#9aa3b5] spa-tabular">
-              <strong className="text-[#f4f5f0]">{resolvedMySeat.activeUnitCount}</strong>/
-              {maxActiveUnitsPerSeat}
-            </span>
-          )}
+                {resolvedMySeat && !resolvedMySeat.eliminated && resolvedMySeat.resourceMax > 0 && (
+                  <div className="flex items-center gap-1 pl-1.5 border-l border-[#2b3040] font-mono leading-none spa-tabular">
+                    <span className="text-[12px] font-extrabold text-[#ffb000]">
+                      ${resolvedMySeat.resourceCurrent.toLocaleString()}
+                    </span>
+                    {resolvedMySeat.inTransitCargo > 0 && (
+                      <span className="text-[9px] font-bold text-[#22f59e]">
+                        +${resolvedMySeat.inTransitCargo.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
+                )}
 
-          <div className="flex items-center gap-1 pl-1 border-l border-[#2b3040]">
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Open Comms & Party in Live Pause Menu"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      handleOpenToTab('comms');
-                    }}
-                    className={`relative size-6 spa-icon-bezel-btn cursor-pointer ${
-                      unreadComms > 0
-                        ? 'spa-icon-bezel-active-emerald text-[#22f59e]'
-                        : 'text-[#9aa3b5] hover:text-[#00e5ff]'
-                    }`}
-                  />
-                }
-              >
-                <Radio className="size-3" />
-                {unreadComms > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-[14px] text-center spa-tabular">
-                    {unreadComms > 9 ? '9+' : unreadComms}
+                {resolvedMySeat && !resolvedMySeat.eliminated && (
+                  <span className="hidden sm:inline pl-1.5 border-l border-[#2b3040] font-mono text-[10px] text-[#9aa3b5] spa-tabular">
+                    <strong className="text-[#f4f5f0]">{resolvedMySeat.activeUnitCount}</strong>/
+                    {maxActiveUnitsPerSeat}
                   </span>
                 )}
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="font-mono text-[10px]">
-                Comms &amp; Party{unreadComms > 0 ? ` (${unreadComms} unread)` : ''}
-              </TooltipContent>
-            </Tooltip>
+              </>
+            )}
 
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label="Open Live Telemetry & Pause Menu (Shift)"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      handleOpenToTab('telemetry');
-                    }}
-                    className="h-6 px-2 inline-flex items-center gap-1.5 bg-[#12141c] border border-[#00e5ff]/75 hover:bg-[#1a2233] text-[#f4f5f0] font-mono text-[10px] font-bold uppercase tracking-wider spa-snap cursor-pointer"
+            <div className="flex items-center gap-1 pl-1.5 border-l border-[#2b3040]">
+              {isAdminLabActive && (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        type="button"
+                        aria-label="Open Admin Unit Config Workbench"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          handleOpenToTab('unit-config');
+                        }}
+                        className="size-6 spa-icon-bezel-btn spa-icon-bezel-active-amber text-[var(--spa-amber-hot)] cursor-pointer"
+                      />
+                    }
+                  >
+                    <Wrench className="size-3" />
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="font-mono text-[10px]">
+                    Admin Unit Config Workbench
+                  </TooltipContent>
+                </Tooltip>
+              )}
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      aria-label="Open Comms & Party in Live Pause Menu"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        handleOpenToTab('comms');
+                      }}
+                      className={`relative size-6 spa-icon-bezel-btn cursor-pointer ${
+                        unreadComms > 0
+                          ? 'spa-icon-bezel-active-emerald text-[#22f59e]'
+                          : 'text-[#9aa3b5] hover:text-[#00e5ff]'
+                      }`}
+                    />
+                  }
+                >
+                  <Radio className="size-3" />
+                  {unreadComms > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-[14px] text-center spa-tabular">
+                      {unreadComms > 9 ? '9+' : unreadComms}
+                    </span>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  Comms &amp; Party{unreadComms > 0 ? ` (${unreadComms} unread)` : ''}
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <ChamferButton
+                      type="button"
+                      variant={isPracticeMode ? 'primary' : 'telemetry'}
+                      size="xs"
+                      aria-label="Open Live Pause & Configuration Menu (Shift)"
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        handleOpenToTab(defaultTab);
+                      }}
+                      className="h-6"
+                    />
+                  }
+                >
+                  {isPracticeMode ? (
+                    <Crosshair className="size-3 shrink-0" />
+                  ) : (
+                    <Menu className="size-3 text-[#00e5ff] shrink-0" />
+                  )}
+                  <span>{isAdminLabActive ? 'LAB' : isPracticeMode ? 'PRACTICE' : 'HUD'}</span>
+                  <TacticalKeycap
+                    hotkey="SHIFT"
+                    size="xs"
+                    tone={isPracticeMode ? 'amber' : 'cyan'}
+                    className="ml-0.5"
                   />
-                }
-              >
-                <Menu className="size-3 text-[#00e5ff]" />
-                <span>HUD</span>
-                <span className="px-1 py-0.5 bg-[#06070a] border border-[#2b3040] text-[8px] text-[#9aa3b5] leading-none">
-                  SHIFT
-                </span>
-              </TooltipTrigger>
-              <TooltipContent side="bottom" className="font-mono text-[10px]">
-                Open Live Telemetry, Comms &amp; Pause Menu (SHIFT)
-              </TooltipContent>
-            </Tooltip>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {isAdminLabActive
+                    ? 'Open Admin Practice & Unit Config Lab (SHIFT)'
+                    : isPracticeMode
+                    ? 'Open Practice Controls, Libraries & Pause Menu (SHIFT)'
+                    : 'Open Live Telemetry, Comms & Pause Menu (SHIFT)'}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
         </div>
 
-        {/* Compact Top-Right Corner Live Game Pause, Full Telemetry & Comms/Party Pop-Out */}
+        {/* Universal Live Pause Menu & Practice / Admin Lab Workbench Dialog */}
         <DialogPrimitive.Root
           open={open}
           onOpenChange={(nextOpen) => {
@@ -551,24 +885,28 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
             {/* Subtle flat scrim (zero backdrop-filter) so the live 60Hz battle stays clearly viewable */}
             <DialogPrimitive.Backdrop
               data-slot="dialog-overlay"
-              className="fixed inset-0 isolate z-[100] bg-[rgba(3,5,10,0.28)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0"
+              className="fixed inset-0 isolate z-[80] bg-[rgba(3,5,10,0.38)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0"
             />
             <DialogPrimitive.Popup
               data-slot="dialog-content"
-              className={`fixed top-2.5 right-3 z-[100] h-[min(88vh,640px)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0 ${
-                activeTab === 'comms' ? 'w-[min(94vw,780px)]' : 'w-[min(92vw,540px)]'
-              }`}
+              className={cn(
+                PAUSE_DIALOG_POPUP_CLASS,
+                'outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0'
+              )}
             >
               <TacticalFrame
                 variant="bulkhead"
                 chamfer="md"
-                accent="cyan"
-                className="w-full h-full shadow-[0_18px_48px_rgba(0,0,0,0.9)]"
+                accent={isPracticeMode ? 'amber' : 'cyan'}
+                microgrid
+                className="w-full h-full shadow-[0_22px_58px_rgba(0,0,0,0.92)]"
                 contentClassName="h-full min-h-0 flex flex-col overflow-hidden bg-[#070a12] text-[#f4f5f0]"
               >
-                {/* COMPACT HEADER STRIP — Room/Mission + Clock + Mode + Quick Audio & Close */}
-                <header className="shrink-0 px-3 py-2 border-b border-[#2b3040] bg-[#0b101b] flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                {/* ARMORED HEADER RAIL (3-slice bulkhead_rail.webp) */}
+                <header className="relative shrink-0 h-11 px-3.5 bg-[var(--spa-bg-obsidian)] flex items-center justify-between gap-2 overflow-hidden">
+                  <span aria-hidden="true" className="spa-rail-top-bg" />
+
+                  <div className="relative z-10 flex items-center gap-2 min-w-0">
                     <span
                       title={`Link Status: ${status.toUpperCase()}`}
                       className={`inline-block size-2 shrink-0 border border-[#06070a] ${
@@ -576,7 +914,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       }`}
                     />
                     <div
-                      className={`inline-flex items-center gap-1 font-mono font-extrabold text-[16px] leading-none spa-tabular shrink-0 ${
+                      className={`inline-flex items-center gap-1 font-mono font-extrabold text-[15px] leading-none spa-tabular shrink-0 ${
                         timerUrgent
                           ? 'text-[#ff3b5c]'
                           : hasTimeLimit
@@ -588,36 +926,44 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       <span>{timerStr}</span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 min-w-0 pl-1.5 border-l border-[#2b3040]">
-                      <DialogPrimitive.Title className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#f4f5f0] truncate">
-                        {missionTitle
+                    <div className="flex items-center gap-1.5 min-w-0 pl-2 border-l border-[#2b3040]">
+                      <DialogPrimitive.Title className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[#f4f5f0] truncate [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+                        {isAdminLabActive
+                          ? 'ADMIN PRACTICE & UNIT CONFIG LAB'
+                          : isPracticeMode
+                          ? 'PRACTICE COMMAND DECK'
+                          : missionTitle
                           ? `${missionLabel ? `${missionLabel} · ` : ''}${missionTitle}`
                           : `ROOM ${roomId || hud.roomId || 'ARENA'} · R${Math.max(1, roundNumber)}`}
                       </DialogPrimitive.Title>
-                      <span
-                        className={
-                          hud.matchMode === 'practice'
-                            ? 'px-1 py-0.5 bg-[#060910] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold uppercase shrink-0'
+
+                      <span className="relative h-5 px-2.5 inline-flex items-center font-mono text-[9px] font-bold uppercase shrink-0">
+                        <span aria-hidden="true" className="spa-nav-pill-bg spa-nav-pill-bg-sm" />
+                        <span
+                          className={cn(
+                            'relative z-10',
+                            isPracticeMode || hud.skirmishMode === SkirmishMode.FlagshipBattle
+                              ? 'text-[var(--spa-amber-hot)]'
+                              : 'text-[var(--spa-cyan)]'
+                          )}
+                        >
+                          {isPracticeMode
+                            ? `${practiceScopeLabel} · ${hud.practiceTelemetry?.activeEnemyCount ?? 0} AI`
                             : hud.skirmishMode === SkirmishMode.FlagshipBattle
-                              ? 'px-1 py-0.5 bg-[#060910] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold uppercase shrink-0'
-                              : 'px-1 py-0.5 bg-[#060910] border border-[#00e5ff]/80 text-[#00e5ff] font-mono text-[8px] font-bold uppercase shrink-0'
-                        }
-                      >
-                        {hud.matchMode === 'practice'
-                          ? 'PRACTICE'
-                          : hud.skirmishMode === SkirmishMode.FlagshipBattle
                             ? 'FLAGSHIP'
                             : 'BASE DEF'}
+                        </span>
                       </span>
+
                       {!resolvedMySeat && (
-                        <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold uppercase shrink-0">
+                        <span className="px-1.5 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold uppercase shrink-0">
                           OBS
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="relative z-10 flex items-center gap-1.5 shrink-0">
                     <Tooltip>
                       <TooltipTrigger
                         render={
@@ -631,7 +977,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                             onClick={() =>
                               setSetting('matchDialogueEnabled', !matchDialogueEnabled)
                             }
-                            className={`size-6 spa-icon-bezel-btn cursor-pointer ${
+                            className={`size-7 spa-icon-bezel-btn cursor-pointer ${
                               matchDialogueEnabled
                                 ? 'spa-icon-bezel-active-emerald text-[#22f59e]'
                                 : 'text-[#6c7589] hover:text-[#f4f5f0]'
@@ -640,9 +986,9 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         }
                       >
                         {matchDialogueEnabled ? (
-                          <MessageSquare className="size-3" />
+                          <MessageSquare className="size-3.5" />
                         ) : (
-                          <MessageSquareOff className="size-3" />
+                          <MessageSquareOff className="size-3.5" />
                         )}
                       </TooltipTrigger>
                       <TooltipContent side="bottom" className="font-mono text-[10px]">
@@ -657,7 +1003,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                             type="button"
                             aria-label={audioMuted ? 'Unmute Audio' : 'Mute Audio'}
                             onClick={() => setSetting('audioMuted', !audioMuted)}
-                            className={`size-6 spa-icon-bezel-btn cursor-pointer ${
+                            className={`size-7 spa-icon-bezel-btn cursor-pointer ${
                               audioMuted
                                 ? 'spa-icon-bezel-active-danger text-[#ff3b5c]'
                                 : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
@@ -666,9 +1012,9 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         }
                       >
                         {audioMuted ? (
-                          <VolumeX className="size-3" />
+                          <VolumeX className="size-3.5" />
                         ) : (
-                          <Volume2 className="size-3" />
+                          <Volume2 className="size-3.5" />
                         )}
                       </TooltipTrigger>
                       <TooltipContent side="bottom" className="font-mono text-[10px]">
@@ -684,7 +1030,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                               type="button"
                               aria-label="Toggle Live Diagnostic Telemetry"
                               onClick={toggleDiagnostics}
-                              className={`size-6 spa-icon-bezel-btn cursor-pointer ${
+                              className={`size-7 spa-icon-bezel-btn cursor-pointer ${
                                 diagnosticsOpen
                                   ? 'text-[#00e5ff] brightness-125'
                                   : 'text-[#9aa3b5] hover:text-[#00e5ff]'
@@ -692,7 +1038,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                             />
                           }
                         >
-                          <Activity className="size-3" />
+                          <Activity className="size-3.5" />
                         </TooltipTrigger>
                         <TooltipContent side="bottom" className="font-mono text-[10px]">
                           {diagnosticsOpen ? 'Hide Diagnostics' : 'Live Diagnostics'}
@@ -705,85 +1051,131 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         <button
                           type="button"
                           aria-label="Close Live Pause Menu (Shift)"
-                          className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[#9aa3b5] hover:text-[#ff9bb0] cursor-pointer"
+                          className="size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[#9aa3b5] hover:text-[#ff9bb0] cursor-pointer"
                         />
                       }
                     >
-                      <X className="size-3" />
+                      <X className="size-3.5" />
                     </DialogPrimitive.Close>
                   </div>
                 </header>
 
-                {/* SLIM 3-TAB NAVIGATION BAR */}
-                <nav
-                  aria-label="Live Pause Sections"
-                  className="shrink-0 grid grid-cols-3 gap-1 px-2.5 py-1.5 bg-[#060910] border-b border-[#2b3040]"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('telemetry')}
-                    className={`px-2 py-1 border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 spa-snap cursor-pointer ${
-                      activeTab === 'telemetry'
-                        ? 'bg-[#00e5ff]/15 border-[#00e5ff] text-[#00e5ff]'
-                        : 'bg-[#0b101b] border-[#2b3040] text-[#9aa3b5] hover:text-[#f4f5f0] hover:border-[#4b556b]'
-                    }`}
-                  >
-                    <BarChart3 className="size-3 shrink-0" />
-                    <span>Telemetry</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('comms')}
-                    className={`px-2 py-1 border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 spa-snap cursor-pointer ${
-                      activeTab === 'comms'
-                        ? 'bg-[#22f59e]/15 border-[#22f59e] text-[#22f59e]'
-                        : 'bg-[#0b101b] border-[#2b3040] text-[#9aa3b5] hover:text-[#f4f5f0] hover:border-[#4b556b]'
-                    }`}
-                  >
-                    <Radio className="size-3 shrink-0" />
-                    <span>Comms &amp; Party</span>
-                    {unreadComms > 0 && (
-                      <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-none spa-tabular">
-                        {unreadComms > 99 ? '99+' : unreadComms}
-                      </span>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('settings')}
-                    className={`px-2 py-1 border font-mono text-[10px] font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 spa-snap cursor-pointer ${
-                      activeTab === 'settings'
-                        ? 'bg-[#ffb000]/15 border-[#ffb000] text-[#ffb000]'
-                        : 'bg-[#0b101b] border-[#2b3040] text-[#9aa3b5] hover:text-[#f4f5f0] hover:border-[#4b556b]'
-                    }`}
-                  >
-                    <SlidersHorizontal className="size-3 shrink-0" />
-                    <span>Audio &amp; Match</span>
-                  </button>
-                </nav>
+                {/* TACTICAL INTERLOCKING TAB BAR */}
+                <div className="shrink-0 px-3 pt-2 bg-[#060910]">
+                  <TacticalTabBar
+                    size="sm"
+                    items={navTabs}
+                    value={activeTab}
+                    onChange={setActiveTab}
+                  />
+                </div>
 
                 {/* MAIN WORKSPACE */}
                 <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#080b13] overflow-hidden">
-                  {/* TAB 1 — COMPACT FULL TELEMETRY & FLEET METRICS */}
+                  {/* PRACTICE TAB — SANDBOX CONTROLS */}
+                  {isPracticeMode && activeTab === 'sandbox' && config && onSendPracticeCommand && (
+                    <PracticeSandboxPanel
+                      config={config}
+                      loreAI={loreAI}
+                      telemetry={hud.practiceTelemetry}
+                      waveState={waveState}
+                      onWaveStateChange={handleWaveStateChange}
+                      showCompactDpsHud={showCompactPracticeDps}
+                      onToggleCompactDpsHud={(show) => onToggleCompactPracticeDps?.(show)}
+                      onSendCommand={onSendPracticeCommand}
+                      onRespawnWithLatestConfig={onRespawnPracticeWithLatestConfig}
+                    />
+                  )}
+
+                  {/* ADMIN LAB TAB — LIVE UNIT CONFIG WORKBENCH */}
+                  {isAdminLabActive &&
+                    activeTab === 'unit-config' &&
+                    LazyAdminPracticeUnitsTab && (
+                      <Suspense
+                        fallback={
+                          <div className="flex-1 min-h-0 flex items-center justify-center font-mono text-xs uppercase tracking-[0.18em] text-[var(--spa-amber-hot)]">
+                            Mounting Unit Config Workbench...
+                          </div>
+                        }
+                      >
+                        <LazyAdminPracticeUnitsTab
+                          dialogOpen={open}
+                          initialSelectedUnitClass={editingUnitClass}
+                          onPilotUnitLive={handlePilotSoloUnit}
+                          onSpawnEnemyUnit={handleSpawnEnemyUnit}
+                          onUnitsConfigSaved={async () => {
+                            await onAdminUnitsConfigSaved?.();
+                          }}
+                          onRespawnWithLatestConfig={() => {
+                            onRespawnPracticeWithLatestConfig?.();
+                          }}
+                          onAdminAllUnitsLoaded={setAdminAllUnits}
+                        />
+                      </Suspense>
+                    )}
+
+                  {/* PRACTICE TAB — 2:3 UNIT COLLECTOR CARD LIBRARY */}
+                  {isPracticeMode && activeTab === 'unit-library' && config && (
+                    <PracticeUnitLibraryPanel
+                      config={config}
+                      allUnits={isAdminLabActive ? adminAllUnits : null}
+                      activeUnitClass={activePracticeConfig?.soloUnitTemplateId ?? null}
+                      onPilotSoloUnit={handlePilotSoloUnit}
+                      onSpawnEnemyUnit={handleSpawnEnemyUnit}
+                      onEditUnitConfig={isAdminLabActive ? handleEditUnitFromLibrary : undefined}
+                    />
+                  )}
+
+                  {/* PRACTICE TAB — EMBEDDED LIVE FLEET DOCKER */}
+                  {isPracticeMode && activeTab === 'fleet-docker' && config && (
+                    <PracticeFleetDockerPanel
+                      config={config}
+                      loadouts={loadouts}
+                      initialSlot={activeLoadout?.slotIndex ?? 1}
+                      onLoadoutSaved={onLoadoutSaved}
+                      onDeployFullFleet={handleDeployFullFleet}
+                      onDeploySquad={handleDeployPracticeSquad}
+                      onInspectPilot={handleInspectPilotFromDocker}
+                    />
+                  )}
+
+                  {/* PRACTICE TAB — EMBEDDED PILOT & KIT LIBRARY */}
+                  {isPracticeMode && activeTab === 'pilot-library' && config && (
+                    <PracticePilotLibraryPanel
+                      config={config}
+                      loadouts={loadouts}
+                      initialPilotId={inspectingPilotId}
+                      activeUnitClass={activePracticeConfig?.soloUnitTemplateId ?? null}
+                      onTestPilotSolo={handleTestPilotSolo}
+                    />
+                  )}
+
+                  {/* PRACTICE TAB — SCOPE & COMBAT SECTOR */}
+                  {isPracticeMode && activeTab === 'sector' && config && onApplyPracticeConfig && (
+                    <PracticeSectorPanel
+                      config={config}
+                      loadouts={loadouts}
+                      initialArenaMaps={arenaMaps}
+                      initialConfig={activePracticeConfig}
+                      showInlineApplyBar
+                      applyLabel="Apply & Respawn Live"
+                      onApplyConfig={(cfg, map) => onApplyPracticeConfig(cfg, map, true)}
+                    />
+                  )}
+
+                  {/* UNIVERSAL TAB — FULL TELEMETRY & FLEET METRICS */}
                   {activeTab === 'telemetry' && (
-                    <div className="flex-1 min-h-0 overflow-y-auto p-2.5 flex flex-col gap-2.5">
+                    <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-2.5">
                       {/* Capital Victory Race Track */}
                       {hasBankEconomy && capitalRaceGoal > 0 && (
-                        <div className="shrink-0 px-2.5 py-1.5 bg-[#060910] border border-[#2b3040]">
-                          <div className="flex items-center justify-between text-[9px] font-mono leading-none">
-                            <span className="font-bold uppercase tracking-wider text-[#9aa3b5]">
-                              [CAPITAL VICTORY RACE]
-                            </span>
-                            <span className="font-bold text-[#ffb000] spa-tabular">
-                              GOAL ${capitalRaceGoal.toLocaleString()}
-                            </span>
-                          </div>
-                          <div
-                            className="relative h-2 mt-1 bg-[#08090e] border border-[#2b3040] overflow-hidden"
-                            style={{ backgroundImage: SEGMENTED_METER_BG }}
-                          >
+                        <TelemetryWell
+                          compact
+                          tone="amber"
+                          label="Capital Victory Race"
+                          unit={`GOAL $${capitalRaceGoal.toLocaleString()}`}
+                          contentClassName="px-2.5 py-2"
+                        >
+                          <div className="relative spa-meter-track h-2.5 mt-1 border overflow-hidden">
                             {activeSeats.map((seat) => {
                               if (seat.eliminated || seat.resourceMax <= 0) return null;
                               const seatColor = seatColors[seat.seatIndex] ?? '#00e5ff';
@@ -826,175 +1218,156 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                               );
                             })}
                           </div>
-                        </div>
+                        </TelemetryWell>
                       )}
 
                       {/* Your Seat Telemetry Core */}
                       {resolvedMySeat && (
-                        <div className="relative p-[4px] shrink-0">
-                          <span
-                            aria-hidden="true"
-                            className="spa-inlet-chrome spa-inlet-chrome-compact"
-                          />
-                          <div className="relative z-10 bg-[#060910] pl-3 pr-2.5 py-2 flex flex-col gap-2">
-                            <span
-                              aria-hidden="true"
-                              className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-                              style={{
-                                backgroundColor: resolvedMySeat.eliminated
-                                  ? '#ff3b5c'
-                                  : mySeatColor,
-                              }}
-                            />
-
-                            <div className="flex items-center justify-between gap-2 leading-none">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <span
-                                  className="px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
-                                  style={{
-                                    backgroundColor: resolvedMySeat.eliminated
-                                      ? '#ff3b5c'
-                                      : mySeatColor,
-                                  }}
-                                >
-                                  S{resolvedMySeat.seatIndex + 1}
+                        <TelemetryWell
+                          tone={resolvedMySeat.eliminated ? 'danger' : 'cyan'}
+                          pipColor={resolvedMySeat.eliminated ? '#ff3b5c' : mySeatColor}
+                          className="shrink-0"
+                          contentClassName="pl-3.5 pr-2.5 py-2.5 flex flex-col gap-2"
+                        >
+                          <div className="flex items-center justify-between gap-2 leading-none">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
+                                style={{
+                                  backgroundColor: resolvedMySeat.eliminated
+                                    ? '#ff3b5c'
+                                    : mySeatColor,
+                                }}
+                              >
+                                S{resolvedMySeat.seatIndex + 1}
+                              </span>
+                              <span className="font-mono text-[11px] font-bold uppercase tracking-wide truncate text-[#f4f5f0]">
+                                {resolvedMySeat.username ||
+                                  `COMMANDER ${resolvedMySeat.seatIndex + 1}`}
+                              </span>
+                              {resolvedMySeat.seriesWins > 0 && (
+                                <span className="px-1 py-0.5 bg-[#12141c] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold leading-none spa-tabular shrink-0">
+                                  ★{resolvedMySeat.seriesWins}
                                 </span>
-                                <span className="font-mono text-[11px] font-bold uppercase tracking-wide truncate text-[#f4f5f0]">
-                                  {resolvedMySeat.username ||
-                                    `COMMANDER ${resolvedMySeat.seatIndex + 1}`}
-                                </span>
-                                {resolvedMySeat.seriesWins > 0 && (
-                                  <span className="px-1 py-0.5 bg-[#12141c] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold leading-none spa-tabular shrink-0">
-                                    ★{resolvedMySeat.seriesWins}
-                                  </span>
-                                )}
-                              </div>
-
-                              {!resolvedMySeat.eliminated && resolvedMySeat.resourceMax > 0 && (
-                                <div className="flex items-baseline gap-1 shrink-0 spa-tabular">
-                                  <span className="font-mono text-[15px] font-extrabold text-[#ffb000]">
-                                    ${resolvedMySeat.resourceCurrent.toLocaleString()}
-                                  </span>
-                                  {resolvedMySeat.inTransitCargo > 0 && (
-                                    <span className="px-1 py-0.5 bg-[#06070a] border border-[#22f59e]/80 text-[#22f59e] font-mono text-[8px] font-bold">
-                                      +${resolvedMySeat.inTransitCargo.toLocaleString()}
-                                    </span>
-                                  )}
-                                </div>
                               )}
                             </div>
 
-                            {resolvedMySeat.eliminated ? (
-                              <div className="py-1.5 text-center bg-[#06070a] spa-hazard-hatch-danger border border-[#ff3b5c] text-[#ff3b5c] font-mono text-[9px] font-extrabold uppercase tracking-wider">
-                                [{formatEliminationLabel(resolvedMySeat.eliminationReason)}]
+                            {!resolvedMySeat.eliminated && resolvedMySeat.resourceMax > 0 && (
+                              <div className="flex items-baseline gap-1 shrink-0 spa-tabular">
+                                <span className="font-mono text-[15px] font-extrabold text-[#ffb000]">
+                                  ${resolvedMySeat.resourceCurrent.toLocaleString()}
+                                </span>
+                                {resolvedMySeat.inTransitCargo > 0 && (
+                                  <span className="px-1 py-0.5 bg-[#06070a] border border-[#22f59e]/80 text-[#22f59e] font-mono text-[8px] font-bold">
+                                    +${resolvedMySeat.inTransitCargo.toLocaleString()}
+                                  </span>
+                                )}
                               </div>
-                            ) : (
-                              <>
-                                <div
-                                  className={`grid gap-1.5 ${
-                                    isDualAssetMode ? 'grid-cols-3' : 'grid-cols-2'
-                                  }`}
-                                >
-                                  <div>
-                                    <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
-                                      <span className="text-[#00e5ff] font-bold">SHIELD</span>
-                                      <span className="text-[#f4f5f0] font-bold">
-                                        {myBaseShPct}%
-                                      </span>
-                                    </div>
-                                    <div
-                                      className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                                      style={{ backgroundImage: SEGMENTED_METER_BG }}
-                                    >
-                                      <div
-                                        className="h-full bg-[#00e5ff]"
-                                        style={{ width: `${myBaseShPct}%` }}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  <div>
-                                    <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
-                                      <span className="text-[#22f59e] font-bold">
-                                        {myShowFlagshipVitals ? 'FLAGSHIP' : 'HULL'}
-                                      </span>
-                                      <span className="text-[#f4f5f0] font-bold">
-                                        {myBaseHpPct}%
-                                      </span>
-                                    </div>
-                                    <div
-                                      className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                                      style={{ backgroundImage: SEGMENTED_METER_BG }}
-                                    >
-                                      <div
-                                        className="h-full bg-[#22f59e]"
-                                        style={{ width: `${myBaseHpPct}%` }}
-                                      />
-                                    </div>
-                                  </div>
-
-                                  {isDualAssetMode && (
-                                    <div>
-                                      <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
-                                        <span className="text-[#ffb000] font-bold">
-                                          {dualUsesCapital ? 'VAULT' : 'BASE'}
-                                        </span>
-                                        <span className="text-[#f4f5f0] font-bold">
-                                          {myBaseVaultPct}%
-                                        </span>
-                                      </div>
-                                      <div
-                                        className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
-                                        style={{ backgroundImage: SEGMENTED_METER_BG }}
-                                      >
-                                        <div
-                                          className="h-full bg-[#ffb000]"
-                                          style={{ width: `${myBaseVaultPct}%` }}
-                                        />
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-[#2b3040]/80 font-mono text-[9px] spa-tabular">
-                                  <div className="bg-[#0b101b] border border-[#2b3040]/70 px-1.5 py-1">
-                                    <div className="text-[7px] text-[#6c7589] uppercase">Ships</div>
-                                    <div className="font-bold text-[#f4f5f0]">
-                                      {resolvedMySeat.activeUnitCount}/{maxActiveUnitsPerSeat}
-                                    </div>
-                                  </div>
-                                  <div className="bg-[#0b101b] border border-[#2b3040]/70 px-1.5 py-1">
-                                    <div className="text-[7px] text-[#6c7589] uppercase">Harv</div>
-                                    {myHarvesterStalled ? (
-                                      <div className="font-extrabold text-[#ffb000]">0 STALL</div>
-                                    ) : (
-                                      <div className="font-bold text-[#ffb000]">
-                                        {resolvedMySeat.activeHarvesterCount}
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="bg-[#0b101b] border border-[#2b3040]/70 px-1.5 py-1">
-                                    <div className="text-[7px] text-[#6c7589] uppercase">Kills</div>
-                                    <div className="font-bold text-[#00e5ff]">
-                                      {resolvedMySeat.kills}
-                                    </div>
-                                  </div>
-                                  <div className="bg-[#0b101b] border border-[#2b3040]/70 px-1.5 py-1">
-                                    <div className="text-[7px] text-[#6c7589] uppercase">Haul</div>
-                                    <div className="font-bold text-[#22f59e] truncate">
-                                      ${resolvedMySeat.totalHarvested.toLocaleString()}
-                                    </div>
-                                  </div>
-                                </div>
-                              </>
                             )}
                           </div>
-                        </div>
+
+                          {resolvedMySeat.eliminated ? (
+                            <div className="py-1.5 text-center bg-[#06070a] spa-hazard-hatch-danger border border-[#ff3b5c] text-[#ff3b5c] font-mono text-[9px] font-extrabold uppercase tracking-wider">
+                              [{formatEliminationLabel(resolvedMySeat.eliminationReason)}]
+                            </div>
+                          ) : (
+                            <>
+                              <div
+                                className={`grid gap-1.5 ${
+                                  isDualAssetMode ? 'grid-cols-3' : 'grid-cols-2'
+                                }`}
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                                    <span className="text-[#00e5ff] font-bold">SHIELD</span>
+                                    <span className="text-[#f4f5f0] font-bold">
+                                      {myBaseShPct}%
+                                    </span>
+                                  </div>
+                                  <div className="spa-meter-track h-2 border">
+                                    <div
+                                      className="h-full bg-[#00e5ff]"
+                                      style={{ width: `${myBaseShPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                                    <span className="text-[#22f59e] font-bold">
+                                      {myShowFlagshipVitals ? 'FLAGSHIP' : 'HULL'}
+                                    </span>
+                                    <span className="text-[#f4f5f0] font-bold">
+                                      {myBaseHpPct}%
+                                    </span>
+                                  </div>
+                                  <div className="spa-meter-track h-2 border">
+                                    <div
+                                      className="h-full bg-[#22f59e]"
+                                      style={{ width: `${myBaseHpPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                {isDualAssetMode && (
+                                  <div>
+                                    <div className="flex items-center justify-between font-mono text-[8px] leading-none mb-0.5 spa-tabular">
+                                      <span className="text-[#ffb000] font-bold">
+                                        {dualUsesCapital ? 'VAULT' : 'BASE'}
+                                      </span>
+                                      <span className="text-[#f4f5f0] font-bold">
+                                        {myBaseVaultPct}%
+                                      </span>
+                                    </div>
+                                    <div className="spa-meter-track h-2 border">
+                                      <div
+                                        className="h-full bg-[#ffb000]"
+                                        style={{ width: `${myBaseVaultPct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-4 gap-1.5 pt-1.5 border-t border-[#2b3040]/80 font-mono text-[9px] spa-tabular">
+                                <TelemetryWell compact label="Ships" contentClassName="px-1.5 py-1">
+                                  <div className="font-bold text-[#f4f5f0]">
+                                    {resolvedMySeat.activeUnitCount}/{maxActiveUnitsPerSeat}
+                                  </div>
+                                </TelemetryWell>
+                                <TelemetryWell compact label="Harv" contentClassName="px-1.5 py-1">
+                                  {myHarvesterStalled ? (
+                                    <div className="font-extrabold text-[#ffb000]">0 STALL</div>
+                                  ) : (
+                                    <div className="font-bold text-[#ffb000]">
+                                      {resolvedMySeat.activeHarvesterCount}
+                                    </div>
+                                  )}
+                                </TelemetryWell>
+                                <TelemetryWell compact label="Kills" contentClassName="px-1.5 py-1">
+                                  <div className="font-bold text-[#00e5ff]">
+                                    {resolvedMySeat.kills}
+                                  </div>
+                                </TelemetryWell>
+                                <TelemetryWell compact label="Haul" contentClassName="px-1.5 py-1">
+                                  <div className="font-bold text-[#22f59e] truncate">
+                                    ${resolvedMySeat.totalHarvested.toLocaleString()}
+                                  </div>
+                                </TelemetryWell>
+                              </div>
+                            </>
+                          )}
+                        </TelemetryWell>
                       )}
 
                       {/* 4x2 Battalion Command Deck */}
                       {resolvedMySeat && (
-                        <div className="shrink-0 p-1.5 bg-[#060910] border border-[#2b3040]">
+                        <TacticalFrame
+                          variant="well"
+                          chamfer="sm"
+                          className="shrink-0"
+                          contentClassName="p-1.5"
+                        >
                           <ArenaCommandCard
                             embedded
                             status={status}
@@ -1010,13 +1383,13 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                             deployCooldownEndMs={deployCooldownEndMs}
                             deployCooldownDurationMs={deployCooldownDurationMs}
                           />
-                        </div>
+                        </TacticalFrame>
                       )}
 
                       {/* Opponents / All Seats Grid */}
                       {(resolvedMySeat ? opponentSeats : activeSeats).length > 0 && (
                         <div className="shrink-0 flex flex-col gap-1">
-                          <div className="font-mono text-[8px] font-bold uppercase tracking-[0.14em] text-[#9aa3b5]">
+                          <div className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#9aa3b5]">
                             {resolvedMySeat ? 'Opposing Commanders' : 'Active Fleet Commanders'}
                           </div>
                           <div
@@ -1034,60 +1407,64 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       )}
 
                       {/* Live Telemetry Event Stream */}
-                      <div className="flex-1 min-h-[104px] bg-[#05070c] border border-[#2b3040] flex flex-col overflow-hidden">
-                        <div className="px-2 py-1 bg-[#0b101b] border-b border-[#2b3040] flex items-center justify-between font-mono text-[8px] uppercase tracking-wider">
-                          <span className="font-bold text-[#9aa3b5]">[LIVE TELEMETRY STREAM]</span>
-                          <span className="text-[#00e5ff]">
-                            {resolvedMySeat ? '[FACTION]' : '[ALL]'}
+                      <TacticalFrame
+                        variant="well"
+                        chamfer="sm"
+                        accent="cyan"
+                        headerLeft={<span>Live Telemetry Stream</span>}
+                        headerRight={
+                          <span className="text-[var(--spa-cyan)]">
+                            {resolvedMySeat ? 'FACTION' : 'ALL'}
                           </span>
-                        </div>
-                        <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-0.5">
-                          {telemetryEvents.length === 0 ? (
-                            <div className="text-center py-4 font-mono text-[9px] uppercase tracking-wider text-[#5c6475]">
-                              Awaiting tactical combat telemetry...
-                            </div>
-                          ) : (
-                            telemetryEvents.map((entry) => (
-                              <div
-                                key={entry.id}
-                                className="flex items-center gap-1 min-w-0 leading-tight"
-                              >
-                                <span className="font-mono text-[8px] spa-tabular text-[#5c6475] shrink-0">
-                                  {entry.timestamp}
-                                </span>
-                                {entry.seatIndex !== null && (
-                                  <span
-                                    className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
-                                    style={{
-                                      backgroundColor: seatColors[entry.seatIndex] ?? '#00e5ff',
-                                    }}
-                                  >
-                                    S{entry.seatIndex + 1}
-                                  </span>
-                                )}
+                        }
+                        className="flex-1 min-h-[120px]"
+                        contentClassName="overflow-y-auto p-2 flex flex-col gap-0.5"
+                      >
+                        {telemetryEvents.length === 0 ? (
+                          <div className="text-center py-4 font-mono text-[9px] uppercase tracking-wider text-[#5c6475]">
+                            Awaiting tactical combat telemetry...
+                          </div>
+                        ) : (
+                          telemetryEvents.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex items-center gap-1 min-w-0 leading-tight"
+                            >
+                              <span className="font-mono text-[8px] spa-tabular text-[#5c6475] shrink-0">
+                                {entry.timestamp}
+                              </span>
+                              {entry.seatIndex !== null && (
                                 <span
-                                  className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0"
-                                  style={{ backgroundColor: TELEMETRY_TONE_BG[entry.tone] }}
+                                  className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0 spa-tabular"
+                                  style={{
+                                    backgroundColor: seatColors[entry.seatIndex] ?? '#00e5ff',
+                                  }}
                                 >
-                                  {entry.tag}
+                                  S{entry.seatIndex + 1}
                                 </span>
-                                <span className="font-mono text-[9px] text-[#f4f5f0] uppercase truncate flex-1 min-w-0">
-                                  {entry.message}
+                              )}
+                              <span
+                                className="px-1 py-0 font-mono text-[8px] font-extrabold text-[#06070a] leading-none shrink-0"
+                                style={{ backgroundColor: TELEMETRY_TONE_BG[entry.tone] }}
+                              >
+                                {entry.tag}
+                              </span>
+                              <span className="font-mono text-[9px] text-[#f4f5f0] uppercase truncate flex-1 min-w-0">
+                                {entry.message}
+                              </span>
+                              {entry.repeatCount > 1 && (
+                                <span className="px-1 py-0 bg-[#12141c] border border-[#2b3040] font-mono text-[8px] font-bold text-[#ffb000] leading-none shrink-0 spa-tabular">
+                                  ×{entry.repeatCount}
                                 </span>
-                                {entry.repeatCount > 1 && (
-                                  <span className="px-1 py-0 bg-[#12141c] border border-[#2b3040] font-mono text-[8px] font-bold text-[#ffb000] leading-none shrink-0 spa-tabular">
-                                    ×{entry.repeatCount}
-                                  </span>
-                                )}
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </TacticalFrame>
                     </div>
                   )}
 
-                  {/* TAB 2 — LIVE FLEET COMMS & PARTY TERMINAL (Lazy-Mounted, Kept Alive While Match Active) */}
+                  {/* UNIVERSAL TAB — LIVE FLEET COMMS & PARTY TERMINAL */}
                   {shouldMountComms && (
                     <div
                       className={
@@ -1107,7 +1484,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                     </div>
                   )}
 
-                  {/* TAB 3 — AUDIO & MATCH PREFERENCES */}
+                  {/* UNIVERSAL TAB — AUDIO & MATCH PREFERENCES */}
                   {activeTab === 'settings' && (
                     <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
                       <TelemetryWell contentClassName="p-3 flex flex-col gap-3 text-xs">
@@ -1222,13 +1599,12 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       <div className="flex flex-wrap items-center gap-2">
                         <ChamferButton
                           type="button"
-                          variant="ghost"
+                          variant="telemetry"
                           size="xs"
                           onClick={() => {
                             onOpenChange(false);
                             useClientSettingsUiStore.getState().openSidebar();
                           }}
-                          className="bg-[var(--spa-border-dim)]"
                         >
                           <Monitor className="size-3 text-[var(--spa-cyan)]" />
                           <span>Graphics &amp; Pacing</span>
@@ -1237,13 +1613,12 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         {onOpenSettings && (
                           <ChamferButton
                             type="button"
-                            variant="ghost"
+                            variant="telemetry"
                             size="xs"
                             onClick={() => {
                               onOpenChange(false);
                               onOpenSettings();
                             }}
-                            className="bg-[var(--spa-border-dim)]"
                           >
                             <SlidersHorizontal className="size-3 text-[var(--spa-amber-hot)]" />
                             <span>Engine Settings</span>
@@ -1266,23 +1641,24 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                   )}
                 </section>
 
-                {/* PINNED COMPACT PAUSE COMMAND FOOTER */}
-                <footer className="shrink-0 px-2.5 py-2 border-t border-[#2b3040] bg-[#060910] flex flex-col gap-1.5">
+                {/* PINNED ARMORED COMMAND FOOTER (3-slice bottom_bulkhead_rail.webp) */}
+                <footer className="relative shrink-0 px-3.5 py-2.5 bg-[var(--spa-bg-obsidian)] flex flex-col gap-1.5 overflow-hidden">
+                  <span aria-hidden="true" className="spa-rail-bottom-bg" />
+
                   {retryError && (
-                    <TelemetryWell
-                      tone="danger"
-                      compact
-                      contentClassName="px-2 py-1 text-[10px] text-[#ffb4c2]"
-                    >
-                      {retryError}
-                    </TelemetryWell>
+                    <div className="relative z-10 h-7 px-5 flex items-center justify-center font-mono text-[10px] text-[#ffb4c2]">
+                      <span aria-hidden="true" className="spa-alert-bay-bg" />
+                      <span className="relative z-10 truncate">{retryError}</span>
+                    </div>
                   )}
 
                   {confirmExit && !isCampaignMode && onExitToMenu ? (
-                    <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#16080d] border border-[#ff3b5c]">
+                    <div className="relative z-10 flex items-center justify-between gap-2 px-2.5 py-1 bg-[#16080d] border border-[#ff3b5c]">
                       <span className="font-mono text-[10px] text-[#ffb4c2] truncate">
                         {isHost && matchMode === 'pvp'
                           ? 'Close room for all players & exit?'
+                          : isPracticeMode
+                          ? 'Exit Practice sandbox to Main Menu?'
                           : 'Forfeit seat & exit to menu?'}
                       </span>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -1291,7 +1667,6 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                           variant="ghost"
                           size="xs"
                           onClick={() => setConfirmExit(false)}
-                          className="bg-[var(--spa-border-dim)]"
                         >
                           Cancel
                         </ChamferButton>
@@ -1306,7 +1681,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="relative z-10 flex flex-wrap items-center justify-between gap-1.5">
                       <ChamferButton
                         type="button"
                         variant="primary"
@@ -1314,10 +1689,38 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         disabled={retrying}
                         onClick={() => onOpenChange(false)}
                       >
-                        Resume (SHIFT)
+                        <span>Resume</span>
+                        <TacticalKeycap hotkey="SHIFT" size="xs" tone="amber" className="ml-1" />
                       </ChamferButton>
 
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {isPracticeMode && onSendPracticeCommand && (
+                          <>
+                            <ChamferButton
+                              type="button"
+                              variant="telemetry"
+                              size="xs"
+                              onClick={() =>
+                                onSendPracticeCommand({ action: PracticeAction.RESET_PLAYER })
+                              }
+                            >
+                              <RotateCcw className="size-3 text-[var(--spa-emerald)]" />
+                              <span>Reset</span>
+                            </ChamferButton>
+                            <ChamferButton
+                              type="button"
+                              variant="telemetry"
+                              size="xs"
+                              onClick={() =>
+                                onSendPracticeCommand({ action: PracticeAction.CLEAR_ENEMIES })
+                              }
+                            >
+                              <Trash2 className="size-3 text-[var(--spa-danger)]" />
+                              <span>Clear AI</span>
+                            </ChamferButton>
+                          </>
+                        )}
+
                         {!isCampaignMode && isHost && matchMode === 'pve' && onRematch && (
                           <ChamferButton
                             type="button"
@@ -1343,7 +1746,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                               onResetMatch();
                             }}
                           >
-                            Lobby
+                            <span>Lobby</span>
                           </ChamferButton>
                         )}
 

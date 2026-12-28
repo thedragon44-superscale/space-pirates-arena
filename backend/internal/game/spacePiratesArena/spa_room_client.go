@@ -445,7 +445,7 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		_ = conn.Close()
 		return
 	}
-	if r.matchMode == "pve" &&
+	if (r.matchMode == "pve" || r.matchMode == ModePractice) &&
 		((r.hostPlayerID > 0 && authPlayerID != r.hostPlayerID) ||
 			(r.campaignPlayerID > 0 && authPlayerID != r.campaignPlayerID)) {
 		r.mu.Unlock()
@@ -889,7 +889,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 				!r.seats[idx].Eliminated &&
 				(r.seats[idx].FlagshipAlive ||
 					(r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive) ||
-					(r.IsPracticeModeLocked() && r.practice != nil && r.practice.ControlledEntityID != 0)) {
+					(r.IsPracticeModeLocked() && r.practiceCtrl != nil && r.practiceCtrl.ControlledEntityID != 0)) {
 				s := &r.seats[idx]
 				fwd := float64(act.MoveForward)
 				strafe := float64(act.MoveStrafe)
@@ -958,6 +958,12 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if !isPractice {
 			return
 		}
+		configReloaded := false
+		if db.SPACache.Loaded {
+			cfgSnap = db.SnapshotSPAConfig()
+			cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
+			configReloaded = true
+		}
 		cfg := *act.PracticeConfig
 		if mapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && mapID > 0 {
 			if !db.CanPlayerAccessMap(client.authPlayerID, mapID) {
@@ -983,6 +989,10 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
 		r.mu.Lock()
 		if r.IsPracticeModeLocked() {
+			if configReloaded {
+				r.config = cfgSnap
+				r.rebuildUnitTypeTableLocked()
+			}
 			r.seatConn[practicePlayerSeat] = client
 			r.InitPracticeLocked(client.authPlayerID, client.authUsername, cfg, resolvedLoadout, resolvedSlot, false)
 		}
@@ -1000,6 +1010,15 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			return
 		}
 		cmd := *act.PracticeCmd
+		configReloaded := false
+		if db.SPACache.Loaded &&
+			(cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT ||
+				cmd.Action == SpacePiratesArena.PracticeActionSPAWN_WAVE ||
+				cmd.Action == SpacePiratesArena.PracticeActionRESET_PLAYER) {
+			cfgSnap = db.SnapshotSPAConfig()
+			cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
+			configReloaded = true
+		}
 		var swapLoadout *models.SPAPlayerLoadout
 		var swapSlot uint8
 		if cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT && cmd.RoomConfig != nil {
@@ -1020,6 +1039,11 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		r.mu.Lock()
 		if r.IsPracticeModeLocked() {
+			if configReloaded {
+				r.config = cfgSnap
+				r.rebuildUnitTypeTableLocked()
+				r.markStaticDirtyLocked()
+			}
 			r.seatConn[practicePlayerSeat] = client
 			r.HandlePracticeCommandLocked(client.authPlayerID, client.authUsername, cmd, swapLoadout, swapSlot)
 		}

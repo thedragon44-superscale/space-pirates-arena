@@ -9,6 +9,7 @@ import (
 
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/game/envphysics"
+	"space-pirates-arena-server/internal/game/spacePiratesArena/practice"
 	"space-pirates-arena-server/internal/models"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 
@@ -20,47 +21,17 @@ var (
 	ErrUnknownClientAction  = errors.New("unknown Space Pirate's Arena client action type")
 )
 
-// PracticeSlotSpec is the parsed Go representation of a Practice Mode squad slot.
-type PracticeSlotSpec struct {
-	UnitTemplateID string
-	PilotID        string
-	SlotIndex      uint8
-}
+// PracticeSlotSpec aliases practice.SlotSpec for wire decoding.
+type PracticeSlotSpec = practice.SlotSpec
 
-// PracticeWaveSpec is the parsed Go representation of a Practice Mode enemy wave specification.
-type PracticeWaveSpec struct {
-	PresetID       string
-	UnitTemplateID string
-	Count          uint8
-	SpawnPattern   SpacePiratesArena.PracticeSpawnPattern
-	AIState        SpacePiratesArena.PracticeEnemyAIState
-	SpawnX         float32
-	SpawnY         float32
-}
+// PracticeWaveSpec aliases practice.WaveSpec for wire decoding.
+type PracticeWaveSpec = practice.WaveSpec
 
-// PracticeRoomConfig is the parsed Go representation of a Practice Mode room initialization payload.
-type PracticeRoomConfig struct {
-	MapID                 string
-	DeployScope           SpacePiratesArena.PracticeDeployScope
-	SoloUnitTemplateID    string
-	SoloPilotID           string
-	SquadSlots            []PracticeSlotSpec
-	FleetPresetID         string
-	InitialControlSlotIdx int8
-	EnforceChainOfCommand bool
-}
+// PracticeRoomConfig aliases practice.RoomConfig for wire decoding.
+type PracticeRoomConfig = practice.RoomConfig
 
-// PracticeCommand is the parsed Go representation of a live Practice Mode WebSocket mutation.
-type PracticeCommand struct {
-	Action        SpacePiratesArena.PracticeAction
-	Wave          *PracticeWaveSpec
-	SurvivalMode  SpacePiratesArena.PracticeSurvivalMode
-	SurvivalScope SpacePiratesArena.PracticeSurvivalScope
-	FlagValue     bool
-	TargetEntity  uint32
-	Doctrine      string
-	RoomConfig    *PracticeRoomConfig
-}
+// PracticeCommand aliases practice.Command for wire decoding.
+type PracticeCommand = practice.Command
 
 // PracticeTelemetrySnapshot holds Practice Mode HUD metrics and authoritative toggles for wire encoding.
 type PracticeTelemetrySnapshot struct {

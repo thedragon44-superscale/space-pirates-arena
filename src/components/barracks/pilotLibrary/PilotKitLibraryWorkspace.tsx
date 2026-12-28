@@ -40,6 +40,7 @@ export interface PilotKitLibraryWorkspaceProps {
   units: Record<string, SPAUnitConfig>;
   slotLabelByPilotId: Map<number, string>;
   initialPilotId?: number | null;
+  onSelectedPilotChange?: (pilotId: number) => void;
   onInventoryUpdated: (next: PlayerPilotInventory) => void;
 }
 
@@ -49,6 +50,7 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   units,
   slotLabelByPilotId,
   initialPilotId,
+  onSelectedPilotChange,
   onInventoryUpdated,
 }) => {
   const [cosmeticVer, setCosmeticVer] = useState<number>(() => getCosmeticCatalogVersion());
@@ -158,6 +160,12 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
   }, [catalog.pilots, pilotsById, selectedPilotId]);
 
   const selectedPilot = pilotsById.get(selectedPilotId) ?? catalog.pilots[0] ?? null;
+
+  useEffect(() => {
+    if (selectedPilot) {
+      onSelectedPilotChange?.(selectedPilot.pilotId);
+    }
+  }, [selectedPilot, onSelectedPilotChange]);
 
   const unitStatMax = useMemo<UnitStatMax>(() => {
     let maxShield = 1;

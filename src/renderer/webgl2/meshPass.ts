@@ -47,7 +47,6 @@ out vec4 v_lightClipPos;
 out vec4 v_faction;
 out float v_hitFlash;
 flat out float v_kitLutRow;
-flat out float v_kitLutRow;
 
 void main() {
   vec3 p = (a_pos - u_meshCenter) * a_instPosScale.z;

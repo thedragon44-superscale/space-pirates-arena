@@ -27,8 +27,13 @@ import {
   fetchSPACosmeticKits,
   fetchSPALoadouts,
   fetchSPALoreAI,
+  invalidateSPAConfigCache,
 } from '../../services/spaService';
-import { PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
+import {
+  PlayerSession,
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../services/walletService';
 import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
@@ -67,6 +72,8 @@ export interface SpacePiratesArenaViewProps {
   externalOverlayOpen?: boolean;
   initialOpenRoomBrowser?: boolean;
   onConsumedInitialRoomBrowser?: () => void;
+  initialAdminPracticeLab?: boolean;
+  onConsumedInitialAdminPracticeLab?: () => void;
   initialJoinRoomId?: string | null;
   onConsumedInitialJoinRoom?: () => void;
   onExitToMenu: () => void;
@@ -82,6 +89,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   externalOverlayOpen = false,
   initialOpenRoomBrowser = false,
   onConsumedInitialRoomBrowser,
+  initialAdminPracticeLab = false,
+  onConsumedInitialAdminPracticeLab,
   initialJoinRoomId = null,
   onConsumedInitialJoinRoom,
   onExitToMenu,
@@ -109,7 +118,12 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [practiceStagingOpen, setPracticeStagingOpen] = useState<boolean>(false);
   const [practiceLaunching, setPracticeLaunching] = useState<boolean>(false);
   const [practiceLaunchError, setPracticeLaunchError] = useState<string | null>(null);
+  const [adminPracticeLabMode, setAdminPracticeLabMode] = useState<boolean>(false);
+  const [activePracticeConfig, setActivePracticeConfig] =
+    useState<PracticeRoomConfigInput | null>(null);
+  const [showCompactPracticeDps, setShowCompactPracticeDps] = useState<boolean>(true);
   const pendingPracticeConfigRef = useRef<{ roomId: string; config: PracticeRoomConfigInput } | null>(null);
+  const autoOpenLabMenuOnActiveRef = useRef<boolean>(false);
 
   const autoSeatedRoomRef = useRef<string>('');
   const autoMappedRoomRef = useRef<string>('');
@@ -137,6 +151,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setLoadoutsReady(false);
 
     const targetInviteRoomId = initialJoinRoomId || invitedRoomIdRef.current;
+    const bootingIntoAdminLab = Boolean(
+      initialAdminPracticeLab && __ENABLE_ADMIN_TOOLS__ && isHouseAdminRole(player.role)
+    );
     if (targetInviteRoomId) {
       autoSeatedRoomRef.current = targetInviteRoomId;
       autoMappedRoomRef.current = targetInviteRoomId;
@@ -145,15 +162,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       if (initialJoinRoomId) {
         onConsumedInitialJoinRoom?.();
       }
-    } else {
+    } else if (!bootingIntoAdminLab) {
       createSPARoom('pve')
         .then((room) => {
-          if (!active) return;
+          if (!active || pendingPracticeConfigRef.current) return;
           setRoomId(room.roomId);
           setMatchMode(room.mode);
         })
         .catch((err) => {
-          if (active) {
+          if (active && !pendingPracticeConfigRef.current) {
             setError(
               err instanceof Error ? err.message : "Failed to initialize Space Pirate's Arena room"
             );
@@ -426,6 +443,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       const track = activeMatchBgmRef.current;
       matchBgmOwnedRef.current = track !== BGM_TRACK_NONE;
       spAudio.startBGM(track);
+      if (autoOpenLabMenuOnActiveRef.current) {
+        autoOpenLabMenuOnActiveRef.current = false;
+        setMatchMenuOpen(true);
+      }
     } else if (hud.phase === MatchPhase.Countdown && prev !== MatchPhase.Countdown) {
       setMatchMenuOpen(false);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
@@ -496,9 +517,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, [selectedLoadoutSlot, loadouts]);
 
   const handleLaunchPractice = useCallback(
-    async (practiceCfg: PracticeRoomConfigInput, pickedMap: MapDefinition | null) => {
+    async (
+      practiceCfg: PracticeRoomConfigInput,
+      pickedMap: MapDefinition | null,
+      closeMenuAfter = false
+    ) => {
       setPracticeLaunching(true);
       setPracticeLaunchError(null);
+      setActivePracticeConfig(practiceCfg);
       if (pickedMap) {
         setRoomMapOverride(pickedMap);
       }
@@ -516,6 +542,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           });
           setPracticeStagingOpen(false);
           setPracticeLaunching(false);
+          if (closeMenuAfter) {
+            setMatchMenuOpen(false);
+          }
           return;
         }
         const created = await createSPARoom('practice');
@@ -548,9 +577,84 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     [matchMode, roomId, status, isHost, closeRoom, leaveSeat, sendPracticeCommand]
   );
 
+  // Auto-enter Admin Practice & Unit Config Lab directly from the global Deck Ops dropdown
+  useEffect(() => {
+    if (!initialAdminPracticeLab || !config) return;
+    if (!__ENABLE_ADMIN_TOOLS__ || !isHouseAdminRole(player.role)) {
+      onConsumedInitialAdminPracticeLab?.();
+      return;
+    }
+    onConsumedInitialAdminPracticeLab?.();
+    setAdminPracticeLabMode(true);
+
+    if (matchMode === 'practice' && hud.phase === MatchPhase.Active) {
+      setMatchMenuOpen(true);
+      return;
+    }
+
+    const playableUnits = Object.values(config.units || {})
+      .filter((u) => u.isEnabled && !u.isBase)
+      .sort((a, b) => a.weightClass - b.weightClass || a.displayName.localeCompare(b.displayName));
+    const defaultUnit =
+      playableUnits.find((u) => !u.isHarvester)?.unitClass ??
+      playableUnits[0]?.unitClass ??
+      '';
+    const preferredMapId = config.ruleset?.defaultArenaMapId || arenaMaps[0]?.id || 0;
+    const preferredMap = arenaMaps.find((m) => m.id === preferredMapId) ?? arenaMaps[0] ?? null;
+
+    autoOpenLabMenuOnActiveRef.current = true;
+    void handleLaunchPractice(
+      {
+        mapId: preferredMap ? String(preferredMap.id) : '',
+        deployScope: PracticeDeployScope.SOLO,
+        soloUnitTemplateId: defaultUnit,
+        soloPilotId: '',
+        initialControlSlotIdx: 0,
+        enforceChainOfCommand: false,
+      },
+      preferredMap,
+      false
+    );
+  }, [
+    initialAdminPracticeLab,
+    config,
+    player.role,
+    matchMode,
+    hud.phase,
+    arenaMaps,
+    onConsumedInitialAdminPracticeLab,
+    handleLaunchPractice,
+  ]);
+
+  const handleRespawnPracticeWithLatestConfig = useCallback(async () => {
+    invalidateSPAConfigCache();
+    try {
+      const freshCfg = await fetchSPAConfig(true);
+      setConfig(freshCfg);
+    } catch {
+      // non-fatal
+    }
+    if (matchMode === 'practice' && status === 'connected') {
+      if (activePracticeConfig) {
+        sendPracticeCommand({
+          action: PracticeAction.SWAP_LOADOUT,
+          roomConfig: activePracticeConfig,
+        });
+      } else {
+        sendPracticeCommand({ action: PracticeAction.RESET_PLAYER });
+      }
+    }
+  }, [matchMode, status, activePracticeConfig, sendPracticeCommand]);
+
+  const handleAdminUnitsConfigSaved = useCallback(async () => {
+    await handleRespawnPracticeWithLatestConfig();
+  }, [handleRespawnPracticeWithLatestConfig]);
+
   const handleBackFromPracticeToLobby = useCallback(async () => {
     setPracticeStagingOpen(false);
     setMatchMenuOpen(false);
+    setAdminPracticeLabMode(false);
+    autoOpenLabMenuOnActiveRef.current = false;
     if (matchMode === 'practice') {
       intentionalCloseRef.current = true;
       closeRoom();
@@ -769,7 +873,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, [startMatch]);
 
   const handleExitLobbyToMenu = useCallback(() => {
-    if (isHost && matchMode === 'pvp') {
+    setAdminPracticeLabMode(false);
+    autoOpenLabMenuOnActiveRef.current = false;
+    if ((isHost && matchMode === 'pvp') || matchMode === 'practice') {
       intentionalCloseRef.current = true;
       closeRoom();
     } else {
@@ -942,6 +1048,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onOpenAdmin={onOpenAdmin}
           onOpenPractice={() => {
             setPracticeLaunchError(null);
+            setAdminPracticeLabMode(false);
             setPracticeStagingOpen(true);
           }}
           onCreateRoom={handleCreateRoom}
@@ -1027,23 +1134,17 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           />
         </div>
 
-        {/* Practice Mode Collapsible Drawer, Telemetry Dock & Squad/Fleet Command Bar */}
+        {/* Practice Mode Compact Telemetry Dock & Squad/Fleet Command Bar */}
         {matchMode === 'practice' && hud.phase === MatchPhase.Active && (
           <PracticeHudOverlay
             config={config}
-            loreAI={loreAI}
             telemetry={hud.practiceTelemetry}
             mySeat={mySeat}
             latestStateRef={latestStateRef}
-            arenaWidth={hud.arenaWidth}
-            arenaHeight={hud.arenaHeight}
             isDialogOpen={isOverlayOpenForPilot}
+            showCompactDps={showCompactPracticeDps}
             onSendCommand={sendPracticeCommand}
             onSetFlagshipNav={setFlagshipNav}
-            onOpenStaging={() => {
-              setMatchMenuOpen(false);
-              setPracticeStagingOpen(true);
-            }}
           />
         )}
 
@@ -1109,7 +1210,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           </TooltipProvider>
         )}
 
-        {/* Minimal Corner Live HUD Trigger + Fortnite-Style Live Pause, Telemetry & Comms/Party Pop-Out */}
+        {/* Minimal Corner Live HUD Trigger + Unified Tactical Pause & Practice/Admin Lab Pop-Out */}
         <ArenaMatchHud
           player={player}
           status={status}
@@ -1127,6 +1228,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           roundNumber={hud.roundNumber}
           isHost={isHost}
           matchMode={matchMode}
+          adminPracticeLab={
+            __ENABLE_ADMIN_TOOLS__ && adminPracticeLabMode && isHouseAdminRole(player.role)
+          }
           onRematch={rematch}
           onResetMatch={
             matchMode === 'practice'
@@ -1151,6 +1255,21 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           deployCooldownEndMs={deployCooldown.endMs}
           deployCooldownDurationMs={deployCooldown.durationMs}
           canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
+          loreAI={loreAI}
+          loadouts={loadouts}
+          arenaMaps={effectiveArenaMaps}
+          activePracticeConfig={activePracticeConfig}
+          showCompactPracticeDps={showCompactPracticeDps}
+          onToggleCompactPracticeDps={setShowCompactPracticeDps}
+          onSendPracticeCommand={sendPracticeCommand}
+          onApplyPracticeConfig={(cfg, map, closeAfter) => {
+            void handleLaunchPractice(cfg, map, Boolean(closeAfter));
+          }}
+          onLoadoutSaved={handleLoadoutSaved}
+          onAdminUnitsConfigSaved={handleAdminUnitsConfigSaved}
+          onRespawnPracticeWithLatestConfig={() => {
+            void handleRespawnPracticeWithLatestConfig();
+          }}
         />
       </div>
 

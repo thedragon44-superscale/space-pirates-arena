@@ -152,6 +152,7 @@ export default function App() {
   const [view, setView] = useState<AppView>('login');
   const [mapBuilderInitialTab, setMapBuilderInitialTab] = useState<MapBuilderTab>('composer');
   const [arenaOpenBrowserOnMount, setArenaOpenBrowserOnMount] = useState<boolean>(false);
+  const [arenaStartAdminPracticeLab, setArenaStartAdminPracticeLab] = useState<boolean>(false);
   const [pendingJoinRoomId, setPendingJoinRoomId] = useState<string | null>(null);
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
@@ -601,9 +602,25 @@ export default function App() {
 
   const handleSelectDeckOpsSuite = (suite: DeckOpsSuiteId) => {
     if (!__ENABLE_ADMIN_TOOLS__ || !playerCanAccessDev) return;
-    if ((suite === 'spa-admin' || suite === 'campaign-builder') && !playerIsAdmin) return;
+    if (
+      (suite === 'spa-admin' || suite === 'admin-practice-lab' || suite === 'campaign-builder') &&
+      !playerIsAdmin
+    ) {
+      return;
+    }
     if (suite === 'accounts-admin' && !playerIsSuperAdmin) return;
     useCommsUiStore.getState().closeModal();
+
+    if (suite === 'admin-practice-lab') {
+      runGuardedNavigation(() => {
+        setArenaOverlay(null);
+        setArenaOpenBrowserOnMount(false);
+        setTestMissionId(null);
+        setArenaStartAdminPracticeLab(true);
+        setView('space-pirates-arena');
+      });
+      return;
+    }
 
     if (view === 'space-pirates-arena') {
       if (arenaOverlay === suite) return;
@@ -780,6 +797,8 @@ export default function App() {
               externalOverlayOpen={Boolean(arenaOverlay)}
               initialOpenRoomBrowser={arenaOpenBrowserOnMount}
               onConsumedInitialRoomBrowser={() => setArenaOpenBrowserOnMount(false)}
+              initialAdminPracticeLab={arenaStartAdminPracticeLab}
+              onConsumedInitialAdminPracticeLab={() => setArenaStartAdminPracticeLab(false)}
               initialJoinRoomId={pendingJoinRoomId}
               onConsumedInitialJoinRoom={() => setPendingJoinRoomId(null)}
               onExitToMenu={() => {

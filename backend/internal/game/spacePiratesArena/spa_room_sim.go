@@ -33,7 +33,7 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	aiRuleset.BaseSafeZoneRadius = rules.BaseSafeZoneRadius
 	if r.aiScratch != nil {
 		r.aiScratch.isPracticeMode = r.IsPracticeModeLocked()
-		r.aiScratch.practiceAIFrozen = r.practice != nil && r.practice.AIFrozen
+		r.aiScratch.practiceAIFrozen = r.practiceCtrl != nil && r.practiceCtrl.AIFrozen
 	}
 	stepAIWithMode(r.units, &r.seats, r.world, detached, aiRuleset, rules, r.config.Resources, r.tick, r.onHarvestDeliveredLocked, r.aiScratch)
 

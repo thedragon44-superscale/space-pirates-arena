@@ -3,6 +3,8 @@ package spacePiratesArena
 import (
 	"testing"
 
+	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena/practice"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -43,20 +45,20 @@ func makePracticeTestConfig() models.SPAConfigSnapshot {
 				ResourceCost:    100,
 			},
 			"flagship": {
-				UnitClass:     "flagship",
-				DisplayName:   "Flagship",
-				IsEnabled:     true,
-				IsBase:        true,
-				UnifiedVitals: true,
-				IsCommandShip: true,
-				WeightClass:   10,
-				UnitSizePx:    90,
-				ShieldBase:    500,
-				HullBase:      800,
-				Speed:         2.2,
-				TurnRate:      0.06,
-				DamagePerShot: 40,
-				MaxCooldown:   20,
+				UnitClass:       "flagship",
+				DisplayName:     "Flagship",
+				IsEnabled:       true,
+				IsBase:          true,
+				UnifiedVitals:   true,
+				IsCommandShip:   true,
+				WeightClass:     10,
+				UnitSizePx:      90,
+				ShieldBase:      500,
+				HullBase:        800,
+				Speed:           2.2,
+				TurnRate:        0.06,
+				DamagePerShot:   40,
+				MaxCooldown:     20,
 				ProjectileSpeed: 12,
 				ProjectileRange: 700,
 				OptimalRange:    450,
@@ -82,7 +84,7 @@ func TestPracticeSoloSurvivalAndRespawn(t *testing.T) {
 	if room.phase != SpacePiratesArena.MatchPhaseActive {
 		t.Fatalf("expected MatchPhaseActive, got %v", room.phase)
 	}
-	if room.practice == nil || room.practice.ControlledEntityID == 0 {
+	if room.practiceCtrl == nil || room.practiceCtrl.ControlledEntityID == 0 {
 		t.Fatalf("expected controlled solo entity to spawn")
 	}
 
@@ -125,11 +127,11 @@ func TestPracticeSoloSurvivalAndRespawn(t *testing.T) {
 	}, nil, 0)
 	playerUnit.IsDestroyed = true
 	room.cleanupDestroyedLocked()
-	if len(room.practice.PendingRespawns) != 1 {
-		t.Fatalf("expected 1 pending respawn, got %d", len(room.practice.PendingRespawns))
+	if len(room.practiceCtrl.PendingRespawns) != 1 {
+		t.Fatalf("expected 1 pending respawn, got %d", len(room.practiceCtrl.PendingRespawns))
 	}
 
-	for i := 0; i < int(practiceAutoRespawnTicks)+2; i++ {
+	for i := 0; i < int(practice.AutoRespawnTicks)+2; i++ {
 		room.tick++
 		room.StepPracticeLocked()
 	}
@@ -165,12 +167,12 @@ func TestPracticeSquadHotSwapDoctrineAndSurvivalScope(t *testing.T) {
 		EnforceChainOfCommand: false,
 	}, nil, 0, false)
 
-	if room.practice.SquadSlotCount != 5 {
-		t.Fatalf("expected 5 squad slots, got %d", room.practice.SquadSlotCount)
+	if room.practiceCtrl.SquadSlotCount != 5 {
+		t.Fatalf("expected 5 squad slots, got %d", room.practiceCtrl.SquadSlotCount)
 	}
-	slot3ID := room.practice.SquadSlotEntityIDs[2]
-	if room.practice.ControlledEntityID != slot3ID || slot3ID == 0 {
-		t.Fatalf("expected slot 3 (%d) initially controlled, got %d", slot3ID, room.practice.ControlledEntityID)
+	slot3ID := room.practiceCtrl.SquadSlotEntityIDs[2]
+	if room.practiceCtrl.ControlledEntityID != slot3ID || slot3ID == 0 {
+		t.Fatalf("expected slot 3 (%d) initially controlled, got %d", slot3ID, room.practiceCtrl.ControlledEntityID)
 	}
 
 	// Squad Lead Override doctrine change applies across squad
@@ -185,13 +187,13 @@ func TestPracticeSquadHotSwapDoctrineAndSurvivalScope(t *testing.T) {
 	}
 
 	// Hot-swap to slot 1 -> slot 3 clears ManualControl immediately
-	slot1ID := room.practice.SquadSlotEntityIDs[0]
+	slot1ID := room.practiceCtrl.SquadSlotEntityIDs[0]
 	room.HandlePracticeCommandLocked(7, "Lead", PracticeCommand{
 		Action:       SpacePiratesArena.PracticeActionSWAP_CONTROLLED_ENTITY,
 		TargetEntity: slot1ID,
 	}, nil, 0)
-	if room.practice.ControlledEntityID != slot1ID {
-		t.Fatalf("expected slot 1 (%d) controlled, got %d", slot1ID, room.practice.ControlledEntityID)
+	if room.practiceCtrl.ControlledEntityID != slot1ID {
+		t.Fatalf("expected slot 1 (%d) controlled, got %d", slot1ID, room.practiceCtrl.ControlledEntityID)
 	}
 	for _, u := range room.units {
 		if u.SeqID == slot3ID && u.ManualControl {
@@ -216,7 +218,7 @@ func TestPracticeSquadHotSwapDoctrineAndSurvivalScope(t *testing.T) {
 	}
 	wingman.IsDestroyed = true
 	room.cleanupDestroyedLocked()
-	if len(room.practice.PendingRespawns) != 0 {
+	if len(room.practiceCtrl.PendingRespawns) != 0 {
 		t.Fatalf("expected wingman not to auto-respawn under PLAYER_ONLY scope")
 	}
 }
@@ -241,8 +243,8 @@ func TestPracticeFullFleetCapToggleAndWaveLoop(t *testing.T) {
 	}, &loadout, 1, false)
 
 	// Starts in RTS view
-	if room.practice.ControlledEntityID != 0 {
-		t.Fatalf("expected RTS view (controlled=0), got %d", room.practice.ControlledEntityID)
+	if room.practiceCtrl.ControlledEntityID != 0 {
+		t.Fatalf("expected RTS view (controlled=0), got %d", room.practiceCtrl.ControlledEntityID)
 	}
 	if got := room.effectiveMaxUnitsLocked(); got != 15 {
 		t.Fatalf("expected 15-unit cap by default, got %d", got)
@@ -270,7 +272,7 @@ func TestPracticeFullFleetCapToggleAndWaveLoop(t *testing.T) {
 	room.HandlePracticeCommandLocked(9, "Admiral", PracticeCommand{
 		Action: SpacePiratesArena.PracticeActionRELEASE_DIRECT_CONTROL,
 	}, nil, 0)
-	if flag.ManualControl || room.practice.ControlledEntityID != 0 {
+	if flag.ManualControl || room.practiceCtrl.ControlledEntityID != 0 {
 		t.Fatalf("expected ManualControl=false after RELEASE_DIRECT_CONTROL")
 	}
 
@@ -293,26 +295,26 @@ func TestPracticeFullFleetCapToggleAndWaveLoop(t *testing.T) {
 		FlagValue: true,
 	}, nil, 0)
 
-	// Kill all enemies and record TTK
+	// Engage & kill all enemies and record TTK
 	for _, u := range room.units {
 		if u.SeatIndex == practiceEnemySeat {
-			u.PracticeFirstHitTick = room.tick
+			room.PracticeRecordDamageLocked(practicePlayerSeat, practiceEnemySeat, u, 10, true)
 			room.tick += 30
 			u.IsDestroyed = true
 		}
 	}
 	room.cleanupDestroyedLocked()
-	if room.practice.LastTTKMs == 0 {
-		t.Fatalf("expected LastTTKMs > 0 after killing tracked enemy")
+	if tel := room.BuildPracticeTelemetryLocked(); tel == nil || tel.LastTTKMs == 0 {
+		t.Fatalf("expected LastTTKMs > 0 after killing tracked enemy, got %+v", tel)
 	}
 
 	// Step 3000ms (180 ticks) + 2 -> wave loop should auto-respawn 4 enemies
-	for i := 0; i < int(practiceWaveLoopTicks)+2; i++ {
+	for i := 0; i < int(practice.WaveLoopTicks)+2; i++ {
 		room.tick++
 		room.StepPracticeLocked()
 	}
-	if room.practice.ActiveEnemyCount != 4 {
-		t.Fatalf("expected wave loop to respawn 4 enemies, got %d", room.practice.ActiveEnemyCount)
+	if room.practiceCtrl.ActiveEnemyCount != 4 {
+		t.Fatalf("expected wave loop to respawn 4 enemies, got %d", room.practiceCtrl.ActiveEnemyCount)
 	}
 
 	// Verify FlatBuffers Full & Delta encode include PracticeTelemetry
@@ -335,5 +337,95 @@ func TestPracticeFullFleetCapToggleAndWaveLoop(t *testing.T) {
 	decoded, err := DecodeClientAction(b.FinishedBytes())
 	if err != nil || decoded.Action != SpacePiratesArena.ClientActionTypePracticeCommand || decoded.PracticeCmd == nil || decoded.PracticeCmd.Action != SpacePiratesArena.PracticeActionCLEAR_ENEMIES {
 		t.Fatalf("DecodeClientAction PracticeCommand failed: err=%v decoded=%+v", err, decoded)
+	}
+}
+
+func TestPracticeLiveConfigHotReload(t *testing.T) {
+	initialCfg := makePracticeTestConfig()
+	room := NewArenaRoom("practice-hotreload-1", ModePractice, initialCfg)
+	client := &arenaClient{room: room, authPlayerID: 7, authUsername: "AdminLab"}
+
+	// Seed in-memory SPACache with an updated unit stat (e.g. saved from Admin Unit Config tab)
+	db.SPACache.Mu.Lock()
+	prevLoaded := db.SPACache.Loaded
+	prevRuleset := db.SPACache.Ruleset
+	prevUnits := db.SPACache.Units
+	prevResources := db.SPACache.Resources
+	updatedCfg := makePracticeTestConfig()
+	u := updatedCfg.Units["viper_interceptor"]
+	u.DamagePerShot = 77
+	u.HullBase = 240
+	updatedCfg.Units["viper_interceptor"] = u
+	db.SPACache.Loaded = true
+	db.SPACache.Ruleset = updatedCfg.Ruleset
+	db.SPACache.Units = updatedCfg.Units
+	db.SPACache.Resources = updatedCfg.Resources
+	db.SPACache.Mu.Unlock()
+	defer func() {
+		db.SPACache.Mu.Lock()
+		db.SPACache.Loaded = prevLoaded
+		db.SPACache.Ruleset = prevRuleset
+		db.SPACache.Units = prevUnits
+		db.SPACache.Resources = prevResources
+		db.SPACache.Mu.Unlock()
+	}()
+
+	// Initial PracticeInit should immediately pick up hot-reloaded SPACache stats
+	room.handleAction(client, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypePracticeInit,
+		PracticeConfig: &PracticeRoomConfig{
+			DeployScope:        SpacePiratesArena.PracticeDeployScopeSOLO,
+			SoloUnitTemplateID: "viper_interceptor",
+		},
+	})
+
+	room.mu.Lock()
+	if got := room.config.Units["viper_interceptor"].DamagePerShot; got != 77 {
+		room.mu.Unlock()
+		t.Fatalf("expected PracticeInit to hot-reload DamagePerShot=77, got %v", got)
+	}
+	room.mu.Unlock()
+
+	// Enable InfAmmo toggle, then tweak SPACache again and dispatch SWAP_LOADOUT
+	room.handleAction(client, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypePracticeCommand,
+		PracticeCmd: &PracticeCommand{
+			Action:    SpacePiratesArena.PracticeActionSET_INF_AMMO,
+			FlagValue: true,
+		},
+	})
+
+	db.SPACache.Mu.Lock()
+	u2 := db.SPACache.Units["viper_interceptor"]
+	u2.DamagePerShot = 123
+	u2.HullBase = 315
+	db.SPACache.Units["viper_interceptor"] = u2
+	db.SPACache.Mu.Unlock()
+
+	room.handleAction(client, DecodedClientAction{
+		Action: SpacePiratesArena.ClientActionTypePracticeCommand,
+		PracticeCmd: &PracticeCommand{
+			Action: SpacePiratesArena.PracticeActionSWAP_LOADOUT,
+			RoomConfig: &PracticeRoomConfig{
+				DeployScope:        SpacePiratesArena.PracticeDeployScopeSOLO,
+				SoloUnitTemplateID: "viper_interceptor",
+			},
+		},
+	})
+
+	room.mu.Lock()
+	defer room.mu.Unlock()
+	if !room.practiceCtrl.InfAmmo {
+		t.Fatalf("expected SWAP_LOADOUT hot-reload to preserve InfAmmo toggle")
+	}
+	var solo *Unit
+	for _, unit := range room.units {
+		if unit.SeatIndex == practicePlayerSeat && unit.ManualControl {
+			solo = unit
+			break
+		}
+	}
+	if solo == nil || solo.HullBase != 315 || solo.DamagePerShot != 123 {
+		t.Fatalf("expected live respawned solo ship to reflect hot-reloaded stats (hull=315, dmg=123), got %+v", solo)
 	}
 }

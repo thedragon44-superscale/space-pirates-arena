@@ -642,13 +642,15 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.viewWidth = nextW;
     this.viewHeight = nextH;
     this.dpr = effectiveScale;
-    this.overlayDpr = nativeDpr;
+    this.overlayDpr = this.isLowBandwidthGpu
+      ? Math.min(nativeDpr, effectiveScale)
+      : Math.min(nativeDpr, 1.5);
     this.appliedRenderScale = effectiveScale;
 
     const pixelW = Math.max(1, Math.round(nextW * effectiveScale));
     const pixelH = Math.max(1, Math.round(nextH * effectiveScale));
-    const overlayW = Math.max(1, Math.floor(nextW * nativeDpr));
-    const overlayH = Math.max(1, Math.floor(nextH * nativeDpr));
+    const overlayW = Math.max(1, Math.floor(nextW * this.overlayDpr));
+    const overlayH = Math.max(1, Math.floor(nextH * this.overlayDpr));
 
     let resizedBackbuffer =
       this.backbufferW !== pixelW || this.backbufferH !== pixelH;
@@ -900,10 +902,10 @@ export class WebGL2Renderer implements ViewportRenderer {
         : Math.max(0, Math.min(1.5, settings.bloomIntensity ?? 0.65));
     const spaceDistortionEnabled =
       activeTier === 0 && (settings.spaceDistortion ?? true);
-    // Skip FXAA automatically at Tier 1+ or on high-DPR low-bandwidth GPUs where physical pixel density already hides aliasing
+    // Skip FXAA automatically at Tier 1+ or on low-bandwidth GPUs at >= 1.0x scale
     const fxaaEnabled =
       activeTier === 0 &&
-      !(this.isLowBandwidthGpu && this.dpr >= 1.5) &&
+      !(this.isLowBandwidthGpu && this.dpr >= 1.0) &&
       (settings.fxaaEnabled ?? true);
     const shadowsEnabled =
       (settings.groundingShadows ?? true) &&

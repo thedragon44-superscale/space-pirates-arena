@@ -47,6 +47,8 @@ export interface SpacePiratesArenaUnitsEditorProps {
   resources?: Record<string, SPAResource>;
   defaultArenaMapId?: number;
   dialogOpen?: boolean;
+  initialSelectedUnitClass?: string | null;
+  onSelectedUnitClassChange?: (unitClass: string | null) => void;
   onDirtyCountChange?: (count: number) => void;
   onConfigChanged: () => Promise<void>;
   onOpenGameModes?: () => void;
@@ -58,6 +60,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   resources,
   defaultArenaMapId = 0,
   dialogOpen = false,
+  initialSelectedUnitClass = null,
+  onSelectedUnitClassChange,
   onDirtyCountChange,
   onConfigChanged,
   onOpenGameModes,
@@ -188,6 +192,19 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     });
   }, [units]);
 
+  // Sync external initialSelectedUnitClass (e.g. clicking Configure Unit from Practice Unit Library)
+  const lastInitialUnitRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initialSelectedUnitClass) {
+      lastInitialUnitRef.current = null;
+      return;
+    }
+    if (initialSelectedUnitClass !== lastInitialUnitRef.current && units[initialSelectedUnitClass]) {
+      lastInitialUnitRef.current = initialSelectedUnitClass;
+      setSelectedUnitClass(initialSelectedUnitClass);
+    }
+  }, [initialSelectedUnitClass, units]);
+
   // Keep a valid unit selected whenever the roster loads or changes
   useEffect(() => {
     if (unitList.length === 0) {
@@ -198,6 +215,10 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       setSelectedUnitClass(unitList[0].unitClass);
     }
   }, [unitList, units, selectedUnitClass]);
+
+  useEffect(() => {
+    onSelectedUnitClassChange?.(selectedUnitClass);
+  }, [selectedUnitClass, onSelectedUnitClassChange]);
 
   const filterCounts = useMemo(() => {
     let combat = 0;

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import {
   Activity,
   Clapperboard,
+  Crosshair,
   Shield,
   SlidersHorizontal,
   UserCog,
@@ -33,6 +34,7 @@ import {
 
 export type DeckOpsSuiteId =
   | 'spa-admin'
+  | 'admin-practice-lab'
   | 'campaign-builder'
   | 'accounts-admin'
   | 'developer-settings';
@@ -146,6 +148,32 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                 </span>
                 <span className="font-mono text-[9px] uppercase text-[var(--spa-amber)] shrink-0">
                   ADMIN
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelect('admin-practice-lab')}
+                className={cn(
+                  'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+                  activeSuite === 'admin-practice-lab'
+                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]'
+                    : 'spa-surface-well border-transparent hover:border-[var(--spa-border-amber)] text-[var(--spa-text-primary)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <Crosshair className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                      Practice &amp; Unit Config Lab
+                    </span>
+                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                      Live 60Hz Sandbox · Units, Docker &amp; Libraries
+                    </span>
+                  </span>
+                </span>
+                <span className="font-mono text-[9px] uppercase text-[var(--spa-amber)] shrink-0">
+                  LAB
                 </span>
               </button>
 

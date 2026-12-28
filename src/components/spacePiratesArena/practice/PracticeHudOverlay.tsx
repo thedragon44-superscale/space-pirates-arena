@@ -1,9 +1,9 @@
 // src/components/spacePiratesArena/practice/PracticeHudOverlay.tsx
-// Modular Practice Mode in-match HUD overlay:
-//  - Left collapsible PracticeControlDrawer
-//  - Right-side Practice Telemetry Readout docked directly beneath the ArenaMatchHud pill
-//  - SQUAD mode: 5-slot squad cards (1-5 hot-swap + click) & 8-doctrine Squad Lead bar
-//  - FULL_FLEET mode: Flagship 4 nav stance buttons, Assume Control, and Esc release to RTS
+// Minimal unobtrusive Practice Mode in-match HUD overlay with full tactical UI parity:
+//  - Optional compact right-side Practice Combat Telemetry readout docked beneath ArenaMatchHud trigger
+//  - SQUAD mode: 5-slot squad cards (1-5 hot-swap + click, UnitSpriteShowcase, TacticalKeycap, spa-meter-track) & 8-doctrine Squad Lead bar
+//  - FULL_FLEET mode: Flagship 4 nav stance ToggleGroup, Assume Control, and Esc release to RTS
+// All Practice configuration controls live inside the unified Practice Pause Menu (ArenaMatchHud).
 // Input Safety: NEVER binds Space or Shift; gates 1-5 & Esc when any Dialog/modal is open.
 import React, { useEffect } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -23,8 +23,16 @@ import {
   type SPASeatSnapshot,
   type SPAServerStateSnapshot,
 } from '../../../parsers/spacePiratesArenaCodec';
-import type { LoreAISnapshot, SPAConfigSnapshot } from '../../../services/spaService';
-import { PracticeControlDrawer } from './PracticeControlDrawer';
+import type { SPAConfigSnapshot } from '../../../services/spaService';
+import { cn } from '@/lib/utils';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TacticalKeycap,
+  TelemetryWell,
+  UnitSpriteShowcase,
+} from '@/components/ui/tactical';
 
 const SQUAD_DOCTRINES: readonly { key: string; label: string }[] = [
   { key: 'nearest_threat', label: 'Skirmish' },
@@ -46,17 +54,15 @@ const FLAGSHIP_NAV_OPTIONS: readonly { mode: FlagshipNavMode; label: string }[] 
 
 export interface PracticeHudOverlayProps {
   config: SPAConfigSnapshot;
-  loreAI: LoreAISnapshot | null;
   telemetry: PracticeTelemetrySnapshot | null;
   mySeat: SPASeatSnapshot | null;
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
-  arenaWidth: number;
-  arenaHeight: number;
   /** True when ArenaMatchHud pause dialog or any other modal is open */
   isDialogOpen: boolean;
+  /** Toggle visibility of compact on-canvas DPS/Accuracy/TTK dock */
+  showCompactDps?: boolean;
   onSendCommand: (cmd: PracticeCommandInput) => void;
   onSetFlagshipNav: (mode: FlagshipNavMode) => void;
-  onOpenStaging: () => void;
 }
 
 function unitSeqIdFromString(id: string): number {
@@ -68,16 +74,13 @@ function unitSeqIdFromString(id: string): number {
 
 export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
   config,
-  loreAI,
   telemetry,
   mySeat,
   latestStateRef,
-  arenaWidth,
-  arenaHeight,
   isDialogOpen,
+  showCompactDps = true,
   onSendCommand,
   onSetFlagshipNav,
-  onOpenStaging,
 }) => {
   const deployScope = telemetry?.deployScope ?? PracticeDeployScope.SOLO;
   const controlledId = telemetry?.controlledEntityId ?? 0;
@@ -168,64 +171,56 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
 
   return (
     <>
-      {/* Collapsible Left-Side Practice Control Drawer */}
-      <PracticeControlDrawer
-        config={config}
-        loreAI={loreAI}
-        telemetry={telemetry}
-        arenaWidth={arenaWidth}
-        arenaHeight={arenaHeight}
-        onSendCommand={onSendCommand}
-        onOpenStaging={onOpenStaging}
-      />
-
-      {/* Right-Side Practice Telemetry Readout docked beneath ArenaMatchHud top-right pill */}
-      {telemetry && (
+      {/* Optional Compact Right-Side Practice Combat Telemetry Dock (under ArenaMatchHud trigger pill) */}
+      {showCompactDps && telemetry && (
         <div
           aria-label="Practice Combat Telemetry"
           onPointerDown={stopBubble}
           onMouseDown={stopBubble}
           onWheel={stopBubble}
           onContextMenu={stopBubble}
-          className="fixed top-12 right-3 z-20 w-[230px] bg-[#070a12]/92 border border-[#2b3040] px-2.5 py-2 shadow-[3px_3px_0px_#000000] font-mono pointer-events-auto select-none"
+          className="fixed top-14 right-3 z-20 w-[238px] pointer-events-auto select-none"
         >
-          <div className="flex items-center justify-between text-[9px] uppercase tracking-[0.14em] text-[#ffb000] font-bold mb-1.5">
-            <span className="inline-flex items-center gap-1">
-              <Activity className="size-3" />
-              <span>Practice Telemetry</span>
-            </span>
-            <span className="text-slate-400">5s WIN</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 text-[10px] spa-tabular">
-            <div className="bg-[#0c111d] border border-[#222a3a] px-2 py-1">
-              <div className="text-[8px] uppercase text-slate-400">DPS Dealt</div>
-              <div className="text-[12px] font-extrabold text-[#22f59e]">
-                {telemetry.dpsDealt.toFixed(1)}
-              </div>
+          <TacticalFrame
+            variant="well"
+            chamfer="sm"
+            accent="amber"
+            headerLeft={
+              <span className="inline-flex items-center gap-1 text-[10px] text-[var(--spa-amber-hot)]">
+                <Activity className="size-3" />
+                <span>Telemetry</span>
+              </span>
+            }
+            headerRight={<span className="text-[8px] text-[var(--spa-text-muted)]">5s WIN</span>}
+            contentClassName="p-2"
+          >
+            <div className="grid grid-cols-2 gap-1.5">
+              <TelemetryWell tone="emerald" compact label="DPS Out">
+                <div className="text-[12px] font-extrabold text-[var(--spa-emerald)]">
+                  {telemetry.dpsDealt.toFixed(1)}
+                </div>
+              </TelemetryWell>
+              <TelemetryWell tone="danger" compact label="DPS In">
+                <div className="text-[12px] font-extrabold text-[var(--spa-danger)]">
+                  {telemetry.dpsTaken.toFixed(1)}
+                </div>
+              </TelemetryWell>
+              <TelemetryWell tone="cyan" compact label="Accuracy">
+                <div className="text-[12px] font-extrabold text-[var(--spa-cyan)]">
+                  {telemetry.hitAccuracyPct.toFixed(1)}%
+                </div>
+              </TelemetryWell>
+              <TelemetryWell tone="amber" compact label="Last TTK">
+                <div className="text-[12px] font-extrabold text-[var(--spa-amber-hot)]">
+                  {telemetry.lastTtkMs > 0 ? `${(telemetry.lastTtkMs / 1000).toFixed(2)}s` : '—'}
+                </div>
+              </TelemetryWell>
             </div>
-            <div className="bg-[#0c111d] border border-[#222a3a] px-2 py-1">
-              <div className="text-[8px] uppercase text-slate-400">DPS Taken</div>
-              <div className="text-[12px] font-extrabold text-[#ff3b5c]">
-                {telemetry.dpsTaken.toFixed(1)}
-              </div>
-            </div>
-            <div className="bg-[#0c111d] border border-[#222a3a] px-2 py-1">
-              <div className="text-[8px] uppercase text-slate-400">Accuracy</div>
-              <div className="text-[12px] font-extrabold text-[#00e5ff]">
-                {telemetry.hitAccuracyPct.toFixed(1)}%
-              </div>
-            </div>
-            <div className="bg-[#0c111d] border border-[#222a3a] px-2 py-1">
-              <div className="text-[8px] uppercase text-slate-400">Last TTK</div>
-              <div className="text-[12px] font-extrabold text-[#ffb000]">
-                {telemetry.lastTtkMs > 0 ? `${(telemetry.lastTtkMs / 1000).toFixed(2)}s` : '—'}
-              </div>
-            </div>
-          </div>
+          </TacticalFrame>
         </div>
       )}
 
-      {/* SQUAD MODE BOTTOM HUD: 5-Slot Hot-Swap Cards + 8-Doctrine Squad Lead Bar */}
+      {/* SQUAD MODE BOTTOM HUD: 8-Doctrine Squad Lead Bar + 5-Slot Hot-Swap Cards */}
       {deployScope === PracticeDeployScope.SQUAD && slotIds.length > 0 && (
         <div
           aria-label="Practice Squad Control Bar"
@@ -233,45 +228,52 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
           onMouseDown={stopBubble}
           onWheel={stopBubble}
           onContextMenu={stopBubble}
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[94vw] flex flex-col items-center gap-1.5 pointer-events-auto select-none"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[95vw] flex flex-col items-center gap-1.5 pointer-events-auto select-none"
         >
-          {/* 8-Doctrine Bar */}
-          <div className="bg-[#070a12]/94 border border-[#2b3040] px-2 py-1 shadow-[3px_3px_0px_#000000] flex flex-wrap items-center justify-center gap-1 font-mono">
-            {enforceChain ? (
-              <span className="px-2 py-0.5 text-[9px] uppercase tracking-wider text-[#ffb000] inline-flex items-center gap-1">
-                <Shield className="size-3" />
-                <span>Strict Chain-of-Command Active (Officer AI Governs Doctrines)</span>
+          {/* 8-Doctrine Bar or Strict Chain-of-Command Alert Bay */}
+          {enforceChain ? (
+            <div className="relative h-8 px-7 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+              <span aria-hidden="true" className="spa-alert-bay-bg" />
+              <Shield className="relative z-10 size-3.5" />
+              <span className="relative z-10">
+                Strict Chain-of-Command Active · Officer AI Governs Doctrines
               </span>
-            ) : (
-              <>
-                <span className="text-[9px] uppercase tracking-wider text-[#00e5ff] px-1 font-bold">
-                  Squad Lead:
-                </span>
-                {SQUAD_DOCTRINES.map((d) => {
-                  const active = activeDoctrine === d.key;
-                  return (
-                    <button
-                      key={d.key}
-                      type="button"
-                      onClick={() =>
-                        onSendCommand({
-                          action: PracticeAction.SET_SQUAD_DOCTRINE,
-                          doctrine: d.key,
-                        })
-                      }
-                      className={`px-2 py-0.5 text-[9px] uppercase border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#00e5ff]/25 border-[#00e5ff] text-[#00e5ff] font-bold'
-                          : 'bg-black/50 border-[#2b3040] text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      {d.label}
-                    </button>
-                  );
-                })}
-              </>
-            )}
-          </div>
+            </div>
+          ) : (
+            <TacticalFrame
+              variant="well"
+              chamfer="sm"
+              accent="cyan"
+              contentClassName="px-2.5 py-1.5 flex flex-wrap items-center justify-center gap-1 font-mono"
+            >
+              <span className="text-[9px] uppercase tracking-[0.14em] text-[var(--spa-cyan)] px-1 font-bold">
+                Squad Lead:
+              </span>
+              {SQUAD_DOCTRINES.map((d) => {
+                const active = activeDoctrine === d.key;
+                return (
+                  <button
+                    key={d.key}
+                    type="button"
+                    onClick={() =>
+                      onSendCommand({
+                        action: PracticeAction.SET_SQUAD_DOCTRINE,
+                        doctrine: d.key,
+                      })
+                    }
+                    className={cn(
+                      'px-2 py-0.5 spa-chamfer-sm text-[9px] font-bold uppercase border cursor-pointer spa-snap',
+                      active
+                        ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-white hover:border-[var(--spa-border-bright)]'
+                    )}
+                  >
+                    {d.label}
+                  </button>
+                );
+              })}
+            </TacticalFrame>
+          )}
 
           {/* 5-Slot Squad Cards (Keys 1-5 or Click) */}
           <div className="flex items-center gap-1.5">
@@ -307,58 +309,90 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
                   : 0;
 
               return (
-                <button
+                <TelemetryWell
                   key={idx}
-                  type="button"
-                  disabled={!alive}
+                  compact
+                  tone={isPiloted ? 'amber' : alive ? 'cyan' : 'danger'}
+                  role="button"
+                  tabIndex={alive ? 0 : -1}
                   onClick={() => {
-                    if (entityId > 0) {
+                    if (alive && entityId > 0) {
                       onSendCommand({
                         action: PracticeAction.SWAP_CONTROLLED_ENTITY,
                         targetEntityId: entityId,
                       });
                     }
                   }}
-                  className={`w-[122px] p-2 border text-left font-mono shadow-[3px_3px_0px_#000000] transition-colors ${
-                    isPiloted
-                      ? 'bg-[#1a1508]/95 border-[#ffb000] text-white cursor-pointer'
-                      : alive
-                        ? 'bg-[#070a12]/94 border-[#2b3040] hover:border-[#00e5ff] text-slate-200 cursor-pointer'
-                        : 'bg-[#070a12]/70 border-[#ff3b5c]/40 text-slate-500 opacity-65 cursor-not-allowed'
-                  }`}
+                  onKeyDown={(e) => {
+                    if (alive && entityId > 0 && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      onSendCommand({
+                        action: PracticeAction.SWAP_CONTROLLED_ENTITY,
+                        targetEntityId: entityId,
+                      });
+                    }
+                  }}
+                  className={cn(
+                    'w-[138px] text-left',
+                    alive ? 'cursor-pointer hover:brightness-115' : 'opacity-60 cursor-not-allowed'
+                  )}
+                  contentClassName="p-2 flex flex-col gap-1"
                 >
-                  <div className="flex items-center justify-between gap-1 text-[9px] font-bold">
+                  <div className="flex items-center justify-between gap-1">
+                    <TacticalKeycap
+                      hotkey={String(idx + 1)}
+                      size="xs"
+                      tone={isPiloted ? 'amber' : 'cyan'}
+                      active={isPiloted}
+                    />
                     <span
-                      className={`px-1 py-0.5 leading-none ${
+                      className={cn(
+                        'font-mono text-[8px] font-bold uppercase tracking-wider truncate',
                         isPiloted
-                          ? 'bg-[#ffb000] text-black'
-                          : 'bg-[#121622] border border-[#2b3040] text-slate-300'
-                      }`}
+                          ? 'text-[var(--spa-amber-hot)]'
+                          : alive
+                          ? 'text-[var(--spa-cyan)]'
+                          : 'text-[var(--spa-danger)]'
+                      )}
                     >
-                      [{idx + 1}]
-                    </span>
-                    <span className="truncate uppercase">
-                      {isPiloted ? 'PILOTING' : alive ? 'AI WING' : 'DESTROYED'}
+                      {isPiloted ? 'PILOTING' : alive ? 'AI WING' : 'DOWN'}
                     </span>
                   </div>
-                  <div className="mt-1 text-[10px] font-bold uppercase truncate">
-                    {unitCfg?.displayName || u?.unitType || `Slot ${idx + 1}`}
+
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {u && (
+                      <UnitSpriteShowcase
+                        mode="single"
+                        units={[
+                          {
+                            unitType: u.unitType,
+                            facingDeg: -24,
+                            sizeClassName: 'w-6 h-6',
+                          },
+                        ]}
+                        className="shrink-0"
+                      />
+                    )}
+                    <div className="font-display text-[10px] font-bold uppercase truncate text-white">
+                      {unitCfg?.displayName || u?.unitType || `Slot ${idx + 1}`}
+                    </div>
                   </div>
-                  <div className="mt-1.5 flex flex-col gap-0.5">
-                    <div className="h-1 bg-black/70 overflow-hidden">
+
+                  <div className="flex flex-col gap-0.5">
+                    <div className="spa-meter-track h-1.5 border">
                       <div
-                        className="h-full bg-[#00e5ff]"
+                        className="h-full bg-[var(--spa-cyan)]"
                         style={{ width: `${alive ? shieldPct : 0}%` }}
                       />
                     </div>
-                    <div className="h-1 bg-black/70 overflow-hidden">
+                    <div className="spa-meter-track h-1.5 border">
                       <div
-                        className="h-full bg-[#22f59e]"
+                        className="h-full bg-[var(--spa-emerald)]"
                         style={{ width: `${alive ? hullPct : 0}%` }}
                       />
                     </div>
                   </div>
-                </button>
+                </TelemetryWell>
               );
             })}
           </div>
@@ -373,56 +407,76 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
           onMouseDown={stopBubble}
           onWheel={stopBubble}
           onContextMenu={stopBubble}
-          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-2 bg-[#070a12]/94 border border-[#2b3040] px-3 py-1.5 shadow-[3px_3px_0px_#000000] font-mono pointer-events-auto select-none"
+          className="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 pointer-events-auto select-none"
         >
-          <div className="flex items-center gap-1">
-            <Compass className="size-3.5 text-[#00e5ff]" />
-            <span className="text-[9px] uppercase text-slate-400 mr-1">Flagship Nav:</span>
-            {FLAGSHIP_NAV_OPTIONS.map((opt) => {
-              const active = mySeat?.flagshipNavMode === opt.mode;
-              return (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  onClick={() => onSetFlagshipNav(opt.mode)}
-                  className={`px-2 py-0.5 text-[9px] uppercase border cursor-pointer ${
-                    active
-                      ? 'bg-[#00e5ff]/25 border-[#00e5ff] text-[#00e5ff] font-bold'
-                      : 'bg-black/50 border-[#2b3040] text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="h-4 w-px bg-[#2b3040]" />
-
-          {controlledId > 0 ? (
-            <button
-              type="button"
-              onClick={() => onSendCommand({ action: PracticeAction.RELEASE_DIRECT_CONTROL })}
-              className="px-2.5 py-1 bg-[#ffb000]/20 border border-[#ffb000] text-[#ffb000] text-[10px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="size-3" />
-              <span>Release Direct Control [ESC]</span>
-            </button>
-          ) : (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleAssumeAnyFriendly}
-                className="px-2.5 py-1 bg-[#22f59e]/20 border border-[#22f59e] text-[#22f59e] text-[10px] font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Gamepad2 className="size-3" />
-                <span>Assume Control</span>
-              </button>
-              <span className="text-[9px] text-slate-400 hidden md:inline">
-                Click any friendly ship to pilot · Hold RMB for Radial Deploy · Scroll to flip Bat I/II
+          <TacticalFrame
+            variant="well"
+            chamfer="sm"
+            accent="cyan"
+            contentClassName="px-3 py-1.5 flex flex-wrap items-center justify-center gap-2.5 font-mono"
+          >
+            <div className="flex items-center gap-1.5">
+              <Compass className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+              <span className="text-[9px] uppercase tracking-wider text-[var(--spa-text-secondary)]">
+                Flagship Nav:
               </span>
+              <ToggleGroup
+                multiple={false}
+                spacing={1}
+                value={
+                  mySeat?.flagshipNavMode !== undefined ? [String(mySeat.flagshipNavMode)] : []
+                }
+                onValueChange={(vals) => {
+                  if (vals.length === 0) return;
+                  onSetFlagshipNav(Number(vals[0]) as FlagshipNavMode);
+                }}
+                aria-label="Flagship Navigation Stance"
+                className="flex items-center gap-1"
+              >
+                {FLAGSHIP_NAV_OPTIONS.map((opt) => (
+                  <ToggleGroupItem
+                    key={opt.mode}
+                    value={String(opt.mode)}
+                    className="h-6 px-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                  >
+                    {opt.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
             </div>
-          )}
+
+            <div className="h-4 w-px bg-[var(--spa-border-dim)]" />
+
+            {controlledId > 0 ? (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="xs"
+                onClick={() => onSendCommand({ action: PracticeAction.RELEASE_DIRECT_CONTROL })}
+                className="h-7"
+              >
+                <LogOut className="size-3" />
+                <span>Release Direct Control</span>
+                <TacticalKeycap hotkey="ESC" size="xs" tone="amber" className="ml-0.5" />
+              </ChamferButton>
+            ) : (
+              <div className="flex items-center gap-2">
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={handleAssumeAnyFriendly}
+                  className="h-7"
+                >
+                  <Gamepad2 className="size-3 text-[var(--spa-emerald)]" />
+                  <span>Assume Control</span>
+                </ChamferButton>
+                <span className="text-[9px] text-[var(--spa-text-muted)] hidden md:inline">
+                  Click any friendly ship to pilot · Hold RMB for Radial Deploy · Scroll to flip Bat I/II
+                </span>
+              </div>
+            )}
+          </TacticalFrame>
         </div>
       )}
     </>

@@ -15,6 +15,7 @@ import (
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/diagnostics"
+	"space-pirates-arena-server/internal/game/spacePiratesArena/practice"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 )
@@ -567,8 +568,8 @@ type ArenaRoom struct {
 	flagshipCritSent      [MaxSeats]bool
 	timerMilestoneIdx     int
 
-	// Practice Mode isolated state (nil for PvE / PvP / Campaign rooms)
-	practice *PracticeState
+	// Practice Mode isolated controller (nil for PvE / PvP / Campaign rooms)
+	practiceCtrl *practice.Controller
 
 	stopCh         chan struct{}
 	stopped        bool
@@ -632,6 +633,9 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		broadcastEnvIDs:      make(map[uint32]bool, 24),
 		barkArbiter:          arbiter,
 		stopCh:               make(chan struct{}),
+	}
+	if matchMode == ModePractice {
+		r.practiceCtrl = practice.NewController()
 	}
 	r.rebuildUnitTypeTableLocked()
 	r.resetSeatsLocked()

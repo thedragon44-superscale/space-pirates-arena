@@ -283,10 +283,9 @@ type Unit struct {
 	CosmeticKitWireID    uint16
 
 	// Practice Mode metadata (zeroed/unused in PvE, PvP, and Campaign rooms)
-	PracticeEnemyAI      SpacePiratesArena.PracticeEnemyAIState
-	PracticeSlotIdx      int
-	PracticeFirstHitTick uint64
-	PracticeSpawnPos     Vec2
+	PracticeEnemyAI  SpacePiratesArena.PracticeEnemyAIState
+	PracticeSlotIdx  int
+	PracticeSpawnPos Vec2
 }
 
 type Projectile struct {
