@@ -27,7 +27,11 @@ import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModa
 import { ArenaMatchHud } from '../spacePiratesArena/ArenaMatchHud';
 import { ArenaHotkeys } from '../spacePiratesArena/ArenaHotkeys';
 import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
-import { buildRadialSquadSlots } from '../spacePiratesArena/viewport/ArenaRadialDeployWheel';
+import {
+  areRadialSquadSlotsEqual,
+  buildRadialSquadSlots,
+  type RadialSquadSlotViewModel,
+} from '../spacePiratesArena/viewport/ArenaRadialDeployWheel';
 import { CommsHudOverlay } from './CommsHudOverlay';
 
 export interface CampaignLiveMatchProps {
@@ -81,6 +85,32 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const flagshipTrailingTimerRef = useRef<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
   const lastDeployMsRef = useRef<number>(0);
+  const pendingQueueRef = useRef<
+    Array<{ cost: number; units: number; baseResource: number; baseUnits: number; expiresAt: number }>
+  >([]);
+  const [pendingDeploy, setPendingDeploy] = useState<{ cost: number; units: number } | null>(null);
+  const pendingDeployRef = useRef<{ cost: number; units: number } | null>(null);
+  const pendingDeployTimerRef = useRef<number | null>(null);
+
+  const syncPendingDeployTotals = useCallback(() => {
+    const now = performance.now();
+    const alive = pendingQueueRef.current.filter((item) => item.expiresAt > now);
+    pendingQueueRef.current = alive;
+    if (alive.length === 0) {
+      pendingDeployRef.current = null;
+      setPendingDeploy(null);
+      return;
+    }
+    let cost = 0;
+    let units = 0;
+    for (const item of alive) {
+      cost += item.cost;
+      units += item.units;
+    }
+    const next = { cost, units };
+    pendingDeployRef.current = next;
+    setPendingDeploy(next);
+  }, []);
 
   const autoJoinedRoomRef = useRef<string>('');
   const autoStartedRoomRef = useRef<string>('');
@@ -144,30 +174,82 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     activeGameModeForPilot?.rules.spawnFlagship &&
       activeGameModeForPilot.rules.flagshipLossLocksDeploy
   );
+  const deployOrigin = activeGameModeForPilot?.rules.deployOrigin || 'flagship_or_base';
+  const hasDeployOrigin = Boolean(
+    mySeat &&
+      (deployOrigin === 'flagship_only'
+        ? mySeat.flagshipAlive || (hud.phase === MatchPhase.Countdown && mySeat.baseAlive)
+        : deployOrigin === 'base_only'
+        ? mySeat.baseAlive
+        : mySeat.flagshipAlive || mySeat.baseAlive)
+  );
 
-  const radialSlots = useMemo(
-    () =>
-      buildRadialSquadSlots({
-        activeBattalion,
-        activeLoadout,
-        mySeat,
-        config,
-        phase: hud.phase,
-        maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
-        effectiveSquadCostMult,
-        deployLocksOnFlagshipLoss,
-      }),
-    [
+  useEffect(() => {
+    if (pendingQueueRef.current.length === 0) return;
+    if (hud.phase !== MatchPhase.Active || !mySeat) {
+      if (pendingDeployTimerRef.current !== null) {
+        window.clearTimeout(pendingDeployTimerRef.current);
+        pendingDeployTimerRef.current = null;
+      }
+      pendingQueueRef.current = [];
+      pendingDeployRef.current = null;
+      setPendingDeploy(null);
+      return;
+    }
+    let changed = false;
+    while (pendingQueueRef.current.length > 0) {
+      const head = pendingQueueRef.current[0];
+      const confirmed =
+        mySeat.resourceCurrent < head.baseResource ||
+        mySeat.activeUnitCount > head.baseUnits;
+      if (!confirmed) break;
+      pendingQueueRef.current.shift();
+      changed = true;
+    }
+    if (changed) {
+      syncPendingDeployTotals();
+    }
+  }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat, syncPendingDeployTotals]);
+
+  const displayMySeat = useMemo(() => {
+    if (!mySeat || !pendingDeploy) return mySeat;
+    return {
+      ...mySeat,
+      resourceCurrent: Math.max(0, mySeat.resourceCurrent - pendingDeploy.cost),
+      activeUnitCount: Math.min(
+        hud.maxActiveUnitsPerSeat || 40,
+        mySeat.activeUnitCount + pendingDeploy.units
+      ),
+    };
+  }, [mySeat, pendingDeploy, hud.maxActiveUnitsPerSeat]);
+
+  const prevRadialSlotsRef = useRef<RadialSquadSlotViewModel[]>([]);
+  const radialSlots = useMemo(() => {
+    const next = buildRadialSquadSlots({
       activeBattalion,
       activeLoadout,
-      mySeat,
+      mySeat: displayMySeat,
       config,
-      hud.phase,
-      hud.maxActiveUnitsPerSeat,
+      phase: hud.phase,
+      maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
       effectiveSquadCostMult,
       deployLocksOnFlagshipLoss,
-    ]
-  );
+    });
+    if (areRadialSquadSlotsEqual(prevRadialSlotsRef.current, next)) {
+      return prevRadialSlotsRef.current;
+    }
+    prevRadialSlotsRef.current = next;
+    return next;
+  }, [
+    activeBattalion,
+    activeLoadout,
+    displayMySeat,
+    config,
+    hud.phase,
+    hud.maxActiveUnitsPerSeat,
+    effectiveSquadCostMult,
+    deployLocksOnFlagshipLoss,
+  ]);
 
   const selectedSquadLocked = Boolean(
     mySeat && hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive
@@ -238,7 +320,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     Boolean(
       mySeat &&
         !mySeat.eliminated &&
-        mySeat.baseAlive &&
+        hasDeployOrigin &&
         !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
     );
   const hasLiveFlagship = Boolean(
@@ -259,7 +341,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     (force = false) => {
       const now = performance.now();
       const elapsed = now - lastFlagshipSendMsRef.current;
-      if (!force && elapsed < 40) {
+      if (!force && elapsed < 16) {
         if (flagshipTrailingTimerRef.current === null) {
           flagshipTrailingTimerRef.current = window.setTimeout(() => {
             flagshipTrailingTimerRef.current = null;
@@ -273,7 +355,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
               inp.hasAim,
               inp.manualFire
             );
-          }, Math.max(8, 40 - elapsed));
+          }, Math.max(4, 16 - elapsed));
         }
         return;
       }
@@ -357,6 +439,15 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       }
     };
   }, [manualFlagshipEnabled, flushFlagshipInput]);
+
+  useEffect(() => {
+    if (hud.phase === MatchPhase.Active && manualFlagshipEnabled) {
+      const inp = flagshipInputRef.current;
+      if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
+        flushFlagshipInput(true);
+      }
+    }
+  }, [hud.phase, manualFlagshipEnabled, flushFlagshipInput]);
 
   useEffect(() => {
     if (
@@ -530,6 +621,10 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         window.clearTimeout(deployPulseTimerRef.current);
         deployPulseTimerRef.current = null;
       }
+      if (pendingDeployTimerRef.current !== null) {
+        window.clearTimeout(pendingDeployTimerRef.current);
+        pendingDeployTimerRef.current = null;
+      }
       stopOwnedCampaignBgm();
       narrativeAudio.stop();
     };
@@ -561,11 +656,50 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         deployPulseTimerRef.current = null;
         setRecentDeploySlot(null);
       }, 220);
+
+      if (activeLoadout && mySeat && hud.phase === MatchPhase.Active) {
+        const sq = activeLoadout.squads.find((s) => s.id === compId);
+        if (sq && sq.units.length > 0) {
+          const cost = computeSPASquadCost(sq, config.units, effectiveSquadCostMult);
+          if (cost > 0) {
+            const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+            const prevCost = pendingDeployRef.current?.cost ?? 0;
+            const prevUnits = pendingDeployRef.current?.units ?? 0;
+            pendingQueueRef.current.push({
+              cost,
+              units: sq.units.length,
+              baseResource: Math.max(0, liveSeat.resourceCurrent - prevCost),
+              baseUnits: liveSeat.activeUnitCount + prevUnits,
+              expiresAt: nowMs + 420,
+            });
+            syncPendingDeployTotals();
+            if (pendingDeployTimerRef.current !== null) {
+              window.clearTimeout(pendingDeployTimerRef.current);
+            }
+            pendingDeployTimerRef.current = window.setTimeout(() => {
+              pendingDeployTimerRef.current = null;
+              syncPendingDeployTotals();
+            }, 430);
+          }
+        }
+      }
+
       setActiveBattalion(compId > 4 ? 2 : 1);
       setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
-    [deploySquad, effectiveDeployCooldownTicks, handleDeployBlocked]
+    [
+      deploySquad,
+      effectiveDeployCooldownTicks,
+      handleDeployBlocked,
+      activeLoadout,
+      mySeat,
+      hud.phase,
+      config.units,
+      effectiveSquadCostMult,
+      latestStateRef,
+      syncPendingDeployTotals,
+    ]
   );
 
   const handleDeploySlotIfValid = useCallback(
@@ -591,16 +725,24 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       if (!sq || sq.units.length === 0) return;
       const cost = computeSPASquadCost(sq, config.units, effectiveSquadCostMult);
       const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+      const liveHasOrigin =
+        deployOrigin === 'flagship_only'
+          ? liveSeat.flagshipAlive
+          : deployOrigin === 'base_only'
+          ? liveSeat.baseAlive
+          : liveSeat.flagshipAlive || liveSeat.baseAlive;
       if (
         liveSeat.eliminated ||
-        !liveSeat.baseAlive ||
+        !liveHasOrigin ||
         (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
       ) {
         handleDeployBlocked();
         return;
       }
-      const resCurrent = liveSeat.resourceCurrent ?? 0;
-      const shipCount = liveSeat.activeUnitCount ?? 0;
+      const pendingCost = pendingDeployRef.current?.cost ?? 0;
+      const pendingUnits = pendingDeployRef.current?.units ?? 0;
+      const resCurrent = Math.max(0, (liveSeat.resourceCurrent ?? 0) - pendingCost);
+      const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
       const shipCap =
         latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
       if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
@@ -618,6 +760,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       mySeat,
       config,
       latestStateRef,
+      deployOrigin,
       deployLocksOnFlagshipLoss,
       effectiveDeployCooldownTicks,
       effectiveSquadCostMult,
@@ -822,7 +965,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           player={player}
           status={status}
           hud={hud}
-          mySeat={mySeat}
+          mySeat={displayMySeat}
           latestStateRef={latestStateRef}
           config={config}
           activeLoadout={activeLoadout}
@@ -872,8 +1015,9 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
       <ArenaHotkeys
         status={status}
         hud={hud}
-        mySeat={mySeat}
+        mySeat={displayMySeat}
         latestStateRef={latestStateRef}
+        pendingDeployRef={pendingDeployRef}
         lastDeployMsRef={lastDeployMsRef}
         config={config}
         activeLoadout={activeLoadout}

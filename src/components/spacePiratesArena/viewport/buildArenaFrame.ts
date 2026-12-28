@@ -92,6 +92,14 @@ export function getArenaSpriteSize(
   }
 }
 
+export interface FlagshipWorldPose {
+  x: number;
+  y: number;
+  arenaWidth: number;
+  arenaHeight: number;
+  valid: boolean;
+}
+
 export interface BuildArenaFrameParams {
   now: number;
   renderer: ViewportRenderer;
@@ -102,6 +110,7 @@ export interface BuildArenaFrameParams {
   unitConfigs?: Record<string, SPAUnitConfig>;
   mySeatIndex: number;
   manualControlEnabled: boolean;
+  flagshipPoseOut?: FlagshipWorldPose;
 }
 
 export interface BuildArenaFrameResult {
@@ -184,7 +193,11 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
       unitConfigs,
       mySeatIndex,
       manualControlEnabled,
+      flagshipPoseOut,
     }: BuildArenaFrameParams): BuildArenaFrameResult {
+      if (flagshipPoseOut) {
+        flagshipPoseOut.valid = false;
+      }
       const queued = consumeQueuedSnapshots ? consumeQueuedSnapshots() : null;
       const snap =
         queued && queued.length > 0
@@ -443,6 +456,8 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           interpTelemetry.overshootMs
         );
 
+        let trackedFlagshipFound = false;
+        let trackedManualFound = false;
         for (let i = 0; i < renderUnits.length; i++) {
           const u = renderUnits[i];
           const seatColor = seatColors[u.seatIndex] ?? '#38bdf8';
@@ -452,13 +467,14 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
           const labels: RenderUnitLabel[] = [];
 
           const isMobileFlagship = u.isBase && u.unitType === 'flagship';
+          const isManualUnit = Boolean(u.manualControl);
           let ux = u.pos.x;
           let uy = u.pos.y;
           let uAngle = u.angle;
           // Use starvation-free low-latency broadcast-matched interpolation for the human player's
-          // own piloted flagship so WASD/mouse steering is both responsive and stutter-free.
+          // own piloted flagship (or Practice Mode manually controlled ship) so WASD/mouse steering is responsive.
           if (
-            isMobileFlagship &&
+            (isMobileFlagship || isManualUnit) &&
             manualControlEnabled &&
             mySeatIndex >= 0 &&
             u.seatIndex === mySeatIndex &&
@@ -471,6 +487,32 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               uAngle = fastPose.angle;
             }
           }
+          if (flagshipPoseOut && mySeatIndex >= 0 && u.seatIndex === mySeatIndex) {
+            if (isManualUnit) {
+              flagshipPoseOut.x = ux;
+              flagshipPoseOut.y = uy;
+              flagshipPoseOut.arenaWidth = arenaW;
+              flagshipPoseOut.arenaHeight = arenaH;
+              flagshipPoseOut.valid = true;
+              trackedManualFound = true;
+              trackedFlagshipFound = true;
+            } else if (!trackedManualFound) {
+              const isOwnFlagship =
+                u.unitType === 'flagship' ||
+                u.unitType === 'battalion_command_ship' ||
+                u.isCommandShip;
+              if (isOwnFlagship || (!trackedFlagshipFound && u.isBase)) {
+                flagshipPoseOut.x = ux;
+                flagshipPoseOut.y = uy;
+                flagshipPoseOut.arenaWidth = arenaW;
+                flagshipPoseOut.arenaHeight = arenaH;
+                flagshipPoseOut.valid = true;
+                if (isOwnFlagship) {
+                  trackedFlagshipFound = true;
+                }
+              }
+            }
+          }
           if (u.isBase) {
             const hpPct =
               u.hullBase > 0 ? Math.max(0, Math.round((u.unifiedHull / u.hullBase) * 100)) : 0;
@@ -480,7 +522,9 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
                 : 0;
             let baseTitle = 'BASE';
             if (isMobileFlagship) {
-              if (unitSeat?.kind === SeatKind.Human) {
+              const flagshipIsManual =
+                snap.matchMode === 'practice' ? isManualUnit : unitSeat?.kind === SeatKind.Human;
+              if (flagshipIsManual) {
                 baseTitle = 'FLAGSHIP [PILOT]';
               } else {
                 const seatNav = unitSeat?.flagshipNavMode;
@@ -500,6 +544,14 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
               yOffset: -halfR - 18,
               color: seatColor,
               fontSize: 13,
+              bold: true,
+            });
+          } else if (isManualUnit) {
+            labels.push({
+              text: 'PILOT',
+              yOffset: -halfR - 12,
+              color: '#ffb000',
+              fontSize: 11,
               bold: true,
             });
           } else if (u.isHarvester && u.cargoHeld > 0) {

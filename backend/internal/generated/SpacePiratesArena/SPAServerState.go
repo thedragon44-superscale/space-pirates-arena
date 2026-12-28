@@ -628,8 +628,21 @@ func (rcv *SPAServerState) MutateWinnerTeamId(n byte) bool {
 	return rcv._tab.MutateByteSlot(84, n)
 }
 
+func (rcv *SPAServerState) PracticeTelemetry(obj *PracticeTelemetryDelta) *PracticeTelemetryDelta {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(86))
+	if o != 0 {
+		x := rcv._tab.Indirect(o + rcv._tab.Pos)
+		if obj == nil {
+			obj = new(PracticeTelemetryDelta)
+		}
+		obj.Init(rcv._tab.Bytes, x)
+		return obj
+	}
+	return nil
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(41)
+	builder.StartObject(42)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -795,6 +808,9 @@ func SPAServerStateAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
 }
 func SPAServerStateAddWinnerTeamId(builder *flatbuffers.Builder, winnerTeamId byte) {
 	builder.PrependByteSlot(40, winnerTeamId, 0)
+}
+func SPAServerStateAddPracticeTelemetry(builder *flatbuffers.Builder, practiceTelemetry flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(41, flatbuffers.UOffsetT(practiceTelemetry), 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

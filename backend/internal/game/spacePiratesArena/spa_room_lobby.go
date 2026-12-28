@@ -442,10 +442,14 @@ func (r *ArenaRoom) effectiveMaxResourceMeterLocked() int32 {
 }
 
 func (r *ArenaRoom) effectiveMaxUnitsLocked() int {
-	return r.effectiveRulesLocked(r.activeGameModeLocked()).MaxActiveUnitsPerSeat
+	base := r.effectiveRulesLocked(r.activeGameModeLocked()).MaxActiveUnitsPerSeat
+	return r.PracticeEffectiveMaxUnitsLocked(base)
 }
 
 func (r *ArenaRoom) effectiveMatchTimeLimitSecLocked() int {
+	if r.IsPracticeModeLocked() {
+		return 0
+	}
 	return r.effectiveRulesLocked(r.activeGameModeLocked()).MatchTimeLimitSec
 }
 

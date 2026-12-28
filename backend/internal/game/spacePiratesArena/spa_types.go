@@ -23,6 +23,7 @@ const (
 	CompactUnitFlagIsSquadLeader  uint16 = 1 << 6
 	CompactUnitFlagCarryingStolen uint16 = 1 << 7
 	CompactUnitFlagIsHarvesting   uint16 = 1 << 8
+	CompactUnitFlagManualControl  uint16 = 1 << 9
 )
 
 type Vec2 struct {
@@ -176,6 +177,7 @@ type Unit struct {
 	Speed         float64
 	TurnRate      float64
 	IsFiring      bool
+	ManualControl bool
 	IsDestroyed   bool
 	IsSquadLeader bool
 	SquadID             int32
@@ -279,6 +281,12 @@ type Unit struct {
 	CosmeticTrailWireID  uint16
 	CosmeticShieldWireID uint16
 	CosmeticKitWireID    uint16
+
+	// Practice Mode metadata (zeroed/unused in PvE, PvP, and Campaign rooms)
+	PracticeEnemyAI      SpacePiratesArena.PracticeEnemyAIState
+	PracticeSlotIdx      int
+	PracticeFirstHitTick uint64
+	PracticeSpawnPos     Vec2
 }
 
 type Projectile struct {

@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
+  Crosshair,
   Lock,
   LogOut,
   MessageSquare,
@@ -114,6 +115,7 @@ export interface ArenaLobbyViewProps {
   onOpenRules?: () => void;
   onOpenBarracks?: () => void;
   onOpenAdmin?: () => void;
+  onOpenPractice?: () => void;
   onCreateRoom?: (mode: 'pve' | 'pvp') => Promise<void>;
   onJoinRoom?: (roomId: string, mode: 'pve' | 'pvp') => void;
   onSetReady?: (ready: boolean) => void;
@@ -153,6 +155,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onOpenBgmPicker,
   onOpenRules,
   onOpenBarracks,
+  onOpenPractice,
   onCreateRoom,
   onJoinRoom,
   onSetReady,
@@ -592,6 +595,19 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   </TooltipContent>
                 </Tooltip>
               )}
+              {onOpenPractice && (
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={onOpenPractice}
+                  className="h-7 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]"
+                >
+                  <Crosshair className="size-3.5 text-[var(--spa-amber-hot)]" />
+                  <span>Practice</span>
+                </ChamferButton>
+              )}
+
               {(onCreateRoom || onJoinRoom) && (
                 <ChamferButton
                   type="button"

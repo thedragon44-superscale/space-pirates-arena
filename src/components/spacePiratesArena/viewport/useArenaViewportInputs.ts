@@ -1,20 +1,22 @@
 // src/components/spacePiratesArena/viewport/useArenaViewportInputs.ts
 import React, { useEffect, useRef, useState } from 'react';
 import { SPAServerStateSnapshot } from '../../../parsers/spacePiratesArenaCodec';
-import { worldToScreen } from '../../../renderer/viewportCamera';
+import { screenToWorld, worldToScreen } from '../../../renderer/viewportCamera';
 import {
   RADIAL_DEADZONE_PX,
   RADIAL_WHEEL_OUTER_RADIUS_PX,
   type RadialQuadrant,
   type RadialSquadSlotViewModel,
 } from './ArenaRadialDeployWheel';
+import type { FlagshipWorldPose } from './buildArenaFrame';
 import type { CanvasRect } from './framePacingController';
 
-const JOYSTICK_MAX_RADIUS_PX = 56;
-const JOYSTICK_DEADZONE_PX = 6;
-const RADIAL_STICK_MAX_RADIUS_PX = 96;
+const JOYSTICK_MAX_RADIUS_PX = 28;
+const JOYSTICK_DEADZONE_PX = 5;
+const RADIAL_STICK_MAX_RADIUS_PX = 48;
 const MAX_SINGLE_DELTA_PX = 400;
-const WHEEL_TOGGLE_DEBOUNCE_MS = 75;
+const WHEEL_TOGGLE_DEBOUNCE_MS = 140;
+const WHEEL_MIN_DELTA_Y = 4;
 const RADIAL_EDGE_MARGIN_X = 8;
 const RADIAL_TOP_CLEARANCE_PX = 42;
 const RADIAL_BOTTOM_CLEARANCE_PX = 44;
@@ -54,6 +56,7 @@ export interface UseArenaViewportInputsParams {
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
   canvasRectRef: React.MutableRefObject<CanvasRect | null>;
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  flagshipPoseRef?: React.MutableRefObject<FlagshipWorldPose>;
   mySeatIndex: number;
   manualControlEnabled: boolean;
   onFlagshipAimChange?: (
@@ -67,6 +70,7 @@ export interface UseArenaViewportInputsParams {
   onToggleBattalion?: () => void;
   onSelectSquadSlot?: (slotId: number) => void;
   onDeploySquad?: (slotId: number) => void;
+  onClickWorldPoint?: (worldX: number, worldY: number) => void;
 }
 
 export function useArenaViewportInputs({
@@ -74,6 +78,7 @@ export function useArenaViewportInputs({
   canvasRef,
   canvasRectRef,
   latestStateRef,
+  flagshipPoseRef,
   mySeatIndex,
   manualControlEnabled,
   onFlagshipAimChange,
@@ -82,8 +87,10 @@ export function useArenaViewportInputs({
   onToggleBattalion,
   onSelectSquadSlot,
   onDeploySquad,
+  onClickWorldPoint,
 }: UseArenaViewportInputsParams) {
   const [isRadialOpen, setIsRadialOpen] = useState(false);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [radialAnchor, setRadialAnchor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [hoveredQuadrant, setHoveredQuadrant] = useState<RadialQuadrant | null>(null);
 
@@ -92,6 +99,8 @@ export function useArenaViewportInputs({
   const joyAngleRef = useRef<number>(0);
   const joyHasAngleRef = useRef<boolean>(false);
   const lastProjOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const aimDirtyRef = useRef<boolean>(false);
+  const aimRafIdRef = useRef<number>(0);
 
   // Dedicated virtual stick while RMB radial selector hijacks mouse input
   const radialStickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -116,6 +125,8 @@ export function useArenaViewportInputs({
   radialSlotsRef.current = radialSlots;
   const onToggleBattalionRef = useRef(onToggleBattalion);
   onToggleBattalionRef.current = onToggleBattalion;
+  const onClickWorldPointRef = useRef(onClickWorldPoint);
+  onClickWorldPointRef.current = onClickWorldPoint;
   const onSelectSquadSlotRef = useRef(onSelectSquadSlot);
   onSelectSquadSlotRef.current = onSelectSquadSlot;
   const onDeploySquadRef = useRef(onDeploySquad);
@@ -124,8 +135,10 @@ export function useArenaViewportInputs({
   const lastWheelStepMsRef = useRef<number>(0);
   const releaseFireRef = useRef<() => void>(() => {});
   const rightButtonDownRef = useRef<boolean>(false);
+  const radialSuppressedUntilRmbUpRef = useRef<boolean>(false);
   const isRadialOpenRef = useRef<boolean>(false);
   const hoveredQuadrantRef = useRef<RadialQuadrant | null>(null);
+  const capturedPointerIdRef = useRef<number | null>(null);
 
   const ensureCanvasRect = (): CanvasRect | null => {
     let rect = canvasRectRef.current;
@@ -160,13 +173,35 @@ export function useArenaViewportInputs({
     );
   };
 
-  const projectHeadingToWorldTarget = (angleRad: number): { x: number; y: number } => {
+  const resolveFlagshipWorldOrigin = (): {
+    x: number;
+    y: number;
+    arenaW: number;
+    arenaH: number;
+    found: boolean;
+  } => {
+    const pose = flagshipPoseRef?.current;
+    if (pose && pose.valid) {
+      return {
+        x: pose.x,
+        y: pose.y,
+        arenaW: pose.arenaWidth > 0 ? pose.arenaWidth : 3200,
+        arenaH: pose.arenaHeight > 0 ? pose.arenaHeight : 1800,
+        found: true,
+      };
+    }
     const snap = latestStateRef.current;
     const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
     const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
     const ship = getPlayerFlagshipUnit();
-    const originX = ship ? ship.pos.x : arenaW * 0.5;
-    const originY = ship ? ship.pos.y : arenaH * 0.5;
+    if (ship) {
+      return { x: ship.pos.x, y: ship.pos.y, arenaW, arenaH, found: true };
+    }
+    return { x: arenaW * 0.5, y: arenaH * 0.5, arenaW, arenaH, found: false };
+  };
+
+  const projectHeadingToWorldTarget = (angleRad: number): { x: number; y: number } => {
+    const { x: originX, y: originY, arenaW, arenaH } = resolveFlagshipWorldOrigin();
     lastProjOriginRef.current = { x: originX, y: originY };
     // Stay strictly inside backend [-ArenaWidth, 2*ArenaWidth] x [-ArenaHeight, 2*ArenaHeight]
     // so diagonal headings never distort against server aim bounds.
@@ -189,8 +224,31 @@ export function useArenaViewportInputs({
     onAimChangeRef.current?.(pt.x, pt.y, isFiring, immediate);
   };
 
-  const requestCanvasPointerLock = () => {
-    if (!manualControlRef.current || !deployControlsRef.current) return;
+  const scheduleCoalescedAimFlush = () => {
+    aimDirtyRef.current = true;
+    if (aimRafIdRef.current !== 0) return;
+    aimRafIdRef.current = requestAnimationFrame(() => {
+      aimRafIdRef.current = 0;
+      if (!aimDirtyRef.current || !manualControlRef.current) return;
+      aimDirtyRef.current = false;
+      emitCurrentJoystickAim(isFiringRef.current, false);
+    });
+  };
+
+  const cancelPendingAimFlush = () => {
+    aimDirtyRef.current = false;
+    if (aimRafIdRef.current !== 0) {
+      cancelAnimationFrame(aimRafIdRef.current);
+      aimRafIdRef.current = 0;
+    }
+  };
+
+  const requestCanvasPointerLock = (allowWithoutManualControl = false) => {
+    if (allowWithoutManualControl) {
+      if (!deployControlsRef.current) return;
+    } else if (!manualControlRef.current) {
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas || typeof canvas.requestPointerLock !== 'function') return;
     if (document.pointerLockElement === canvas) return;
@@ -210,6 +268,22 @@ export function useArenaViewportInputs({
     if (document.pointerLockElement === canvas) {
       try {
         document.exitPointerLock();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const releasePointerCaptureIfIdle = () => {
+    if (isFiringRef.current || rightButtonDownRef.current) return;
+    const pointerId = capturedPointerIdRef.current;
+    capturedPointerIdRef.current = null;
+    const canvas = canvasRef.current;
+    if (pointerId !== null && canvas) {
+      try {
+        if (canvas.hasPointerCapture(pointerId)) {
+          canvas.releasePointerCapture(pointerId);
+        }
       } catch {
         // ignore
       }
@@ -250,18 +324,15 @@ export function useArenaViewportInputs({
 
   const resolveRadialOpenAnchor = (clientX: number, clientY: number, rect: CanvasRect) => {
     if (manualControlRef.current) {
-      const snap = latestStateRef.current;
-      const ship = getPlayerFlagshipUnit();
-      if (snap && ship) {
-        const arenaW = snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
-        const arenaH = snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
+      const origin = resolveFlagshipWorldOrigin();
+      if (origin.found) {
         const screen = worldToScreen(
-          ship.pos.x,
-          ship.pos.y,
+          origin.x,
+          origin.y,
           {
             mode: 'fit',
-            arenaWidth: arenaW,
-            arenaHeight: arenaH,
+            arenaWidth: origin.arenaW,
+            arenaHeight: origin.arenaH,
             padding: { top: 0, right: 0, bottom: 0, left: 0 },
           },
           rect.width,
@@ -278,7 +349,13 @@ export function useArenaViewportInputs({
   };
 
   const openRadialAtClientPoint = (clientX: number, clientY: number) => {
-    if (!deployControlsRef.current || rightButtonDownRef.current) return;
+    if (
+      !deployControlsRef.current ||
+      rightButtonDownRef.current ||
+      radialSuppressedUntilRmbUpRef.current
+    ) {
+      return;
+    }
     const rect = ensureCanvasRect();
     if (!rect) return;
     const clamped = resolveRadialOpenAnchor(clientX, clientY, rect);
@@ -330,15 +407,28 @@ export function useArenaViewportInputs({
     if (mag >= JOYSTICK_DEADZONE_PX) {
       joyAngleRef.current = Math.atan2(jy, jx);
       joyHasAngleRef.current = true;
-      emitCurrentJoystickAim(isFiringRef.current, fireReleased);
+      if (fireReleased) {
+        cancelPendingAimFlush();
+        emitCurrentJoystickAim(false, true);
+      } else {
+        scheduleCoalescedAimFlush();
+      }
     } else if (fireReleased && lastAimRef.current.valid) {
+      cancelPendingAimFlush();
       onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
     }
   };
 
-  const cancelRadialWheel = () => {
+  const cancelRadialWheel = (suppressUntilRmbUp = false) => {
+    if (suppressUntilRmbUp && (rightButtonDownRef.current || isRadialOpenRef.current)) {
+      radialSuppressedUntilRmbUpRef.current = true;
+    }
     rightButtonDownRef.current = false;
     radialStickRef.current = { x: 0, y: 0 };
+    if (!manualControlRef.current) {
+      exitCanvasPointerLock();
+    }
+    releasePointerCaptureIfIdle();
     if (!isRadialOpenRef.current) return;
     isRadialOpenRef.current = false;
     hoveredQuadrantRef.current = null;
@@ -347,6 +437,7 @@ export function useArenaViewportInputs({
   };
 
   const commitAndCloseRadialWheel = () => {
+    radialSuppressedUntilRmbUpRef.current = false;
     if (!rightButtonDownRef.current && !isRadialOpenRef.current) return;
     const chosenQuadrant = hoveredQuadrantRef.current;
     rightButtonDownRef.current = false;
@@ -355,6 +446,10 @@ export function useArenaViewportInputs({
     hoveredQuadrantRef.current = null;
     setHoveredQuadrant(null);
     setIsRadialOpen(false);
+    if (!manualControlRef.current) {
+      exitCanvasPointerLock();
+    }
+    releasePointerCaptureIfIdle();
 
     if (chosenQuadrant === null || !deployControlsRef.current) return;
     const slot = radialSlotsRef.current[chosenQuadrant];
@@ -366,14 +461,17 @@ export function useArenaViewportInputs({
   // Auto-close radial wheel & release Pointer Lock whenever menu/Shift/modal disables live controls
   useEffect(() => {
     if (!deployControlsEnabled) {
-      cancelRadialWheel();
-      exitCanvasPointerLock();
+      cancelRadialWheel(true);
+      if (!manualControlRef.current) {
+        exitCanvasPointerLock();
+      }
     }
   }, [deployControlsEnabled]);
 
   // Reset joystick & release Pointer Lock when leaving manual Flagship piloting
   useEffect(() => {
     if (!manualControlEnabled) {
+      cancelPendingAimFlush();
       exitCanvasPointerLock();
       if (isFiringRef.current) {
         isFiringRef.current = false;
@@ -381,6 +479,7 @@ export function useArenaViewportInputs({
           onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
         }
       }
+      releasePointerCaptureIfIdle();
       lastAimRef.current.valid = false;
       joyHasAngleRef.current = false;
       joyStickRef.current = { x: 0, y: 0 };
@@ -388,13 +487,14 @@ export function useArenaViewportInputs({
     }
 
     // Periodically refresh projected world aim point as the Flagship flies so heading never drifts
+    // (continues running while radial is open so ship holds course while selecting a squad).
     const refreshId = window.setInterval(() => {
-      if (!manualControlRef.current || isRadialOpenRef.current || !joyHasAngleRef.current) return;
-      const ship = getPlayerFlagshipUnit();
-      if (!ship) return;
+      if (!manualControlRef.current || !joyHasAngleRef.current) return;
+      const origin = resolveFlagshipWorldOrigin();
+      if (!origin.found) return;
       const moved = Math.hypot(
-        ship.pos.x - lastProjOriginRef.current.x,
-        ship.pos.y - lastProjOriginRef.current.y
+        origin.x - lastProjOriginRef.current.x,
+        origin.y - lastProjOriginRef.current.y
       );
       if (moved >= 36) {
         emitCurrentJoystickAim(isFiringRef.current, false);
@@ -403,6 +503,7 @@ export function useArenaViewportInputs({
 
     return () => {
       window.clearInterval(refreshId);
+      cancelPendingAimFlush();
     };
   }, [manualControlEnabled]);
 
@@ -410,13 +511,17 @@ export function useArenaViewportInputs({
     const releaseFire = () => {
       if (!isFiringRef.current) return;
       isFiringRef.current = false;
+      cancelPendingAimFlush();
       if (lastAimRef.current.valid) {
         onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
       }
+      releasePointerCaptureIfIdle();
     };
     const resetAllButtons = () => {
       lastClientRef.current = null;
-      cancelRadialWheel();
+      radialSuppressedUntilRmbUpRef.current = false;
+      cancelPendingAimFlush();
+      cancelRadialWheel(false);
       releaseFire();
     };
     releaseFireRef.current = releaseFire;
@@ -427,30 +532,36 @@ export function useArenaViewportInputs({
       if (isFiringRef.current && (e.buttons & 1) === 0) {
         isFiringRef.current = false;
         fireReleased = true;
+        releasePointerCaptureIfIdle();
       }
 
       // Self-heal chorded RMB press/release while LMB is held
       if ((e.buttons & 2) === 0) {
+        radialSuppressedUntilRmbUpRef.current = false;
         if (rightButtonDownRef.current || isRadialOpenRef.current) {
           commitAndCloseRadialWheel();
         }
       } else if (
         !rightButtonDownRef.current &&
+        !radialSuppressedUntilRmbUpRef.current &&
         deployControlsRef.current &&
-        (e.button === 2 || isFiringRef.current)
+        isFiringRef.current &&
+        e.button === 2
       ) {
+        requestCanvasPointerLock(true);
         openRadialAtClientPoint(e.clientX, e.clientY);
         return;
       }
 
       const delta = extractMouseDelta(e);
 
-      // When radial selector is open, it hijacks ALL mouse motion (superceding flagship navigation)
+      // When radial selector is open, it hijacks ALL mouse motion (superseding flagship navigation)
       if (isRadialOpenRef.current) {
         if (delta && (delta.dx !== 0 || delta.dy !== 0)) {
           stepRadialStick(delta.dx, delta.dy);
         }
         if (fireReleased && lastAimRef.current.valid) {
+          cancelPendingAimFlush();
           onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
         }
         return;
@@ -478,13 +589,17 @@ export function useArenaViewportInputs({
       if (delta && (delta.dx !== 0 || delta.dy !== 0)) {
         stepFlagshipJoystick(delta.dx, delta.dy, fireReleased);
       } else if (fireReleased && lastAimRef.current.valid) {
+        cancelPendingAimFlush();
         onAimChangeRef.current?.(lastAimRef.current.x, lastAimRef.current.y, false, true);
       }
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      if (e.button === 2 || (rightButtonDownRef.current && (e.buttons & 2) === 0)) {
-        commitAndCloseRadialWheel();
+      if (e.button === 2 || (e.buttons & 2) === 0) {
+        radialSuppressedUntilRmbUpRef.current = false;
+        if (rightButtonDownRef.current || isRadialOpenRef.current) {
+          commitAndCloseRadialWheel();
+        }
       }
       if (e.button === 0 || (e.buttons & 1) === 0) {
         releaseFire();
@@ -492,7 +607,10 @@ export function useArenaViewportInputs({
     };
     const handleMouseUp = (e: MouseEvent) => {
       if (e.button === 2) {
-        commitAndCloseRadialWheel();
+        radialSuppressedUntilRmbUpRef.current = false;
+        if (rightButtonDownRef.current || isRadialOpenRef.current) {
+          commitAndCloseRadialWheel();
+        }
       } else if (e.button === 0) {
         releaseFire();
       }
@@ -503,6 +621,9 @@ export function useArenaViewportInputs({
       }
     };
     const handlePointerLockChange = () => {
+      const locked =
+        canvasRef.current !== null && document.pointerLockElement === canvasRef.current;
+      setIsPointerLocked(locked);
       lastClientRef.current = null;
     };
     const handleVisibility = () => {
@@ -529,6 +650,7 @@ export function useArenaViewportInputs({
       window.removeEventListener('blur', resetAllButtons);
       document.removeEventListener('pointerlockchange', handlePointerLockChange);
       document.removeEventListener('visibilitychange', handleVisibility);
+      cancelPendingAimFlush();
       exitCanvasPointerLock();
     };
   }, []);
@@ -542,7 +664,7 @@ export function useArenaViewportInputs({
     const handleWheel = (e: WheelEvent) => {
       if (!deployControlsRef.current) return;
       e.preventDefault();
-      if (Math.abs(e.deltaY) < 1) return;
+      if (Math.abs(e.deltaY) < WHEEL_MIN_DELTA_Y) return;
       const nowMs = performance.now();
       if (nowMs - lastWheelStepMsRef.current < WHEEL_TOGGLE_DEBOUNCE_MS) return;
       lastWheelStepMsRef.current = nowMs;
@@ -550,7 +672,9 @@ export function useArenaViewportInputs({
     };
 
     const handlePointerLeave = () => {
-      lastClientRef.current = null;
+      if (!isRadialOpenRef.current && !isFiringRef.current) {
+        lastClientRef.current = null;
+      }
     };
 
     container.addEventListener('wheel', handleWheel, { passive: false });
@@ -565,14 +689,12 @@ export function useArenaViewportInputs({
     e.preventDefault();
   };
 
+  // Prevent browser auto-scroll / default RMB focus; pointerdown owns lock, capture & radial open
+  // so requestPointerLock is never double-invoked on a single right-click.
   const handleCanvasMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!deployControlsRef.current) return;
-    if (e.button === 1) {
+    if (e.button === 1 || e.button === 2) {
       e.preventDefault();
-    } else if (e.button === 2) {
-      e.preventDefault();
-      requestCanvasPointerLock();
-      openRadialAtClientPoint(e.clientX, e.clientY);
     }
   };
 
@@ -583,7 +705,10 @@ export function useArenaViewportInputs({
   };
 
   const handleCanvasLostPointerCapture = () => {
-    releaseFireRef.current();
+    capturedPointerIdRef.current = null;
+    if (!rightButtonDownRef.current) {
+      releaseFireRef.current();
+    }
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -595,41 +720,67 @@ export function useArenaViewportInputs({
     if (e.button === 2) {
       if (!deployControlsRef.current) return;
       e.preventDefault();
-      requestCanvasPointerLock();
+      radialSuppressedUntilRmbUpRef.current = false;
+      requestCanvasPointerLock(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        capturedPointerIdRef.current = e.pointerId;
+      } catch {
+        // ignore pointer capture failures on synthetic/unsupported events
+      }
       openRadialAtClientPoint(e.clientX, e.clientY);
       return;
     }
-    if (!manualControlRef.current || e.button !== 0) return;
+    if (e.button !== 0) return;
 
-    requestCanvasPointerLock();
+    // LMB while radial selector is open cancels the radial wheel cleanly without firing or deploying
+    if (isRadialOpenRef.current) {
+      e.preventDefault();
+      cancelRadialWheel(true);
+      return;
+    }
+
+    if (!manualControlRef.current) {
+      if (onClickWorldPointRef.current) {
+        const rect = ensureCanvasRect();
+        const snap = latestStateRef.current;
+        if (rect && snap) {
+          const world = screenToWorld(
+            e.clientX - rect.left,
+            e.clientY - rect.top,
+            {
+              mode: 'fit',
+              arenaWidth: snap.arenaWidth || 3200,
+              arenaHeight: snap.arenaHeight || 1800,
+            },
+            rect.width,
+            rect.height
+          );
+          onClickWorldPointRef.current(world.x, world.y);
+        }
+      }
+      return;
+    }
+
+    requestCanvasPointerLock(false);
     lastClientRef.current = { x: e.clientX, y: e.clientY };
 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
+      capturedPointerIdRef.current = e.pointerId;
     } catch {
       // ignore pointer capture failures on synthetic/unsupported events
     }
 
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const domRect = canvas.getBoundingClientRect();
-      if (domRect.width > 0 && domRect.height > 0) {
-        canvasRectRef.current = {
-          left: domRect.left,
-          top: domRect.top,
-          width: domRect.width,
-          height: domRect.height,
-        };
-      }
-    }
-
     isFiringRef.current = true;
+    cancelPendingAimFlush();
     emitCurrentJoystickAim(true, true);
   };
 
   return {
     manualControlRef,
     isRadialOpen,
+    isPointerLocked,
     radialAnchor,
     hoveredQuadrant,
     handleContextMenu,

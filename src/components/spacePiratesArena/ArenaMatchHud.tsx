@@ -87,7 +87,7 @@ export interface ArenaMatchHudProps {
   roomId?: string;
   roundNumber?: number;
   isHost?: boolean;
-  matchMode?: 'pve' | 'pvp';
+  matchMode?: 'pve' | 'pvp' | 'practice';
   onRematch?: () => void;
   onResetMatch?: () => void;
   onOpenSettings?: () => void;
@@ -596,12 +596,18 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       </DialogPrimitive.Title>
                       <span
                         className={
-                          hud.skirmishMode === SkirmishMode.FlagshipBattle
+                          hud.matchMode === 'practice'
                             ? 'px-1 py-0.5 bg-[#060910] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold uppercase shrink-0'
-                            : 'px-1 py-0.5 bg-[#060910] border border-[#00e5ff]/80 text-[#00e5ff] font-mono text-[8px] font-bold uppercase shrink-0'
+                            : hud.skirmishMode === SkirmishMode.FlagshipBattle
+                              ? 'px-1 py-0.5 bg-[#060910] border border-[#ffb000]/80 text-[#ffb000] font-mono text-[8px] font-bold uppercase shrink-0'
+                              : 'px-1 py-0.5 bg-[#060910] border border-[#00e5ff]/80 text-[#00e5ff] font-mono text-[8px] font-bold uppercase shrink-0'
                         }
                       >
-                        {hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'FLAGSHIP' : 'BASE DEF'}
+                        {hud.matchMode === 'practice'
+                          ? 'PRACTICE'
+                          : hud.skirmishMode === SkirmishMode.FlagshipBattle
+                            ? 'FLAGSHIP'
+                            : 'BASE DEF'}
                       </span>
                       {!resolvedMySeat && (
                         <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold uppercase shrink-0">

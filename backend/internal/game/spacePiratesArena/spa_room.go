@@ -347,7 +347,7 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 	}
 	room.mu.Lock()
 	stopped := room.stopped
-	privateDenied := room.matchMode == "pve" &&
+	privateDenied := (room.matchMode == "pve" || room.matchMode == ModePractice) &&
 		((room.hostPlayerID > 0 && claims.PlayerID != room.hostPlayerID) ||
 			(room.campaignPlayerID > 0 && claims.PlayerID != room.campaignPlayerID))
 	waitingForHost := room.matchMode == "pvp" && room.hostPlayerID > 0 && room.hostClient == nil && claims.PlayerID != room.hostPlayerID
@@ -567,6 +567,9 @@ type ArenaRoom struct {
 	flagshipCritSent      [MaxSeats]bool
 	timerMilestoneIdx     int
 
+	// Practice Mode isolated state (nil for PvE / PvP / Campaign rooms)
+	practice *PracticeState
+
 	stopCh         chan struct{}
 	stopped        bool
 	stopOnce       sync.Once
@@ -692,7 +695,7 @@ func (r *ArenaRoom) closeRoom(reason string, closeCode int) {
 }
 
 func (r *ArenaRoom) maxEmptyTicksLocked() uint64 {
-	if r.matchMode == "pve" && r.hostPlayerID > 0 && r.hostEverConnected {
+	if (r.matchMode == "pve" || r.matchMode == ModePractice) && r.hostPlayerID > 0 && r.hostEverConnected {
 		return pveHostReconnectGraceTicks
 	}
 	if r.matchMode == "pvp" && r.hostPlayerID > 0 && !r.hostEverConnected {

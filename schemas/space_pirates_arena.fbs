@@ -88,7 +88,53 @@ enum ClientActionType : ubyte {
   CloseRoom = 19,
   SetRoomOpen = 20,
   SetFlagshipInput = 21,
-  SetSeatTeam = 22
+  SetSeatTeam = 22,
+  PracticeInit = 23,
+  PracticeCommand = 24
+}
+
+enum PracticeDeployScope : ubyte {
+  SOLO = 0,
+  SQUAD = 1,
+  FULL_FLEET = 2
+}
+
+enum PracticeSurvivalMode : ubyte {
+  AUTO_RESPAWN = 0,
+  INVINCIBLE_FLOOR = 1
+}
+
+enum PracticeSurvivalScope : ubyte {
+  PLAYER_ONLY = 0,
+  ALL_FRIENDLY = 1
+}
+
+enum PracticeEnemyAIState : ubyte {
+  PASSIVE_DUMMY = 0,
+  PATROL = 1,
+  AGGRESSIVE = 2
+}
+
+enum PracticeSpawnPattern : ubyte {
+  EDGE = 0,
+  SURROUND = 1,
+  FIXED_POINT = 2
+}
+
+enum PracticeAction : ubyte {
+  SPAWN_WAVE = 0,
+  CLEAR_ENEMIES = 1,
+  SET_SURVIVAL_MODE = 2,
+  SET_SURVIVAL_SCOPE = 3,
+  SET_INF_AMMO = 4,
+  TOGGLE_AI_FREEZE = 5,
+  TOGGLE_WAVE_LOOP = 6,
+  TOGGLE_DEPLOY_CAP = 7,
+  RESET_PLAYER = 8,
+  SWAP_CONTROLLED_ENTITY = 9,
+  RELEASE_DIRECT_CONTROL = 10,
+  SWAP_LOADOUT = 11,
+  SET_SQUAD_DOCTRINE = 12
 }
 
 enum ArenaEventKind : ubyte {
@@ -169,7 +215,7 @@ struct Hull {
 struct SPACompactUnit {
   id: uint;
   unit_type_idx: ushort;
-  flags: ushort;           // bit0:is_base, bit1:unified_vitals, bit2:is_harvester, bit3:is_command_ship, bit4:is_firing, bit5:is_stealthed, bit6:is_squad_leader, bit7:carrying_stolen, bit8:is_harvesting
+  flags: ushort;           // bit0:is_base, bit1:unified_vitals, bit2:is_harvester, bit3:is_command_ship, bit4:is_firing, bit5:is_stealthed, bit6:is_squad_leader, bit7:carrying_stolen, bit8:is_harvesting, bit9:is_manual_control
   seat_index: byte;
   resource_type: ResourceType;
   shield_pct_bp: ushort;   // 0..10000 (0.00%..100.00%), 65535 = no shield pool
@@ -262,6 +308,7 @@ table SPAUnit {
   cosmetic_trail_id: ushort = 0;
   cosmetic_shield_id: ushort = 0;
   cosmetic_kit_id: ushort = 0;
+  manual_control: bool = false;
 }
 
 table SPAProjectile {
@@ -399,6 +446,66 @@ table SPACommsEvent {
   framing_json: string;
 }
 
+// --- PRACTICE MODE TABLES ---
+
+table PracticeSlotSpec {
+  unit_template_id: string;
+  pilot_id: string;
+  slot_index: ubyte;
+}
+
+table PracticeWaveSpec {
+  preset_id: string;
+  unit_template_id: string;
+  count: ubyte = 1;
+  spawn_pattern: PracticeSpawnPattern;
+  ai_state: PracticeEnemyAIState;
+  spawn_x: float;
+  spawn_y: float;
+}
+
+table PracticeRoomConfig {
+  map_id: string;
+  deploy_scope: PracticeDeployScope;
+  solo_unit_template_id: string;
+  solo_pilot_id: string;
+  squad_slots: [PracticeSlotSpec];
+  fleet_preset_id: string;
+  initial_control_slot_idx: byte = 0;
+  enforce_chain_of_command: bool = false;
+}
+
+table PracticeCommand {
+  action: PracticeAction;
+  wave: PracticeWaveSpec;
+  survival_mode: PracticeSurvivalMode;
+  survival_scope: PracticeSurvivalScope;
+  flag_value: bool;
+  target_entity_id: uint;
+  doctrine: string;
+  room_config: PracticeRoomConfig;
+}
+
+table PracticeTelemetryDelta {
+  dps_dealt: float;
+  dps_taken: float;
+  hit_accuracy_pct: float;
+  last_ttk_ms: uint;
+  active_enemy_count: ushort;
+  wave_loop_countdown_ms: ushort;
+  deploy_scope: PracticeDeployScope;
+  survival_mode: PracticeSurvivalMode;
+  survival_scope: PracticeSurvivalScope;
+  inf_ammo: bool;
+  ai_frozen: bool;
+  wave_loop_enabled: bool;
+  deploy_cap_uncapped: bool;
+  enforce_chain_of_command: bool;
+  controlled_entity_id: uint;
+  active_squad_doctrine: string;
+  squad_slot_entity_ids: [uint];
+}
+
 table SPAServerState {
   tick: ulong;
   room_id: string;
@@ -443,6 +550,7 @@ table SPAServerState {
   host_player_id: int;
   room_open: bool = true;
   winner_team_id: ubyte = 0;
+  practice_telemetry: PracticeTelemetryDelta;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -474,6 +582,8 @@ table SPAClientAction {
   manual_fire: bool;
   has_aim: bool;
   team_id: ubyte = 0;
+  practice_config: PracticeRoomConfig;
+  practice_command: PracticeCommand;
 }
 
 root_type SPAServerState;

@@ -5,6 +5,7 @@
 import * as flatbuffers from 'flatbuffers';
 
 import { MatchPhase } from '../space-pirates-arena/match-phase.js';
+import { PracticeTelemetryDelta } from '../space-pirates-arena/practice-telemetry-delta.js';
 import { SPAArenaEvent } from '../space-pirates-arena/spaarena-event.js';
 import { SPACargoDrop } from '../space-pirates-arena/spacargo-drop.js';
 import { SPACommsEvent } from '../space-pirates-arena/spacomms-event.js';
@@ -330,8 +331,13 @@ winnerTeamId():number {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
+practiceTelemetry(obj?:PracticeTelemetryDelta):PracticeTelemetryDelta|null {
+  const offset = this.bb!.__offset(this.bb_pos, 86);
+  return offset ? (obj || new PracticeTelemetryDelta()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
+}
+
 static startSPAServerState(builder:flatbuffers.Builder) {
-  builder.startObject(41);
+  builder.startObject(42);
 }
 
 static addTick(builder:flatbuffers.Builder, tick:bigint) {
@@ -639,6 +645,10 @@ static addWinnerTeamId(builder:flatbuffers.Builder, winnerTeamId:number) {
   builder.addFieldInt8(40, winnerTeamId, 0);
 }
 
+static addPracticeTelemetry(builder:flatbuffers.Builder, practiceTelemetryOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(41, practiceTelemetryOffset, 0);
+}
+
 static endSPAServerState(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
@@ -652,49 +662,4 @@ static finishSizePrefixedSPAServerStateBuffer(builder:flatbuffers.Builder, offse
   builder.finish(offset, undefined, true);
 }
 
-static createSPAServerState(builder:flatbuffers.Builder, tick:bigint, roomIdOffset:flatbuffers.Offset, matchModeOffset:flatbuffers.Offset, phase:MatchPhase, countdownTicks:number, elapsedTicks:bigint, winnerSeatIndex:number, winReason:WinReason, arenaWidth:number, arenaHeight:number, maxResourceMeter:number, maxActiveUnitsPerSeat:number, unitsOffset:flatbuffers.Offset, projectilesOffset:flatbuffers.Offset, cryoCloudsOffset:flatbuffers.Offset, cargoDropsOffset:flatbuffers.Offset, seatsOffset:flatbuffers.Offset, eventsOffset:flatbuffers.Offset, envObjectsOffset:flatbuffers.Offset, mapId:number, matchTimeRemainingSec:number, hostSeatIndex:number, roundNumber:number, allowInstantRematch:boolean, cornerBaseMargin:number, commsEventsOffset:flatbuffers.Offset, campaignMissionId:number, skirmishMode:SkirmishMode, snapshotKind:SnapshotKind, unitTypeTableOffset:flatbuffers.Offset, compactUnitsOffset:flatbuffers.Offset, compactProjectilesOffset:flatbuffers.Offset, compactSeatsOffset:flatbuffers.Offset, envPosesOffset:flatbuffers.Offset, removedEnvIdsOffset:flatbuffers.Offset, bgmTrackOffset:flatbuffers.Offset, readyCountdownSec:number, gameModeKeyOffset:flatbuffers.Offset, hostPlayerId:number, roomOpen:boolean, winnerTeamId:number):flatbuffers.Offset {
-  SPAServerState.startSPAServerState(builder);
-  SPAServerState.addTick(builder, tick);
-  SPAServerState.addRoomId(builder, roomIdOffset);
-  SPAServerState.addMatchMode(builder, matchModeOffset);
-  SPAServerState.addPhase(builder, phase);
-  SPAServerState.addCountdownTicks(builder, countdownTicks);
-  SPAServerState.addElapsedTicks(builder, elapsedTicks);
-  SPAServerState.addWinnerSeatIndex(builder, winnerSeatIndex);
-  SPAServerState.addWinReason(builder, winReason);
-  SPAServerState.addArenaWidth(builder, arenaWidth);
-  SPAServerState.addArenaHeight(builder, arenaHeight);
-  SPAServerState.addMaxResourceMeter(builder, maxResourceMeter);
-  SPAServerState.addMaxActiveUnitsPerSeat(builder, maxActiveUnitsPerSeat);
-  SPAServerState.addUnits(builder, unitsOffset);
-  SPAServerState.addProjectiles(builder, projectilesOffset);
-  SPAServerState.addCryoClouds(builder, cryoCloudsOffset);
-  SPAServerState.addCargoDrops(builder, cargoDropsOffset);
-  SPAServerState.addSeats(builder, seatsOffset);
-  SPAServerState.addEvents(builder, eventsOffset);
-  SPAServerState.addEnvObjects(builder, envObjectsOffset);
-  SPAServerState.addMapId(builder, mapId);
-  SPAServerState.addMatchTimeRemainingSec(builder, matchTimeRemainingSec);
-  SPAServerState.addHostSeatIndex(builder, hostSeatIndex);
-  SPAServerState.addRoundNumber(builder, roundNumber);
-  SPAServerState.addAllowInstantRematch(builder, allowInstantRematch);
-  SPAServerState.addCornerBaseMargin(builder, cornerBaseMargin);
-  SPAServerState.addCommsEvents(builder, commsEventsOffset);
-  SPAServerState.addCampaignMissionId(builder, campaignMissionId);
-  SPAServerState.addSkirmishMode(builder, skirmishMode);
-  SPAServerState.addSnapshotKind(builder, snapshotKind);
-  SPAServerState.addUnitTypeTable(builder, unitTypeTableOffset);
-  SPAServerState.addCompactUnits(builder, compactUnitsOffset);
-  SPAServerState.addCompactProjectiles(builder, compactProjectilesOffset);
-  SPAServerState.addCompactSeats(builder, compactSeatsOffset);
-  SPAServerState.addEnvPoses(builder, envPosesOffset);
-  SPAServerState.addRemovedEnvIds(builder, removedEnvIdsOffset);
-  SPAServerState.addBgmTrack(builder, bgmTrackOffset);
-  SPAServerState.addReadyCountdownSec(builder, readyCountdownSec);
-  SPAServerState.addGameModeKey(builder, gameModeKeyOffset);
-  SPAServerState.addHostPlayerId(builder, hostPlayerId);
-  SPAServerState.addRoomOpen(builder, roomOpen);
-  SPAServerState.addWinnerTeamId(builder, winnerTeamId);
-  return SPAServerState.endSPAServerState(builder);
-}
 }

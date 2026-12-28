@@ -203,8 +203,13 @@ cosmeticKitId():number {
   return offset ? this.bb!.readUint16(this.bb_pos + offset) : 0;
 }
 
+manualControl():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 70);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startSPAUnit(builder:flatbuffers.Builder) {
-  builder.startObject(33);
+  builder.startObject(34);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -337,6 +342,10 @@ static addCosmeticShieldId(builder:flatbuffers.Builder, cosmeticShieldId:number)
 
 static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
   builder.addFieldInt16(32, cosmeticKitId, 0);
+}
+
+static addManualControl(builder:flatbuffers.Builder, manualControl:boolean) {
+  builder.addFieldInt8(33, +manualControl, +false);
 }
 
 static endSPAUnit(builder:flatbuffers.Builder):flatbuffers.Offset {

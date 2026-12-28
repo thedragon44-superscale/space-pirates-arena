@@ -24,7 +24,11 @@ import {
 } from './viewport/ArenaRadialDeployWheel';
 import { ArenaReticleOverlay } from './viewport/ArenaReticleOverlay';
 import { FlagshipBattalionPopup } from './viewport/FlagshipBattalionPopup';
-import { type ArenaFrameBuilder, createArenaFrameBuilder } from './viewport/buildArenaFrame';
+import {
+  type ArenaFrameBuilder,
+  type FlagshipWorldPose,
+  createArenaFrameBuilder,
+} from './viewport/buildArenaFrame';
 import { type CanvasRect, createFramePacingController } from './viewport/framePacingController';
 import { useArenaViewportInputs } from './viewport/useArenaViewportInputs';
 
@@ -61,6 +65,8 @@ export interface ArenaViewportProps {
   recentDeploySlot?: number | null;
   /** Incrementing nonce to trigger a brief red blocked-deploy flash */
   deployErrorFlashNonce?: number;
+  /** Optional world-space left-click callback when direct manual piloting is inactive (e.g. Practice click-to-pilot) */
+  onClickWorldPoint?: (worldX: number, worldY: number) => void;
 }
 
 const EMPTY_RADIAL_SLOTS: readonly RadialSquadSlotViewModel[] = [];
@@ -85,11 +91,19 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   deployCooldown = ZERO_DEPLOY_COOLDOWN,
   recentDeploySlot = null,
   deployErrorFlashNonce = 0,
+  onClickWorldPoint,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<ViewportRenderer | null>(null);
   const canvasRectRef = useRef<CanvasRect | null>(null);
+  const flagshipPoseRef = useRef<FlagshipWorldPose>({
+    x: 0,
+    y: 0,
+    arenaWidth: 3200,
+    arenaHeight: 1800,
+    valid: false,
+  });
   const frameBuilderRef = useRef<ArenaFrameBuilder | null>(null);
   if (frameBuilderRef.current === null) {
     frameBuilderRef.current = createArenaFrameBuilder();
@@ -134,6 +148,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   const {
     manualControlRef,
     isRadialOpen,
+    isPointerLocked,
     radialAnchor,
     hoveredQuadrant,
     handleContextMenu,
@@ -146,6 +161,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     canvasRef,
     canvasRectRef,
     latestStateRef,
+    flagshipPoseRef,
     mySeatIndex,
     manualControlEnabled,
     onFlagshipAimChange,
@@ -154,6 +170,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     onToggleBattalion,
     onSelectSquadSlot,
     onDeploySquad,
+    onClickWorldPoint,
   });
 
   useEffect(() => {
@@ -224,6 +241,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
           unitConfigs: unitConfigsRef.current,
           mySeatIndex: mySeatIndexRef.current,
           manualControlEnabled: manualControlRef.current,
+          flagshipPoseOut: flagshipPoseRef.current,
         });
 
         renderer.render(frame, {
@@ -282,10 +300,11 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     renderer.resize(w, h);
   }, [resolutionScale, gfxRenderScale, displayUserSettings, displayAdminConfig]);
 
-  // Hide OS cursor during live Flagship virtual-joystick piloting or while radial selector hijacks mouse;
-  // normal pointer returns automatically whenever Shift menu / modals disable live controls.
+  // Hide OS cursor during live Flagship virtual-joystick piloting or while Pointer-Locked radial
+  // selector hijacks mouse; keep OS cursor visible in unlocked Base Defense fallback so users
+  // can see edge position if Pointer Lock is unavailable.
   const hideCanvasCursor =
-    deployControlsEnabled && (manualControlEnabled || isRadialOpen);
+    manualControlEnabled || (deployControlsEnabled && isRadialOpen && isPointerLocked);
   const canvasCursor = hideCanvasCursor ? 'none' : 'default';
 
   return (
@@ -322,6 +341,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         anchorPoint={radialAnchor}
         followFlagship={manualControlEnabled}
         latestStateRef={latestStateRef}
+        flagshipPoseRef={flagshipPoseRef}
         canvasRectRef={canvasRectRef}
         mySeatIndex={mySeatIndex}
         activeBattalion={activeBattalion}
@@ -337,6 +357,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         activeBattalion={activeBattalion}
         deployControlsEnabled={deployControlsEnabled}
         latestStateRef={latestStateRef}
+        flagshipPoseRef={flagshipPoseRef}
         canvasRectRef={canvasRectRef}
         mySeatIndex={mySeatIndex}
       />

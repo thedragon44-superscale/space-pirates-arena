@@ -125,8 +125,8 @@ export async function fetchSPARooms(): Promise<SPARoomSummary[]> {
 }
 
 export async function createSPARoom(
-  mode: 'pve' | 'pvp'
-): Promise<{ success: boolean; roomId: string; mode: 'pve' | 'pvp' }> {
+  mode: 'pve' | 'pvp' | 'practice'
+): Promise<{ success: boolean; roomId: string; mode: 'pve' | 'pvp' | 'practice' }> {
   const res = await fetchWithTimeout(
     `${getApiBaseUrl()}/api/arena/sp/rooms/create`,
     {
@@ -140,7 +140,11 @@ export async function createSPARoom(
   if (!res.ok) {
     throw new Error(await readHttpError(res, 'Failed to create Arena room'));
   }
-  return (await res.json()) as { success: boolean; roomId: string; mode: 'pve' | 'pvp' };
+  return (await res.json()) as {
+    success: boolean;
+    roomId: string;
+    mode: 'pve' | 'pvp' | 'practice';
+  };
 }
 
 export async function closeSPARoom(

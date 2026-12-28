@@ -364,6 +364,7 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		UnitTypeIndex:         r.unitTypeIndex,
 		NewEnvObjects:         newEnvObjs,
 		RemovedEnvIDs:         removedEnvIDs,
+		PracticeTelemetry:     r.BuildPracticeTelemetryLocked(),
 	}
 }
 

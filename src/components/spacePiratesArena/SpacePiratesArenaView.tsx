@@ -8,6 +8,9 @@ import { useMatchTelemetryStream } from '../../hooks/useMatchTelemetryStream';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   MatchPhase,
+  PracticeAction,
+  PracticeDeployScope,
+  type PracticeRoomConfigInput,
   SPASeatSnapshot,
   SeatKind,
   SkirmishMode,
@@ -53,6 +56,8 @@ import {
 } from './match/ArenaStatusScreens';
 import { ArenaVictoryOverlay } from './match/ArenaVictoryOverlay';
 import { useArenaMatchControls } from './match/useArenaMatchControls';
+import { PracticeHudOverlay } from './practice/PracticeHudOverlay';
+import { PracticeLobbyView } from './practice/PracticeLobbyView';
 
 const LAST_MAP_STORAGE_KEY = 'spa_last_arena_map_id';
 
@@ -100,7 +105,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
 
   const [roomId, setRoomId] = useState<string>('');
-  const [matchMode, setMatchMode] = useState<'pve' | 'pvp'>('pve');
+  const [matchMode, setMatchMode] = useState<'pve' | 'pvp' | 'practice'>('pve');
+  const [practiceStagingOpen, setPracticeStagingOpen] = useState<boolean>(false);
+  const [practiceLaunching, setPracticeLaunching] = useState<boolean>(false);
+  const [practiceLaunchError, setPracticeLaunchError] = useState<string | null>(null);
+  const pendingPracticeConfigRef = useRef<{ roomId: string; config: PracticeRoomConfigInput } | null>(null);
 
   const autoSeatedRoomRef = useRef<string>('');
   const autoMappedRoomRef = useRef<string>('');
@@ -209,6 +218,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setGameMode,
     setSeatTeam,
     setBgmTrack,
+    setFlagshipNav,
     sendFlagshipInput,
     selectLoadout,
     setReady,
@@ -217,6 +227,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     resetMatch,
     rematch,
     deploySquad,
+    practiceInit,
+    sendPracticeCommand,
   } = useSpacePiratesArenaSocket(roomId, matchMode, player.id);
 
   const lobbyRefreshSyncRef = useRef({
@@ -310,6 +322,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   // Auto-seat creator into Seat 0 when entering a newly created PvE or PvP room
   // (joining an existing PvP room presets autoSeatedRoomRef = targetRoomId so guests pick their own seat).
   useEffect(() => {
+    if (matchMode === 'practice') return;
     if (
       status === 'connected' &&
       roomId &&
@@ -325,10 +338,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       autoSeatedRoomRef.current = roomId;
       joinSeat(player.id, 0, selectedLoadoutSlot);
     }
-  }, [status, roomId, hud.roomId, loadoutsReady, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
+  }, [matchMode, status, roomId, hud.roomId, loadoutsReady, hud.phase, hud.seats, mySeat, joinSeat, player.id, selectedLoadoutSlot]);
 
   // Auto-select default or last-used Arena map in Lobby when room has no map yet
   useEffect(() => {
+    if (matchMode === 'practice') return;
     if (
       status === 'connected' &&
       roomId &&
@@ -357,8 +371,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       handleSetMap(preferredId);
     }
     },
-    [status, roomId, hud.roomId, hud.phase, hud.mapId, hud.hostPlayerId, hud.seats, isHost, arenaMaps, config?.ruleset?.defaultArenaMapId, handleSetMap]
+    [matchMode, status, roomId, hud.roomId, hud.phase, hud.mapId, hud.hostPlayerId, hud.seats, isHost, arenaMaps, config?.ruleset?.defaultArenaMapId, handleSetMap]
   );
+
+  // Send pending PracticeInit payload immediately when the Practice room WebSocket connects
+  useEffect(() => {
+    const pending = pendingPracticeConfigRef.current;
+    if (!pending) return;
+    if (status === 'connected' && matchMode === 'practice' && roomId === pending.roomId) {
+      pendingPracticeConfigRef.current = null;
+      practiceInit(pending.config);
+      setPracticeLaunching(false);
+    }
+  }, [status, matchMode, roomId, practiceInit]);
 
   // Refresh client-side config snapshot on rematch round transitions so deck costs match reloaded server rules
   useEffect(() => {
@@ -461,6 +486,102 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const activeLoadout = useMemo<SPAPlayerLoadout | null>(() => {
     return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || null;
   }, [selectedLoadoutSlot, loadouts]);
+
+  const handleLaunchPractice = useCallback(
+    async (practiceCfg: PracticeRoomConfigInput, pickedMap: MapDefinition | null) => {
+      setPracticeLaunching(true);
+      setPracticeLaunchError(null);
+      if (pickedMap) {
+        setRoomMapOverride(pickedMap);
+      }
+      if (practiceCfg.deployScope === PracticeDeployScope.FULL_FLEET && practiceCfg.fleetPresetId) {
+        const parsedSlot = Number.parseInt(practiceCfg.fleetPresetId, 10);
+        if (parsedSlot >= 1 && parsedSlot <= 5) {
+          setSelectedLoadoutSlot(parsedSlot);
+        }
+      }
+      try {
+        if (matchMode === 'practice' && roomId && status === 'connected') {
+          sendPracticeCommand({
+            action: PracticeAction.SWAP_LOADOUT,
+            roomConfig: practiceCfg,
+          });
+          setPracticeStagingOpen(false);
+          setPracticeLaunching(false);
+          return;
+        }
+        const created = await createSPARoom('practice');
+        if (isHost && matchMode === 'pvp' && roomId) {
+          intentionalCloseRef.current = true;
+          closeRoom();
+        } else {
+          leaveSeat();
+        }
+        pendingPracticeConfigRef.current = { roomId: created.roomId, config: practiceCfg };
+        autoSeatedRoomRef.current = created.roomId;
+        autoMappedRoomRef.current = created.roomId;
+        setPracticeStagingOpen(false);
+        setRoomId(created.roomId);
+        setMatchMode('practice');
+      } catch (err) {
+        setPracticeLaunching(false);
+        setPracticeLaunchError(
+          err instanceof Error ? err.message : 'Failed to launch Practice Mode'
+        );
+      }
+    },
+    [matchMode, roomId, status, isHost, closeRoom, leaveSeat, sendPracticeCommand]
+  );
+
+  const handleBackFromPracticeToLobby = useCallback(async () => {
+    setPracticeStagingOpen(false);
+    setMatchMenuOpen(false);
+    if (matchMode === 'practice') {
+      intentionalCloseRef.current = true;
+      closeRoom();
+      try {
+        const created = await createSPARoom('pve');
+        autoSeatedRoomRef.current = '';
+        autoMappedRoomRef.current = '';
+        setRoomId(created.roomId);
+        setMatchMode('pve');
+      } catch {
+        onExitToMenu();
+      }
+    }
+  }, [matchMode, closeRoom, onExitToMenu]);
+
+  const handlePracticeClickWorldPoint = useCallback(
+    (worldX: number, worldY: number) => {
+      if (matchMode !== 'practice' || hud.phase !== MatchPhase.Active) return;
+      const snap = latestStateRef.current;
+      if (!snap) return;
+      const mySeatIdx = mySeat?.seatIndex ?? 0;
+      let bestId = 0;
+      let bestDistSq = 68 * 68;
+      for (const u of snap.units) {
+        if (u.seatIndex !== mySeatIdx) continue;
+        const dx = u.pos.x - worldX;
+        const dy = u.pos.y - worldY;
+        const dSq = dx * dx + dy * dy;
+        if (dSq <= bestDistSq) {
+          const raw = u.id.startsWith('a') ? u.id.slice(1) : u.id;
+          const seq = Number.parseInt(raw, 10);
+          if (Number.isFinite(seq) && seq > 0) {
+            bestDistSq = dSq;
+            bestId = seq;
+          }
+        }
+      }
+      if (bestId > 0) {
+        sendPracticeCommand({
+          action: PracticeAction.SWAP_CONTROLLED_ENTITY,
+          targetEntityId: bestId,
+        });
+      }
+    },
+    [matchMode, hud.phase, latestStateRef, mySeat?.seatIndex, sendPracticeCommand]
+  );
 
   const handleCreateRoom = useCallback(
     async (mode: 'pve' | 'pvp') => {
@@ -733,7 +854,24 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     return <ArenaLoadingScreen />;
   }
 
+  if (practiceStagingOpen) {
+    return (
+      <PracticeLobbyView
+        config={config}
+        loadouts={loadouts}
+        initialArenaMaps={effectiveArenaMaps}
+        launching={practiceLaunching}
+        launchError={practiceLaunchError}
+        onBackToLobby={handleBackFromPracticeToLobby}
+        onLaunchPractice={handleLaunchPractice}
+      />
+    );
+  }
+
   if (hud.phase === MatchPhase.Lobby) {
+    if (matchMode === 'practice') {
+      return <ArenaLoadingScreen />;
+    }
     return (
       <>
         <ArenaLobbyView
@@ -746,7 +884,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSelectLoadoutSlot={handleSelectLoadoutSlot}
           onLoadoutSaved={handleLoadoutSaved}
           roomId={roomId}
-          matchMode={matchMode}
+          matchMode={matchMode === 'pvp' ? 'pvp' : 'pve'}
           status={status}
           hud={hud}
           mySeat={mySeat}
@@ -769,6 +907,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onOpenRules={handleOpenRules}
           onOpenBarracks={onOpenBarracks}
           onOpenAdmin={onOpenAdmin}
+          onOpenPractice={() => {
+            setPracticeLaunchError(null);
+            setPracticeStagingOpen(true);
+          }}
           onCreateRoom={handleCreateRoom}
           onJoinRoom={handleJoinExistingRoom}
           onSetReady={setReady}
@@ -846,8 +988,31 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             deployCooldown={deployCooldown}
             recentDeploySlot={recentDeploySlot}
             deployErrorFlashNonce={deployErrorFlashNonce}
+            onClickWorldPoint={
+              matchMode === 'practice' ? handlePracticeClickWorldPoint : undefined
+            }
           />
         </div>
+
+        {/* Practice Mode Collapsible Drawer, Telemetry Dock & Squad/Fleet Command Bar */}
+        {matchMode === 'practice' && hud.phase === MatchPhase.Active && (
+          <PracticeHudOverlay
+            config={config}
+            loreAI={loreAI}
+            telemetry={hud.practiceTelemetry}
+            mySeat={mySeat}
+            latestStateRef={latestStateRef}
+            arenaWidth={hud.arenaWidth}
+            arenaHeight={hud.arenaHeight}
+            isDialogOpen={isOverlayOpenForPilot}
+            onSendCommand={sendPracticeCommand}
+            onSetFlagshipNav={setFlagshipNav}
+            onOpenStaging={() => {
+              setMatchMenuOpen(false);
+              setPracticeStagingOpen(true);
+            }}
+          />
+        )}
 
         {/* Playable Arena Overlay */}
         <div className="pointer-events-none absolute inset-0 z-30">
@@ -877,7 +1042,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
               selectedLoadoutSlot={selectedLoadoutSlot}
               selectedMap={selectedMap}
               isHost={isHost}
-              matchMode={matchMode}
+              matchMode={matchMode === 'pvp' ? 'pvp' : 'pve'}
               onSelectLoadoutSlot={handleSelectLoadoutSlot}
               onOpenMapPicker={handleOpenMapPicker}
               onRematch={rematch}
@@ -930,7 +1095,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           isHost={isHost}
           matchMode={matchMode}
           onRematch={rematch}
-          onResetMatch={resetMatch}
+          onResetMatch={
+            matchMode === 'practice'
+              ? () => {
+                  setMatchMenuOpen(false);
+                  handleBackFromPracticeToLobby();
+                }
+              : resetMatch
+          }
           onOpenSettings={onOpenSettings}
           onExitToMenu={handleExitLobbyToMenu}
           onJoinArenaRoom={(targetRoomId) => {
@@ -977,6 +1149,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         onDeployBlocked={handleDeployBlocked}
         onToggleMenu={handleToggleMatchMenu}
         escapeManagedByDialog
+        disableDeployDigitHotkeys={
+          matchMode === 'practice' &&
+          hud.practiceTelemetry?.deployScope !== PracticeDeployScope.FULL_FLEET
+        }
       />
 
       {/* Host Map Picker during Finished screen */}

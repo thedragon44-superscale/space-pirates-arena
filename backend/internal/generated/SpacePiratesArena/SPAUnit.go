@@ -421,8 +421,20 @@ func (rcv *SPAUnit) MutateCosmeticKitId(n uint16) bool {
 	return rcv._tab.MutateUint16Slot(68, n)
 }
 
+func (rcv *SPAUnit) ManualControl() bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(70))
+	if o != 0 {
+		return rcv._tab.GetBool(o + rcv._tab.Pos)
+	}
+	return false
+}
+
+func (rcv *SPAUnit) MutateManualControl(n bool) bool {
+	return rcv._tab.MutateBoolSlot(70, n)
+}
+
 func SPAUnitStart(builder *flatbuffers.Builder) {
-	builder.StartObject(33)
+	builder.StartObject(34)
 }
 func SPAUnitAddId(builder *flatbuffers.Builder, id flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(0, flatbuffers.UOffsetT(id), 0)
@@ -522,6 +534,9 @@ func SPAUnitAddCosmeticShieldId(builder *flatbuffers.Builder, cosmeticShieldId u
 }
 func SPAUnitAddCosmeticKitId(builder *flatbuffers.Builder, cosmeticKitId uint16) {
 	builder.PrependUint16Slot(32, cosmeticKitId, 0)
+}
+func SPAUnitAddManualControl(builder *flatbuffers.Builder, manualControl bool) {
+	builder.PrependBoolSlot(33, manualControl, false)
 }
 func SPAUnitEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

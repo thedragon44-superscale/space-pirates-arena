@@ -9,7 +9,11 @@ import {
 import { getAuthToken } from '../services/walletService';
 import {
   AIDifficulty,
+  FlagshipNavMode,
   MatchPhase,
+  PracticeCommandInput,
+  PracticeRoomConfigInput,
+  PracticeTelemetrySnapshot,
   SPAClientStateCache,
   SPACommsEventSnapshot,
   SPASeatSnapshot,
@@ -24,11 +28,14 @@ import {
   encodeSPADeploySquad,
   encodeSPAJoinSeat,
   encodeSPALeaveSeat,
+  encodeSPAPracticeCommand,
+  encodeSPAPracticeInit,
   encodeSPARematch,
   encodeSPAResetMatch,
   encodeSPASelectLoadout,
   encodeSPASetBgmTrack,
   encodeSPASetFlagshipInput,
+  encodeSPASetFlagshipNav,
   encodeSPASetGameMode,
   encodeSPASetMap,
   encodeSPASetReady,
@@ -83,6 +90,7 @@ export interface SPAHudState {
   hostPlayerId: number;
   roomOpen: boolean;
   seats: SPASeatSnapshot[];
+  practiceTelemetry: PracticeTelemetrySnapshot | null;
 }
 
 const INITIAL_HUD: SPAHudState = {
@@ -113,7 +121,53 @@ const INITIAL_HUD: SPAHudState = {
   hostPlayerId: 0,
   roomOpen: true,
   seats: [],
+  practiceTelemetry: null,
 };
+
+function practiceTelemetryChangedUrgently(
+  a: PracticeTelemetrySnapshot | null,
+  b: PracticeTelemetrySnapshot | null | undefined
+): boolean {
+  const next = b ?? null;
+  if (a === next) return false;
+  if (!a || !next) return true;
+  if (
+    a.deployScope !== next.deployScope ||
+    a.survivalMode !== next.survivalMode ||
+    a.survivalScope !== next.survivalScope ||
+    a.infAmmo !== next.infAmmo ||
+    a.aiFrozen !== next.aiFrozen ||
+    a.waveLoopEnabled !== next.waveLoopEnabled ||
+    a.deployCapUncapped !== next.deployCapUncapped ||
+    a.enforceChainOfCommand !== next.enforceChainOfCommand ||
+    a.controlledEntityId !== next.controlledEntityId ||
+    a.activeSquadDoctrine !== next.activeSquadDoctrine ||
+    a.activeEnemyCount !== next.activeEnemyCount ||
+    a.squadSlotEntityIds.length !== next.squadSlotEntityIds.length
+  ) {
+    return true;
+  }
+  for (let i = 0; i < next.squadSlotEntityIds.length; i++) {
+    if (a.squadSlotEntityIds[i] !== next.squadSlotEntityIds[i]) return true;
+  }
+  return false;
+}
+
+function practiceTelemetryChanged(
+  a: PracticeTelemetrySnapshot | null,
+  b: PracticeTelemetrySnapshot | null | undefined
+): boolean {
+  const next = b ?? null;
+  if (a === next) return false;
+  if (!a || !next) return true;
+  return (
+    Math.round(a.dpsDealt) !== Math.round(next.dpsDealt) ||
+    Math.round(a.dpsTaken) !== Math.round(next.dpsTaken) ||
+    Math.round(a.hitAccuracyPct * 10) !== Math.round(next.hitAccuracyPct * 10) ||
+    a.lastTtkMs !== next.lastTtkMs ||
+    Math.ceil(a.waveLoopCountdownMs / 100) !== Math.ceil(next.waveLoopCountdownMs / 100)
+  );
+}
 
 // Structural seat changes (lobby/elimination/commander/character/baseAlive) that deserve immediate HUD sync.
 // High-frequency combat telemetry (resourceCurrent, inTransitCargo, activeUnitCount, kills, base HP)
@@ -206,6 +260,7 @@ export interface UseSpacePiratesArenaSocketResult {
   setGameMode: (modeKey: string) => void;
   setSeatTeam: (seatIndex: number, teamId: number) => void;
   setBgmTrack: (track: string) => void;
+  setFlagshipNav: (mode: FlagshipNavMode) => void;
   sendFlagshipInput: (
     moveForward: number,
     moveStrafe: number,
@@ -221,11 +276,13 @@ export interface UseSpacePiratesArenaSocketResult {
   resetMatch: () => void;
   rematch: () => void;
   deploySquad: (compId: number) => void;
+  practiceInit: (config: PracticeRoomConfigInput) => void;
+  sendPracticeCommand: (command: PracticeCommandInput) => void;
 }
 
 export function useSpacePiratesArenaSocket(
   roomId: string,
-  matchMode: 'pve' | 'pvp',
+  matchMode: 'pve' | 'pvp' | 'practice',
   playerId: number
 ): UseSpacePiratesArenaSocketResult {
   const wsRef = useRef<WebSocket | null>(null);
@@ -330,7 +387,8 @@ export function useSpacePiratesArenaSocket(
         prev.arenaHeight !== decoded.arenaHeight ||
         (decoded.phase === MatchPhase.Countdown &&
           Math.ceil(prev.countdownTicks / 60) !== Math.ceil(decoded.countdownTicks / 60)) ||
-        seatsChangedStructurally(prev.seats, decoded.seats);
+        seatsChangedStructurally(prev.seats, decoded.seats) ||
+        practiceTelemetryChangedUrgently(prev.practiceTelemetry, decoded.practiceTelemetry);
 
       if (!force && !urgentChange && now - lastHudSyncMsRef.current < 180) {
         hudDirtyRef.current = true;
@@ -342,7 +400,8 @@ export function useSpacePiratesArenaSocket(
         !urgentChange &&
         Math.floor(prev.elapsedTicks / 60) === Math.floor(decoded.elapsedTicks / 60) &&
         Math.ceil(prev.matchTimeRemainingSec) === Math.ceil(decoded.matchTimeRemainingSec) &&
-        !seatsTelemetryChanged(prev.seats, decoded.seats)
+        !seatsTelemetryChanged(prev.seats, decoded.seats) &&
+        !practiceTelemetryChanged(prev.practiceTelemetry, decoded.practiceTelemetry)
       ) {
         hudDirtyRef.current = false;
         return;
@@ -377,6 +436,7 @@ export function useSpacePiratesArenaSocket(
         hostPlayerId: decoded.hostPlayerId,
         roomOpen: decoded.roomOpen,
         seats: decoded.seats,
+        practiceTelemetry: decoded.practiceTelemetry ?? null,
       };
       lastHudSyncMsRef.current = now;
       lastHudSnapshotRef.current = nextHud;
@@ -841,6 +901,27 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setFlagshipNav = useCallback(
+    (mode: FlagshipNavMode) => {
+      sendBinary(encodeSPASetFlagshipNav(mode));
+    },
+    [sendBinary]
+  );
+
+  const practiceInit = useCallback(
+    (config: PracticeRoomConfigInput) => {
+      sendBinary(encodeSPAPracticeInit(config));
+    },
+    [sendBinary]
+  );
+
+  const sendPracticeCommand = useCallback(
+    (command: PracticeCommandInput) => {
+      sendBinary(encodeSPAPracticeCommand(command));
+    },
+    [sendBinary]
+  );
+
   const sendFlagshipInput = useCallback(
     (
       moveForward: number,
@@ -940,6 +1021,7 @@ export function useSpacePiratesArenaSocket(
     setGameMode,
     setSeatTeam,
     setBgmTrack,
+    setFlagshipNav,
     sendFlagshipInput,
     selectLoadout,
     setReady,
@@ -948,5 +1030,7 @@ export function useSpacePiratesArenaSocket(
     resetMatch,
     rematch,
     deploySquad,
+    practiceInit,
+    sendPracticeCommand,
   };
 }

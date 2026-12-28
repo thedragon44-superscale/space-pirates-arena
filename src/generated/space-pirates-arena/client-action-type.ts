@@ -25,5 +25,7 @@ export enum ClientActionType {
   CloseRoom = 19,
   SetRoomOpen = 20,
   SetFlagshipInput = 21,
-  SetSeatTeam = 22
+  SetSeatTeam = 22,
+  PracticeInit = 23,
+  PracticeCommand = 24
 }

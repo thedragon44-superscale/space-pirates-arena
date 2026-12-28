@@ -116,6 +116,8 @@ export interface ArenaHotkeysProps {
   onToggleMenu?: () => void;
   /** When true, Base UI <Dialog> owns Escape dismissal while isPaused is true (prevents Esc close+reopen double-fire) */
   escapeManagedByDialog?: boolean;
+  /** Suppress Digit1-8 squad deploy shortcuts (e.g. Practice Mode SOLO/SQUAD where 1-5 hot-swaps squad ships) */
+  disableDeployDigitHotkeys?: boolean;
   /** Optional future match action hooks while still preventing WebKitGTK default Space/Tab behavior */
   onSpaceAction?: () => void;
   onTabAction?: () => void;
@@ -142,6 +144,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     onFlagshipMoveChange,
     onToggleMenu,
     escapeManagedByDialog = false,
+    disableDeployDigitHotkeys = false,
     onSpaceAction,
     onTabAction,
   }) => {
@@ -169,10 +172,12 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       !mySeat.eliminated &&
       (hud.phase === MatchPhase.Countdown
         ? mySeat.flagshipAlive || mySeat.baseAlive
-        : mySeat.flagshipAlive);
+        : mySeat.flagshipAlive ||
+          (hud.matchMode === 'practice' && (hud.practiceTelemetry?.controlledEntityId ?? 0) > 0));
 
     // 1. Squad deploy shortcuts (Digit1–4 deploy active battalion; Digit5–8 directly deploy Battalion II slots 5–8)
-    const combatEnabled = isMatchActive && !isOverlayOpen && seatCanAct && !!activeLoadout;
+    const combatEnabled =
+      isMatchActive && !isOverlayOpen && seatCanAct && !!activeLoadout && !disableDeployDigitHotkeys;
     useEffect(() => {
       if (!combatEnabled) return;
       const handleKeyDown = (e: KeyboardEvent) => {

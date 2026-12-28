@@ -90,11 +90,11 @@ func stepFlagshipManual(
 		speedScale = unitEnvSpeedScale(u, world, tuning)
 	}
 	effSpeed := u.Speed * speedScale
-	turnRate := math.Max(0.03, u.TurnRate) * 1.5
+	turnRate := u.TurnRate
 
-	// Rotate toward mouse world target (kept active even between movement pulses so ship tracks cursor;
-	// 16px deadzone prevents rapid 180-degree oscillation when flying directly over the pointer).
-	if seat.ManualHasAim {
+	// Rotate toward mouse world target using the data-driven TurnRate of the unit/flagship being flown
+	// (from sp_unit_configs + active pilot modifiers); 16px deadzone prevents 180-degree oscillation over pointer.
+	if seat.ManualHasAim && turnRate > 0 {
 		dx := seat.ManualAimX - u.Pos.X
 		dy := seat.ManualAimY - u.Pos.Y
 		if dx*dx+dy*dy > 256.0 {
@@ -177,7 +177,7 @@ func stepFlagshipAI(
 	u.IsFiring = false
 
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
-	turnRate := math.Max(0.03, u.TurnRate)
+	turnRate := u.TurnRate
 	weaponRange := u.ProjectileRange
 	if weaponRange <= 0 {
 		weaponRange = baseAggroRange
@@ -246,7 +246,9 @@ func stepFlagshipAI(
 		}
 		clampUnitPos(u, world)
 		if fireTarget != nil {
-			u.Angle = rotateTowards(u.Angle, aimAngle, turnRate*1.35)
+			if turnRate > 0 {
+				u.Angle = rotateTowards(u.Angle, aimAngle, turnRate)
+			}
 			if u.CanFire && angleDiffAbs(u.Angle, aimAngle) < fireArc {
 				u.IsFiring = true
 			}
@@ -265,10 +267,12 @@ func stepFlagshipAI(
 		}
 
 		// Orient nose toward fireTarget when close to firing position, otherwise turn toward travel course
-		if fireTarget != nil && dist <= math.Max(arriveSlowR*1.4, 220.0) {
-			u.Angle = rotateTowards(u.Angle, aimAngle, turnRate*1.25)
-		} else {
-			u.Angle = rotateTowards(u.Angle, course, turnRate)
+		if turnRate > 0 {
+			if fireTarget != nil && dist <= math.Max(arriveSlowR*1.4, 220.0) {
+				u.Angle = rotateTowards(u.Angle, aimAngle, turnRate)
+			} else {
+				u.Angle = rotateTowards(u.Angle, course, turnRate)
+			}
 		}
 
 		// Capital decoupled RCS thrust: velocity always tracks `course` with arrival slowdown and

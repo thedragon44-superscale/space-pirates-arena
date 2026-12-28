@@ -4,6 +4,8 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -533,7 +535,15 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		delete(r.clients, client)
 		isDisconnectingHost := r.hostPlayerID > 0 && r.hostClient == client
 		retainPvEHostGrace := isDisconnectingHost && r.matchMode == "pve" && len(r.clients) == 0
-		if retainPvEHostGrace {
+		if r.matchMode == ModePractice && len(r.clients) == 0 {
+			// Practice Mode tears down cleanly on disconnect with zero forfeit penalties
+			r.hostClient = nil
+			for i := 0; i < MaxSeats; i++ {
+				if r.seatConn[i] == client {
+					r.seatConn[i] = nil
+				}
+			}
+		} else if retainPvEHostGrace {
 			// Keep solo PvE room & host seat alive during transient WS drops; reapIfStillEmpty reclaims after grace.
 			r.hostClient = nil
 			for i := 0; i < MaxSeats; i++ {
@@ -856,7 +866,19 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		return
 
 	case SpacePiratesArena.ClientActionTypeSetFlagshipNav:
-		// Human flagships are piloted manually via SetFlagshipInput; AI stances come from commander nav configs.
+		r.mu.Lock()
+		if r.IsPracticeModeLocked() && r.phase == SpacePiratesArena.MatchPhaseActive {
+			if idx := r.findSeatByClientLocked(client); idx >= 0 {
+				if act.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeHold ||
+					act.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeAdvance ||
+					act.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeSupport ||
+					act.FlagshipNavMode == SpacePiratesArena.FlagshipNavModeEvade {
+					r.seats[idx].FlagshipNavMode = act.FlagshipNavMode
+					r.stateDirty = true
+				}
+			}
+		}
+		r.mu.Unlock()
 		return
 
 	case SpacePiratesArena.ClientActionTypeSetFlagshipInput:
@@ -865,7 +887,9 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 				r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman &&
 				!r.seats[idx].Eliminated &&
-				(r.seats[idx].FlagshipAlive || (r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive)) {
+				(r.seats[idx].FlagshipAlive ||
+					(r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive) ||
+					(r.IsPracticeModeLocked() && r.practice != nil && r.practice.ControlledEntityID != 0)) {
 				s := &r.seats[idx]
 				fwd := float64(act.MoveForward)
 				strafe := float64(act.MoveStrafe)
@@ -922,5 +946,83 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if allowed {
 			r.closeRoom("room_closed_by_host", WSCloseCodeRoomClosed)
 		}
+
+	case SpacePiratesArena.ClientActionTypePracticeInit:
+		if client.authPlayerID <= 0 || act.PracticeConfig == nil {
+			return
+		}
+		r.mu.Lock()
+		isPractice := r.IsPracticeModeLocked()
+		cfgSnap := r.config
+		r.mu.Unlock()
+		if !isPractice {
+			return
+		}
+		cfg := *act.PracticeConfig
+		if mapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && mapID > 0 {
+			if !db.CanPlayerAccessMap(client.authPlayerID, mapID) {
+				cfg.MapID = ""
+			}
+		}
+		var resolvedLoadout *models.SPAPlayerLoadout
+		var resolvedSlot uint8
+		if slotNum, err := strconv.Atoi(strings.TrimSpace(cfg.FleetPresetID)); err == nil && slotNum >= 1 && slotNum <= 5 {
+			resolvedSlot = uint8(slotNum)
+			if l, ok, _ := r.resolvePlayerLoadoutForConfig(client.authPlayerID, resolvedSlot, cfgSnap); ok {
+				resolvedLoadout = &l
+			}
+		} else if cfg.DeployScope == SpacePiratesArena.PracticeDeployScopeFULL_FLEET {
+			for trySlot := uint8(1); trySlot <= 5; trySlot++ {
+				if l, ok, _ := r.resolvePlayerLoadoutForConfig(client.authPlayerID, trySlot, cfgSnap); ok {
+					resolvedSlot = trySlot
+					resolvedLoadout = &l
+					break
+				}
+			}
+		}
+		_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
+		r.mu.Lock()
+		if r.IsPracticeModeLocked() {
+			r.seatConn[practicePlayerSeat] = client
+			r.InitPracticeLocked(client.authPlayerID, client.authUsername, cfg, resolvedLoadout, resolvedSlot, false)
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypePracticeCommand:
+		if client.authPlayerID <= 0 || act.PracticeCmd == nil {
+			return
+		}
+		r.mu.Lock()
+		isPractice := r.IsPracticeModeLocked()
+		cfgSnap := r.config
+		r.mu.Unlock()
+		if !isPractice {
+			return
+		}
+		cmd := *act.PracticeCmd
+		var swapLoadout *models.SPAPlayerLoadout
+		var swapSlot uint8
+		if cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT && cmd.RoomConfig != nil {
+			rc := *cmd.RoomConfig
+			if mapID, err := strconv.Atoi(strings.TrimSpace(rc.MapID)); err == nil && mapID > 0 {
+				if !db.CanPlayerAccessMap(client.authPlayerID, mapID) {
+					rc.MapID = ""
+				}
+			}
+			if slotNum, err := strconv.Atoi(strings.TrimSpace(rc.FleetPresetID)); err == nil && slotNum >= 1 && slotNum <= 5 {
+				swapSlot = uint8(slotNum)
+				if l, ok, _ := r.resolvePlayerLoadoutForConfig(client.authPlayerID, swapSlot, cfgSnap); ok {
+					swapLoadout = &l
+				}
+			}
+			cmd.RoomConfig = &rc
+			_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
+		}
+		r.mu.Lock()
+		if r.IsPracticeModeLocked() {
+			r.seatConn[practicePlayerSeat] = client
+			r.HandlePracticeCommandLocked(client.authPlayerID, client.authUsername, cmd, swapLoadout, swapSlot)
+		}
+		r.mu.Unlock()
 	}
 }

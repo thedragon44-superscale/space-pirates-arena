@@ -20,6 +20,70 @@ var (
 	ErrUnknownClientAction  = errors.New("unknown Space Pirate's Arena client action type")
 )
 
+// PracticeSlotSpec is the parsed Go representation of a Practice Mode squad slot.
+type PracticeSlotSpec struct {
+	UnitTemplateID string
+	PilotID        string
+	SlotIndex      uint8
+}
+
+// PracticeWaveSpec is the parsed Go representation of a Practice Mode enemy wave specification.
+type PracticeWaveSpec struct {
+	PresetID       string
+	UnitTemplateID string
+	Count          uint8
+	SpawnPattern   SpacePiratesArena.PracticeSpawnPattern
+	AIState        SpacePiratesArena.PracticeEnemyAIState
+	SpawnX         float32
+	SpawnY         float32
+}
+
+// PracticeRoomConfig is the parsed Go representation of a Practice Mode room initialization payload.
+type PracticeRoomConfig struct {
+	MapID                 string
+	DeployScope           SpacePiratesArena.PracticeDeployScope
+	SoloUnitTemplateID    string
+	SoloPilotID           string
+	SquadSlots            []PracticeSlotSpec
+	FleetPresetID         string
+	InitialControlSlotIdx int8
+	EnforceChainOfCommand bool
+}
+
+// PracticeCommand is the parsed Go representation of a live Practice Mode WebSocket mutation.
+type PracticeCommand struct {
+	Action        SpacePiratesArena.PracticeAction
+	Wave          *PracticeWaveSpec
+	SurvivalMode  SpacePiratesArena.PracticeSurvivalMode
+	SurvivalScope SpacePiratesArena.PracticeSurvivalScope
+	FlagValue     bool
+	TargetEntity  uint32
+	Doctrine      string
+	RoomConfig    *PracticeRoomConfig
+}
+
+// PracticeTelemetrySnapshot holds Practice Mode HUD metrics and authoritative toggles for wire encoding.
+type PracticeTelemetrySnapshot struct {
+	DPSDealt              float32
+	DPSTaken              float32
+	HitAccuracyPct        float32
+	LastTTKMs             uint32
+	ActiveEnemyCount      uint16
+	WaveLoopCountdownMs   uint16
+	DeployScope           SpacePiratesArena.PracticeDeployScope
+	SurvivalMode          SpacePiratesArena.PracticeSurvivalMode
+	SurvivalScope         SpacePiratesArena.PracticeSurvivalScope
+	InfAmmo               bool
+	AIFrozen              bool
+	WaveLoopEnabled       bool
+	DeployCapUncapped     bool
+	EnforceChainOfCommand bool
+	ControlledEntityID    uint32
+	ActiveSquadDoctrine   string
+	SquadSlotEntityIDs    [5]uint32
+	SquadSlotCount        int
+}
+
 // ServerStateSnapshot holds the per-tick room state serialized into SPAServerState.
 type ServerStateSnapshot struct {
 	Tick                  uint64
@@ -59,6 +123,7 @@ type ServerStateSnapshot struct {
 	UnitTypeIndex         map[string]uint16
 	NewEnvObjects         []*envphysics.ActiveEnvObject
 	RemovedEnvIDs         []uint32
+	PracticeTelemetry     *PracticeTelemetrySnapshot
 }
 
 // DecodedClientAction is the parsed Go representation of an upstream SPAClientAction message.
@@ -89,6 +154,8 @@ type DecodedClientAction struct {
 	ManualFire      bool
 	HasAim          bool
 	TeamID          uint8
+	PracticeConfig  *PracticeRoomConfig
+	PracticeCmd     *PracticeCommand
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -492,6 +559,9 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 			if strings.EqualFold(u.AIState, "HARVEST") {
 				flags |= CompactUnitFlagIsHarvesting
 			}
+			if u.ManualControl {
+				flags |= CompactUnitFlagManualControl
+			}
 
 			var shieldBp uint16 = 65535
 			if u.ShieldBase > 0 {
@@ -659,6 +729,7 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	// 5. Sparse dynamic entities & events
 	cryoVec, dropsVec := c.encodeCryoAndDrops(b, snap.World, true)
 	eventsVec, commsVec := c.encodeEventsAndComms(b, snap.Events, snap.CommsEvents)
+	practiceTelOff := c.encodePracticeTelemetry(b, snap.PracticeTelemetry)
 
 	// 6. Lean Root SPAServerState (Delta)
 	SpacePiratesArena.SPAServerStateStart(b)
@@ -700,6 +771,9 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	}
 	if commsVec != 0 {
 		SpacePiratesArena.SPAServerStateAddCommsEvents(b, commsVec)
+	}
+	if practiceTelOff != 0 {
+		SpacePiratesArena.SPAServerStateAddPracticeTelemetry(b, practiceTelOff)
 	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
@@ -824,6 +898,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		if kitWireID != 0 {
 			SpacePiratesArena.SPAUnitAddCosmeticKitId(b, kitWireID)
+		}
+		if u.ManualControl {
+			SpacePiratesArena.SPAUnitAddManualControl(b, true)
 		}
 		c.unitOffsets = append(c.unitOffsets, SpacePiratesArena.SPAUnitEnd(b))
 	}
@@ -979,6 +1056,7 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 
 	// 5. Floating Arena Events & Comms Events
 	eventsVec, commsVec := c.encodeEventsAndComms(b, snap.Events, snap.CommsEvents)
+	practiceTelOff := c.encodePracticeTelemetry(b, snap.PracticeTelemetry)
 
 	// 5c. Unit Type String Table (data-driven mapping for compact Delta unit_type_idx)
 	var unitTypeTableVec flatbuffers.UOffsetT
@@ -1066,6 +1144,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	if snap.WinnerTeamID > 0 {
 		SpacePiratesArena.SPAServerStateAddWinnerTeamId(b, snap.WinnerTeamID)
 	}
+	if practiceTelOff != 0 {
+		SpacePiratesArena.SPAServerStateAddPracticeTelemetry(b, practiceTelOff)
+	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -1073,6 +1154,84 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	out := make([]byte, len(raw))
 	copy(out, raw)
 	return out
+}
+
+func (c *Codec) encodePracticeTelemetry(b *flatbuffers.Builder, pt *PracticeTelemetrySnapshot) flatbuffers.UOffsetT {
+	if pt == nil {
+		return 0
+	}
+	var docOff flatbuffers.UOffsetT
+	if pt.ActiveSquadDoctrine != "" {
+		docOff = b.CreateString(pt.ActiveSquadDoctrine)
+	}
+	var slotVec flatbuffers.UOffsetT
+	if pt.SquadSlotCount > 0 {
+		n := pt.SquadSlotCount
+		if n > len(pt.SquadSlotEntityIDs) {
+			n = len(pt.SquadSlotEntityIDs)
+		}
+		SpacePiratesArena.PracticeTelemetryDeltaStartSquadSlotEntityIdsVector(b, n)
+		for i := n - 1; i >= 0; i-- {
+			b.PrependUint32(pt.SquadSlotEntityIDs[i])
+		}
+		slotVec = b.EndVector(n)
+	}
+	SpacePiratesArena.PracticeTelemetryDeltaStart(b)
+	SpacePiratesArena.PracticeTelemetryDeltaAddDpsDealt(b, pt.DPSDealt)
+	SpacePiratesArena.PracticeTelemetryDeltaAddDpsTaken(b, pt.DPSTaken)
+	SpacePiratesArena.PracticeTelemetryDeltaAddHitAccuracyPct(b, pt.HitAccuracyPct)
+	SpacePiratesArena.PracticeTelemetryDeltaAddLastTtkMs(b, pt.LastTTKMs)
+	SpacePiratesArena.PracticeTelemetryDeltaAddActiveEnemyCount(b, pt.ActiveEnemyCount)
+	SpacePiratesArena.PracticeTelemetryDeltaAddWaveLoopCountdownMs(b, pt.WaveLoopCountdownMs)
+	SpacePiratesArena.PracticeTelemetryDeltaAddDeployScope(b, pt.DeployScope)
+	SpacePiratesArena.PracticeTelemetryDeltaAddSurvivalMode(b, pt.SurvivalMode)
+	SpacePiratesArena.PracticeTelemetryDeltaAddSurvivalScope(b, pt.SurvivalScope)
+	SpacePiratesArena.PracticeTelemetryDeltaAddInfAmmo(b, pt.InfAmmo)
+	SpacePiratesArena.PracticeTelemetryDeltaAddAiFrozen(b, pt.AIFrozen)
+	SpacePiratesArena.PracticeTelemetryDeltaAddWaveLoopEnabled(b, pt.WaveLoopEnabled)
+	SpacePiratesArena.PracticeTelemetryDeltaAddDeployCapUncapped(b, pt.DeployCapUncapped)
+	SpacePiratesArena.PracticeTelemetryDeltaAddEnforceChainOfCommand(b, pt.EnforceChainOfCommand)
+	SpacePiratesArena.PracticeTelemetryDeltaAddControlledEntityId(b, pt.ControlledEntityID)
+	if docOff != 0 {
+		SpacePiratesArena.PracticeTelemetryDeltaAddActiveSquadDoctrine(b, docOff)
+	}
+	if slotVec != 0 {
+		SpacePiratesArena.PracticeTelemetryDeltaAddSquadSlotEntityIds(b, slotVec)
+	}
+	return SpacePiratesArena.PracticeTelemetryDeltaEnd(b)
+}
+
+func decodePracticeRoomConfig(fb *SpacePiratesArena.PracticeRoomConfig) *PracticeRoomConfig {
+	if fb == nil {
+		return nil
+	}
+	cfg := &PracticeRoomConfig{
+		MapID:                 string(fb.MapId()),
+		DeployScope:           fb.DeployScope(),
+		SoloUnitTemplateID:    string(fb.SoloUnitTemplateId()),
+		SoloPilotID:           string(fb.SoloPilotId()),
+		FleetPresetID:         string(fb.FleetPresetId()),
+		InitialControlSlotIdx: fb.InitialControlSlotIdx(),
+		EnforceChainOfCommand: fb.EnforceChainOfCommand(),
+	}
+	slotLen := fb.SquadSlotsLength()
+	if slotLen > 5 {
+		slotLen = 5
+	}
+	if slotLen > 0 {
+		cfg.SquadSlots = make([]PracticeSlotSpec, 0, slotLen)
+		var slotFB SpacePiratesArena.PracticeSlotSpec
+		for i := 0; i < slotLen; i++ {
+			if fb.SquadSlots(&slotFB, i) {
+				cfg.SquadSlots = append(cfg.SquadSlots, PracticeSlotSpec{
+					UnitTemplateID: string(slotFB.UnitTemplateId()),
+					PilotID:        string(slotFB.PilotId()),
+					SlotIndex:      slotFB.SlotIndex(),
+				})
+			}
+		}
+	}
+	return cfg
 }
 
 // DecodeClientAction safely decodes an upstream SPAClientAction FlatBuffers payload.
@@ -1115,7 +1274,9 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeCloseRoom,
 			SpacePiratesArena.ClientActionTypeSetRoomOpen,
 			SpacePiratesArena.ClientActionTypeSetFlagshipInput,
-			SpacePiratesArena.ClientActionTypeSetSeatTeam:
+			SpacePiratesArena.ClientActionTypeSetSeatTeam,
+			SpacePiratesArena.ClientActionTypePracticeInit,
+			SpacePiratesArena.ClientActionTypePracticeCommand:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -1148,6 +1309,35 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			ManualFire:      msg.ManualFire(),
 			HasAim:          msg.HasAim(),
 			TeamID:          msg.TeamId(),
+		}
+
+		if fbCfg := msg.PracticeConfig(nil); fbCfg != nil {
+			decoded.PracticeConfig = decodePracticeRoomConfig(fbCfg)
+		}
+		if fbCmd := msg.PracticeCommand(nil); fbCmd != nil {
+			cmd := &PracticeCommand{
+				Action:        fbCmd.Action(),
+				SurvivalMode:  fbCmd.SurvivalMode(),
+				SurvivalScope: fbCmd.SurvivalScope(),
+				FlagValue:     fbCmd.FlagValue(),
+				TargetEntity:  fbCmd.TargetEntityId(),
+				Doctrine:      string(fbCmd.Doctrine()),
+			}
+			if fbWave := fbCmd.Wave(nil); fbWave != nil {
+				cmd.Wave = &PracticeWaveSpec{
+					PresetID:       string(fbWave.PresetId()),
+					UnitTemplateID: string(fbWave.UnitTemplateId()),
+					Count:          fbWave.Count(),
+					SpawnPattern:   fbWave.SpawnPattern(),
+					AIState:        fbWave.AiState(),
+					SpawnX:         fbWave.SpawnX(),
+					SpawnY:         fbWave.SpawnY(),
+				}
+			}
+			if fbRC := fbCmd.RoomConfig(nil); fbRC != nil {
+				cmd.RoomConfig = decodePracticeRoomConfig(fbRC)
+			}
+			decoded.PracticeCmd = cmd
 		}
 	}()
 

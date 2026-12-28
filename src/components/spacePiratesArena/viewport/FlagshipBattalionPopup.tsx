@@ -2,12 +2,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SPAServerStateSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import { worldToScreen } from '../../../renderer/viewportCamera';
+import type { FlagshipWorldPose } from './buildArenaFrame';
 import type { CanvasRect } from './framePacingController';
 
 export interface FlagshipBattalionPopupProps {
   activeBattalion: 1 | 2;
   deployControlsEnabled: boolean;
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  flagshipPoseRef?: React.MutableRefObject<FlagshipWorldPose>;
   canvasRectRef: React.MutableRefObject<CanvasRect | null>;
   mySeatIndex: number;
 }
@@ -28,6 +30,7 @@ export const FlagshipBattalionPopup: React.FC<FlagshipBattalionPopupProps> = Rea
     activeBattalion,
     deployControlsEnabled,
     latestStateRef,
+    flagshipPoseRef,
     canvasRectRef,
     mySeatIndex,
   }) => {
@@ -62,28 +65,40 @@ export const FlagshipBattalionPopup: React.FC<FlagshipBattalionPopupProps> = Rea
       const syncPosition = () => {
         const el = popupElRef.current;
         const rect = canvasRectRef.current;
-        const snap = latestStateRef.current;
         if (el && rect && rect.width > 0 && rect.height > 0) {
-          const arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
-          const arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
-
+          const interpPose = flagshipPoseRef?.current;
+          let arenaW = 3200;
+          let arenaH = 1800;
           let worldX = arenaW * 0.5;
           let worldY = arenaH * 0.5;
 
-          if (snap && mySeatIndex >= 0) {
-            const flagship = snap.units.find(
-              (u) =>
-                u.seatIndex === mySeatIndex &&
-                (u.unitType === 'flagship' ||
-                  u.unitType === 'battalion_command_ship' ||
-                  u.isCommandShip)
-            );
-            const fallbackBase =
-              flagship ??
-              snap.units.find((u) => u.seatIndex === mySeatIndex && u.isBase);
-            if (fallbackBase) {
-              worldX = fallbackBase.pos.x;
-              worldY = fallbackBase.pos.y;
+          if (interpPose && interpPose.valid) {
+            arenaW = interpPose.arenaWidth > 0 ? interpPose.arenaWidth : 3200;
+            arenaH = interpPose.arenaHeight > 0 ? interpPose.arenaHeight : 1800;
+            worldX = interpPose.x;
+            worldY = interpPose.y;
+          } else {
+            const snap = latestStateRef.current;
+            arenaW = snap && snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
+            arenaH = snap && snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
+            worldX = arenaW * 0.5;
+            worldY = arenaH * 0.5;
+
+            if (snap && mySeatIndex >= 0) {
+              const flagship = snap.units.find(
+                (u) =>
+                  u.seatIndex === mySeatIndex &&
+                  (u.unitType === 'flagship' ||
+                    u.unitType === 'battalion_command_ship' ||
+                    u.isCommandShip)
+              );
+              const fallbackBase =
+                flagship ??
+                snap.units.find((u) => u.seatIndex === mySeatIndex && u.isBase);
+              if (fallbackBase) {
+                worldX = fallbackBase.pos.x;
+                worldY = fallbackBase.pos.y;
+              }
             }
           }
 
@@ -118,7 +133,7 @@ export const FlagshipBattalionPopup: React.FC<FlagshipBattalionPopupProps> = Rea
         window.clearTimeout(timerId);
         cancelAnimationFrame(rafId);
       };
-    }, [popup, latestStateRef, canvasRectRef, mySeatIndex]);
+    }, [popup, latestStateRef, flagshipPoseRef, canvasRectRef, mySeatIndex]);
 
     if (!popup) return null;
 

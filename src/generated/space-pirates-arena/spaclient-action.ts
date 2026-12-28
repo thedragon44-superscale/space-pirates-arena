@@ -7,6 +7,8 @@ import * as flatbuffers from 'flatbuffers';
 import { AIDifficulty } from '../space-pirates-arena/aidifficulty.js';
 import { ClientActionType } from '../space-pirates-arena/client-action-type.js';
 import { FlagshipNavMode } from '../space-pirates-arena/flagship-nav-mode.js';
+import { PracticeCommand } from '../space-pirates-arena/practice-command.js';
+import { PracticeRoomConfig } from '../space-pirates-arena/practice-room-config.js';
 import { SeatKind } from '../space-pirates-arena/seat-kind.js';
 import { SkirmishMode } from '../space-pirates-arena/skirmish-mode.js';
 
@@ -167,8 +169,18 @@ teamId():number {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
+practiceConfig(obj?:PracticeRoomConfig):PracticeRoomConfig|null {
+  const offset = this.bb!.__offset(this.bb_pos, 56);
+  return offset ? (obj || new PracticeRoomConfig()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
+}
+
+practiceCommand(obj?:PracticeCommand):PracticeCommand|null {
+  const offset = this.bb!.__offset(this.bb_pos, 58);
+  return offset ? (obj || new PracticeCommand()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(26);
+  builder.startObject(28);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -275,39 +287,17 @@ static addTeamId(builder:flatbuffers.Builder, teamId:number) {
   builder.addFieldInt8(25, teamId, 0);
 }
 
+static addPracticeConfig(builder:flatbuffers.Builder, practiceConfigOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(26, practiceConfigOffset, 0);
+}
+
+static addPracticeCommand(builder:flatbuffers.Builder, practiceCommandOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(27, practiceCommandOffset, 0);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean, moveForward:number, moveStrafe:number, aimX:number, aimY:number, manualFire:boolean, hasAim:boolean, teamId:number):flatbuffers.Offset {
-  SPAClientAction.startSPAClientAction(builder);
-  SPAClientAction.addAction(builder, action);
-  SPAClientAction.addPlayerId(builder, playerId);
-  SPAClientAction.addSeatIndex(builder, seatIndex);
-  SPAClientAction.addSeatKind(builder, seatKind);
-  SPAClientAction.addAiDifficulty(builder, aiDifficulty);
-  SPAClientAction.addAiPresetKey(builder, aiPresetKeyOffset);
-  SPAClientAction.addLoadoutSlot(builder, loadoutSlot);
-  SPAClientAction.addUnitType(builder, unitTypeOffset);
-  SPAClientAction.addCompId(builder, compId);
-  SPAClientAction.addMapId(builder, mapId);
-  SPAClientAction.addAiCommanderId(builder, aiCommanderId);
-  SPAClientAction.addCharacterId(builder, characterId);
-  SPAClientAction.addSkirmishMode(builder, skirmishMode);
-  SPAClientAction.addFlagshipNavMode(builder, flagshipNavMode);
-  SPAClientAction.addAckTick(builder, ackTick);
-  SPAClientAction.addBgmTrack(builder, bgmTrackOffset);
-  SPAClientAction.addReady(builder, ready);
-  SPAClientAction.addGameModeKey(builder, gameModeKeyOffset);
-  SPAClientAction.addRoomOpen(builder, roomOpen);
-  SPAClientAction.addMoveForward(builder, moveForward);
-  SPAClientAction.addMoveStrafe(builder, moveStrafe);
-  SPAClientAction.addAimX(builder, aimX);
-  SPAClientAction.addAimY(builder, aimY);
-  SPAClientAction.addManualFire(builder, manualFire);
-  SPAClientAction.addHasAim(builder, hasAim);
-  SPAClientAction.addTeamId(builder, teamId);
-  return SPAClientAction.endSPAClientAction(builder);
-}
 }

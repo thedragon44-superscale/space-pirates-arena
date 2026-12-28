@@ -15,11 +15,12 @@ import {
 } from '../../../services/spaService';
 import { SQUAD_COLORS } from '../../../utils/groupingColors';
 import { getUnitSpriteUrl } from '../../../utils/unitFormatting';
+import type { FlagshipWorldPose } from './buildArenaFrame';
 import type { CanvasRect } from './framePacingController';
 
 export type RadialQuadrant = 0 | 1 | 2 | 3;
 
-export const RADIAL_DEADZONE_PX = 32;
+export const RADIAL_DEADZONE_PX = 20;
 export const RADIAL_POD_SIZE_PX = 112;
 export const RADIAL_POD_OFFSET_PX = 92;
 export const RADIAL_PIP_OFFSET_PX = 44;
@@ -159,11 +160,45 @@ export function buildRadialSquadSlots({
   return result;
 }
 
+export function areRadialSquadSlotsEqual(
+  a: readonly RadialSquadSlotViewModel[],
+  b: readonly RadialSquadSlotViewModel[]
+): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.slotId !== y.slotId ||
+      x.quadrant !== y.quadrant ||
+      x.hotkeyLabel !== y.hotkeyLabel ||
+      x.squadName !== y.squadName ||
+      x.leadUnitType !== y.leadUnitType ||
+      x.unitCount !== y.unitCount ||
+      x.cost !== y.cost ||
+      x.squadHex !== y.squadHex ||
+      x.isBattalion2 !== y.isBattalion2 ||
+      x.isEmpty !== y.isEmpty ||
+      x.isAffordable !== y.isAffordable ||
+      x.isUnaffordable !== y.isUnaffordable ||
+      x.isIncomingCovered !== y.isIncomingCovered ||
+      x.isCapBlocked !== y.isCapBlocked ||
+      x.isLocked !== y.isLocked ||
+      x.canDeploy !== y.canDeploy
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export interface ArenaRadialDeployWheelProps {
   isOpen: boolean;
   anchorPoint: { x: number; y: number };
   followFlagship: boolean;
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
+  flagshipPoseRef?: React.MutableRefObject<FlagshipWorldPose>;
   canvasRectRef: React.MutableRefObject<CanvasRect | null>;
   mySeatIndex: number;
   activeBattalion: 1 | 2;
@@ -204,9 +239,10 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
     anchorPoint,
     followFlagship,
     latestStateRef,
+    flagshipPoseRef,
     canvasRectRef,
-    mySeatIndex,
     activeBattalion,
+    mySeatIndex,
     slots,
     hoveredQuadrant,
     deployCooldown,
@@ -224,113 +260,193 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
     const lastAnchorRef = useRef(anchorPoint);
     const lastHoveredRef = useRef<RadialQuadrant | null>(hoveredQuadrant);
     const wasOpenRef = useRef(isOpen);
+    const prevErrorNonceRef = useRef(deployErrorFlashNonce);
+    const closingFlashTimerRef = useRef<number | null>(null);
+    const errorFlashTimerRef = useRef<number | null>(null);
+
+    const resolveLiveFlagshipAnchor = (): { x: number; y: number } | null => {
+      const rect = canvasRectRef.current;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+
+      const interpPose = flagshipPoseRef?.current;
+      if (interpPose && interpPose.valid) {
+        const screen = worldToScreen(
+          interpPose.x,
+          interpPose.y,
+          {
+            mode: 'fit',
+            arenaWidth: interpPose.arenaWidth > 0 ? interpPose.arenaWidth : 3200,
+            arenaHeight: interpPose.arenaHeight > 0 ? interpPose.arenaHeight : 1800,
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+          },
+          rect.width,
+          rect.height
+        );
+        return clampAnchorToRect(screen.x, screen.y, rect);
+      }
+
+      const snap = latestStateRef.current;
+      if (!snap || mySeatIndex < 0) return null;
+      const flagship =
+        snap.units.find(
+          (u) =>
+            u.seatIndex === mySeatIndex &&
+            (u.unitType === 'flagship' ||
+              u.unitType === 'battalion_command_ship' ||
+              u.isCommandShip)
+        ) ?? snap.units.find((u) => u.seatIndex === mySeatIndex && u.isBase);
+      if (!flagship) return null;
+
+      const arenaW = snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
+      const arenaH = snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
+      const screen = worldToScreen(
+        flagship.pos.x,
+        flagship.pos.y,
+        {
+          mode: 'fit',
+          arenaWidth: arenaW,
+          arenaHeight: arenaH,
+          padding: { top: 0, right: 0, bottom: 0, left: 0 },
+        },
+        rect.width,
+        rect.height
+      );
+      return clampAnchorToRect(screen.x, screen.y, rect);
+    };
 
     if (isOpen) {
-      if (!followFlagship) {
-        lastAnchorRef.current = anchorPoint;
+      if (!wasOpenRef.current) {
+        // Fresh open: seed anchor (preferring live interpolated flagship when followFlagship is active)
+        lastAnchorRef.current =
+          (followFlagship ? resolveLiveFlagshipAnchor() : null) ??
+          clampAnchorToRect(anchorPoint.x, anchorPoint.y, canvasRectRef.current);
+      } else if (!followFlagship) {
+        lastAnchorRef.current = clampAnchorToRect(
+          anchorPoint.x,
+          anchorPoint.y,
+          canvasRectRef.current
+        );
       }
-      if (hoveredQuadrant !== null) {
-        lastHoveredRef.current = hoveredQuadrant;
-      }
+      // Track live quadrant including deadzone (null) so canceling in deadzone never keeps a stale quadrant
+      lastHoveredRef.current = hoveredQuadrant;
     }
 
-    // Track live Flagship position while open (zero idle loops when closed)
+    // Clear timers on unmount
+    useEffect(() => {
+      return () => {
+        if (closingFlashTimerRef.current !== null) {
+          window.clearTimeout(closingFlashTimerRef.current);
+          closingFlashTimerRef.current = null;
+        }
+        if (errorFlashTimerRef.current !== null) {
+          window.clearTimeout(errorFlashTimerRef.current);
+          errorFlashTimerRef.current = null;
+        }
+      };
+    }, []);
+
+    // Track live interpolated Flagship position while open (zero idle loops when closed)
     useEffect(() => {
       if (!isOpen || !followFlagship) return;
       let rafId = 0;
       const syncToFlagship = () => {
         const el = rootRef.current;
-        const rect = canvasRectRef.current;
-        const snap = latestStateRef.current;
-        if (el && rect && rect.width > 0 && rect.height > 0 && snap && mySeatIndex >= 0) {
-          const flagship =
-            snap.units.find(
-              (u) =>
-                u.seatIndex === mySeatIndex &&
-                (u.unitType === 'flagship' ||
-                  u.unitType === 'battalion_command_ship' ||
-                  u.isCommandShip)
-            ) ?? snap.units.find((u) => u.seatIndex === mySeatIndex && u.isBase);
-          if (flagship) {
-            const arenaW = snap.arenaWidth > 0 ? snap.arenaWidth : 3200;
-            const arenaH = snap.arenaHeight > 0 ? snap.arenaHeight : 1800;
-            const screen = worldToScreen(
-              flagship.pos.x,
-              flagship.pos.y,
-              {
-                mode: 'fit',
-                arenaWidth: arenaW,
-                arenaHeight: arenaH,
-                padding: { top: 0, right: 0, bottom: 0, left: 0 },
-              },
-              rect.width,
-              rect.height
-            );
-            const clamped = clampAnchorToRect(screen.x, screen.y, rect);
-            lastAnchorRef.current = clamped;
-            el.style.transform = `translate3d(${Math.round(clamped.x)}px, ${Math.round(clamped.y)}px, 0)`;
-          }
+        const clamped = resolveLiveFlagshipAnchor();
+        if (el && clamped) {
+          lastAnchorRef.current = clamped;
+          el.style.transform = `translate3d(${Math.round(clamped.x)}px, ${Math.round(clamped.y)}px, 0)`;
         }
         rafId = requestAnimationFrame(syncToFlagship);
       };
       syncToFlagship();
       return () => cancelAnimationFrame(rafId);
-    }, [isOpen, followFlagship, latestStateRef, canvasRectRef, mySeatIndex]);
+    }, [isOpen, followFlagship, latestStateRef, flagshipPoseRef, canvasRectRef, mySeatIndex]);
 
-    // Trigger 240ms red flash on blocked deploy attempts
+    // Unified close/open flash lifecycle: decoupled from parent recentDeploySlot cleanup timers
+    // so closingFlash never stalls on screen or falsely fires on deadzone cancels.
     useEffect(() => {
-      if (deployErrorFlashNonce <= 0) return;
-      setErrorFlashing(true);
-      if (!isOpen && wasOpenRef.current && lastHoveredRef.current !== null) {
+      const justClosed = wasOpenRef.current && !isOpen;
+      const justOpened = !wasOpenRef.current && isOpen;
+      const errorIncremented =
+        deployErrorFlashNonce > 0 && deployErrorFlashNonce !== prevErrorNonceRef.current;
+      prevErrorNonceRef.current = deployErrorFlashNonce;
+      wasOpenRef.current = isOpen;
+
+      if (justOpened) {
+        if (closingFlashTimerRef.current !== null) {
+          window.clearTimeout(closingFlashTimerRef.current);
+          closingFlashTimerRef.current = null;
+        }
+        if (errorFlashTimerRef.current !== null) {
+          window.clearTimeout(errorFlashTimerRef.current);
+          errorFlashTimerRef.current = null;
+        }
+        setClosingFlash(null);
+        setErrorFlashing(false);
+        return;
+      }
+
+      if (errorIncremented) {
+        setErrorFlashing(true);
+        if (errorFlashTimerRef.current !== null) {
+          window.clearTimeout(errorFlashTimerRef.current);
+        }
+        errorFlashTimerRef.current = window.setTimeout(() => {
+          errorFlashTimerRef.current = null;
+          setErrorFlashing(false);
+        }, 240);
+
+        if (justClosed && lastHoveredRef.current !== null) {
+          const q = lastHoveredRef.current;
+          const slot = slots[q];
+          if (slot) {
+            setClosingFlash({
+              quadrant: q,
+              slotId: slot.slotId,
+              anchor: lastAnchorRef.current,
+              isError: true,
+            });
+            if (closingFlashTimerRef.current !== null) {
+              window.clearTimeout(closingFlashTimerRef.current);
+            }
+            closingFlashTimerRef.current = window.setTimeout(() => {
+              closingFlashTimerRef.current = null;
+              setClosingFlash(null);
+            }, 240);
+          }
+        }
+        return;
+      }
+
+      if (justClosed && lastHoveredRef.current !== null && recentDeploySlot !== null) {
         const q = lastHoveredRef.current;
         const slot = slots[q];
-        if (slot) {
+        if (slot && !slot.isEmpty && slot.slotId === recentDeploySlot) {
           setClosingFlash({
             quadrant: q,
-            slotId: slot.slotId,
+            slotId: recentDeploySlot,
             anchor: lastAnchorRef.current,
-            isError: true,
+            isError: false,
           });
+          if (closingFlashTimerRef.current !== null) {
+            window.clearTimeout(closingFlashTimerRef.current);
+          }
+          closingFlashTimerRef.current = window.setTimeout(() => {
+            closingFlashTimerRef.current = null;
+            setClosingFlash(null);
+          }, 220);
         }
       }
-      const id = window.setTimeout(() => {
-        setErrorFlashing(false);
-        setClosingFlash((prev) => (prev?.isError ? null : prev));
-      }, 240);
-      return () => window.clearTimeout(id);
-    }, [deployErrorFlashNonce]);
-
-    // Trigger 220ms cyan confirm flash when deploying on RMB release
-    useEffect(() => {
-      if (recentDeploySlot === null) return;
-      if (!isOpen && wasOpenRef.current) {
-        const q = ((recentDeploySlot - 1) % 4) as RadialQuadrant;
-        setClosingFlash({
-          quadrant: q,
-          slotId: recentDeploySlot,
-          anchor: lastAnchorRef.current,
-          isError: false,
-        });
-      }
-      const id = window.setTimeout(() => {
-        setClosingFlash((prev) => (prev && !prev.isError ? null : prev));
-      }, 220);
-      return () => window.clearTimeout(id);
-    }, [recentDeploySlot, isOpen]);
-
-    useEffect(() => {
-      wasOpenRef.current = isOpen;
-      if (isOpen) {
-        setClosingFlash(null);
-      }
-    }, [isOpen]);
+    }, [isOpen, deployErrorFlashNonce, recentDeploySlot, slots]);
 
     const visible = isOpen || closingFlash !== null;
     if (!visible) return null;
 
-    const initialAnchor = clampAnchorToRect(
-      isOpen ? anchorPoint.x : closingFlash?.anchor.x ?? anchorPoint.x,
-      isOpen ? anchorPoint.y : closingFlash?.anchor.y ?? anchorPoint.y,
+    // Always render using lastAnchorRef (which the rAF loop updates live in followFlagship mode)
+    // so React re-renders never snap the wheel back to the stale RMB-down anchorPoint.
+    const renderAnchor = clampAnchorToRect(
+      isOpen ? lastAnchorRef.current.x : closingFlash?.anchor.x ?? lastAnchorRef.current.x,
+      isOpen ? lastAnchorRef.current.y : closingFlash?.anchor.y ?? lastAnchorRef.current.y,
       canvasRectRef.current
     );
 
@@ -343,6 +459,10 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
     const nowMs = performance.now();
     const remainingCooldownMs =
       deployCooldown.durationMs > 0 ? Math.max(0, deployCooldown.endMs - nowMs) : 0;
+    const elapsedCooldownMs =
+      deployCooldown.durationMs > 0
+        ? Math.max(0, deployCooldown.durationMs - remainingCooldownMs)
+        : 0;
     const showCooldownBar = remainingCooldownMs > 15 && deployCooldown.durationMs > 0;
 
     return (
@@ -352,7 +472,7 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
         aria-hidden={!isOpen}
         className="pointer-events-none absolute top-0 left-0 z-[15] select-none will-change-transform"
         style={{
-          transform: `translate3d(${Math.round(initialAnchor.x)}px, ${Math.round(initialAnchor.y)}px, 0)`,
+          transform: `translate3d(${Math.round(renderAnchor.x)}px, ${Math.round(renderAnchor.y)}px, 0)`,
           opacity: isOpen ? 1 : 0.9,
         }}
       >
@@ -364,7 +484,7 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
             const isActiveDir = activeQuadrant === quadrant;
             return (
               <div
-                key={`pip-${activeBattalion}-${slot.slotId}`}
+                key={quadrant}
                 aria-hidden="true"
                 className="spa-radial-pod absolute"
                 style={{
@@ -452,7 +572,8 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
 
           return (
             <div
-              key={`${activeBattalion}-${activeSlot.slotId}`}
+              key="active-pod"
+              data-battalion={activeBattalion}
               className="spa-radial-pod absolute"
               style={{
                 width: RADIAL_POD_SIZE_PX,
@@ -489,7 +610,8 @@ export const ArenaRadialDeployWheel: React.FC<ArenaRadialDeployWheelProps> = Rea
                       key={deployCooldown.endMs}
                       className="h-full w-full bg-[#00e5ff] spa-cooldown-bar"
                       style={{
-                        animationDuration: `${Math.max(40, Math.round(remainingCooldownMs))}ms`,
+                        animationDuration: `${Math.max(40, Math.round(deployCooldown.durationMs))}ms`,
+                        animationDelay: `-${Math.round(elapsedCooldownMs)}ms`,
                       }}
                     />
                   </div>

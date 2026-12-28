@@ -337,8 +337,34 @@ func (rcv *SPAClientAction) MutateTeamId(n byte) bool {
 	return rcv._tab.MutateByteSlot(54, n)
 }
 
+func (rcv *SPAClientAction) PracticeConfig(obj *PracticeRoomConfig) *PracticeRoomConfig {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(56))
+	if o != 0 {
+		x := rcv._tab.Indirect(o + rcv._tab.Pos)
+		if obj == nil {
+			obj = new(PracticeRoomConfig)
+		}
+		obj.Init(rcv._tab.Bytes, x)
+		return obj
+	}
+	return nil
+}
+
+func (rcv *SPAClientAction) PracticeCommand(obj *PracticeCommand) *PracticeCommand {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(58))
+	if o != 0 {
+		x := rcv._tab.Indirect(o + rcv._tab.Pos)
+		if obj == nil {
+			obj = new(PracticeCommand)
+		}
+		obj.Init(rcv._tab.Bytes, x)
+		return obj
+	}
+	return nil
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(26)
+	builder.StartObject(28)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -417,6 +443,12 @@ func SPAClientActionAddHasAim(builder *flatbuffers.Builder, hasAim bool) {
 }
 func SPAClientActionAddTeamId(builder *flatbuffers.Builder, teamId byte) {
 	builder.PrependByteSlot(25, teamId, 0)
+}
+func SPAClientActionAddPracticeConfig(builder *flatbuffers.Builder, practiceConfig flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(26, flatbuffers.UOffsetT(practiceConfig), 0)
+}
+func SPAClientActionAddPracticeCommand(builder *flatbuffers.Builder, practiceCommand flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(27, flatbuffers.UOffsetT(practiceCommand), 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

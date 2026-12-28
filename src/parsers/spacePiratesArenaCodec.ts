@@ -10,6 +10,17 @@ import { EnvObjectType } from '../generated/space-pirates-arena/env-object-type'
 import { FlagshipNavMode } from '../generated/space-pirates-arena/flagship-nav-mode';
 import { Hull } from '../generated/space-pirates-arena/hull';
 import { MatchPhase } from '../generated/space-pirates-arena/match-phase';
+import { PracticeAction } from '../generated/space-pirates-arena/practice-action';
+import { PracticeCommand } from '../generated/space-pirates-arena/practice-command';
+import { PracticeDeployScope } from '../generated/space-pirates-arena/practice-deploy-scope';
+import { PracticeEnemyAIState } from '../generated/space-pirates-arena/practice-enemy-aistate';
+import { PracticeRoomConfig } from '../generated/space-pirates-arena/practice-room-config';
+import { PracticeSlotSpec } from '../generated/space-pirates-arena/practice-slot-spec';
+import { PracticeSpawnPattern } from '../generated/space-pirates-arena/practice-spawn-pattern';
+import { PracticeSurvivalMode } from '../generated/space-pirates-arena/practice-survival-mode';
+import { PracticeSurvivalScope } from '../generated/space-pirates-arena/practice-survival-scope';
+import { PracticeTelemetryDelta } from '../generated/space-pirates-arena/practice-telemetry-delta';
+import { PracticeWaveSpec } from '../generated/space-pirates-arena/practice-wave-spec';
 import { ProjKind } from '../generated/space-pirates-arena/proj-kind';
 import { ResourceType } from '../generated/space-pirates-arena/resource-type';
 import { SeatKind } from '../generated/space-pirates-arena/seat-kind';
@@ -44,6 +55,12 @@ export {
   EnvObjectType,
   FlagshipNavMode,
   MatchPhase,
+  PracticeAction,
+  PracticeDeployScope,
+  PracticeEnemyAIState,
+  PracticeSpawnPattern,
+  PracticeSurvivalMode,
+  PracticeSurvivalScope,
   ProjKind,
   ResourceType,
   SeatKind,
@@ -100,6 +117,7 @@ export interface SPAUnitSnapshot {
   cosmeticTrailId?: number;
   cosmeticShieldId?: number;
   cosmeticKitId?: number;
+  manualControl?: boolean;
 }
 
 export interface SPAProjectileSnapshot {
@@ -232,6 +250,64 @@ export interface SPACommsEventSnapshot {
   framingJson?: string;
 }
 
+export interface PracticeSlotSpecInput {
+  unitTemplateId: string;
+  pilotId?: string;
+  slotIndex: number;
+}
+
+export interface PracticeWaveSpecInput {
+  presetId?: string;
+  unitTemplateId?: string;
+  count?: number;
+  spawnPattern?: PracticeSpawnPattern;
+  aiState?: PracticeEnemyAIState;
+  spawnX?: number;
+  spawnY?: number;
+}
+
+export interface PracticeRoomConfigInput {
+  mapId?: string;
+  deployScope: PracticeDeployScope;
+  soloUnitTemplateId?: string;
+  soloPilotId?: string;
+  squadSlots?: PracticeSlotSpecInput[];
+  fleetPresetId?: string;
+  initialControlSlotIdx?: number;
+  enforceChainOfCommand?: boolean;
+}
+
+export interface PracticeCommandInput {
+  action: PracticeAction;
+  wave?: PracticeWaveSpecInput;
+  survivalMode?: PracticeSurvivalMode;
+  survivalScope?: PracticeSurvivalScope;
+  flagValue?: boolean;
+  targetEntityId?: number;
+  doctrine?: string;
+  roomConfig?: PracticeRoomConfigInput;
+}
+
+export interface PracticeTelemetrySnapshot {
+  dpsDealt: number;
+  dpsTaken: number;
+  hitAccuracyPct: number;
+  lastTtkMs: number;
+  activeEnemyCount: number;
+  waveLoopCountdownMs: number;
+  deployScope: PracticeDeployScope;
+  survivalMode: PracticeSurvivalMode;
+  survivalScope: PracticeSurvivalScope;
+  infAmmo: boolean;
+  aiFrozen: boolean;
+  waveLoopEnabled: boolean;
+  deployCapUncapped: boolean;
+  enforceChainOfCommand: boolean;
+  controlledEntityId: number;
+  activeSquadDoctrine: string;
+  squadSlotEntityIds: number[];
+}
+
 export interface SPAServerStateSnapshot {
   tick: number;
   roomId: string;
@@ -268,6 +344,7 @@ export interface SPAServerStateSnapshot {
   commsEvents: SPACommsEventSnapshot[];
   envObjects: SPAEnvObjectSnapshot[];
   envVersion?: number;
+  practiceTelemetry?: PracticeTelemetrySnapshot | null;
 }
 
 export interface SPAClientActionParams {
@@ -297,6 +374,8 @@ export interface SPAClientActionParams {
   manualFire?: boolean;
   hasAim?: boolean;
   teamId?: number;
+  practiceConfig?: PracticeRoomConfigInput;
+  practiceCommand?: PracticeCommandInput;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -309,6 +388,7 @@ const COMPACT_FLAG_IS_STEALTHED = 1 << 5;
 const COMPACT_FLAG_IS_SQUAD_LEADER = 1 << 6;
 const COMPACT_FLAG_CARRYING_STOLEN = 1 << 7;
 const COMPACT_FLAG_IS_HARVESTING = 1 << 8;
+const COMPACT_FLAG_MANUAL_CONTROL = 1 << 9;
 
 const PROJ_KIND_STRINGS: readonly string[] = ['laser', 'torpedo', 'cryo', 'railgun', 'rotary', 'ion'];
 
@@ -378,6 +458,40 @@ const _pos = new Vec2();
 const _vel = new Vec2();
 const _shields = new Shields();
 const _hull = new Hull();
+const _practiceTelemetry = new PracticeTelemetryDelta();
+
+function decodePracticeTelemetry(
+  state: SPAServerState
+): PracticeTelemetrySnapshot | null {
+  const pt = state.practiceTelemetry(_practiceTelemetry);
+  if (!pt) {
+    return null;
+  }
+  const slotLen = pt.squadSlotEntityIdsLength();
+  const squadSlotEntityIds: number[] = new Array(slotLen);
+  for (let i = 0; i < slotLen; i++) {
+    squadSlotEntityIds[i] = pt.squadSlotEntityIds(i) ?? 0;
+  }
+  return {
+    dpsDealt: pt.dpsDealt(),
+    dpsTaken: pt.dpsTaken(),
+    hitAccuracyPct: pt.hitAccuracyPct(),
+    lastTtkMs: pt.lastTtkMs(),
+    activeEnemyCount: pt.activeEnemyCount(),
+    waveLoopCountdownMs: pt.waveLoopCountdownMs(),
+    deployScope: pt.deployScope(),
+    survivalMode: pt.survivalMode(),
+    survivalScope: pt.survivalScope(),
+    infAmmo: pt.infAmmo(),
+    aiFrozen: pt.aiFrozen(),
+    waveLoopEnabled: pt.waveLoopEnabled(),
+    deployCapUncapped: pt.deployCapUncapped(),
+    enforceChainOfCommand: pt.enforceChainOfCommand(),
+    controlledEntityId: pt.controlledEntityId(),
+    activeSquadDoctrine: pt.activeSquadDoctrine() || '',
+    squadSlotEntityIds,
+  };
+}
 
 /**
  * Zero-allocation O(1) header inspection used by ws.onmessage coalescing so Full Sync
@@ -739,6 +853,7 @@ function decodeDeltaServerState(
       cosmeticTrailId: cu.cosmeticTrailId(),
       cosmeticShieldId: cu.cosmeticShieldId(),
       cosmeticKitId: cu.cosmeticKitId(),
+      manualControl: (flags & COMPACT_FLAG_MANUAL_CONTROL) !== 0,
     };
   }
 
@@ -860,6 +975,7 @@ function decodeDeltaServerState(
     commsEvents,
     envObjects: cache.envArray,
     envVersion: cache.envVersion,
+    practiceTelemetry: decodePracticeTelemetry(state),
   };
 }
 
@@ -921,6 +1037,7 @@ function decodeFullServerState(
       cosmeticTrailId: u.cosmeticTrailId(),
       cosmeticShieldId: u.cosmeticShieldId(),
       cosmeticKitId: u.cosmeticKitId(),
+      manualControl: u.manualControl(),
     };
   }
 
@@ -1097,7 +1214,87 @@ function decodeFullServerState(
     commsEvents,
     envObjects,
     envVersion,
+    practiceTelemetry: decodePracticeTelemetry(state),
   };
+}
+
+function buildPracticeRoomConfig(
+  builder: Builder,
+  cfg: PracticeRoomConfigInput
+): number {
+  const mapIdOff = cfg.mapId ? builder.createString(cfg.mapId) : 0;
+  const soloUnitOff = cfg.soloUnitTemplateId
+    ? builder.createString(cfg.soloUnitTemplateId)
+    : 0;
+  const soloPilotOff = cfg.soloPilotId ? builder.createString(cfg.soloPilotId) : 0;
+  const fleetPresetOff = cfg.fleetPresetId
+    ? builder.createString(cfg.fleetPresetId)
+    : 0;
+
+  let slotsVec = 0;
+  if (cfg.squadSlots && cfg.squadSlots.length > 0) {
+    const slotOffsets: number[] = [];
+    for (let i = 0; i < Math.min(cfg.squadSlots.length, 5); i++) {
+      const s = cfg.squadSlots[i];
+      const uOff = s.unitTemplateId ? builder.createString(s.unitTemplateId) : 0;
+      const pOff = s.pilotId ? builder.createString(s.pilotId) : 0;
+      PracticeSlotSpec.startPracticeSlotSpec(builder);
+      if (uOff) PracticeSlotSpec.addUnitTemplateId(builder, uOff);
+      if (pOff) PracticeSlotSpec.addPilotId(builder, pOff);
+      PracticeSlotSpec.addSlotIndex(builder, s.slotIndex & 0xff);
+      slotOffsets.push(PracticeSlotSpec.endPracticeSlotSpec(builder));
+    }
+    slotsVec = PracticeRoomConfig.createSquadSlotsVector(builder, slotOffsets);
+  }
+
+  PracticeRoomConfig.startPracticeRoomConfig(builder);
+  if (mapIdOff) PracticeRoomConfig.addMapId(builder, mapIdOff);
+  PracticeRoomConfig.addDeployScope(builder, cfg.deployScope);
+  if (soloUnitOff) PracticeRoomConfig.addSoloUnitTemplateId(builder, soloUnitOff);
+  if (soloPilotOff) PracticeRoomConfig.addSoloPilotId(builder, soloPilotOff);
+  if (slotsVec) PracticeRoomConfig.addSquadSlots(builder, slotsVec);
+  if (fleetPresetOff) PracticeRoomConfig.addFleetPresetId(builder, fleetPresetOff);
+  if (cfg.initialControlSlotIdx !== undefined) {
+    PracticeRoomConfig.addInitialControlSlotIdx(builder, cfg.initialControlSlotIdx);
+  }
+  if (cfg.enforceChainOfCommand !== undefined) {
+    PracticeRoomConfig.addEnforceChainOfCommand(builder, cfg.enforceChainOfCommand);
+  }
+  return PracticeRoomConfig.endPracticeRoomConfig(builder);
+}
+
+function buildPracticeCommand(
+  builder: Builder,
+  cmd: PracticeCommandInput
+): number {
+  let waveOff = 0;
+  if (cmd.wave) {
+    const w = cmd.wave;
+    const presetOff = w.presetId ? builder.createString(w.presetId) : 0;
+    const unitOff = w.unitTemplateId ? builder.createString(w.unitTemplateId) : 0;
+    PracticeWaveSpec.startPracticeWaveSpec(builder);
+    if (presetOff) PracticeWaveSpec.addPresetId(builder, presetOff);
+    if (unitOff) PracticeWaveSpec.addUnitTemplateId(builder, unitOff);
+    if (w.count !== undefined) PracticeWaveSpec.addCount(builder, Math.max(1, Math.min(20, Math.round(w.count))));
+    if (w.spawnPattern !== undefined) PracticeWaveSpec.addSpawnPattern(builder, w.spawnPattern);
+    if (w.aiState !== undefined) PracticeWaveSpec.addAiState(builder, w.aiState);
+    if (w.spawnX !== undefined) PracticeWaveSpec.addSpawnX(builder, w.spawnX);
+    if (w.spawnY !== undefined) PracticeWaveSpec.addSpawnY(builder, w.spawnY);
+    waveOff = PracticeWaveSpec.endPracticeWaveSpec(builder);
+  }
+  const docOff = cmd.doctrine ? builder.createString(cmd.doctrine) : 0;
+  const cfgOff = cmd.roomConfig ? buildPracticeRoomConfig(builder, cmd.roomConfig) : 0;
+
+  PracticeCommand.startPracticeCommand(builder);
+  PracticeCommand.addAction(builder, cmd.action);
+  if (waveOff) PracticeCommand.addWave(builder, waveOff);
+  if (cmd.survivalMode !== undefined) PracticeCommand.addSurvivalMode(builder, cmd.survivalMode);
+  if (cmd.survivalScope !== undefined) PracticeCommand.addSurvivalScope(builder, cmd.survivalScope);
+  if (cmd.flagValue !== undefined) PracticeCommand.addFlagValue(builder, cmd.flagValue);
+  if (cmd.targetEntityId !== undefined) PracticeCommand.addTargetEntityId(builder, cmd.targetEntityId >>> 0);
+  if (docOff) PracticeCommand.addDoctrine(builder, docOff);
+  if (cfgOff) PracticeCommand.addRoomConfig(builder, cfgOff);
+  return PracticeCommand.endPracticeCommand(builder);
 }
 
 export function encodeSPAClientAction(
@@ -1115,6 +1312,12 @@ export function encodeSPAClientAction(
     : 0;
   const gameModeKeyOffset = params.gameModeKey
     ? builder.createString(params.gameModeKey)
+    : 0;
+  const practiceConfigOffset = params.practiceConfig
+    ? buildPracticeRoomConfig(builder, params.practiceConfig)
+    : 0;
+  const practiceCommandOffset = params.practiceCommand
+    ? buildPracticeCommand(builder, params.practiceCommand)
     : 0;
 
   SPAClientAction.startSPAClientAction(builder);
@@ -1193,6 +1396,12 @@ export function encodeSPAClientAction(
   }
   if (params.teamId !== undefined) {
     SPAClientAction.addTeamId(builder, params.teamId);
+  }
+  if (practiceConfigOffset) {
+    SPAClientAction.addPracticeConfig(builder, practiceConfigOffset);
+  }
+  if (practiceCommandOffset) {
+    SPAClientAction.addPracticeCommand(builder, practiceCommandOffset);
   }
 
   const root = SPAClientAction.endSPAClientAction(builder);
@@ -1387,5 +1596,23 @@ export function encodeSPASyncAck(ackTick: number): Uint8Array<ArrayBuffer> {
   return encodeSPAClientAction({
     action: ClientActionType.SyncAck,
     ackTick,
+  });
+}
+
+export function encodeSPAPracticeInit(
+  practiceConfig: PracticeRoomConfigInput
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.PracticeInit,
+    practiceConfig,
+  });
+}
+
+export function encodeSPAPracticeCommand(
+  practiceCommand: PracticeCommandInput
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.PracticeCommand,
+    practiceCommand,
   });
 }

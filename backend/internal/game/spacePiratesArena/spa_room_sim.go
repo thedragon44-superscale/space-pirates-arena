@@ -17,8 +17,12 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 		}
 	}
 
-	r.stepAICommanders()
-	r.stepFlagshipRespawnsLocked()
+	if r.IsPracticeModeLocked() {
+		r.StepPracticeLocked()
+	} else {
+		r.stepAICommanders()
+		r.stepFlagshipRespawnsLocked()
+	}
 
 	r.StepPilotSkills()
 
@@ -27,6 +31,10 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	aiRuleset := r.config.Ruleset
 	aiRuleset.BasePointDefenseEnabled = rules.BasePointDefenseEnabled
 	aiRuleset.BaseSafeZoneRadius = rules.BaseSafeZoneRadius
+	if r.aiScratch != nil {
+		r.aiScratch.isPracticeMode = r.IsPracticeModeLocked()
+		r.aiScratch.practiceAIFrozen = r.practice != nil && r.practice.AIFrozen
+	}
 	stepAIWithMode(r.units, &r.seats, r.world, detached, aiRuleset, rules, r.config.Resources, r.tick, r.onHarvestDeliveredLocked, r.aiScratch)
 
 	for _, u := range r.units {
@@ -35,6 +43,9 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 		}
 		if StepUnitEnvPhysics(u, r.world, r.tick) {
 			u.LastAttackerSeat = -1 // environmental kill: no credit
+		}
+		if r.IsPracticeModeLocked() {
+			r.PracticeApplySurvivalClampLocked(u)
 		}
 	}
 
@@ -46,9 +57,11 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	r.syncResourceHealthBasesLocked()
 	r.cleanupDestroyedLocked()
 	r.checkDockingUnderFireTelemetryLocked()
-	r.checkMatchTimerMilestoneTelemetryLocked()
-	r.checkEliminationsAndVictoryLocked()
-	r.checkMatchTimerLocked()
+	if !r.IsPracticeModeLocked() {
+		r.checkMatchTimerMilestoneTelemetryLocked()
+		r.checkEliminationsAndVictoryLocked()
+		r.checkMatchTimerLocked()
+	}
 }
 
 func (r *ArenaRoom) stepPassiveCapitalLocked() {
@@ -593,7 +606,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			cd = 1
 		}
 		u.Cooldown = cd
-		if u.AmmoRemaining > 0 {
+		if u.AmmoRemaining > 0 && !r.PracticeInfAmmoLocked() {
 			u.AmmoRemaining--
 		}
 		if u.ExtendedStats.DecloakOnActionFlag {
@@ -645,6 +658,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		}
 		start := Vec2{X: u.Pos.X + math.Cos(launchAngle)*muzzle, Y: u.Pos.Y + math.Sin(launchAngle)*muzzle}
 		_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
+		r.PracticeRecordShotFiredLocked(u.SeatIndex)
 		r.projectiles = append(r.projectiles, &Projectile{
 			ID:                fmt.Sprintf("p%d", r.nextProjSeq),
 			OwnerID:           u.OwnerID,
@@ -742,6 +756,10 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 				} else {
 					_, shieldBroken = ApplyDamageWithPenetration(t, p.PrevPos, p.Damage, p.ShieldPenetration, r.tick)
 				}
+				if r.IsPracticeModeLocked() {
+					r.PracticeRecordDamageLocked(p.SeatIndex, t.SeatIndex, t, p.Damage, true)
+					r.PracticeApplySurvivalClampLocked(t)
+				}
 				if shieldBroken && !t.IsBase {
 					t.LastQuadrantBreakTick = r.tick
 					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
@@ -804,6 +822,10 @@ func (r *ArenaRoom) stepCryoDamageLocked() {
 						r.applyBaseRaidDamageLocked(u, dmg, cl.SeatIndex, cl.Pos)
 					} else {
 						ApplyDamage(u, cl.Pos, dmg, r.tick)
+					}
+					if r.IsPracticeModeLocked() {
+						r.PracticeRecordDamageLocked(cl.SeatIndex, u.SeatIndex, u, dmg, false)
+						r.PracticeApplySurvivalClampLocked(u)
 					}
 					r.checkFlagshipCriticalTelemetryLocked(u)
 				}
@@ -1002,6 +1024,9 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			} else {
 				s.BaseAlive = false
 			}
+		}
+		if r.IsPracticeModeLocked() {
+			r.PracticeOnUnitDestroyedLocked(u)
 		}
 		delete(r.units, id)
 	}

@@ -147,7 +147,9 @@ func CreateSPARoomHandler(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(r.Body).Decode(&req)
 
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	if mode != "pvp" {
+	switch mode {
+	case "pvp", spacePiratesArena.ModePractice:
+	default:
 		mode = "pve"
 	}
 

@@ -4,6 +4,7 @@ import { spAudio } from '../../../audio/spacePiratesAudio';
 import { SPAConnectionStatus, SPAHudState } from '../../../hooks/useSpacePiratesArenaSocket';
 import {
   MatchPhase,
+  PracticeDeployScope,
   SPASeatSnapshot,
   SPAServerStateSnapshot,
   SkirmishMode,
@@ -13,7 +14,11 @@ import {
   SPAPlayerLoadout,
   computeSPASquadCost,
 } from '../../../services/spaService';
-import { buildRadialSquadSlots } from '../viewport/ArenaRadialDeployWheel';
+import {
+  areRadialSquadSlotsEqual,
+  buildRadialSquadSlots,
+  type RadialSquadSlotViewModel,
+} from '../viewport/ArenaRadialDeployWheel';
 
 export interface UseArenaMatchControlsParams {
   status: SPAConnectionStatus;
@@ -308,16 +313,23 @@ export function useArenaMatchControls({
         ? activeGameModeForPilot.rules.spawnFlagship
         : hud.skirmishMode === SkirmishMode.FlagshipBattle
     ) || Boolean(mySeat?.flagshipAlive);
+  const isPracticeMode = hud.matchMode === 'practice';
+  const practiceDeployScope =
+    hud.practiceTelemetry?.deployScope ?? PracticeDeployScope.SOLO;
+  const practiceControlledId = hud.practiceTelemetry?.controlledEntityId ?? 0;
+
   const deployControlsEnabled =
     status === 'connected' &&
     !isOverlayOpen &&
     (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-    Boolean(
-      mySeat &&
-        !mySeat.eliminated &&
-        hasDeployOrigin &&
-        !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
-    );
+    (isPracticeMode
+      ? practiceDeployScope === PracticeDeployScope.FULL_FLEET && Boolean(mySeat && !mySeat.eliminated)
+      : Boolean(
+          mySeat &&
+            !mySeat.eliminated &&
+            hasDeployOrigin &&
+            !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
+        ));
 
   const handleDeploySlotIfValid = useCallback(
     (slotId: number) => {
@@ -392,18 +404,22 @@ export function useArenaMatchControls({
         ? mySeat.flagshipAlive || (modeHasFlagship && mySeat.baseAlive)
         : mySeat.flagshipAlive)
   );
-  const manualFlagshipEnabled =
-    status === 'connected' &&
-    modeHasFlagship &&
-    !isOverlayOpen &&
-    (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-    hasLiveFlagship;
+  const manualFlagshipEnabled = isPracticeMode
+    ? status === 'connected' &&
+      !isOverlayOpen &&
+      hud.phase === MatchPhase.Active &&
+      practiceControlledId > 0
+    : status === 'connected' &&
+      modeHasFlagship &&
+      !isOverlayOpen &&
+      (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
+      hasLiveFlagship;
 
   const flushFlagshipInput = useCallback(
     (force = false) => {
       const now = performance.now();
       const elapsed = now - lastFlagshipSendMsRef.current;
-      if (!force && elapsed < 40) {
+      if (!force && elapsed < 16) {
         if (flagshipTrailingTimerRef.current === null) {
           flagshipTrailingTimerRef.current = window.setTimeout(() => {
             flagshipTrailingTimerRef.current = null;
@@ -417,7 +433,7 @@ export function useArenaMatchControls({
               inp.hasAim,
               inp.manualFire
             );
-          }, Math.max(8, 40 - elapsed));
+          }, Math.max(4, 16 - elapsed));
         }
         return;
       }
@@ -504,6 +520,16 @@ export function useArenaMatchControls({
     };
   }, [manualFlagshipEnabled, flushFlagshipInput]);
 
+  // Flush held movement/fire immediately when entering Active phase so holding LMB across Countdown->Active fires on tick 1
+  useEffect(() => {
+    if (hud.phase === MatchPhase.Active && manualFlagshipEnabled) {
+      const inp = flagshipInputRef.current;
+      if (inp.moveForward !== 0 || inp.moveStrafe !== 0 || inp.manualFire) {
+        flushFlagshipInput(true);
+      }
+    }
+  }, [hud.phase, manualFlagshipEnabled, flushFlagshipInput]);
+
   // Reset active battalion, highlighted squad, deploy cooldown, and stale flagship aim on Lobby / Countdown / Finished / round change
   useEffect(() => {
     if (
@@ -545,29 +571,33 @@ export function useArenaMatchControls({
     };
   }, [hud, displayMySeat, pendingDeploy]);
 
-  const radialSlots = useMemo(
-    () =>
-      buildRadialSquadSlots({
-        activeBattalion,
-        activeLoadout,
-        mySeat: displayMySeat,
-        config,
-        phase: hud.phase,
-        maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
-        effectiveSquadCostMult,
-        deployLocksOnFlagshipLoss,
-      }),
-    [
+  const prevRadialSlotsRef = useRef<RadialSquadSlotViewModel[]>([]);
+  const radialSlots = useMemo(() => {
+    const next = buildRadialSquadSlots({
       activeBattalion,
       activeLoadout,
-      displayMySeat,
+      mySeat: displayMySeat,
       config,
-      hud.phase,
-      hud.maxActiveUnitsPerSeat,
+      phase: hud.phase,
+      maxActiveUnitsPerSeat: hud.maxActiveUnitsPerSeat || 40,
       effectiveSquadCostMult,
       deployLocksOnFlagshipLoss,
-    ]
-  );
+    });
+    if (areRadialSquadSlotsEqual(prevRadialSlotsRef.current, next)) {
+      return prevRadialSlotsRef.current;
+    }
+    prevRadialSlotsRef.current = next;
+    return next;
+  }, [
+    activeBattalion,
+    activeLoadout,
+    displayMySeat,
+    config,
+    hud.phase,
+    hud.maxActiveUnitsPerSeat,
+    effectiveSquadCostMult,
+    deployLocksOnFlagshipLoss,
+  ]);
 
   const selectedSquadLocked = Boolean(
     displayMySeat &&

@@ -29,6 +29,8 @@ type aiTickScratch struct {
 	followers        []*Unit
 	hasLeader        map[squadKey]bool
 	leaderGroups     map[squadKey][]*Unit
+	isPracticeMode   bool
+	practiceAIFrozen bool
 }
 
 func newAITickScratch() *aiTickScratch {
@@ -424,9 +426,21 @@ func stepAIWithMode(
 	followers := scratch.followers[:0]
 	for _, u := range allUnits {
 		stepUnitShieldRegen(u, currentTick)
+		if u.ManualControl && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman {
+			stepFlagshipManual(u, &seats[u.SeatIndex], world, tuning, currentTick)
+			if u.IsSquadLeader {
+				updateLeaderFormationHeading(u)
+			}
+			continue
+		}
+		if scratch.isPracticeMode && u.SeatIndex == practiceEnemySeat {
+			if stepPracticeEnemyUnitAI(u, scratch.practiceAIFrozen, world, tuning, currentTick) {
+				continue
+			}
+		}
 		if u.IsBase {
 			if u.Speed > 0 {
-				if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman {
+				if !scratch.isPracticeMode && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats && seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman {
 					stepFlagshipManual(u, &seats[u.SeatIndex], world, tuning, currentTick)
 				} else {
 					var navMode SpacePiratesArena.FlagshipNavMode
