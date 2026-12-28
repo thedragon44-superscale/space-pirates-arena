@@ -392,14 +392,254 @@
   filter: brightness(1.16) drop-shadow(0 0 6px rgba(34, 245, 158, 0.35));
 }
 
+/* ---------------------------------------------------------
+   SUB-INLET 9-SLICE FRAME (TelemetryWell & Nested Sub-Cards)
+   Source master: 724x543 RGBA WebP (rail ~43px, slices 68 66 67 66)
+   --------------------------------------------------------- */
+.spa-inlet-chrome {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/sub_inlet.webp');
+  border-image-slice: 68 66 67 66;
+  border-image-width: 12px;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear;
+}
+
+.spa-inlet-chrome-compact {
+  border-image-width: 9px;
+}
+
+.spa-inlet-tone-cyan {
+  filter: drop-shadow(0 0 2px rgba(0, 229, 255, 0.3));
+}
+
+.spa-inlet-tone-amber {
+  filter: sepia(0.28) saturate(1.35) hue-rotate(-14deg) drop-shadow(0 0 2px rgba(255, 176, 0, 0.3));
+}
+
+.spa-inlet-tone-emerald {
+  filter: hue-rotate(-34deg) saturate(1.15) drop-shadow(0 0 2px rgba(34, 245, 158, 0.28));
+}
+
+.spa-inlet-tone-danger,
+.spa-inlet-tone-magenta {
+  filter: sepia(0.32) saturate(1.6) hue-rotate(128deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.35));
+}
+
+/* ---------------------------------------------------------
+   3-SLICE HORIZONTAL BUTTON PLATES (ChamferButton)
+   --------------------------------------------------------- */
+.spa-btn-plate {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear;
+}
+
+.spa-btn-plate-primary {
+  border-image-source: url('../assets/frames/primary_cta_button.webp');
+  border-image-slice: 0 220 0 220 fill;
+}
+
+.spa-btn-plate-telemetry,
+.spa-btn-plate-danger {
+  border-image-source: url('../assets/frames/chamfer_button.webp');
+  border-image-slice: 0 220 0 220 fill;
+}
+
+.spa-btn-plate-danger {
+  filter: sepia(0.35) saturate(1.75) hue-rotate(132deg);
+}
+
+.spa-btn-plate-xs {
+  border-image-width: 0 22px 0 22px;
+}
+
+.spa-btn-plate-sm {
+  border-image-width: 0 29px 0 29px;
+}
+
+.spa-btn-plate-md {
+  border-image-width: 0 36px 0 36px;
+}
+
+.spa-btn-plate-lg {
+  border-image-width: 0 43px 0 43px;
+}
+
+.group\/btn:hover > .spa-btn-plate-primary,
+.group\/btn:focus-visible > .spa-btn-plate-primary {
+  filter: brightness(1.18) drop-shadow(0 0 6px rgba(255, 176, 0, 0.45));
+}
+
+.group\/btn:hover > .spa-btn-plate-telemetry,
+.group\/btn:focus-visible > .spa-btn-plate-telemetry {
+  filter: brightness(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.4));
+}
+
+.group\/btn:hover > .spa-btn-plate-danger,
+.group\/btn:focus-visible > .spa-btn-plate-danger {
+  filter: sepia(0.35) saturate(1.9) hue-rotate(132deg) brightness(1.18) drop-shadow(0 0 6px rgba(255, 46, 122, 0.45));
+}
+
+/* ---------------------------------------------------------
+   3-SLICE HORIZONTAL STRUCTURAL BARS & DOCKS
+   --------------------------------------------------------- */
+.spa-rail-top-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/bulkhead_rail.webp');
+  border-image-slice: 0 254 0 254 fill;
+  border-image-width: 0 70px 0 70px;
+  border-image-repeat: stretch;
+}
+
+.spa-rail-bottom-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/bottom_bulkhead_rail.webp');
+  border-image-slice: 0 256 0 256 fill;
+  border-image-width: 0 81px 0 81px;
+  border-image-repeat: stretch;
+}
+
+.spa-nav-dock-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/center_nav_dock.webp');
+  border-image-slice: 0 342 0 342 fill;
+  border-image-width: 0 56px 0 56px;
+  border-image-repeat: stretch;
+}
+
+.spa-nav-pill-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/nav_pill_plate.webp');
+  border-image-slice: 0 194 0 194 fill;
+  border-image-width: 0 34px 0 34px;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear, opacity 75ms linear;
+}
+
+.spa-nav-pill-bg-sm {
+  border-image-width: 0 24px 0 24px;
+}
+
+.spa-sub-tray-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/sub_header_hanging_tray.webp');
+  border-image-slice: 0 342 0 342 fill;
+  border-image-width: 0 55px 0 55px;
+  border-image-repeat: stretch;
+}
+
+.spa-alert-bay-bg {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: url('../assets/frames/center_status_alert_bay.webp');
+  border-image-slice: 0 232 0 232 fill;
+  border-image-width: 0 42px 0 42px;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear;
+}
+
+/* ---------------------------------------------------------
+   1:1 SQUARE UTILITY ICON BEZEL (Header & Sub-Bar Icons)
+   Source master: 256x253 RGBA WebP
+   --------------------------------------------------------- */
+.spa-icon-bezel-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(8, 12, 22, 0.88);
+  transition: color 75ms linear, filter 75ms linear, transform 75ms linear;
+}
+
+.spa-icon-bezel-btn::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  background-image: url('../assets/frames/utility_icon_bezel.webp');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  transition: filter 75ms linear;
+}
+
+.spa-icon-bezel-btn:hover::after,
+.spa-icon-bezel-btn:focus-visible::after {
+  filter: brightness(1.22) drop-shadow(0 0 4px rgba(0, 229, 255, 0.4));
+}
+
+.spa-icon-bezel-btn:active {
+  transform: translateY(1px);
+}
+
+.spa-icon-bezel-active-emerald::after {
+  filter: hue-rotate(-32deg) saturate(1.25) brightness(1.12) drop-shadow(0 0 4px rgba(34, 245, 158, 0.42));
+}
+
+.spa-icon-bezel-active-danger::after {
+  filter: sepia(0.35) saturate(1.85) hue-rotate(132deg) brightness(1.12) drop-shadow(0 0 4px rgba(255, 59, 92, 0.45));
+}
+
+.spa-icon-bezel-hover-danger:hover::after,
+.spa-icon-bezel-hover-danger:focus-visible::after {
+  filter: sepia(0.35) saturate(1.85) hue-rotate(132deg) brightness(1.2) drop-shadow(0 0 4px rgba(255, 46, 122, 0.45));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spa-snap,
   .spa-btn-deck,
   .spa-input-deck,
-  .spa-bezel-chrome {
+  .spa-bezel-chrome,
+  .spa-inlet-chrome,
+  .spa-btn-plate,
+  .spa-nav-pill-bg,
+  .spa-alert-bay-bg,
+  .spa-icon-bezel-btn,
+  .spa-icon-bezel-btn::after {
     transition-duration: 0ms !important;
   }
-  .spa-btn-deck:active:not(:disabled) {
+  .spa-btn-deck:active:not(:disabled),
+  .spa-icon-bezel-btn:active {
     transform: none !important;
   }
   .spa-cooldown-bar {

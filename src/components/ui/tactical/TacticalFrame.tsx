@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 export type TacticalFrameVariant = 'telemetry' | 'bulkhead' | 'well';
 export type TacticalFrameChamfer = 'sm' | 'md' | 'lg' | 'none';
 export type TacticalFrameAccent = 'cyan' | 'magenta' | 'amber' | 'emerald' | 'none';
-export type TacticalFrameChrome = 'auto' | 'bezel' | 'bezel-lg' | 'flat';
+export type TacticalFrameChrome = 'auto' | 'bezel' | 'bezel-lg' | 'inlet' | 'flat';
 
 export interface TacticalFrameProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: TacticalFrameVariant;
@@ -77,6 +77,14 @@ const BEZEL_HOVER_ACCENT: Record<TacticalFrameAccent, string> = {
   emerald: 'spa-bezel-chrome-emerald',
 };
 
+const INLET_ACCENT_CLASS: Record<TacticalFrameAccent, string> = {
+  none: '',
+  cyan: 'spa-inlet-tone-cyan',
+  magenta: 'spa-inlet-tone-magenta',
+  amber: 'spa-inlet-tone-amber',
+  emerald: 'spa-inlet-tone-emerald',
+};
+
 export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps>(
   (
     {
@@ -102,23 +110,27 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         ? 'bg-[var(--spa-border-bright)]'
         : BORDER_SHELL_COLOR[accent];
 
-    const resolvedChrome: 'bezel' | 'bezel-lg' | 'flat' =
+    const resolvedChrome: 'bezel' | 'bezel-lg' | 'inlet' | 'flat' =
       frameChrome === 'auto'
-        ? variant !== 'well' && (chamfer === 'md' || chamfer === 'lg')
-          ? 'bezel'
-          : 'flat'
+        ? chamfer === 'none'
+          ? 'flat'
+          : variant === 'well' || chamfer === 'sm'
+            ? 'inlet'
+            : 'bezel'
         : frameChrome;
-    const isBezel = resolvedChrome !== 'flat';
+    const isBezel = resolvedChrome === 'bezel' || resolvedChrome === 'bezel-lg';
     const isBezelLg = resolvedChrome === 'bezel-lg';
+    const isInlet = resolvedChrome === 'inlet';
+    const hasGraphicFrame = isBezel || isInlet;
 
     return (
       <div
         ref={ref}
         className={cn(
           'relative flex flex-col spa-snap',
-          isBezel
+          hasGraphicFrame
             ? [
-                isBezelLg ? 'p-[16px]' : 'p-[12px]',
+                isBezelLg ? 'p-[16px]' : isBezel ? 'p-[12px]' : 'p-[5px]',
                 interactive && 'group cursor-pointer focus-visible:outline-none',
               ]
             : [
@@ -137,13 +149,13 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         <div
           className={cn(
             'relative flex-auto min-h-0 w-full overflow-hidden flex flex-col',
-            !isBezel && INNER_CHAMFER[chamfer],
+            !hasGraphicFrame && INNER_CHAMFER[chamfer],
             SURFACE_FILL[variant],
             microgrid && 'spa-microgrid'
           )}
         >
           {/* Specular hairline top highlight (flat chrome only) */}
-          {!isBezel && (
+          {!hasGraphicFrame && (
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[rgba(180,225,255,0.22)] z-20"
@@ -159,8 +171,8 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
             />
           )}
 
-          {/* CSS L-bracket corner accents (flat chrome only; bezel uses physical armored corners) */}
-          {!isBezel &&
+          {/* CSS L-bracket corner accents (flat chrome only; bezel/inlet uses physical armored corners) */}
+          {!hasGraphicFrame &&
             (chamfer === 'none' ? (
               <>
                 <span
@@ -219,7 +231,7 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
           </div>
         </div>
 
-        {/* 9-slice armored metal bezel overlay */}
+        {/* 9-slice armored metal bezel or sub-inlet overlay */}
         {isBezel && (
           <span
             aria-hidden="true"
@@ -228,6 +240,12 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
               isBezelLg ? 'spa-bezel-chrome-lg' : 'spa-bezel-chrome-sm',
               interactive && BEZEL_HOVER_ACCENT[accent]
             )}
+          />
+        )}
+        {isInlet && (
+          <span
+            aria-hidden="true"
+            className={cn('spa-inlet-chrome', INLET_ACCENT_CLASS[accent])}
           />
         )}
       </div>

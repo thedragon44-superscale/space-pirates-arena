@@ -31,6 +31,15 @@ const TONE_BORDER: Record<TelemetryWellTone, string> = {
   magenta: 'bg-[var(--spa-border-magenta)]',
 };
 
+const INLET_TONE_CLASS: Record<TelemetryWellTone, string> = {
+  default: '',
+  cyan: 'spa-inlet-tone-cyan',
+  amber: 'spa-inlet-tone-amber',
+  danger: 'spa-inlet-tone-danger',
+  emerald: 'spa-inlet-tone-emerald',
+  magenta: 'spa-inlet-tone-magenta',
+};
+
 const TONE_TINT: Record<TelemetryWellTone, string> = {
   default: '',
   cyan: 'bg-[rgba(0,229,255,0.06)]',
@@ -56,21 +65,25 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
     },
     ref
   ) => {
+    const useInlet = chamfer !== 'none';
+
     return (
       <div
         ref={ref}
         className={cn(
-          'relative p-[1px] spa-snap',
-          chamfer === 'sm' && 'spa-chamfer-sm',
-          TONE_BORDER[tone],
+          'relative spa-snap',
+          useInlet
+            ? compact
+              ? 'p-[4px]'
+              : 'p-[5px]'
+            : ['p-[1px]', TONE_BORDER[tone]],
           className
         )}
         {...rest}
       >
         <div
           className={cn(
-            'relative h-full w-full spa-surface-well-fill spa-tabular',
-            chamfer === 'sm' && 'spa-chamfer-sm-inner',
+            'relative z-10 h-full w-full spa-surface-well-fill spa-tabular',
             compact ? 'px-2 py-1' : 'px-3 py-2',
             TONE_TINT[tone],
             contentClassName
@@ -93,6 +106,17 @@ export const TelemetryWell = React.forwardRef<HTMLDivElement, TelemetryWellProps
 
           {children}
         </div>
+
+        {useInlet && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'spa-inlet-chrome',
+              compact && 'spa-inlet-chrome-compact',
+              INLET_TONE_CLASS[tone]
+            )}
+          />
+        )}
       </div>
     );
   }

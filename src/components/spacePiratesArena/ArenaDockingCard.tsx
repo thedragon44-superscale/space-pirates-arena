@@ -50,6 +50,8 @@ export interface ArenaDockingCardProps {
   onOpenBarracks?: () => void;
   /** Optional shared pilot catalog from parent ArenaLobbyView to avoid duplicate fetches */
   pilotCatalog?: PlayerPilotCatalogResponse | null;
+  /** Pin header & Grand Admiral bay at top and scroll squad rows inside the card's container height */
+  scrollableSquads?: boolean;
 }
 
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
@@ -65,6 +67,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     externalStatus,
     onOpenBarracks,
     pilotCatalog: externalPilotCatalog,
+    scrollableSquads = false,
   }) => {
     const activeSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
     const [fetchedPilotCatalog, setFetchedPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
@@ -299,7 +302,11 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           variant="telemetry"
           chamfer="md"
           accent="amber"
-          className="w-full max-w-[760px] mx-auto min-w-0"
+          className={
+            scrollableSquads
+              ? 'w-full max-w-[760px] mx-auto min-w-0 h-full min-h-0'
+              : 'w-full max-w-[760px] mx-auto min-w-0'
+          }
           contentClassName="p-3.5 gap-3"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
@@ -355,7 +362,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         readOnly
         title={headerTitle}
         headerRight={headerRight}
-        className="w-full min-w-0"
+        scrollableSquads={scrollableSquads}
+        className={scrollableSquads ? 'w-full h-full min-h-0 min-w-0' : 'w-full min-w-0'}
         statusToast={
           externalStatus
             ? { kind: externalStatus.kind, text: externalStatus.text }

@@ -51,6 +51,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
     renderSquadTopRightExtras,
     renderSquadFooter,
     getSquadFieldBindings,
+    scrollableSquads = false,
     className,
   }) => {
     const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
@@ -399,6 +400,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         accent="amber"
         className={cn(
           'font-mono select-none w-full max-w-[var(--spa-layout-fleet-dock-max-w,760px)] mx-auto',
+          scrollableSquads && 'h-full min-h-0',
           className
         )}
         contentClassName="relative overflow-hidden p-[var(--spa-layout-fleet-dock-pad,10px)] gap-[var(--spa-layout-fleet-dock-gap,6px)]"
@@ -512,21 +514,24 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           </TelemetryWell>
         )}
 
-        {/* Dedicated Grand Admiral (Player-Controlled Flagship Pilot) Bay */}
+        {/* Dedicated Grand Admiral (Player-Controlled Flagship Pilot) Bay — pinned above squads */}
         {pilotDock?.showFlagshipBay && pilotLookups && (
-          <FlagshipPilotBay
-            units={units}
-            pilotDock={pilotDock}
-            pilotLookups={pilotLookups}
-            overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
-            readOnly={readOnly}
-          />
+          <div className="relative z-10 shrink-0">
+            <FlagshipPilotBay
+              units={units}
+              pilotDock={pilotDock}
+              pilotLookups={pilotLookups}
+              overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
+              readOnly={readOnly}
+            />
+          </div>
         )}
 
         {/* Squad Docking Bays (Canonical Vertical 4-Squad Stack + Emergence Data Panel) */}
         <div
           className={cn(
             'relative z-10 flex flex-col gap-1.5 p-1.5 bg-[rgba(6,10,18,0.66)] border spa-snap',
+            scrollableSquads && 'flex-1 min-h-0 overflow-y-auto overscroll-contain',
             activeBattalion === 2
               ? 'border-black ring-2 ring-black/90 outline outline-1 outline-[rgba(0,229,255,0.28)]'
               : 'border-[var(--spa-border-dim)]'

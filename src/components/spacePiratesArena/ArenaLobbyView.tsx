@@ -634,8 +634,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       }
                       className={
                         matchDialogueEnabled
-                          ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:brightness-110'
-                          : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                          ? 'size-7 spa-icon-bezel-btn spa-icon-bezel-active-emerald text-[var(--spa-emerald)] cursor-pointer'
+                          : 'size-7 spa-icon-bezel-btn text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer'
                       }
                     />
                   }
@@ -662,8 +662,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                       onClick={() => setSetting('audioMuted', !audioMuted)}
                       className={
                         audioMuted
-                          ? 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[#ff8aa0] hover:brightness-110'
-                          : 'size-7 inline-flex items-center justify-center spa-chamfer-sm border spa-snap cursor-pointer bg-[rgba(8,12,22,0.86)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                          ? 'size-7 spa-icon-bezel-btn spa-icon-bezel-active-danger text-[#ff8aa0] cursor-pointer'
+                          : 'size-7 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] cursor-pointer'
                       }
                     />
                   }
@@ -682,13 +682,20 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
           }
         />
 
-        {/* Two-Column Modular Card Workspace */}
-        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+        {/* Two-Column Modular Card Workspace — inset cleanly inside CockpitCanopyOverlay perimeter struts */}
+        <div
+          style={
+            {
+              '--canopy-safe': 'calc(clamp(124px, 12.2vw, 208px) * 0.192 + 14px)',
+            } as React.CSSProperties
+          }
+          className="relative z-10 flex-1 min-h-0 overflow-y-auto lg:overflow-hidden px-4 py-[var(--canopy-safe)] sm:p-[var(--canopy-safe)]"
+        >
           <div
-            className="max-w-[1360px] mx-auto grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_760px] gap-4 items-start"
+            className="max-w-[1360px] w-full mx-auto lg:h-full grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(560px,760px)] xl:grid-cols-[minmax(0,1fr)_760px] gap-4 items-start lg:items-stretch"
           >
             {/* Left Column: Map & Mode Card + Seat Roster Card */}
-            <div className="min-w-0 flex flex-col gap-4">
+            <div className="min-w-0 min-h-0 flex flex-col gap-4 lg:overflow-y-auto lg:pr-0.5">
               <ArenaMapModeCard
                 selectedMap={selectedMap}
                 skirmishMode={hud.skirmishMode}
@@ -720,8 +727,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               />
             </div>
 
-            {/* Right Column: Canonical 760px Fleet Docking Card */}
-            <div className="min-w-0">
+            {/* Right Column: Canonical 760px Fleet Docking Card (internally scrollable squads, Grand Admiral pinned) */}
+            <div className="min-w-0 min-h-0 max-h-[68vh] lg:max-h-none lg:h-full flex flex-col">
               <ArenaDockingCard
                 config={config}
                 loadouts={loadouts}
@@ -733,6 +740,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 externalStatus={dockStatusMsg}
                 onOpenBarracks={onOpenBarracks}
                 pilotCatalog={pilotCatalog}
+                scrollableSquads
               />
             </div>
           </div>
@@ -740,10 +748,13 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
 
         {/* Full-Width Pinned Bottom Bulkhead Launch & Telemetry Cowling */}
         <footer
-          className="relative z-20 shrink-0 px-5 py-2.5 spa-surface-bulkhead border-x-0 border-b-0 border-t border-[rgba(0,229,255,0.24)] flex flex-wrap items-center justify-between gap-4"
+          className="relative z-20 shrink-0 min-h-[56px] px-6 sm:px-9 py-2 bg-[var(--spa-bg-obsidian)] flex flex-wrap items-center justify-between gap-4 overflow-hidden"
         >
+          {/* 3-slice armored bottom bulkhead rail */}
+          <span aria-hidden="true" className="spa-rail-bottom-bg" />
+
           {/* Left Zone: Basic Rules Telemetry Wells */}
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <div className="relative z-10 flex flex-wrap items-center gap-2 text-[11px]">
             <TelemetryWell
               compact
               contentClassName="flex items-center gap-1.5 px-2.5 py-1"
@@ -783,36 +794,41 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
             </TelemetryWell>
           </div>
 
-          {/* Center Zone: Fixed-Height Validation / Ready Telemetry Well (Zero Layout Shift) */}
-          <div className="flex items-center justify-center min-w-0">
+          {/* Center Zone: Armored Center Status / Alert Bay (Zero Layout Shift) */}
+          <div className="relative z-10 flex items-center justify-center min-w-0">
             {!canStart && startBlockers.length > 0 ? (
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <TelemetryWell
-                      tone={isMapIncompatBlocker ? 'danger' : 'amber'}
-                      compact
-                      className="max-w-md cursor-help"
-                      contentClassName="h-8 px-3 py-0 flex items-center gap-2 text-[11px]"
+                    <div
+                      className="relative h-9 px-7 max-w-md inline-flex items-center gap-2 text-[11px] font-mono cursor-help select-none"
                     />
                   }
                 >
+                  <span
+                    aria-hidden="true"
+                    className={
+                      isMapIncompatBlocker
+                        ? 'spa-alert-bay-bg spa-inlet-tone-danger'
+                        : 'spa-alert-bay-bg spa-inlet-tone-amber'
+                    }
+                  />
                   <AlertTriangle
-                    className={`size-3.5 shrink-0 ${
+                    className={`relative z-10 size-3.5 shrink-0 ${
                       isMapIncompatBlocker
                         ? 'text-[var(--spa-danger)]'
                         : 'text-[var(--spa-amber-hot)]'
                     }`}
                   />
                   <span
-                    className={`truncate ${
+                    className={`relative z-10 truncate [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] ${
                       isMapIncompatBlocker ? 'text-[#ffb4c2]' : 'text-[#ffe0a3]'
                     }`}
                   >
                     {startBlockers[0]}
                   </span>
                   {startBlockers.length > 1 && (
-                    <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-black/45 border border-current/35 text-[9px] font-bold shrink-0">
+                    <span className="relative z-10 h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-black/55 border border-current/35 text-[9px] font-bold shrink-0">
                       +{startBlockers.length - 1} more
                     </span>
                   )}
@@ -829,19 +845,16 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 </TooltipContent>
               </Tooltip>
             ) : (
-              <TelemetryWell
-                tone="emerald"
-                compact
-                contentClassName="h-8 px-3 py-0 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--spa-emerald)]"
-              >
-                <CheckCircle2 className="size-3.5 shrink-0" />
-                <span>All Systems Ready</span>
-              </TelemetryWell>
+              <div className="relative h-9 px-7 inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-[var(--spa-emerald)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+                <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-emerald" />
+                <CheckCircle2 className="relative z-10 size-3.5 shrink-0" />
+                <span className="relative z-10">All Systems Ready</span>
+              </div>
             )}
           </div>
 
           {/* Right Zone: Ready Toggle, Multiplayer Ready Up! Timer, & Primary Launch CTA */}
-          <div className="shrink-0 flex items-center gap-2">
+          <div className="relative z-10 shrink-0 flex items-center gap-2">
             {isMultiplayer && readyCountdownSec > 0 && (
               <TelemetryWell
                 tone="amber"

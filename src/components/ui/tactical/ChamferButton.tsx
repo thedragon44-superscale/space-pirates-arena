@@ -13,26 +13,32 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
 }
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
-  xs: 'h-6 px-2.5 text-[10px] tracking-[0.12em] gap-1',
-  sm: 'h-8 px-3.5 text-[11px] tracking-[0.13em] gap-1.5',
+  xs: 'h-6 px-3 text-[10px] tracking-[0.12em] gap-1',
+  sm: 'h-8 px-4 text-[11px] tracking-[0.13em] gap-1.5',
   md: 'h-10 px-5 text-xs tracking-[0.14em] gap-2',
-  lg: 'h-12 px-6 text-sm tracking-[0.16em] gap-2.5',
+  lg: 'h-12 px-7 text-sm tracking-[0.16em] gap-2.5',
 };
 
-const OUTER_VARIANT: Record<ChamferButtonVariant, string> = {
-  primary: 'bg-[rgba(255,198,64,0.85)] hover:bg-[var(--spa-cyan)]',
-  telemetry: 'bg-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan)]',
-  danger: 'bg-[var(--spa-border-magenta)] hover:bg-[var(--spa-magenta)]',
-  ghost: 'bg-transparent hover:bg-[var(--spa-border-dim)]',
+const PLATE_SIZE_CLASS: Record<ChamferButtonSize, string> = {
+  xs: 'spa-btn-plate-xs',
+  sm: 'spa-btn-plate-sm',
+  md: 'spa-btn-plate-md',
+  lg: 'spa-btn-plate-lg',
 };
 
-const INNER_VARIANT: Record<ChamferButtonVariant, string> = {
+const PLATE_VARIANT_CLASS: Partial<Record<ChamferButtonVariant, string>> = {
+  primary: 'spa-btn-plate-primary',
+  telemetry: 'spa-btn-plate-telemetry',
+  danger: 'spa-btn-plate-danger',
+};
+
+const INNER_TEXT_VARIANT: Record<ChamferButtonVariant, string> = {
   primary:
-    'bg-[linear-gradient(180deg,#ffb700_0%,#ff9d00_48%,#d96b00_100%)] text-[#070a10] font-extrabold hover:brightness-110',
+    'text-[#fff3d1] font-extrabold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] group-hover/btn:text-white',
   telemetry:
-    'bg-[rgba(9,14,24,0.92)] text-[var(--spa-text-primary)] font-bold hover:bg-[rgba(0,229,255,0.16)] hover:text-white',
+    'text-[var(--spa-text-primary)] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] group-hover/btn:text-white',
   danger:
-    'bg-[rgba(34,8,20,0.92)] text-[#ffd0e2] font-bold hover:bg-[rgba(255,42,133,0.22)] hover:text-white',
+    'text-[#ffd4e4] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] group-hover/btn:text-white',
   ghost:
     'bg-transparent text-[var(--spa-text-secondary)] font-bold hover:bg-[rgba(16,23,38,0.72)] hover:text-[var(--spa-text-primary)]',
 };
@@ -51,46 +57,56 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
     },
     ref
   ) => {
+    const isPlated = variant !== 'ghost';
+
     const outerClasses = cn(
-      'group/btn relative inline-flex p-[1px] spa-chamfer-sm spa-snap select-none',
+      'group/btn relative inline-flex spa-snap select-none',
+      isPlated
+        ? 'bg-transparent'
+        : 'p-[1px] spa-chamfer-sm bg-transparent hover:bg-[var(--spa-border-dim)]',
       'active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)]',
       disabled ? 'opacity-45 pointer-events-none' : 'cursor-pointer',
-      OUTER_VARIANT[variant],
       className
     );
 
     const innerContent = (
-      <span
-        className={cn(
-          'relative w-full h-full inline-flex items-center justify-center uppercase font-display spa-chamfer-sm-inner spa-snap',
-          SIZE_CLASSES[size],
-          INNER_VARIANT[variant]
-        )}
-      >
-        {/* Electric cyan top-edge specular line on primary molten CTA */}
-        {variant === 'primary' && (
+      <>
+        {isPlated && (
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[rgba(0,229,255,0.88)]"
+            className={cn(
+              'spa-btn-plate',
+              PLATE_VARIANT_CLASS[variant],
+              PLATE_SIZE_CLASS[size]
+            )}
           />
         )}
 
-        {/* Hover corner brackets for ghost variant */}
-        {variant === 'ghost' && (
-          <>
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute top-0.5 left-0.5 w-1.5 h-1.5 border-t border-l border-[var(--spa-cyan)] opacity-0 group-hover/btn:opacity-100 spa-snap"
-            />
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute bottom-0.5 right-0.5 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-0 group-hover/btn:opacity-100 spa-snap"
-            />
-          </>
-        )}
+        <span
+          className={cn(
+            'relative z-10 w-full h-full inline-flex items-center justify-center uppercase font-display spa-snap',
+            !isPlated && 'spa-chamfer-sm-inner',
+            SIZE_CLASSES[size],
+            INNER_TEXT_VARIANT[variant]
+          )}
+        >
+          {/* Hover corner brackets for ghost variant */}
+          {variant === 'ghost' && (
+            <>
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute top-0.5 left-0.5 w-1.5 h-1.5 border-t border-l border-[var(--spa-cyan)] opacity-0 group-hover/btn:opacity-100 spa-snap"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-0.5 right-0.5 w-1.5 h-1.5 border-b border-r border-[var(--spa-cyan)] opacity-0 group-hover/btn:opacity-100 spa-snap"
+              />
+            </>
+          )}
 
-        {children}
-      </span>
+          {children}
+        </span>
+      </>
     );
 
     if (asSpan) {

@@ -34,7 +34,7 @@
 
 ### Core Infrastructure
 - **Entry & Styles:** `main.tsx`, `App.tsx`, `App.css`, `config.ts`, `styles/spa-tactical.css`, `lib/utils.ts`
-- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `frames/menu_card_frame_9slice.webp`, `normals/*_n.*`, `materials/*_orm.*`, logos/icons
+- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `frames/` (11 UI 9-slice/3-slice chrome `.webp`s: `menu_card_frame_9slice`, `sub_inlet`, `bulkhead_rail`, `bottom_bulkhead_rail`, `center_nav_dock`, `nav_pill_plate`, `sub_header_hanging_tray`, `center_status_alert_bay`, `chamfer_button`, `primary_cta_button`, `utility_icon_bezel`), `normals/*_n.*`, `materials/*_orm.*`, logos/icons
 - **Audio (`audio/`):** `bgmCatalog.ts`, `combatAudioBridge.ts`, `globalUiAudio.ts`, `narrativeAudio.ts`, `sfxBank.ts`, `spacePiratesAudio.ts`
 - **Config & Zustand Stores:**
   - `config/`: `arenaSeats.ts`, `displayConfigResolver.ts`, `graphicsConfig.ts`, `settingsStore.ts`, `shellStore.ts`, `storeCartStore.ts`

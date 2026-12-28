@@ -101,6 +101,8 @@ export interface FleetDockCardProps {
     squadId: number;
     isFirstVisible: boolean;
   }) => FleetDockSquadBindings | undefined;
+  /** Constrain card to parent height, pin header & Grand Admiral bay at top, and scroll squad rows internally. */
+  scrollableSquads?: boolean;
   className?: string;
 }
 

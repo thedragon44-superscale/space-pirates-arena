@@ -31,13 +31,16 @@ export const SecondaryWorkbenchBar: React.FC<SecondaryWorkbenchBarProps> = ({
   return (
     <div
       className={cn(
-        'sticky top-0 z-20 h-10 shrink-0 w-full px-3 sm:px-4 spa-surface-bulkhead border-x-0 border-t-0 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 select-none overflow-hidden',
+        'sticky top-0 z-20 h-10 shrink-0 w-full px-6 sm:px-9 bg-transparent flex items-center justify-between gap-2 select-none overflow-hidden',
         accent !== 'none' &&
-          'after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-[1px] after:opacity-70',
+          'after:pointer-events-none after:absolute after:inset-x-8 after:bottom-0 after:z-10 after:h-[1px] after:opacity-70',
         ACCENT_BOTTOM_HAIRLINE[accent],
         className
       )}
     >
+      {/* 3-slice armored hanging sub-header tray */}
+      <span aria-hidden="true" className="spa-sub-tray-bg" />
+
       <div className="relative z-10 flex items-center gap-2 min-w-0 shrink">
         {left}
       </div>
