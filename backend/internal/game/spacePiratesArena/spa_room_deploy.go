@@ -505,7 +505,7 @@ func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass s
 			}
 		}
 	}
-	return r.world.PushPointClearOfHudCutout(Vec2{X: px, Y: py}, edgePad)
+	return Vec2{X: px, Y: py}
 }
 
 func (r *ArenaRoom) spawnUnitLocked(

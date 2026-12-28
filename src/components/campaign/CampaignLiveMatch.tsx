@@ -8,7 +8,6 @@ import {
 } from '../../audio/bgmCatalog';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
-import { useSettingsStore } from '../../config/settingsStore';
 import { useMatchTelemetryStream } from '../../hooks/useMatchTelemetryStream';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import { MatchPhase, SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
@@ -23,16 +22,6 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 import { type PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
 import { ArenaMatchHud } from '../spacePiratesArena/ArenaMatchHud';
@@ -93,13 +82,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const campaignBgmSessionIdRef = useRef<number>(0);
   const victoryPollTimerRef = useRef<number | null>(null);
   const victoryPollSeqRef = useRef<number>(0);
-
-  const audioMuted = useSettingsStore((s) => s.audioMuted);
-  const sfxVolume = useSettingsStore((s) => s.sfxVolume);
-  const musicVolume = useSettingsStore((s) => s.musicVolume);
-  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
-  const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
-  const setSetting = useSettingsStore((s) => s.setSetting);
 
   const {
     status,
@@ -809,229 +791,54 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
               </TacticalFrame>
             </div>
           )}
-
-          {/* In-Mission Pause Menu (<Dialog>) */}
-          <Dialog
-            open={pauseMenuOpen && !defeatOverlayOpen && !rulesModalOpen && !recordingResult}
-            onOpenChange={(nextOpen) => {
-              if (recordingResult) return;
-              setPauseMenuOpen(nextOpen);
-            }}
-          >
-            <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-              <TacticalFrame
-                variant="bulkhead"
-                chamfer="lg"
-                accent="cyan"
-                contentClassName="p-6 gap-4"
-              >
-                <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-                  <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--spa-cyan)]">
-                    Mission {missionCode}
-                  </DialogDescription>
-                  <DialogTitle className="font-display text-xl font-bold uppercase text-[var(--spa-text-primary)]">
-                    {mission.title}
-                  </DialogTitle>
-                </DialogHeader>
-
-                {/* Audio & HUD Quick Controls (matching ArenaTacticalMenuDialog) */}
-                <TelemetryWell contentClassName="p-3.5 flex flex-col gap-3 text-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <Label
-                      htmlFor="campaign-pause-dialogue"
-                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
-                    >
-                      Match Dialogue
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
-                        {matchDialogueEnabled ? 'On' : 'Off'}
-                      </span>
-                      <Switch
-                        id="campaign-pause-dialogue"
-                        checked={matchDialogueEnabled}
-                        onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <Label
-                      htmlFor="campaign-pause-audio"
-                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
-                    >
-                      Master Audio
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`text-[10px] uppercase ${
-                          audioMuted ? 'text-[#ff9bb0]' : 'text-[var(--spa-emerald)]'
-                        }`}
-                      >
-                        {audioMuted ? 'Muted' : 'Active'}
-                      </span>
-                      <Switch
-                        id="campaign-pause-audio"
-                        checked={!audioMuted}
-                        onCheckedChange={(checked) => setSetting('audioMuted', !checked)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--spa-border-dim)]">
-                    <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
-                      SFX
-                    </Label>
-                    <Slider
-                      aria-label="SFX Volume"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={Math.round(sfxVolume * 100)}
-                      onValueChange={(val) => {
-                        const pct = Array.isArray(val) ? val[0] : val;
-                        setSetting('sfxVolume', Math.max(0, Math.min(1, pct / 100)));
-                      }}
-                      className="flex-1"
-                    />
-                    <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
-                      {Math.round(sfxVolume * 100)}%
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3">
-                    <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
-                      BGM
-                    </Label>
-                    <Slider
-                      aria-label="BGM Volume"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={Math.round(musicVolume * 100)}
-                      onValueChange={(val) => {
-                        const pct = Array.isArray(val) ? val[0] : val;
-                        setSetting('musicVolume', Math.max(0, Math.min(1, pct / 100)));
-                      }}
-                      className="flex-1"
-                    />
-                    <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
-                      {Math.round(musicVolume * 100)}%
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--spa-border-dim)]">
-                    <Label
-                      htmlFor="campaign-pause-controls-ribbon"
-                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
-                    >
-                      Controls Ribbon
-                    </Label>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
-                        {showMatchControlsRibbon ? 'On' : 'Off'}
-                      </span>
-                      <Switch
-                        id="campaign-pause-controls-ribbon"
-                        checked={showMatchControlsRibbon}
-                        onCheckedChange={(checked) =>
-                          setSetting('showMatchControlsRibbon', checked)
-                        }
-                      />
-                    </div>
-                  </div>
-                </TelemetryWell>
-
-                {retryError && (
-                  <TelemetryWell tone="danger" compact contentClassName="px-3 py-1.5 text-[11px] text-[#ffb4c2]">
-                    {retryError}
-                  </TelemetryWell>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  <ChamferButton
-                    type="button"
-                    variant="primary"
-                    size="md"
-                    disabled={retrying}
-                    onClick={() => setPauseMenuOpen(false)}
-                    className="w-full"
-                  >
-                    Resume Combat
-                  </ChamferButton>
-                  {canInstantRetry && (
-                    <ChamferButton
-                      type="button"
-                      variant="telemetry"
-                      size="sm"
-                      disabled={retrying}
-                      onClick={() => void handleInstantRetryClick()}
-                      className="w-full"
-                    >
-                      <Zap className="size-3.5 text-[var(--spa-emerald)]" />
-                      <span>{retrying ? 'Restarting Mission...' : 'Instant Retry'}</span>
-                    </ChamferButton>
-                  )}
-                  <ChamferButton
-                    type="button"
-                    variant="telemetry"
-                    size="sm"
-                    disabled={retrying}
-                    onClick={() => {
-                      stopOwnedCampaignBgm();
-                      narrativeAudio.stop();
-                      leaveSeat();
-                      setPauseMenuOpen(false);
-                      onRefitAndRetry();
-                    }}
-                    className="w-full"
-                  >
-                    Abort &amp; Refit Loadout
-                  </ChamferButton>
-                  <ChamferButton
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={retrying}
-                    onClick={() => {
-                      stopOwnedCampaignBgm();
-                      narrativeAudio.stop();
-                      leaveSeat();
-                      setPauseMenuOpen(false);
-                      onReturnToSelect();
-                    }}
-                    className="w-full bg-[var(--spa-border-dim)]"
-                  >
-                    Return to Campaign Map
-                  </ChamferButton>
-                </div>
-              </TacticalFrame>
-            </DialogContent>
-          </Dialog>
         </div>
 
-        {/* Central Bottom Cockpit Telemetry HUD (World-Locked to Server Cutout Border) */}
+        {/* Minimal Corner Live HUD Trigger + Fortnite-Style Live Pause, Telemetry & Comms/Party Pop-Out */}
         <ArenaMatchHud
+          player={player}
           status={status}
           hud={hud}
-          myPlayerId={player.id}
           mySeat={mySeat}
           latestStateRef={latestStateRef}
           config={config}
           activeLoadout={activeLoadout}
+          open={
+            pauseMenuOpen &&
+            !defeatOverlayOpen &&
+            !rulesModalOpen &&
+            !recordingResult &&
+            !roomClosedReason
+          }
+          onOpenChange={(nextOpen) => {
+            if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
+            setPauseMenuOpen(nextOpen);
+          }}
+          disabled={defeatOverlayOpen || recordingResult || Boolean(roomClosedReason)}
+          missionLabel={`MISSION ${missionCode}`}
+          missionTitle={mission.title}
+          canInstantRetry={canInstantRetry}
+          retrying={retrying}
+          retryError={retryError}
+          onInstantRetry={handleInstantRetryClick}
+          onRefitAndRetry={() => {
+            stopOwnedCampaignBgm();
+            narrativeAudio.stop();
+            leaveSeat();
+            onRefitAndRetry();
+          }}
+          onReturnToCampaignSelect={() => {
+            stopOwnedCampaignBgm();
+            narrativeAudio.stop();
+            leaveSeat();
+            onReturnToSelect();
+          }}
           activeBattalion={activeBattalion}
           selectedSquadSlot={selectedSquadSlot}
           onToggleBattalion={handleToggleBattalion}
-          missionLabel={`M${missionCode} · ${mission.title}`}
           onDeploySquad={handleDeploySquadWithAudio}
           recentDeploySlot={recentDeploySlot}
           telemetryEvents={telemetryEvents}
-          onOpenRules={() => setRulesModalOpen(true)}
           canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-          onOpenMenu={() => {
-            if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
-            setPauseMenuOpen((prev) => !prev);
-          }}
         />
       </div>
 

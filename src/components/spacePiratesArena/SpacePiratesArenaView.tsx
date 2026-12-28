@@ -51,7 +51,6 @@ import {
   ArenaLoadingScreen,
   ArenaRoomClosedScreen,
 } from './match/ArenaStatusScreens';
-import { ArenaTacticalMenuDialog } from './match/ArenaTacticalMenuDialog';
 import { ArenaVictoryOverlay } from './match/ArenaVictoryOverlay';
 import { useArenaMatchControls } from './match/useArenaMatchControls';
 
@@ -96,7 +95,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [matchMenuOpen, setMatchMenuOpen] = useState<boolean>(false);
-  const [confirmExitMenu, setConfirmExitMenu] = useState<boolean>(false);
   const [selectedLoadoutSlot, setSelectedLoadoutSlot] = useState<number>(1);
   const [error, setError] = useState<string | null>(null);
   const [bootRetryNonce, setBootRetryNonce] = useState<number>(0);
@@ -397,11 +395,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       spAudio.startBGM(track);
     } else if (hud.phase === MatchPhase.Countdown && prev !== MatchPhase.Countdown) {
       setMatchMenuOpen(false);
-      setConfirmExitMenu(false);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
-      setConfirmExitMenu(false);
       const iWon = !!(
         mySeat &&
         (hud.winnerSeatIndex === mySeat.seatIndex ||
@@ -415,7 +411,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     } else if (hud.phase === MatchPhase.Lobby && prev !== MatchPhase.Lobby) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
-      setConfirmExitMenu(false);
     }
   }, [hud.phase, hud.winnerSeatIndex, mySeat, stopOwnedMatchBgm]);
 
@@ -432,7 +427,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     if (roomClosedReason) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
-      setConfirmExitMenu(false);
     }
   }, [roomClosedReason, stopOwnedMatchBgm]);
 
@@ -461,13 +455,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   }, [stopOwnedMatchBgm]);
 
   const handleToggleMatchMenu = useCallback(() => {
-    setConfirmExitMenu(false);
     setMatchMenuOpen((prev) => !prev);
-  }, []);
-
-  const handleOpenMatchMenu = useCallback(() => {
-    setConfirmExitMenu(false);
-    setMatchMenuOpen(true);
   }, []);
 
   const activeLoadout = useMemo<SPAPlayerLoadout | null>(() => {
@@ -904,25 +892,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
               onExitToMenu={handleExitLobbyToMenu}
             />
           )}
-
-          {/* In-Match Tactical Command Menu (<Dialog>) */}
-          <ArenaTacticalMenuDialog
-            open={
-              matchMenuOpen &&
-              (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown)
-            }
-            onOpenChange={setMatchMenuOpen}
-            confirmExitMenu={confirmExitMenu}
-            onConfirmExitMenuChange={setConfirmExitMenu}
-            roomId={hud.roomId}
-            roundNumber={hud.roundNumber}
-            isHost={isHost}
-            matchMode={matchMode}
-            onRematch={rematch}
-            onResetMatch={resetMatch}
-            onOpenSettings={onOpenSettings}
-            onExitToMenu={handleExitLobbyToMenu}
-          />
         </div>
 
         {onOpenAdmin && hud.phase === MatchPhase.Finished && (
@@ -949,15 +918,32 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           </TooltipProvider>
         )}
 
-        {/* Central Bottom Cockpit Telemetry HUD (World-Locked to Server Cutout Border) */}
+        {/* Minimal Corner Live HUD Trigger + Fortnite-Style Live Pause, Telemetry & Comms/Party Pop-Out */}
         <ArenaMatchHud
+          player={player}
           status={status}
           hud={displayHud}
-          myPlayerId={player.id}
           mySeat={displayMySeat}
           latestStateRef={latestStateRef}
           config={config}
           activeLoadout={activeLoadout}
+          open={
+            matchMenuOpen &&
+            (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown)
+          }
+          onOpenChange={setMatchMenuOpen}
+          roomId={hud.roomId}
+          roundNumber={hud.roundNumber}
+          isHost={isHost}
+          matchMode={matchMode}
+          onRematch={rematch}
+          onResetMatch={resetMatch}
+          onOpenSettings={onOpenSettings}
+          onExitToMenu={handleExitLobbyToMenu}
+          onJoinArenaRoom={(targetRoomId) => {
+            setMatchMenuOpen(false);
+            handleJoinExistingRoom(targetRoomId, 'pvp');
+          }}
           activeBattalion={activeBattalion}
           selectedSquadSlot={selectedSquadSlot}
           onToggleBattalion={handleToggleBattalion}
@@ -967,7 +953,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           deployCooldownEndMs={deployCooldown.endMs}
           deployCooldownDurationMs={deployCooldown.durationMs}
           canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-          onOpenMenu={handleOpenMatchMenu}
         />
       </div>
 
