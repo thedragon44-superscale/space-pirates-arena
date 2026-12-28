@@ -14,7 +14,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `060_weapon_payload_roster.sql` (next migration: `061_...`)
+- **Migrations:** `migrations/001_*.sql` → `061_remove_damage_disable_mechanics.sql` (next migration: `062_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `diagnostics_handlers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_social_handlers.go`

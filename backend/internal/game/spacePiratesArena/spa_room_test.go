@@ -1864,7 +1864,6 @@ func TestThermalOverheatFiniteAmmoAndInterlock(t *testing.T) {
 	shooterCfg.MaxAmmo = 3
 	shooterCfg.ExtendedStats.SustainedFireLimitSeconds = 1.0   // 60 ticks -> overheat after 2 shots
 	shooterCfg.ExtendedStats.BarrelCoolingDurationSeconds = 0.5 // 30 ticks forced cool
-	shooterCfg.ExtendedStats.FrontQuadrantWeaponInterlock = true
 	cfg.Units["viper_interceptor"] = shooterCfg
 
 	r := NewArenaRoom("phase3a-room", "pve", cfg)
@@ -1898,25 +1897,15 @@ func TestThermalOverheatFiniteAmmoAndInterlock(t *testing.T) {
 		t.Fatalf("expected overheat suppression, got projs=%d cool=%d", len(r.projectiles), u.ThermalCoolTicks)
 	}
 
-	// Clear overheat, damage bow hull below 25% -> front weapon interlock blocks shot 3
+	// Clear overheat, damage bow hull below 25% -> unit still fires normally (no damage-based weapon interlock)
 	u.ThermalCoolTicks = 0
 	u.Cooldown = 0
 	u.Hull.Front = u.HullBase * 0.2
 	u.IsFiring = true
 	r.stepWeaponsLocked()
-	if len(r.projectiles) != 2 {
-		r.mu.Unlock()
-		t.Fatalf("expected front weapon interlock to suppress firing, got projs=%d", len(r.projectiles))
-	}
-
-	// Repair bow hull -> shot 3 fires and depletes ammo to 0; shot 4 blocked by empty ammo
-	u.Hull.Front = u.HullBase
-	u.Cooldown = 0
-	u.IsFiring = true
-	r.stepWeaponsLocked()
 	if len(r.projectiles) != 3 || u.AmmoRemaining != 0 {
 		r.mu.Unlock()
-		t.Fatalf("expected shot 3 to deplete ammo, got projs=%d ammo=%d", len(r.projectiles), u.AmmoRemaining)
+		t.Fatalf("expected shot 3 to fire despite low front hull and deplete ammo, got projs=%d ammo=%d", len(r.projectiles), u.AmmoRemaining)
 	}
 	u.Cooldown = 0
 	u.IsFiring = true
@@ -2116,21 +2105,18 @@ func TestFlightKinematicsDriftBrakingAndPropulsionPenalties(t *testing.T) {
 		t.Fatalf("expected stationary unit vel=(0,0), got (%.2f, %.2f)", turret.Vel.X, turret.Vel.Y)
 	}
 
-	// 2. RearHullBoostScalingEnabled + AftQuadrantPropulsionPenalty reduce speed when rear hull is damaged
+	// 2. Rear hull damage does NOT penalize propulsion speed
 	ship := &Unit{
-		HullBase:     100,
-		Hull:         NewUniformVitals(100),
-		EnvDragScale: 1.0,
-		ExtendedStats: models.SPAUnitExtendedStats{
-			RearHullBoostScalingEnabled:  true,
-			AftQuadrantPropulsionPenalty: true,
-		},
+		HullBase:      100,
+		Hull:          NewUniformVitals(100),
+		EnvDragScale:  1.0,
+		ExtendedStats: models.DefaultSPAUnitExtendedStats(),
 	}
 	fullScale := unitEnvSpeedScale(ship, nil, tuning)
 	ship.Hull.Rear = 20 // 20% rear hull
 	damagedScale := unitEnvSpeedScale(ship, nil, tuning)
-	if math.Abs(fullScale-1.0) > 1e-6 || damagedScale >= 0.7 {
-		t.Fatalf("expected rear hull damage to reduce speed scale from 1.0, got full=%.3f damaged=%.3f", fullScale, damagedScale)
+	if math.Abs(fullScale-1.0) > 1e-6 || math.Abs(damagedScale-1.0) > 1e-6 {
+		t.Fatalf("expected rear hull damage not to penalize speed scale, got full=%.3f damaged=%.3f", fullScale, damagedScale)
 	}
 
 	// 3. DriftCoefficient slows velocity responsiveness compared to grip=0

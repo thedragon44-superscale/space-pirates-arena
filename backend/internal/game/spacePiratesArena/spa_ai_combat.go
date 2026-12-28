@@ -169,7 +169,7 @@ func stepCombatUnitAIWithSquad(
 	}
 
 	// True non-firing shield wall chassis (e.g., aegis_wall — checked via ChassisBase.CanFire
-	// so EMP-disarmed combat ships do not morph into shield walls) hold a forward Bulwark Screen vector.
+	// so temporarily disarmed combat ships do not morph into shield walls) hold a forward Bulwark Screen vector.
 	isNonFiringChassis := !u.CanFire && !u.ChassisBase.CanFire
 	if isNonFiringChassis && !u.IsHarvester && !isRepairUnit(u) && !u.IsBase {
 		stepBulwarkScreenAI(u, bases, homeSpawn, unitsBySeat, seats, effSpeed, world)

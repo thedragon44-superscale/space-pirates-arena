@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SPAUnitConfig, SPAUnitExtendedStats } from '../../../../services/spaService';
-import { StatSliderField, StatSwitchField, SubsystemCard } from '../UnitStatControls';
+import { StatSliderField, SubsystemCard } from '../UnitStatControls';
 import { isStationaryBase } from '../unitsEditorUtils';
 
 export interface UnitFlightTabProps {
@@ -174,20 +174,6 @@ export const UnitFlightTab: React.FC<UnitFlightTabProps> = ({
         onRevert={() =>
           patchExtDraft(selectedUnit, {
             inertialDamping: savedExt.inertialDamping,
-          })
-        }
-      />
-      <StatSwitchField
-        fieldId="units.ext.aftQuadrantPropulsionPenalty"
-        label="Aft Quadrant Propulsion Penalty"
-        checked={activeExt.aftQuadrantPropulsionPenalty}
-        savedChecked={savedExt.aftQuadrantPropulsionPenalty}
-        onCheckedChange={(v) =>
-          patchExtDraft(selectedUnit, { aftQuadrantPropulsionPenalty: v })
-        }
-        onRevert={() =>
-          patchExtDraft(selectedUnit, {
-            aftQuadrantPropulsionPenalty: savedExt.aftQuadrantPropulsionPenalty,
           })
         }
       />

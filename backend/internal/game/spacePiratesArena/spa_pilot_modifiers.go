@@ -164,8 +164,6 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&ext.ArmorHardnessRating, bExt.ArmorHardnessRating, m)
 	case "ext.ablativePlatingDurability":
 		applyFloatMod(&ext.AblativePlatingDurability, bExt.AblativePlatingDurability, m)
-	case "ext.rearHullBoostScalingEnabled":
-		applyBoolMod(&ext.RearHullBoostScalingEnabled, m)
 
 	// --- Weapons & Thermal (Core) ---
 	case "projType":
@@ -215,8 +213,6 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&ext.SustainedFireLimitSeconds, bExt.SustainedFireLimitSeconds, m)
 	case "ext.barrelCoolingDurationSeconds":
 		applyFloatMod(&ext.BarrelCoolingDurationSeconds, bExt.BarrelCoolingDurationSeconds, m)
-	case "ext.frontQuadrantWeaponInterlock":
-		applyBoolMod(&ext.FrontQuadrantWeaponInterlock, m)
 
 	// --- Flight & Handling (Core) ---
 	case "speed":
@@ -238,8 +234,6 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 		applyFloatMod(&ext.DriftCoefficient, bExt.DriftCoefficient, m)
 	case "ext.inertialDamping":
 		applyFloatMod(&ext.InertialDamping, bExt.InertialDamping, m)
-	case "ext.aftQuadrantPropulsionPenalty":
-		applyBoolMod(&ext.AftQuadrantPropulsionPenalty, m)
 
 	// --- Sensors & Stealth (Extended — wired in 60Hz sim) ---
 	case "ext.visionRange":

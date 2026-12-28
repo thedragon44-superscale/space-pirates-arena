@@ -341,9 +341,6 @@ export interface SPAUnitExtendedStats {
   quadrantShieldPoolsEnabled: boolean;
   quadrantHullPoolsEnabled: boolean;
   directionalShieldArc: number;
-  asymmetricVulnerabilityEnabled: boolean;
-  rearHullBoostScalingEnabled: boolean;
-  subsystemVulnerabilityMask: Record<string, unknown>;
 
   // Flight & Propulsion Physics
   strafingSpeed: number;
@@ -354,13 +351,11 @@ export interface SPAUnitExtendedStats {
   accelerationCurve: number;
   brakingThrustPower: number;
   inertialDamping: number;
-  aftQuadrantPropulsionPenalty: boolean;
 
   // Weapons, Ballistics & Thermal (live in 60Hz sim)
   weaponDispersionBloom: number;
   projectileTrackingCapability: number;
   shieldPenetrationFactor: number;
-  frontQuadrantWeaponInterlock: boolean;
   sustainedFireLimitSeconds: number;
   barrelCoolingDurationSeconds: number;
   // Legacy unwired weapon JSONB fields kept optional for non-destructive DB deserialization
@@ -419,9 +414,6 @@ export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
     quadrantShieldPoolsEnabled: false,
     quadrantHullPoolsEnabled: false,
     directionalShieldArc: 0,
-    asymmetricVulnerabilityEnabled: false,
-    rearHullBoostScalingEnabled: false,
-    subsystemVulnerabilityMask: {},
 
     strafingSpeed: 1,
     angularVelocity: 30,
@@ -431,12 +423,10 @@ export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
     accelerationCurve: 1,
     brakingThrustPower: 2,
     inertialDamping: 1,
-    aftQuadrantPropulsionPenalty: false,
 
     weaponDispersionBloom: 0,
     projectileTrackingCapability: 0,
     shieldPenetrationFactor: 0,
-    frontQuadrantWeaponInterlock: false,
     sustainedFireLimitSeconds: 0,
     barrelCoolingDurationSeconds: 0,
     weaponDeliveryType: 'single',

@@ -734,7 +734,6 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
                     patchDraft={patchDraft}
                     patchExtDraft={patchExtDraft}
                     onOpenGameModes={onOpenGameModes}
-                    onJsonValidity={handleJsonValidity}
                   />
                 )}
 

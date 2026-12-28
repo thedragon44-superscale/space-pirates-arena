@@ -1023,16 +1023,6 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		if u.IsDestroyed || !u.CanFire {
 			continue
 		}
-		if u.EmpDisableTicks > 0 {
-			u.SalvoRemaining = 0
-			u.SalvoCooldownTicks = 0
-			u.BeamActiveTicks = 0
-			u.IsFiring = false
-			if u.Cooldown > 0 {
-				u.Cooldown--
-			}
-			continue
-		}
 		if u.ThermalCoolTicks > 0 {
 			u.ThermalCoolTicks--
 			u.SalvoRemaining = 0
@@ -1059,7 +1049,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 
 		// Active continuous raycast_beam channel takes priority while firing.
 		if u.CompiledPayload.DeliveryKind == models.DeliveryRaycastBeam && u.BeamActiveTicks > 0 {
-			if !u.IsFiring || u.AmmoRemaining == 0 || (u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25) {
+			if !u.IsFiring || u.AmmoRemaining == 0 {
 				u.BeamActiveTicks = 0
 				continue
 			}
@@ -1074,7 +1064,7 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 				u.SalvoCooldownTicks--
 				continue
 			}
-			if u.AmmoRemaining == 0 || (u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25) {
+			if u.AmmoRemaining == 0 {
 				u.SalvoRemaining = 0
 				u.IsFiring = false
 				continue
@@ -1128,10 +1118,6 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			continue
 		}
 		if u.AmmoRemaining == 0 {
-			u.IsFiring = false
-			continue
-		}
-		if u.ExtendedStats.FrontQuadrantWeaponInterlock && !u.UnifiedVitals && u.HullBase > 0 && u.Hull.Front <= u.HullBase*0.25 {
 			u.IsFiring = false
 			continue
 		}
@@ -1352,12 +1338,6 @@ func (r *ArenaRoom) applyProjectilePayloadHitLocked(
 			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindThermalHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{})
 		}
 	case models.PayloadEmpDrain:
-		if spec.EmpDisableSec > 0 && !t.IsDestroyed {
-			ticks := int(math.Round(spec.EmpDisableSec * TickRateHz))
-			if ticks > t.EmpDisableTicks {
-				t.EmpDisableTicks = ticks
-			}
-		}
 		if emitFx {
 			r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindEmpHit, p.SeatIndex, p.CosmeticKitWireID, impactPos, Vec2{X: UnitHitboxRadius(t), Y: 0})
 		}
@@ -1641,9 +1621,6 @@ func (r *ArenaRoom) stepUnitStatusDebuffsLocked() {
 		if u == nil || u.IsDestroyed {
 			continue
 		}
-		if u.EmpDisableTicks > 0 {
-			u.EmpDisableTicks--
-		}
 		if u.ArmorShredTicks > 0 {
 			u.ArmorShredTicks--
 			if u.ArmorShredTicks == 0 {
@@ -1859,12 +1836,9 @@ func (r *ArenaRoom) stepTacticalFieldsLocked() {
 						r.checkFlagshipCriticalTelemetryLocked(u)
 
 					case SpacePiratesArena.FieldKindEmpStatic:
-						// Periodic 6Hz shield drain + EMP jam
+						// Periodic 6Hz shield drain
 						if r.tick%10 != 0 {
 							continue
-						}
-						if u.EmpDisableTicks < 15 {
-							u.EmpDisableTicks = 15
 						}
 						drain := f.Strength
 						if drain > 0 {

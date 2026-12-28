@@ -3,7 +3,6 @@ import { DeckButton } from '@/components/admin/ui';
 import type { SPAUnitConfig, SPAUnitExtendedStats } from '../../../../services/spaService';
 import { isStationaryBase } from '../unitsEditorUtils';
 import {
-  StatJsonField,
   StatSliderField,
   StatSwitchField,
   SubsystemCard,
@@ -17,7 +16,6 @@ export interface UnitVitalsTabProps {
   patchDraft: (u: SPAUnitConfig, patch: Partial<SPAUnitConfig>) => void;
   patchExtDraft: (u: SPAUnitConfig, extPatch: Partial<SPAUnitExtendedStats>) => void;
   onOpenGameModes?: () => void;
-  onJsonValidity: (fieldId: string, valid: boolean) => void;
 }
 
 export const UnitVitalsTab: React.FC<UnitVitalsTabProps> = ({
@@ -28,7 +26,6 @@ export const UnitVitalsTab: React.FC<UnitVitalsTabProps> = ({
   patchDraft,
   patchExtDraft,
   onOpenGameModes,
-  onJsonValidity,
 }) => {
   if (isStationaryBase(activeDraft)) {
     return (
@@ -273,57 +270,7 @@ export const UnitVitalsTab: React.FC<UnitVitalsTabProps> = ({
               })
             }
           />
-          <StatSwitchField
-            fieldId="units.ext.asymmetricVulnerabilityEnabled"
-            label="Asymmetric Vulnerability"
-            checked={activeExt.asymmetricVulnerabilityEnabled}
-            savedChecked={savedExt.asymmetricVulnerabilityEnabled}
-            onCheckedChange={(v) =>
-              patchExtDraft(selectedUnit, { asymmetricVulnerabilityEnabled: v })
-            }
-            onRevert={() =>
-              patchExtDraft(selectedUnit, {
-                asymmetricVulnerabilityEnabled: savedExt.asymmetricVulnerabilityEnabled,
-              })
-            }
-          />
-          <StatSwitchField
-            fieldId="units.ext.rearHullBoostScalingEnabled"
-            label="Rear Hull Boost Scale"
-            checked={activeExt.rearHullBoostScalingEnabled}
-            savedChecked={savedExt.rearHullBoostScalingEnabled}
-            onCheckedChange={(v) =>
-              patchExtDraft(selectedUnit, { rearHullBoostScalingEnabled: v })
-            }
-            onRevert={() =>
-              patchExtDraft(selectedUnit, {
-                rearHullBoostScalingEnabled: savedExt.rearHullBoostScalingEnabled,
-              })
-            }
-          />
         </div>
-      </SubsystemCard>
-
-      <SubsystemCard
-        title="Subsystem Vulnerability Profile (JSONB)"
-        subtitle="extended_stats.subsystem_vulnerability_mask"
-        accentClass="bg-slate-400"
-        fullWidth
-      >
-        <StatJsonField
-          fieldId="units.ext.subsystemVulnerabilityMask"
-          label="Subsystem Vulnerability Mask"
-          unitKey={selectedUnit.unitClass}
-          value={activeExt.subsystemVulnerabilityMask}
-          savedValue={savedExt.subsystemVulnerabilityMask}
-          onValidityChange={onJsonValidity}
-          onChange={(v) => patchExtDraft(selectedUnit, { subsystemVulnerabilityMask: v })}
-          onRevert={() =>
-            patchExtDraft(selectedUnit, {
-              subsystemVulnerabilityMask: savedExt.subsystemVulnerabilityMask,
-            })
-          }
-        />
       </SubsystemCard>
     </>
   );

@@ -326,27 +326,23 @@ func DefaultSPAUnitSizePx(unitClass string, isBase bool, weightClass int) float6
 // thermal, sensor/stealth, and logistics parameters persisted in spa_unit_configs.extended_stats JSONB.
 type SPAUnitExtendedStats struct {
 	// Armor & Quadrant Vitals
-	ArmorMitigation                float64                `json:"armorMitigation"`
-	ArmorHardnessRating            float64                `json:"armorHardnessRating"`
-	AblativePlatingDurability      float64                `json:"ablativePlatingDurability"`
-	QuadrantShieldingEnabled       bool                   `json:"quadrantShieldingEnabled"`
-	QuadrantShieldPoolsEnabled     bool                   `json:"quadrantShieldPoolsEnabled"`
-	QuadrantHullPoolsEnabled       bool                   `json:"quadrantHullPoolsEnabled"`
-	DirectionalShieldArc           float64                `json:"directionalShieldArc"`
-	AsymmetricVulnerabilityEnabled bool                   `json:"asymmetricVulnerabilityEnabled"`
-	RearHullBoostScalingEnabled    bool                   `json:"rearHullBoostScalingEnabled"`
-	SubsystemVulnerabilityMask     map[string]interface{} `json:"subsystemVulnerabilityMask"`
+	ArmorMitigation            float64 `json:"armorMitigation"`
+	ArmorHardnessRating        float64 `json:"armorHardnessRating"`
+	AblativePlatingDurability  float64 `json:"ablativePlatingDurability"`
+	QuadrantShieldingEnabled   bool    `json:"quadrantShieldingEnabled"`
+	QuadrantShieldPoolsEnabled bool    `json:"quadrantShieldPoolsEnabled"`
+	QuadrantHullPoolsEnabled   bool    `json:"quadrantHullPoolsEnabled"`
+	DirectionalShieldArc       float64 `json:"directionalShieldArc"`
 
 	// Flight & Propulsion Physics
-	StrafingSpeed                float64 `json:"strafingSpeed"`
-	AngularVelocity              float64 `json:"angularVelocity"`
-	LateralThrustPower           float64 `json:"lateralThrustPower"`
-	ReverseThrustPower           float64 `json:"reverseThrustPower"`
-	DriftCoefficient             float64 `json:"driftCoefficient"`
-	AccelerationCurve            float64 `json:"accelerationCurve"`
-	BrakingThrustPower           float64 `json:"brakingThrustPower"`
-	InertialDamping              float64 `json:"inertialDamping"`
-	AftQuadrantPropulsionPenalty bool    `json:"aftQuadrantPropulsionPenalty"`
+	StrafingSpeed      float64 `json:"strafingSpeed"`
+	AngularVelocity    float64 `json:"angularVelocity"`
+	LateralThrustPower float64 `json:"lateralThrustPower"`
+	ReverseThrustPower float64 `json:"reverseThrustPower"`
+	DriftCoefficient   float64 `json:"driftCoefficient"`
+	AccelerationCurve  float64 `json:"accelerationCurve"`
+	BrakingThrustPower float64 `json:"brakingThrustPower"`
+	InertialDamping    float64 `json:"inertialDamping"`
 
 	// Weapons, Ballistics, Thermal & Power
 	MaxRange                     float64                `json:"maxRange"`
@@ -356,7 +352,6 @@ type SPAUnitExtendedStats struct {
 	WeaponDispersionBloom        float64                `json:"weaponDispersionBloom"`
 	ProjectileTrackingCapability float64                `json:"projectileTrackingCapability"`
 	ShieldPenetrationFactor      float64                `json:"shieldPenetrationFactor"`
-	FrontQuadrantWeaponInterlock bool                   `json:"frontQuadrantWeaponInterlock"`
 	SustainedFireLimitSeconds    float64                `json:"sustainedFireLimitSeconds"`
 	BarrelCoolingDurationSeconds float64                `json:"barrelCoolingDurationSeconds"`
 	BurstSalvoCooldown           float64                `json:"burstSalvoCooldown"`
@@ -403,7 +398,6 @@ type SPAUnitExtendedStats struct {
 
 func DefaultSPAUnitExtendedStats() SPAUnitExtendedStats {
 	return SPAUnitExtendedStats{
-		SubsystemVulnerabilityMask:    map[string]interface{}{},
 		StrafingSpeed:                 1.0,
 		AngularVelocity:               30.0,
 		LateralThrustPower:            1.0,
@@ -454,7 +448,6 @@ func cloneJSONMap(src map[string]interface{}) map[string]interface{} {
 }
 
 func CloneSPAUnitExtendedStats(s SPAUnitExtendedStats) SPAUnitExtendedStats {
-	s.SubsystemVulnerabilityMask = cloneJSONMap(s.SubsystemVulnerabilityMask)
 	s.PayloadConfig = cloneJSONMap(s.PayloadConfig)
 	s.RepairResourceRequirementMask = cloneJSONMap(s.RepairResourceRequirementMask)
 	s.WreckageProfile = cloneJSONMap(s.WreckageProfile)
@@ -653,7 +646,6 @@ type CompiledPayloadSpec struct {
 	ArmorHardnessBypass float64
 	ArmorShredPct       float64
 	ArmorShredSec       float64
-	EmpDisableSec       float64
 	ShieldDrainMult     float64
 	DotDps              float64
 	DotDurationSec      float64
@@ -851,9 +843,6 @@ func CompilePayloadSpec(u SPAUnitConfig) CompiledPayloadSpec {
 	}
 	if v, ok := payloadFloat(cfg, "armorShredSec", "armor_shred_sec"); ok {
 		spec.ArmorShredSec = clampNonNeg(v)
-	}
-	if v, ok := payloadFloat(cfg, "empDisableSec", "emp_disable_sec"); ok {
-		spec.EmpDisableSec = clampNonNeg(v)
 	}
 	if v, ok := payloadFloat(cfg, "shieldDrainMult", "shield_drain_mult"); ok {
 		spec.ShieldDrainMult = clampNonNeg(v)

@@ -204,7 +204,7 @@ func TestBaseSixPayloadsMechanics(t *testing.T) {
 		t.Fatalf("ThermalBurn DoT did not tick hull")
 	}
 
-	// 3. EmpDrain multiplies shield drain + stalls weapons/regen + emits ShieldBreak
+	// 3. EmpDrain multiplies shield drain + emits ShieldBreak without disabling weapons or shield regen
 	r = newWeaponTestRoom()
 	target = makeTestUnit(22, "a22", 1, Vec2{X: 500, Y: 500}, 40, 200)
 	target.ShieldRegenRate = 30
@@ -217,7 +217,6 @@ func TestBaseSixPayloadsMechanics(t *testing.T) {
 		Payload: models.CompiledPayloadSpec{
 			Kind:            models.PayloadEmpDrain,
 			ShieldDrainMult: 2.0, // 50 shield dmg breaks 40 shield, only 5 base overflows to hull
-			EmpDisableSec:   1.5,
 		},
 	})
 	r.stepProjectilesLocked()
@@ -227,16 +226,13 @@ func TestBaseSixPayloadsMechanics(t *testing.T) {
 	if math.Abs((200-target.Hull.Rear)-5) > 1e-6 {
 		t.Fatalf("EmpDrain expected 5 hull overflow, got %.2f", 200-target.Hull.Rear)
 	}
-	if target.EmpDisableTicks != 90 {
-		t.Fatalf("expected 90 EMP disable ticks, got %d", target.EmpDisableTicks)
-	}
 	stepUnitShieldRegen(target, 9999)
-	if target.Shields.Rear != 0 {
-		t.Fatalf("EMP should stall shield regen")
+	if target.Shields.Rear <= 0 {
+		t.Fatalf("EmpDrain should not disable shield regen after delay")
 	}
 	r.stepWeaponsLocked()
-	if len(r.projectiles) != 0 {
-		t.Fatalf("EMP should stall weapons")
+	if len(r.projectiles) != 1 {
+		t.Fatalf("EmpDrain should not disable return fire (got %d projectiles)", len(r.projectiles))
 	}
 
 	// 4. OverpenPierce pierces multiple targets with decay and fixed [4]uint32 tracking

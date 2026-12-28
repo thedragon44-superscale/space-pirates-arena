@@ -1179,36 +1179,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'Boolean',
     impact: 'Splits structural hull integrity into independent directional quadrant pools.',
   },
-  {
-    id: 'units.ext.asymmetricVulnerabilityEnabled',
-    key: 'extendedStats.asymmetricVulnerabilityEnabled',
-    label: 'Asymmetric Vuln',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Vitals & Armor',
-    range: 'Boolean',
-    impact: 'Enables asymmetric directional damage modifiers across hull arcs.',
-  },
-  {
-    id: 'units.ext.rearHullBoostScalingEnabled',
-    key: 'extendedStats.rearHullBoostScalingEnabled',
-    label: 'Rear Hull Boost Scale',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Vitals & Armor',
-    range: 'Boolean',
-    impact: 'Scales engine boost output proportionally with remaining rear hull integrity.',
-  },
-  {
-    id: 'units.ext.subsystemVulnerabilityMask',
-    key: 'extendedStats.subsystemVulnerabilityMask',
-    label: 'Subsystem Vuln Mask (JSON)',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Vitals & Armor',
-    range: 'JSON Object',
-    impact: 'Maps hull quadrants/subsystems to specific damage vulnerabilities or failure hooks.',
-  },
 
   // 3.6 Extended Flight & Propulsion Physics (extendedStats)
   {
@@ -1291,16 +1261,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     range: 'Float (>= 0, step 0.05)',
     impact: 'Velocity damping factor counteracting unpowered drift and environmental knockback.',
   },
-  {
-    id: 'units.ext.aftQuadrantPropulsionPenalty',
-    key: 'extendedStats.aftQuadrantPropulsionPenalty',
-    label: 'Aft Propulsion Penalty',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Flight & Handling',
-    range: 'Boolean',
-    impact: 'Penalizes thrust output when the rear/aft hull quadrant sustains heavy damage.',
-  },
 
   // 3.7 Extended Weapons, Ballistics & Thermal (extendedStats)
   {
@@ -1353,16 +1313,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     section: 'Weapons & Thermal',
     range: 'Float (>= 0, step 0.5)',
     impact: 'Forced cooling duration in seconds after hitting sustainedFireLimitSeconds.',
-  },
-  {
-    id: 'units.ext.frontQuadrantWeaponInterlock',
-    key: 'extendedStats.frontQuadrantWeaponInterlock',
-    label: 'Front Weapon Interlock',
-    tab: 'units',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
-    section: 'Weapons & Thermal',
-    range: 'Boolean',
-    impact: 'Locks main weapons offline if the front quadrant hull is compromised.',
   },
 
   // 3.8 Extended Sensors, Radar, Stealth & AI Control (extendedStats)

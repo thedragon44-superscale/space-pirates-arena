@@ -231,7 +231,6 @@ type Unit struct {
 	BurnDotTicks       int
 	BurnAttackerSeat   int8
 	BurnAttackerID     string
-	EmpDisableTicks    int
 	LastAttackerID     string
 	LastAttackerSeat   int8
 	LastAttackedTick      uint64

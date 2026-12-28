@@ -21,7 +21,6 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'ext.armorMitigation', label: 'Armor Mitigation', shortLabel: 'Armor Mit.', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: '0..0.95' },
   { varKey: 'ext.armorHardnessRating', label: 'Armor Hardness Rating', shortLabel: 'Armor Hardness', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'pts' },
   { varKey: 'ext.ablativePlatingDurability', label: 'Ablative Plating Durability', shortLabel: 'Ablative', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'number', defaultOp: 'flat', unit: 'HP', perkOnly: true },
-  { varKey: 'ext.rearHullBoostScalingEnabled', label: 'Rear Hull Boost Scaling', shortLabel: 'Rear Hull Boost', category: 'vitals', categoryLabel: 'Vitals & Armor', valueType: 'boolean', defaultOp: 'bool' },
 
   // Weapons & Thermal (Core)
   { varKey: 'projType', label: 'Projectile Type', shortLabel: 'Projectile', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'enum', defaultOp: 'enum', enumOptions: ['laser', 'rotary', 'ion', 'railgun', 'torpedo', 'cryo', 'none'] },
@@ -41,7 +40,6 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'ext.projectileTrackingCapability', label: 'Projectile Tracking', shortLabel: 'Tracking', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'flat', unit: 'pts' },
   { varKey: 'ext.sustainedFireLimitSeconds', label: 'Sustained Fire Limit', shortLabel: 'Fire Limit', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec' },
   { varKey: 'ext.barrelCoolingDurationSeconds', label: 'Barrel Cooling Duration', shortLabel: 'Barrel Cool', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'number', defaultOp: 'percent', unit: 'sec', lowerIsBetter: true },
-  { varKey: 'ext.frontQuadrantWeaponInterlock', label: 'Front Quadrant Weapon Interlock', shortLabel: 'Front Interlock', category: 'weapons', categoryLabel: 'Weapons & Thermal', valueType: 'boolean', defaultOp: 'bool' },
 
   // Flight & Handling (Core + Extended — wired in 60Hz sim)
   { varKey: 'speed', label: 'Max Speed', shortLabel: 'Speed', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'px/t' },
@@ -53,7 +51,6 @@ export const FALLBACK_UNIT_MODIFIER_REGISTRY: UnitStatVarMeta[] = [
   { varKey: 'ext.brakingThrustPower', label: 'Braking Thrust Power', shortLabel: 'Brake Thrust', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
   { varKey: 'ext.driftCoefficient', label: 'Drift Coefficient', shortLabel: 'Drift', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'flat', unit: '0..1' },
   { varKey: 'ext.inertialDamping', label: 'Inertial Damping', shortLabel: 'Inertial Damp.', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'number', defaultOp: 'percent', unit: 'mult' },
-  { varKey: 'ext.aftQuadrantPropulsionPenalty', label: 'Aft Quadrant Propulsion Penalty', shortLabel: 'Aft Prop. Penalty', category: 'flight', categoryLabel: 'Flight & Handling', valueType: 'boolean', defaultOp: 'bool' },
 
   // Sensors & Stealth (Extended — wired in 60Hz sim)
   { varKey: 'ext.visionRange', label: 'Vision Range', shortLabel: 'Vision', category: 'sensors', categoryLabel: 'Sensors & Stealth', valueType: 'number', defaultOp: 'percent', unit: 'px' },

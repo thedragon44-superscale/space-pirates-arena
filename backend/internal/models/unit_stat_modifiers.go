@@ -55,7 +55,6 @@ var unitStatVarRegistry = []UnitStatVarMeta{
 	{VarKey: "ext.armorMitigation", Label: "Armor Mitigation", ShortLabel: "Armor Mit.", Category: "vitals", CategoryLabel: "Vitals & Armor", ValueType: "number", DefaultOp: "flat", Unit: "0..0.95"},
 	{VarKey: "ext.armorHardnessRating", Label: "Armor Hardness Rating", ShortLabel: "Armor Hardness", Category: "vitals", CategoryLabel: "Vitals & Armor", ValueType: "number", DefaultOp: "flat", Unit: "pts"},
 	{VarKey: "ext.ablativePlatingDurability", Label: "Ablative Plating Durability", ShortLabel: "Ablative", Category: "vitals", CategoryLabel: "Vitals & Armor", ValueType: "number", DefaultOp: "flat", Unit: "HP", PerkOnly: true},
-	{VarKey: "ext.rearHullBoostScalingEnabled", Label: "Rear Hull Boost Scaling", ShortLabel: "Rear Hull Boost", Category: "vitals", CategoryLabel: "Vitals & Armor", ValueType: "boolean", DefaultOp: "bool"},
 
 	// --- Weapons & Thermal (Core) ---
 	{VarKey: "projType", Label: "Projectile Type", ShortLabel: "Projectile", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "enum", DefaultOp: "enum", EnumOptions: []string{"laser", "rotary", "ion", "railgun", "torpedo", "cryo", "none"}},
@@ -75,7 +74,6 @@ var unitStatVarRegistry = []UnitStatVarMeta{
 	{VarKey: "ext.projectileTrackingCapability", Label: "Projectile Tracking", ShortLabel: "Tracking", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "flat", Unit: "pts"},
 	{VarKey: "ext.sustainedFireLimitSeconds", Label: "Sustained Fire Limit", ShortLabel: "Fire Limit", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "sec"},
 	{VarKey: "ext.barrelCoolingDurationSeconds", Label: "Barrel Cooling Duration", ShortLabel: "Barrel Cool", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "sec", LowerIsBetter: true},
-	{VarKey: "ext.frontQuadrantWeaponInterlock", Label: "Front Quadrant Weapon Interlock", ShortLabel: "Front Interlock", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "boolean", DefaultOp: "bool"},
 
 	// --- Flight & Handling (Core) ---
 	{VarKey: "speed", Label: "Max Speed", ShortLabel: "Speed", Category: "flight", CategoryLabel: "Flight & Handling", ValueType: "number", DefaultOp: "percent", Unit: "px/t"},
@@ -88,7 +86,6 @@ var unitStatVarRegistry = []UnitStatVarMeta{
 	{VarKey: "ext.brakingThrustPower", Label: "Braking Thrust Power", ShortLabel: "Brake Thrust", Category: "flight", CategoryLabel: "Flight & Handling", ValueType: "number", DefaultOp: "percent", Unit: "mult"},
 	{VarKey: "ext.driftCoefficient", Label: "Drift Coefficient", ShortLabel: "Drift", Category: "flight", CategoryLabel: "Flight & Handling", ValueType: "number", DefaultOp: "flat", Unit: "0..1"},
 	{VarKey: "ext.inertialDamping", Label: "Inertial Damping", ShortLabel: "Inertial Damp.", Category: "flight", CategoryLabel: "Flight & Handling", ValueType: "number", DefaultOp: "percent", Unit: "mult"},
-	{VarKey: "ext.aftQuadrantPropulsionPenalty", Label: "Aft Quadrant Propulsion Penalty", ShortLabel: "Aft Prop. Penalty", Category: "flight", CategoryLabel: "Flight & Handling", ValueType: "boolean", DefaultOp: "bool"},
 
 	// --- Sensors & Stealth (Extended — wired in 60Hz sim) ---
 	{VarKey: "ext.visionRange", Label: "Vision Range", ShortLabel: "Vision", Category: "sensors", CategoryLabel: "Sensors & Stealth", ValueType: "number", DefaultOp: "percent", Unit: "px"},

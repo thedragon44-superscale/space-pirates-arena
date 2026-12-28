@@ -108,7 +108,6 @@ export const PAYLOAD_UI_SCHEMAS: Readonly<Record<string, readonly PayloadParamSc
   ],
   emp_drain: [
     { key: 'shieldDrainMult', label: 'Shield Drain Mult', min: 1.0, max: 4.0, step: 0.1, unit: 'x', default: 1.75 },
-    { key: 'empDisableSec', label: 'EMP Stall Duration', min: 0.2, max: 6, step: 0.2, unit: 's', default: 1.2 },
   ],
   overpen_pierce: [
     { key: 'pierceCount', label: 'Max Pierced Hulls', min: 1, max: 4, step: 1, default: 2, integer: true },
@@ -143,7 +142,6 @@ export const PAYLOAD_UI_SCHEMAS: Readonly<Record<string, readonly PayloadParamSc
   ],
   sensor_decloak: [
     { key: 'decloakSec', label: 'Decloak Duration', min: 1, max: 15, step: 0.5, unit: 's', default: 5.0 },
-    { key: 'empDisableSec', label: 'Sensor Jam', min: 0, max: 5, step: 0.2, unit: 's', default: 0.8 },
   ],
   shrapnel_burst: [
     { key: 'splashRadius', label: 'Airburst Radius', min: 25, max: 240, step: 5, unit: 'px', default: 80, integer: true },
@@ -184,9 +182,6 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.ext.quadrantShieldingEnabled': 'vitals',
   'units.ext.quadrantShieldPoolsEnabled': 'vitals',
   'units.ext.quadrantHullPoolsEnabled': 'vitals',
-  'units.ext.asymmetricVulnerabilityEnabled': 'vitals',
-  'units.ext.rearHullBoostScalingEnabled': 'vitals',
-  'units.ext.subsystemVulnerabilityMask': 'vitals',
 
   // Tab 3: Weapons & Thermal
   'units.canFire': 'weapons',
@@ -208,7 +203,6 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.ext.shieldPenetrationFactor': 'weapons',
   'units.ext.weaponDispersionBloom': 'weapons',
   'units.ext.projectileTrackingCapability': 'weapons',
-  'units.ext.frontQuadrantWeaponInterlock': 'weapons',
   'units.ext.sustainedFireLimitSeconds': 'weapons',
   'units.ext.barrelCoolingDurationSeconds': 'weapons',
 
@@ -223,7 +217,6 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.ext.brakingThrustPower': 'flight',
   'units.ext.driftCoefficient': 'flight',
   'units.ext.inertialDamping': 'flight',
-  'units.ext.aftQuadrantPropulsionPenalty': 'flight',
 
   // Tab 5: Sensors & Stealth
   'units.ext.visionRange': 'sensors',
@@ -337,9 +330,6 @@ export const STATIONARY_BASE_HIDDEN_VITALS_FIELDS = new Set<string>([
   'units.ext.quadrantShieldingEnabled',
   'units.ext.quadrantShieldPoolsEnabled',
   'units.ext.quadrantHullPoolsEnabled',
-  'units.ext.asymmetricVulnerabilityEnabled',
-  'units.ext.rearHullBoostScalingEnabled',
-  'units.ext.subsystemVulnerabilityMask',
 ]);
 
 export function mergeExtStats(ext?: Partial<SPAUnitExtendedStats>): SPAUnitExtendedStats {

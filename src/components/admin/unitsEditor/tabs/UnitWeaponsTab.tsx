@@ -472,7 +472,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
       <div className="flex flex-col gap-4">
         <SubsystemCard
           title="Ballistics & Penetration"
-          subtitle="Penetration, Tracking & Interlocks"
+          subtitle="Penetration & Tracking"
           accentClass="bg-[var(--spa-amber)]"
           disabledBanner={
             !activeDraft.canFire
@@ -525,20 +525,6 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
             onRevert={() =>
               patchExtDraft(selectedUnit, {
                 projectileTrackingCapability: savedExt.projectileTrackingCapability,
-              })
-            }
-          />
-          <StatSwitchField
-            fieldId="units.ext.frontQuadrantWeaponInterlock"
-            label="Front Quadrant Weapon Interlock"
-            checked={activeExt.frontQuadrantWeaponInterlock}
-            savedChecked={savedExt.frontQuadrantWeaponInterlock}
-            onCheckedChange={(v) =>
-              patchExtDraft(selectedUnit, { frontQuadrantWeaponInterlock: v })
-            }
-            onRevert={() =>
-              patchExtDraft(selectedUnit, {
-                frontQuadrantWeaponInterlock: savedExt.frontQuadrantWeaponInterlock,
               })
             }
           />
