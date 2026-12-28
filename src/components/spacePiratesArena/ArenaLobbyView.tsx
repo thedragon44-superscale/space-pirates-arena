@@ -72,7 +72,8 @@ import {
 import type { EnvObjectType } from '../../services/envService';
 import type { ActiveMapManifest, LoadoutConflictSummary } from '../common/FleetDockCard';
 import { ArenaDockingCard } from './ArenaDockingCard';
-import { ArenaDuelPickerCard } from './ArenaDuelPickerCard';
+import { ArenaDuelPickerCard, type DuelDraftSlot } from './ArenaDuelPickerCard';
+import { ArenaDuelSeatCard } from './ArenaDuelSeatCard';
 import { ArenaMapModeCard, getMapModeCompatibility } from './ArenaMapModeCard';
 import { ArenaModePickerModal } from './ArenaModePickerModal';
 import { ArenaSeatRosterCard } from './ArenaSeatRosterCard';
@@ -112,7 +113,7 @@ export interface ArenaLobbyViewProps {
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
   onSetGameMode?: (modeKey: string) => void;
   onSetSeatTeam?: (seatIndex: number, teamId: number) => void;
-  onSetLobbyDuelLoadout?: (slots: PracticeSlotSpecInput[]) => void;
+  onSetLobbyDuelLoadout?: (slots: PracticeSlotSpecInput[], seatIndex?: number) => void;
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
@@ -188,6 +189,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     nonce: number;
   } | null>(null);
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+  const [editingDuelSeatIndex, setEditingDuelSeatIndex] = useState<number>(-1);
+  const [duelSlotsBySeat, setDuelSlotsBySeat] = useState<Record<number, DuelDraftSlot[]>>({});
 
   useEffect(() => {
     let active = true;
@@ -271,10 +274,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     [selectedMap, hud.skirmishMode, activeGameMode]
   );
 
+  const isDuelFormat =
+    activeGameMode?.rules.matchFormat === 'solo_duel' ||
+    activeGameMode?.rules.matchFormat === 'squad_duel';
+
   const readySeatCount = mapSeats.filter(
-    (s) => s.occupied && (s.kind !== SeatKind.AI || s.aiCommanderId > 0)
+    (s) => s.occupied && (s.kind !== SeatKind.AI || isDuelFormat || s.aiCommanderId > 0)
   ).length;
-  const hasUnassignedAI = mapSeats.some(
+  const hasUnassignedAI = !isDuelFormat && mapSeats.some(
     (s) => s.kind === SeatKind.AI && s.aiCommanderId <= 0
   );
   const humanSeats = mapSeats.filter(
@@ -298,21 +305,21 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const opposingSideCount = useMemo(() => {
     const sides = new Set<number>();
     for (const s of mapSeats) {
-      if (!s.occupied || (s.kind === SeatKind.AI && s.aiCommanderId <= 0)) continue;
+      if (!s.occupied || (s.kind === SeatKind.AI && !isDuelFormat && s.aiCommanderId <= 0)) continue;
       const tid = s.teamId ?? 0;
       sides.add(tid > 0 ? tid : 100 + s.seatIndex);
     }
     return sides.size;
-  }, [mapSeats]);
+  }, [mapSeats, isDuelFormat]);
   const missingRequiredTeam = useMemo(() => {
     if (activeGameMode?.rules?.teamFormat !== 'teams_only') return false;
     return mapSeats.some(
       (s) =>
         s.occupied &&
-        (s.kind !== SeatKind.AI || s.aiCommanderId > 0) &&
+        (s.kind !== SeatKind.AI || isDuelFormat || s.aiCommanderId > 0) &&
         (s.teamId ?? 0) <= 0
     );
-  }, [activeGameMode?.rules?.teamFormat, mapSeats]);
+  }, [activeGameMode?.rules?.teamFormat, mapSeats, isDuelFormat]);
   const hasValidTeams =
     minPlayers <= 1 || (opposingSideCount >= 2 && !missingRequiredTeam);
   const effectiveStartingResource =
@@ -757,26 +764,46 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 onOpenMapPicker={onOpenMapPicker}
               />
 
-              <ArenaSeatRosterCard
-                playerId={playerId}
-                matchMode={matchMode}
-                hostSeatIndex={hud.hostSeatIndex}
-                activeGameMode={activeGameMode}
-                loreAI={loreAI}
-                pilotCatalog={pilotCatalog}
-                mySelectedLoadoutSlot={selectedLoadoutSlot}
-                myActiveFlagshipPilotId={
-                  activeLoadout ? activeLoadout.flagshipPilotId ?? 0 : undefined
-                }
-                mapSeats={mapSeats}
-                mySeat={mySeat}
-                isHost={isHost}
-                canManageSeats={canManageSeats}
-                onJoinSeat={onJoinSeat}
-                onLeaveSeat={onLeaveSeat}
-                onConfigureSeat={onConfigureSeat}
-                onSetSeatTeam={onSetSeatTeam}
-              />
+              {isDuelFormat && activeGameMode ? (
+                <ArenaDuelSeatCard
+                  playerId={playerId}
+                  config={config}
+                  activeGameMode={activeGameMode}
+                  pilotCatalog={pilotCatalog}
+                  mapSeats={mapSeats}
+                  mySeat={mySeat}
+                  isHost={isHost}
+                  canManageSeats={canManageSeats}
+                  editingSeatIndex={editingDuelSeatIndex}
+                  duelSlotsBySeat={duelSlotsBySeat}
+                  onSelectEditSeat={setEditingDuelSeatIndex}
+                  onJoinSeat={onJoinSeat}
+                  onLeaveSeat={onLeaveSeat}
+                  onConfigureSeat={onConfigureSeat}
+                  onSetSeatTeam={onSetSeatTeam}
+                />
+              ) : (
+                <ArenaSeatRosterCard
+                  playerId={playerId}
+                  matchMode={matchMode}
+                  hostSeatIndex={hud.hostSeatIndex}
+                  activeGameMode={activeGameMode}
+                  loreAI={loreAI}
+                  pilotCatalog={pilotCatalog}
+                  mySelectedLoadoutSlot={selectedLoadoutSlot}
+                  myActiveFlagshipPilotId={
+                    activeLoadout ? activeLoadout.flagshipPilotId ?? 0 : undefined
+                  }
+                  mapSeats={mapSeats}
+                  mySeat={mySeat}
+                  isHost={isHost}
+                  canManageSeats={canManageSeats}
+                  onJoinSeat={onJoinSeat}
+                  onLeaveSeat={onLeaveSeat}
+                  onConfigureSeat={onConfigureSeat}
+                  onSetSeatTeam={onSetSeatTeam}
+                />
+              )}
             </div>
 
             {/* Right Column: Duel Picker Card (when mode uses lobby_duel_picker) or Canonical 760px Fleet Docking Card */}
@@ -788,7 +815,16 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   activeGameMode={activeGameMode}
                   pilotCatalog={pilotCatalog}
                   connected={status === 'connected'}
+                  targetSeatIndex={editingDuelSeatIndex}
+                  targetSeatLabel={
+                    editingDuelSeatIndex >= 0 ? `S${editingDuelSeatIndex + 1}` : undefined
+                  }
+                  initialSlots={duelSlotsBySeat[editingDuelSeatIndex]}
+                  onReturnToMyLoadout={() => setEditingDuelSeatIndex(-1)}
                   onChangeDuelSlots={onSetLobbyDuelLoadout}
+                  onLocalSlotsChange={(sIdx, nextSlots) =>
+                    setDuelSlotsBySeat((prev) => ({ ...prev, [sIdx]: nextSlots }))
+                  }
                   onConflictChange={setLoadoutConflict}
                   externalStatus={dockStatusMsg}
                 />

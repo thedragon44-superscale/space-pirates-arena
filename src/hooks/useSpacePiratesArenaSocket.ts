@@ -280,7 +280,7 @@ export interface UseSpacePiratesArenaSocketResult {
   deploySquad: (compId: number) => void;
   practiceInit: (config: PracticeRoomConfigInput) => boolean;
   sendPracticeCommand: (command: PracticeCommandInput) => void;
-  setLobbyDuelLoadout: (slots: PracticeSlotSpecInput[]) => void;
+  setLobbyDuelLoadout: (slots: PracticeSlotSpecInput[], seatIndex?: number) => void;
 }
 
 export function useSpacePiratesArenaSocket(
@@ -930,8 +930,8 @@ export function useSpacePiratesArenaSocket(
   );
 
   const setLobbyDuelLoadout = useCallback(
-    (slots: PracticeSlotSpecInput[]) => {
-      sendBinary(encodeSPASetLobbyDuelLoadout(slots));
+    (slots: PracticeSlotSpecInput[], seatIndex = -1) => {
+      sendBinary(encodeSPASetLobbyDuelLoadout(slots, seatIndex));
     },
     [sendBinary]
   );

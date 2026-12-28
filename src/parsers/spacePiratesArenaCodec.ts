@@ -1738,10 +1738,12 @@ export function encodeSPAPracticeCommand(
 }
 
 export function encodeSPASetLobbyDuelLoadout(
-  duelSlots: PracticeSlotSpecInput[]
+  duelSlots: PracticeSlotSpecInput[],
+  seatIndex = -1
 ): Uint8Array<ArrayBuffer> {
   return encodeSPAClientAction({
     action: ClientActionType.SetLobbyDuelLoadout,
+    seatIndex,
     duelSlots,
   });
 }

@@ -654,6 +654,12 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if client.authPlayerID <= 0 {
 			return
 		}
+		r.mu.Lock()
+		isHostAiTarget := act.SeatIndex >= 0 && int(act.SeatIndex) < MaxSeats &&
+			r.canControlRoomLocked(client) &&
+			r.seats[act.SeatIndex].Kind == SpacePiratesArena.SeatKindAI
+		r.mu.Unlock()
+
 		parsed := make([]models.SPAModeUnitSlot, 0, len(act.DuelSlots))
 		pilotIDs := make([]int, 0, len(act.DuelSlots))
 		for _, slot := range act.DuelSlots {
@@ -677,14 +683,21 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			}
 		}
 		// Validate pilot ownership strictly outside r.mu so the 60Hz tick never blocks on PostgreSQL.
-		if len(pilotIDs) > 0 && db.Conn != nil {
+		if !isHostAiTarget && len(pilotIDs) > 0 && db.Conn != nil {
 			if err := db.VerifyPlayerOwnsPilots(client.authPlayerID, pilotIDs); err != nil {
 				return
 			}
 		}
 		r.mu.Lock()
 		if r.phase == SpacePiratesArena.MatchPhaseLobby {
-			if idx := r.findSeatByClientLocked(client); idx >= 0 && r.seats[idx].Occupied && r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman {
+			targetIdx := r.findSeatByClientLocked(client)
+			if isHostAiTarget {
+				targetIdx = act.SeatIndex
+			}
+			validTarget := targetIdx >= 0 && int(targetIdx) < MaxSeats && r.seats[targetIdx].Occupied &&
+				((isHostAiTarget && r.seats[targetIdx].Kind == SpacePiratesArena.SeatKindAI) ||
+					(!isHostAiTarget && r.seats[targetIdx].Kind == SpacePiratesArena.SeatKindHuman))
+			if validTarget {
 				rules := r.effectiveRulesLocked(r.activeGameModeLocked())
 				maxSlots := rules.DuelMaxSquadSize
 				if maxSlots < 1 {
@@ -704,11 +717,11 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 					if !ok || !cfg.IsEnabled || cfg.IsBase {
 						continue
 					}
-					if !r.isUnitClassAllowedForSeatLocked(idx, slot.UnitClass) {
+					if !r.isUnitClassAllowedForSeatLocked(targetIdx, slot.UnitClass) {
 						continue
 					}
 					pid := slot.PilotID
-					if !rules.AllowPlayerPilots {
+					if !isHostAiTarget && !rules.AllowPlayerPilots {
 						pid = 0
 					}
 					cleaned = append(cleaned, models.SPAModeUnitSlot{
@@ -716,8 +729,12 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 						PilotID:   pid,
 					})
 				}
-				r.seats[idx].DuelSlots = cleaned
-				r.seats[idx].IsReady = false
+				r.seats[targetIdx].DuelSlots = cleaned
+				if isHostAiTarget {
+					r.resetLobbyReadyLocked()
+				} else {
+					r.seats[targetIdx].IsReady = false
+				}
 				r.markStaticDirtyLocked()
 			}
 		}

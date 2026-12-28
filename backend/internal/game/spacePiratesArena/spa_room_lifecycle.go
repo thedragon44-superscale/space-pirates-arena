@@ -363,7 +363,9 @@ func (r *ArenaRoom) spawnInitialDuelForcesLocked(seatIdx int8, anchor Vec2, rule
 	s := &r.seats[seatIdx]
 	var rawSlots []models.SPAModeUnitSlot
 	if s.Kind == SpacePiratesArena.SeatKindAI {
-		if len(rules.PveEnemySlots) > 0 {
+		if len(s.DuelSlots) > 0 {
+			rawSlots = s.DuelSlots
+		} else if len(rules.PveEnemySlots) > 0 {
 			rawSlots = rules.PveEnemySlots
 		} else {
 			rawSlots = firstPopulatedSquadSlots(s.Loadout)
