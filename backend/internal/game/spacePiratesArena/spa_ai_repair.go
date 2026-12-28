@@ -206,6 +206,7 @@ func stepRepairUnitAIWithCtx(
 		if !u.IsSquadLeader && squadLeader != nil && !squadLeader.IsDestroyed && squadLeader.ID != u.ID {
 			u.AIState = "FORM"
 			formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
+			formPt = clampSlotClearOfAnchor(formPt, u, homeBase, world)
 			aiming := aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
 			clampUnitPos(u, world)
@@ -217,6 +218,7 @@ func stepRepairUnitAIWithCtx(
 				aiming := aimNoseAndFire(u, nearbyHostile, world)
 				orbitR := math.Max(105.0, UnitHitboxRadius(healBoundVIP)+UnitHitboxRadius(u)+54.0)
 				slot := computeAnchorGuardSlot(u, healBoundVIP, homePos, orbitR, world)
+				slot = routeSlotAroundAnchor(u, slot, healBoundVIP, world)
 				moveTowardsFormationSlot(u, slot, healBoundVIP.Vel, effSpeed*0.95, !aiming, world)
 				clampUnitPos(u, world)
 				return

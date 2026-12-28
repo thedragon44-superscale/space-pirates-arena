@@ -104,6 +104,39 @@ func pickWallAwarePerp(u *Unit, rad, dirX, dirY, sideOff float64, world *WorldSt
 	return perpX, perpY
 }
 
+// stationaryBypassDir computes a smooth, mouse-aim-independent bypass vector for a unit `u`
+// approaching or grazing a stationary higher-tier unit `other`. Preserves `u`'s travel momentum
+// tangentially around `other` instead of bouncing off `other.Angle`.
+func stationaryBypassDir(u *Unit, radA, rx, ry, d, uDirX, uDirY, uSpd float64, world *WorldState) (float64, float64) {
+	var nx, ny float64
+	if d > 1e-3 {
+		nx, ny = rx/d, ry/d
+	} else {
+		ang := float64(u.SeqID%16) * (math.Pi / 8.0)
+		nx, ny = math.Cos(ang), math.Sin(ang)
+	}
+	if uSpd <= 0.20 {
+		return nx, ny
+	}
+	dot := uDirX*nx + uDirY*ny
+	tx := uDirX - dot*nx
+	ty := uDirY - dot*ny
+	tMag := math.Hypot(tx, ty)
+	if tMag < 0.15 {
+		sideOff := uDirX*ry - uDirY*rx
+		tx, ty = pickWallAwarePerp(u, radA, uDirX, uDirY, sideOff, world)
+	} else {
+		tx /= tMag
+		ty /= tMag
+	}
+	bx := tx*0.92 + nx*0.38
+	by := ty*0.92 + ny*0.38
+	if bMag := math.Hypot(bx, by); bMag > 1e-4 {
+		return bx / bMag, by / bMag
+	}
+	return nx, ny
+}
+
 func applyCorridorYieldStep(u *Unit, radA, yx, yy, yieldSpd, blend, posStep float64, world *WorldState) bool {
 	ymag := math.Hypot(yx, yy)
 	if ymag <= 1e-4 {
@@ -210,11 +243,11 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 
 		var ax, ay float64
 		var prioYieldX, prioYieldY, prioMaxSpd float64
-		var prioAnyMoving bool
 		var harvYieldX, harvYieldY float64
 		var leadYieldX, leadYieldY, leadMaxSpd float64
-		var leadAnyMoving bool
 		var sqYieldX, sqYieldY, sqMaxSpd float64
+		var statAvoidX, statAvoidY, statRadialX, statRadialY float64
+		var statHits int
 		var peerYieldX, peerYieldY float64
 
 		for j := 0; j < n; j++ {
@@ -254,6 +287,32 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 						if uRet && other.IsBase && !otherMoving {
 							continue
 						}
+						if !otherMoving {
+							// Stationary Player/Flagship: leave parked/non-closing allies completely undisturbed;
+							// accumulate into unified stationary-obstacle avoidance so pinches between 2+ parked hulls eject cleanly.
+							d := math.Hypot(rx, ry)
+							closingRadial := 0.0
+							if d > 1e-3 {
+								closingRadial = ((other.Vel.X-u.Vel.X)*rx + (other.Vel.Y-u.Vel.Y)*ry) / d
+							}
+							passR := radSum + 32.0
+							if sameSquad {
+								passR = radSum + 18.0
+							}
+							if d >= passR || (d >= radSum+8.0 && closingRadial <= 0.15) {
+								continue
+							}
+							bx, by := stationaryBypassDir(u, radA, rx, ry, d, uDirX, uDirY, uSpd, world)
+							w := clampFloat(1.0-math.Max(0, d-radSum)/math.Max(1.0, passR-radSum), 0.35, 1.0)
+							statAvoidX += bx * w
+							statAvoidY += by * w
+							if d > 1e-3 {
+								statRadialX += (rx / d) * w
+								statRadialY += (ry / d) * w
+							}
+							statHits++
+							continue
+						}
 						fwd := rx*oDirX + ry*oDirY
 						sideOff := oDirX*ry - oDirY*rx
 						absSide := math.Abs(sideOff)
@@ -267,35 +326,16 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 							}
 							// Wingman cruising in formation without closing on player/flagship holds its slot.
 							if d >= radSum+squadCloseBuffer &&
-								(!otherMoving || (closingFwd <= leaderClosingThresh && closingRadial <= squadClosingThresh) || (fwd < 0 && closingRadial <= squadClosingThresh)) {
+								((closingFwd <= leaderClosingThresh && closingRadial <= squadClosingThresh) || (fwd < 0 && closingRadial <= squadClosingThresh)) {
 								continue
 							}
-							if otherMoving {
-								corridorLen = clampFloat(120.0+radii[j]*1.4+otherSpd*38.0, 130.0, 240.0)
-								corridorW = radSum + 38.0
-								backPad = radSum + 4.0
-							} else {
-								corridorLen = radSum + 24.0
-								corridorW = radSum + 20.0
-								backPad = radSum + 4.0
-							}
-						} else if otherMoving {
+							corridorLen = clampFloat(120.0+radii[j]*1.4+otherSpd*38.0, 130.0, 240.0)
+							corridorW = radSum + 38.0
+							backPad = radSum + 4.0
+						} else {
 							corridorLen = clampFloat(210.0+radii[j]*1.6+otherSpd*55.0, 220.0, 390.0)
 							corridorW = radSum + 76.0
 							backPad = radSum + 20.0
-						} else {
-							// Stationary Player/Flagship: leave parked/non-closing allies undisturbed outside hull.
-							d := math.Hypot(rx, ry)
-							closingRadial := 0.0
-							if d > 1e-3 {
-								closingRadial = ((other.Vel.X-u.Vel.X)*rx + (other.Vel.Y-u.Vel.Y)*ry) / d
-							}
-							if d >= radSum+8.0 && closingRadial <= 0.15 {
-								continue
-							}
-							corridorLen = radSum + 28.0
-							corridorW = radSum + 22.0
-							backPad = radSum + 10.0
 						}
 						if fwd >= -backPad && fwd <= corridorLen && absSide < corridorW {
 							perpX, perpY := pickWallAwarePerp(u, radA, oDirX, oDirY, sideOff, world)
@@ -315,9 +355,6 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 							}
 							if otherSpd > prioMaxSpd {
 								prioMaxSpd = otherSpd
-							}
-							if otherMoving {
-								prioAnyMoving = true
 							}
 						}
 
@@ -358,6 +395,30 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 
 					case otherTier == rowTierSquadLeader:
 						otherMoving := otherSpd > 0.15
+						if !otherMoving {
+							d := math.Hypot(rx, ry)
+							closingRadial := 0.0
+							if d > 1e-3 {
+								closingRadial = ((other.Vel.X-u.Vel.X)*rx + (other.Vel.Y-u.Vel.Y)*ry) / d
+							}
+							passR := radSum + 30.0
+							if sameSquad {
+								passR = radSum + 16.0
+							}
+							if d >= passR || (d >= radSum+8.0 && closingRadial <= 0.15) {
+								continue
+							}
+							bx, by := stationaryBypassDir(u, radA, rx, ry, d, uDirX, uDirY, uSpd, world)
+							w := clampFloat(1.0-math.Max(0, d-radSum)/math.Max(1.0, passR-radSum), 0.35, 1.0)
+							statAvoidX += bx * w
+							statAvoidY += by * w
+							if d > 1e-3 {
+								statRadialX += (rx / d) * w
+								statRadialY += (ry / d) * w
+							}
+							statHits++
+							continue
+						}
 						fwd := rx*oDirX + ry*oDirY
 						sideOff := oDirX*ry - oDirY*rx
 						absSide := math.Abs(sideOff)
@@ -371,29 +432,16 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 							}
 							// Keep forward/flank/trailing formation slots undisturbed unless leader closes in or grazes hull.
 							if d >= radSum+squadCloseBuffer &&
-								(!otherMoving || (closingFwd <= leaderClosingThresh && closingRadial <= squadClosingThresh) || (fwd < 0 && closingRadial <= squadClosingThresh)) {
+								((closingFwd <= leaderClosingThresh && closingRadial <= squadClosingThresh) || (fwd < 0 && closingRadial <= squadClosingThresh)) {
 								continue
 							}
 							corridorLen = clampFloat(110.0+radii[j]*1.4+otherSpd*35.0, 120.0, 220.0)
 							corridorW = radSum + 32.0
 							backPad = radSum + 4.0
-						} else if otherMoving {
+						} else {
 							corridorLen = clampFloat(150.0+radii[j]*1.5+otherSpd*44.0, 160.0, 300.0)
 							corridorW = radSum + 56.0
 							backPad = radSum + 16.0
-						} else {
-							// Stationary Squad Leader: leave parked/non-closing allies undisturbed outside hull.
-							d := math.Hypot(rx, ry)
-							closingRadial := 0.0
-							if d > 1e-3 {
-								closingRadial = ((other.Vel.X-u.Vel.X)*rx + (other.Vel.Y-u.Vel.Y)*ry) / d
-							}
-							if d >= radSum+8.0 && closingRadial <= 0.15 {
-								continue
-							}
-							corridorLen = radSum + 24.0
-							corridorW = radSum + 20.0
-							backPad = radSum + 10.0
 						}
 						if fwd >= -backPad && fwd <= corridorLen && absSide < corridorW {
 							perpX, perpY := pickWallAwarePerp(u, radA, oDirX, oDirY, sideOff, world)
@@ -414,13 +462,29 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 							if otherSpd > leadMaxSpd {
 								leadMaxSpd = otherSpd
 							}
-							if otherMoving {
-								leadAnyMoving = true
-							}
 						}
 
 					case otherTier == rowTierSquadMember:
 						if otherSpd <= 0.20 {
+							// Stationary squad member: accumulate into unified stationary-obstacle avoidance.
+							d := math.Hypot(rx, ry)
+							closingRadial := 0.0
+							if d > 1e-3 {
+								closingRadial = ((other.Vel.X-u.Vel.X)*rx + (other.Vel.Y-u.Vel.Y)*ry) / d
+							}
+							passR := radSum + 34.0
+							if d >= passR || (d >= radSum+8.0 && closingRadial <= 0.15) {
+								continue
+							}
+							bx, by := stationaryBypassDir(u, radA, rx, ry, d, uDirX, uDirY, uSpd, world)
+							w := clampFloat(1.0-math.Max(0, d-radSum)/math.Max(1.0, passR-radSum), 0.35, 1.0)
+							statAvoidX += bx * w
+							statAvoidY += by * w
+							if d > 1e-3 {
+								statRadialX += (rx / d) * w
+								statRadialY += (ry / d) * w
+							}
+							statHits++
 							continue
 						}
 						corridorLen := clampFloat(125.0+radii[j]*1.4+otherSpd*38.0, 135.0, 250.0)
@@ -681,19 +745,12 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 		}
 
 		// Active corridor yielding by strict tier priority:
-		// Player-Controlled / Mobile Flagship -> Returning Harvester -> Squad Leader -> Squad Member -> Equal-Tier Peer.
+		// Moving Player/Flagship -> Returning Harvester -> Moving Squad Leader -> Moving Squad Member -> Stationary Cluster -> Peer.
 		yieldedTier := uint8(0)
 		if !u.IsBase {
 			if math.Hypot(prioYieldX, prioYieldY) > 1e-4 {
 				yieldSpd := clampFloat(math.Max(u.Speed*1.15, prioMaxSpd*1.35), 2.2, math.Max(u.Speed*1.55, 5.2))
-				blend := 0.58
-				posStep := 0.78
-				if !prioAnyMoving {
-					yieldSpd *= 0.65
-					blend = 0.35
-					posStep = 0.40
-				}
-				if applyCorridorYieldStep(u, radA, prioYieldX, prioYieldY, yieldSpd, blend, posStep, world) {
+				if applyCorridorYieldStep(u, radA, prioYieldX, prioYieldY, yieldSpd, 0.58, 0.78, world) {
 					yieldedTier = rowTierMobileFlagship
 					modified = true
 				}
@@ -705,20 +762,38 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 				}
 			} else if !uRet && math.Hypot(leadYieldX, leadYieldY) > 1e-4 {
 				yieldSpd := clampFloat(math.Max(u.Speed*1.05, leadMaxSpd*1.25), 1.8, math.Max(u.Speed*1.45, 4.6))
-				blend := 0.50
-				posStep := 0.68
-				if !leadAnyMoving {
-					yieldSpd *= 0.60
-					blend = 0.32
-					posStep = 0.36
-				}
-				if applyCorridorYieldStep(u, radA, leadYieldX, leadYieldY, yieldSpd, blend, posStep, world) {
+				if applyCorridorYieldStep(u, radA, leadYieldX, leadYieldY, yieldSpd, 0.50, 0.68, world) {
 					yieldedTier = rowTierSquadLeader
 					modified = true
 				}
 			} else if !uRet && math.Hypot(sqYieldX, sqYieldY) > 1e-4 {
 				yieldSpd := clampFloat(math.Max(u.Speed*0.95, sqMaxSpd*1.15), 1.6, math.Max(u.Speed*1.35, 4.0))
 				if applyCorridorYieldStep(u, radA, sqYieldX, sqYieldY, yieldSpd, 0.42, 0.55, world) {
+					yieldedTier = rowTierSquadMember
+					modified = true
+				}
+			} else if statHits > 0 {
+				sx, sy := statAvoidX, statAvoidY
+				// When facing 2+ stationary hulls (a parked formation wall or pinch), combine outward
+				// radial escape with tangential wall-following slide so ships flow smoothly around
+				// the cluster instead of stalling in a 1D equilibrium.
+				if statHits >= 2 {
+					if rMag := math.Hypot(statRadialX, statRadialY); rMag > 1e-3 {
+						rnx, rny := statRadialX/rMag, statRadialY/rMag
+						tx, ty := -rny, rnx
+						if uSpd > 0.15 {
+							if tx*uDirX+ty*uDirY < 0 {
+								tx, ty = -tx, -ty
+							}
+						} else if u.SeqID%2 == 1 {
+							tx, ty = -tx, -ty
+						}
+						sx = rnx*0.55 + tx*0.85
+						sy = rny*0.55 + ty*0.85
+					}
+				}
+				yieldSpd := clampFloat(u.Speed*0.95, 1.4, math.Max(u.Speed*1.20, 3.6))
+				if applyCorridorYieldStep(u, radA, sx, sy, yieldSpd, 0.44, 0.52, world) {
 					yieldedTier = rowTierSquadMember
 					modified = true
 				}

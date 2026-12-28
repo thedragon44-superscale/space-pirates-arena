@@ -399,6 +399,10 @@ func stepCombatUnitAIWithSquad(
 	var distForm float64
 	if hasSquadLeader {
 		formPt = computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
+		formPt = clampSlotClearOfAnchor(formPt, u, escortVIP, world)
+		if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			formPt = clampSlotClearOfAnchor(formPt, u, bases[u.SeatIndex], world)
+		}
 		distForm = math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
 		leashScale := 1.0
 		if u.Brain.Hydrated {
@@ -472,9 +476,11 @@ func stepCombatUnitAIWithSquad(
 				// configured squad formation relative to the leader instead of piling onto the VIP ring.
 				if hasSquadLeader &&
 					(squadLeader.ID == escortVIP.ID || math.Hypot(squadLeader.Pos.X-escortVIP.Pos.X, squadLeader.Pos.Y-escortVIP.Pos.Y) <= escortOrbitR+260.0) {
-					moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
+					routed := routeSlotAroundAnchor(u, formPt, escortVIP, world)
+					moveTowardsFormationSlot(u, routed, squadLeader.Vel, effSpeed, !aiming, world)
 				} else {
 					slot := computeAnchorGuardSlot(u, escortVIP, homeSpawn, escortOrbitR, world)
+					slot = routeSlotAroundAnchor(u, slot, escortVIP, world)
 					moveTowardsFormationSlot(u, slot, escortVIP.Vel, effSpeed, !aiming, world)
 				}
 				clampUnitPos(u, world)
@@ -509,6 +515,7 @@ func stepCombatUnitAIWithSquad(
 		aiming := aimNoseAndFire(u, opp, world)
 		battOrbitR := math.Max(110.0, UnitHitboxRadius(battalionAnchor)+UnitHitboxRadius(u)+56.0)
 		battSlot := computeAnchorGuardSlot(u, battalionAnchor, homeSpawn, battOrbitR, world)
+		battSlot = routeSlotAroundAnchor(u, battSlot, battalionAnchor, world)
 		moveTowardsFormationSlot(u, battSlot, battalionAnchor.Vel, effSpeed, !aiming, world)
 		clampUnitPos(u, world)
 		return

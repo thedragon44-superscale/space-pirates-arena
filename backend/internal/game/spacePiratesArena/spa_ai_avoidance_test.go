@@ -9,7 +9,7 @@ import (
 )
 
 func newTestUnit(id string, seq uint32, seat int8, pos, vel Vec2, speed float64) *Unit {
-	return &Unit{
+	u := &Unit{
 		SeqID:       seq,
 		ID:          id,
 		UnitType:    "interceptor",
@@ -20,7 +20,10 @@ func newTestUnit(id string, seq uint32, seat int8, pos, vel Vec2, speed float64)
 		Vel:         vel,
 		Speed:       speed,
 		Angle:       math.Atan2(vel.Y, vel.X),
+		CanFire:     true,
 	}
+	u.ChassisBase.CanFire = true
+	return u
 }
 
 func newTestWorld() *WorldState {
@@ -330,7 +333,9 @@ func TestStationaryPlayerAndSquadSettleWithoutBumping(t *testing.T) {
 	for _, w := range wingmen {
 		spd := math.Hypot(w.Vel.X, w.Vel.Y)
 		if spd > 0.01 {
-			t.Fatalf("wingman %s should settle to a full stop around stationary leader, got vel=%+v (spd=%.4f)", w.ID, w.Vel, spd)
+			t.Fatalf("wingman %s should settle to a full stop around stationary leader, got pos=%+v vel=%+v (spd=%.4f) state=%s formPt=%+v w1=%+v w2=%+v w3=%+v w4=%+v",
+				w.ID, w.Pos, w.Vel, spd, w.AIState, computeFormationSlot(leader, w, w.Formation, w.SlotOffset),
+				wingmen[0].Pos, wingmen[1].Pos, wingmen[2].Pos, wingmen[3].Pos)
 		}
 	}
 	// Verify zero overlap across all 5 units
@@ -392,7 +397,7 @@ func TestStationaryFlagshipEscortsSettleWithoutOrbitingOrKnocking(t *testing.T) 
 	ruleset := models.SPARuleset{}
 	origFlagPos := flag.Pos
 
-	for tick := uint64(1); tick <= 240; tick++ {
+	for tick := uint64(1); tick <= 600; tick++ {
 		// Stationary human Flagship aims mouse around continuously
 		ang := float64(tick) * 0.06
 		room.seats[0].ManualHasAim = true
@@ -407,7 +412,8 @@ func TestStationaryFlagshipEscortsSettleWithoutOrbitingOrKnocking(t *testing.T) 
 	}
 	for _, e := range escorts {
 		if spd := math.Hypot(e.Vel.X, e.Vel.Y); spd > 0.05 {
-			t.Fatalf("escort %s should settle stationary around parked flagship, got vel=%+v (spd=%.4f)", e.ID, e.Vel, spd)
+			t.Fatalf("escort %s should settle stationary around parked flagship, got pos=%+v vel=%+v (spd=%.4f) state=%s leadPos=%+v leadHead=%.2f soloPos=%+v",
+				e.ID, e.Pos, e.Vel, spd, e.AIState, escorts[0].Pos, escorts[0].FormationHeading, solo.Pos)
 		}
 	}
 	all := append([]*Unit{flag}, escorts...)

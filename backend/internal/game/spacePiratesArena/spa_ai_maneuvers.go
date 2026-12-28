@@ -512,10 +512,10 @@ func computeAnchorGuardSlot(u *Unit, anchor *Unit, fallbackPos Vec2, orbitR floa
 			idx = 0
 		}
 	}
-	ring := (idx / cap0) % 3
+	ring := (idx / cap0) % 2
 	ringCap := cap0 + ring*4
 	slotInRing := idx % ringCap
-	ringR := minR + float64(ring)*(shipR*2.0+32.0)
+	ringR := minR + float64(ring)*(shipR*2.0+28.0)
 	ringPhase := float64(ring) * (math.Pi / float64(ringCap))
 	ang := baseHeading + ringPhase + float64(slotInRing)*(2.0*math.Pi/float64(ringCap))
 
@@ -535,6 +535,103 @@ func computeAnchorGuardSlot(u *Unit, anchor *Unit, fallbackPos Vec2, orbitR floa
 	return Vec2{X: px, Y: py}
 }
 
+// clampSlotClearOfAnchor pushes any formation slot that lands inside an anchor/Flagship/Base
+// hull clearance zone cleanly outward to radAnchor + radU + 32px so wingmen never thrust into their VIP.
+func clampSlotClearOfAnchor(slot Vec2, u *Unit, anchor *Unit, world *WorldState) Vec2 {
+	if u == nil || anchor == nil || anchor.IsDestroyed || anchor.ID == u.ID {
+		return slot
+	}
+	minClear := UnitHitboxRadius(anchor) + UnitHitboxRadius(u) + 32.0
+	dx := slot.X - anchor.Pos.X
+	dy := slot.Y - anchor.Pos.Y
+	d2 := dx*dx + dy*dy
+	if d2 >= minClear*minClear {
+		return slot
+	}
+	var ang float64
+	if d2 > 1e-4 {
+		ang = math.Atan2(dy, dx)
+	} else {
+		ux := u.Pos.X - anchor.Pos.X
+		uy := u.Pos.Y - anchor.Pos.Y
+		if ux*ux+uy*uy > 1e-4 {
+			ang = math.Atan2(uy, ux)
+		} else {
+			ang = float64(u.SlotOffset+int(u.SeqID)) * 0.9
+		}
+	}
+	// Fan colliding wingman slots cleanly around the anchor clearance ring by SlotOffset
+	// so stacked formation ranks (e.g. wedge slots 1 & 3) never project onto the same pixel.
+	if u.SlotOffset > 0 {
+		side := 1.0
+		if u.SlotOffset%2 == 0 {
+			side = -1.0
+		}
+		rank := float64((u.SlotOffset - 1) / 2)
+		angStep := (UnitHitboxRadius(u)*2.0 + 20.0) / math.Max(minClear, 1.0)
+		ang += side * (0.5 + rank) * angStep
+	}
+	out := Vec2{
+		X: anchor.Pos.X + math.Cos(ang)*minClear,
+		Y: anchor.Pos.Y + math.Sin(ang)*minClear,
+	}
+	if world != nil {
+		edgePad := math.Max(48.0, UnitHitboxRadius(u)+12.0)
+		out.X = clampFloat(out.X, edgePad, world.ArenaWidth-edgePad)
+		out.Y = clampFloat(out.Y, edgePad, world.ArenaHeight-edgePad)
+	}
+	return out
+}
+
+// routeSlotAroundAnchor returns an intermediate perimeter arc waypoint when the direct segment
+// from u.Pos to slot would pass through anchor's hull, preventing escorts from dragging across
+// a parked Flagship or Command Base while transiting to their guard slot.
+func routeSlotAroundAnchor(u *Unit, slot Vec2, anchor *Unit, world *WorldState) Vec2 {
+	if u == nil || anchor == nil || anchor.IsDestroyed || anchor.ID == u.ID {
+		return slot
+	}
+	clearR := UnitHitboxRadius(anchor) + UnitHitboxRadius(u) + 8.0
+	if math.Hypot(slot.X-u.Pos.X, slot.Y-u.Pos.Y) <= clearR*0.65 {
+		return slot
+	}
+	segA := envphysics.Vec2{X: u.Pos.X, Y: u.Pos.Y}
+	segB := envphysics.Vec2{X: slot.X, Y: slot.Y}
+	center := envphysics.Vec2{X: anchor.Pos.X, Y: anchor.Pos.Y}
+	if _, hit := envphysics.SegmentCircleHitT(segA, segB, center, clearR); !hit {
+		return slot
+	}
+	angU := math.Atan2(u.Pos.Y-anchor.Pos.Y, u.Pos.X-anchor.Pos.X)
+	angS := math.Atan2(slot.Y-anchor.Pos.Y, slot.X-anchor.Pos.X)
+	diff := normalizeAngle(angS - angU)
+	sign := 1.0
+	if diff < 0 {
+		sign = -1.0
+	}
+	if math.Abs(diff) > math.Pi*0.65 {
+		// Commit to current tangential direction around anchor so moving slots never flip across ±180°.
+		tangVel := -math.Sin(angU)*u.Vel.X + math.Cos(angU)*u.Vel.Y
+		if tangVel > 0.25 {
+			sign = 1.0
+		} else if tangVel < -0.25 {
+			sign = -1.0
+		} else if math.Abs(diff) > math.Pi*0.92 && u.SeqID%2 == 1 {
+			sign = -1.0
+		}
+	}
+	step := sign * math.Min(math.Abs(diff), math.Pi*0.35)
+	arcR := math.Max(clearR+28.0, math.Hypot(slot.X-anchor.Pos.X, slot.Y-anchor.Pos.Y))
+	wp := Vec2{
+		X: anchor.Pos.X + math.Cos(angU+step)*arcR,
+		Y: anchor.Pos.Y + math.Sin(angU+step)*arcR,
+	}
+	if world != nil {
+		edgePad := math.Max(48.0, UnitHitboxRadius(u)+12.0)
+		wp.X = clampFloat(wp.X, edgePad, world.ArenaWidth-edgePad)
+		wp.Y = clampFloat(wp.Y, edgePad, world.ArenaHeight-edgePad)
+	}
+	return wp
+}
+
 // holdAtPrimaryAnchor stations a unit in a stable, non-overlapping guard slot around its
 // faction's PrimaryAnchor (or homeSpawn) when its doctrine target is absent.
 func holdAtPrimaryAnchor(u *Unit, anchor *Unit, homeSpawn Vec2, effSpeed float64, opp *Unit, world *WorldState) {
@@ -546,6 +643,7 @@ func holdAtPrimaryAnchor(u *Unit, anchor *Unit, homeSpawn Vec2, effSpeed float64
 		anchorVel = anchor.Vel
 	}
 	slot := computeAnchorGuardSlot(u, anchor, homeSpawn, orbitR, world)
+	slot = routeSlotAroundAnchor(u, slot, anchor, world)
 	aiming := aimNoseAndFire(u, opp, world)
 	moveTowardsFormationSlot(u, slot, anchorVel, effSpeed*0.92, !aiming, world)
 	clampUnitPos(u, world)

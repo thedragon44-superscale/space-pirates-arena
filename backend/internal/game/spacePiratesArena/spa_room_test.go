@@ -1029,6 +1029,10 @@ func TestHumanFlagshipManualControl(t *testing.T) {
 	flag0.Pos = Vec2{X: 1200, Y: 900}
 	flag0.Vel = Vec2{}
 	flag0.Angle = 0
+	if flag1 := r.units[r.seats[1].BaseUnitID]; flag1 != nil {
+		flag1.Pos = Vec2{X: 2400, Y: 900}
+		flag1.Vel = Vec2{}
+	}
 	r.mu.Unlock()
 
 	// 1. SetFlagshipNav from a human client is ignored (human always pilots manually)
