@@ -6,9 +6,13 @@ import { getUplinkVisibility } from '../searchUtils';
 
 export interface ServerUplinkCardProps {
   normalizedFilter: string;
+  className?: string;
 }
 
-export const ServerUplinkCard: React.FC<ServerUplinkCardProps> = ({ normalizedFilter }) => {
+export const ServerUplinkCard: React.FC<ServerUplinkCardProps> = ({
+  normalizedFilter,
+  className,
+}) => {
   if (!getUplinkVisibility(normalizedFilter)) return null;
 
   return (
@@ -16,6 +20,7 @@ export const ServerUplinkCard: React.FC<ServerUplinkCardProps> = ({ normalizedFi
       variant="telemetry"
       chamfer="md"
       accent="cyan"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="border-b border-[var(--spa-border-dim)] pb-3">

@@ -13,12 +13,17 @@ import { SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { AdminDevTuningCard } from '../AdminDevTuningCard';
 import { DebugOverlaysCard } from './cards/DebugOverlaysCard';
+import { DisplayProfileCard } from './cards/DisplayProfileCard';
 import { GraphicsEngineCard } from './cards/GraphicsEngineCard';
 import { NetworkInterpolationCard } from './cards/NetworkInterpolationCard';
 import { ServerUplinkCard } from './cards/ServerUplinkCard';
 import { SimulationParticlesCard } from './cards/SimulationParticlesCard';
 import { TelemetryCard } from './cards/TelemetryCard';
-import { countVisibleSections, getRightStackVisible } from './searchUtils';
+import {
+  countVisibleHalfCards,
+  countVisibleSections,
+  getAdminTuningVisibility,
+} from './searchUtils';
 import { SettingsFilterBar } from './shared/SettingsFilterBar';
 import { useEffectiveDisplay } from './shared/useEffectiveDisplay';
 
@@ -47,8 +52,11 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
 
   const effectiveRenderDelay = effectiveDisplay.values.netcode.renderDelayMs;
   const normalizedFilter = filterQuery.trim().toLowerCase();
-  const visibleCardCount = countVisibleSections(normalizedFilter);
-  const rightStackVisible = getRightStackVisible(normalizedFilter);
+  const totalCardCount = isAdmin ? 8 : 7;
+  const visibleCardCount = countVisibleSections(normalizedFilter, isAdmin);
+  const singleHalfCardClass =
+    countVisibleHalfCards(normalizedFilter) === 1 ? 'lg:col-span-2' : undefined;
+  const showAdminTuning = isAdmin && getAdminTuningVisibility(normalizedFilter);
 
   return (
     <TooltipProvider delay={150}>
@@ -93,14 +101,14 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
           filterQuery={filterQuery}
           onFilterChange={setFilterQuery}
           visibleCardCount={visibleCardCount}
-          totalCardCount={6}
+          totalCardCount={totalCardCount}
         />
 
         {/* Main Settings Grid */}
         <ScrollArea className="relative z-10 flex-1 min-h-0">
           <main className="p-6">
             {visibleCardCount === 0 ? (
-              <div className="max-w-7xl mx-auto py-16 border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-center flex flex-col items-center gap-3">
+              <div className="max-w-[1440px] mx-auto py-16 border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-center flex flex-col items-center gap-3">
                 <span className="font-mono text-xs text-[var(--spa-text-muted)]">
                   No developer settings match &ldquo;{filterQuery}&rdquo;.
                 </span>
@@ -114,30 +122,42 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
                 </DeckButton>
               </div>
             ) : (
-              <div
-                className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5"
-              >
-                {/* Full-Width Live Diagnostic Telemetry Card */}
+              <div className="max-w-[1440px] mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+                {/* Row 1 (Full-Width): Live Diagnostic Telemetry */}
                 <TelemetryCard normalizedFilter={normalizedFilter} isAdmin={isAdmin} />
 
-                {/* Card 0: Graphics & Rendering Engine */}
-                <GraphicsEngineCard normalizedFilter={normalizedFilter} />
+                {/* Row 2 (Balanced Pair): GPU Rendering vs Display & Interface */}
+                <GraphicsEngineCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
+                <DisplayProfileCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
 
-                {/* Right Column Stacked Cards */}
-                {rightStackVisible && (
-                  <div className="flex flex-col gap-5">
-                    <ServerUplinkCard normalizedFilter={normalizedFilter} />
-                    <NetworkInterpolationCard normalizedFilter={normalizedFilter} />
-                    <DebugOverlaysCard normalizedFilter={normalizedFilter} />
-                    <SimulationParticlesCard normalizedFilter={normalizedFilter} />
-                  </div>
-                )}
+                {/* Row 3 (Balanced Pair): Network Interpolation vs Simulation & Particles */}
+                <NetworkInterpolationCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
+                <SimulationParticlesCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
 
-                {isAdmin && (
-                  <div className="mt-2">
-                    <AdminDevTuningCard />
-                  </div>
-                )}
+                {/* Row 4 (Balanced Pair): Server Uplink vs Debug Overlays */}
+                <ServerUplinkCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
+                <DebugOverlaysCard
+                  normalizedFilter={normalizedFilter}
+                  className={singleHalfCardClass}
+                />
+
+                {/* Row 5 (Full-Width, Admin Only): Server-Persisted Dev Tuning */}
+                {showAdminTuning && <AdminDevTuningCard className="lg:col-span-2" />}
               </div>
             )}
           </main>

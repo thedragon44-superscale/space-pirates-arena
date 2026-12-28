@@ -1,11 +1,7 @@
 // src/components/system/developerSettings/cards/GraphicsEngineCard.tsx
 import React from 'react';
-import { useDisplayConfigStore } from '../../../../config/displayConfigResolver';
 import {
-  SEAT_COLOR_PALETTES,
-  SEAT_PALETTE_LABELS,
   VIDEO_PRESET_META,
-  type SeatColorPalette,
   useSettingsStore,
 } from '../../../../config/settingsStore';
 import { probeWebGL2Support } from '../../../../renderer/webgl2/glUtils';
@@ -16,20 +12,21 @@ import {
 } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TacticalSliderField } from '../../../admin/ui';
-import { GRAPHICS_UNITS, SEAT_PALETTE_ORDER, VIDEO_PRESET_ORDER } from '../constants';
+import { GRAPHICS_UNITS, VIDEO_PRESET_ORDER } from '../constants';
 import { getGraphicsVisibility } from '../searchUtils';
 import { ToggleSwitchRow } from '../shared/ToggleSwitchRow';
-import { useEffectiveDisplay } from '../shared/useEffectiveDisplay';
-import { DisplayProfileSection } from './DisplayProfileSection';
 
 export interface GraphicsEngineCardProps {
   normalizedFilter: string;
+  className?: string;
 }
 
-export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normalizedFilter }) => {
+export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({
+  normalizedFilter,
+  className,
+}) => {
   const rendererMode = useSettingsStore((s) => s.rendererMode);
   const videoPreset = useSettingsStore((s) => s.videoPreset);
-  const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
   const dynamicLighting = useSettingsStore((s) => s.dynamicLighting);
   const bloomIntensity = useSettingsStore((s) => s.bloomIntensity);
   const spaceDistortion = useSettingsStore((s) => s.spaceDistortion);
@@ -38,14 +35,8 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
   const groundingShadows = useSettingsStore((s) => s.groundingShadows);
   const allyVfxOpacity = useSettingsStore((s) => s.allyVfxOpacity);
   const enemyVfxOpacity = useSettingsStore((s) => s.enemyVfxOpacity);
-  const animatedMenuBackdrop = useSettingsStore((s) => s.animatedMenuBackdrop);
-  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const setSetting = useSettingsStore((s) => s.setSetting);
   const applyVideoPreset = useSettingsStore((s) => s.applyVideoPreset);
-
-  const setUserDisplaySetting = useDisplayConfigStore((s) => s.setUserSetting);
-  const { effectiveDisplay } = useEffectiveDisplay();
-  const effectiveAutoResScale = effectiveDisplay.values.display.autoResolutionScale;
 
   const vis = getGraphicsVisibility(normalizedFilter);
   if (!vis.visible) return null;
@@ -57,6 +48,7 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
       variant="telemetry"
       chamfer="md"
       accent="emerald"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="border-b border-[var(--spa-border-dim)] pb-3 flex items-center justify-between gap-2">
@@ -65,7 +57,7 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
             Graphics &amp; Rendering Engine
           </h2>
           <p className="text-xs text-[var(--spa-text-secondary)] mt-1">
-            Switch between Ultra WebGL2 shaders and standard Canvas2D.
+            Switch between Ultra WebGL2 shaders, post-processing effects, and combat VFX clarity.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -98,7 +90,7 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
               }
             }}
             aria-label="Renderer Mode"
-            className="w-full grid grid-cols-2 gap-2.5"
+            className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5"
           >
             <ToggleGroupItem
               value="webgl2"
@@ -178,70 +170,6 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
                 : VIDEO_PRESET_META[videoPreset].description}
             </span>
           </div>
-        )}
-
-        {/* Colorblind-Safe & High-Contrast Seat Palette */}
-        {(vis.showAll || vis.gPalette) && (
-          <div className="flex flex-col gap-2">
-            <div className="flex justify-between items-center text-xs">
-              <span className="font-semibold text-[var(--spa-text-primary)]">
-                Seat Color Palette (Accessibility)
-              </span>
-              <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)]">
-                {SEAT_PALETTE_LABELS[seatColorPalette]}
-              </span>
-            </div>
-            <ToggleGroup
-              multiple={false}
-              spacing={2}
-              value={[seatColorPalette]}
-              onValueChange={(nextValues) => {
-                if (nextValues.length === 0) return;
-                const next = nextValues[0] as SeatColorPalette;
-                if (next in SEAT_COLOR_PALETTES) {
-                  setSetting('seatColorPalette', next);
-                }
-              }}
-              aria-label="Seat Color Palette"
-              className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2"
-            >
-              {SEAT_PALETTE_ORDER.map((palId) => {
-                const swatches = SEAT_COLOR_PALETTES[palId];
-                return (
-                  <ToggleGroupItem
-                    key={palId}
-                    value={palId}
-                    className="h-auto px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-left flex items-center justify-between gap-2 text-[11px] font-sans font-semibold text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-white spa-snap cursor-pointer"
-                  >
-                    <span className="truncate">{SEAT_PALETTE_LABELS[palId]}</span>
-                    <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                      {swatches.map((hex, idx) => (
-                        <span
-                          key={idx}
-                          className="inline-block size-3 rounded-[2px] border border-black/50"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </span>
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
-          </div>
-        )}
-
-        {(vis.showAll || vis.gDpr) && <DisplayProfileSection />}
-
-        {(vis.showAll || vis.gAutoScale) && (
-          <ToggleSwitchRow
-            title="Auto-Cap Scale on Slow GPU"
-            description="Activates DRS/auto-scaling ceiling on slow GPUs or software WebGL. Disable for manual resolution scale testing."
-            checked={effectiveAutoResScale}
-            onChange={(v) => {
-              setUserDisplaySetting('autoResolutionScale', v);
-              setSetting('autoResolutionScale', v);
-            }}
-          />
         )}
 
         {(vis.showAll || vis.gLighting) && (
@@ -339,24 +267,6 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({ normaliz
               hint="Dial back friendly trails/weapons to keep enemy fire crystal-clear in heavy fleet brawls."
             />
           </TelemetryWell>
-        )}
-
-        {(vis.showAll || vis.gBackdrop) && (
-          <ToggleSwitchRow
-            title="Animated Menu Starfield Backdrop"
-            description="Continuously animate the 2D menu starfield. Keep OFF (static crisp starfield) for 60 FPS menu hover responsiveness on Linux/WebKitGTK."
-            checked={animatedMenuBackdrop}
-            onChange={(v) => setSetting('animatedMenuBackdrop', v)}
-          />
-        )}
-
-        {(vis.showAll || vis.gDialogue) && (
-          <ToggleSwitchRow
-            title="Match Dialogue & Comms-HUD"
-            description="Show mid-battle commander radio popups and play voice/chirp clips (match_dialogue_enabled)."
-            checked={matchDialogueEnabled}
-            onChange={(v) => setSetting('matchDialogueEnabled', v)}
-          />
         )}
       </div>
     </TacticalFrame>

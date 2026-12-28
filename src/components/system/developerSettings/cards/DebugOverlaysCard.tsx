@@ -7,9 +7,13 @@ import { ToggleSwitchRow } from '../shared/ToggleSwitchRow';
 
 export interface DebugOverlaysCardProps {
   normalizedFilter: string;
+  className?: string;
 }
 
-export const DebugOverlaysCard: React.FC<DebugOverlaysCardProps> = ({ normalizedFilter }) => {
+export const DebugOverlaysCard: React.FC<DebugOverlaysCardProps> = ({
+  normalizedFilter,
+  className,
+}) => {
   const debugCollisions = useSettingsStore((s) => s.debugCollisions);
   const debugRadarRanges = useSettingsStore((s) => s.debugRadarRanges);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -22,6 +26,7 @@ export const DebugOverlaysCard: React.FC<DebugOverlaysCardProps> = ({ normalized
       variant="telemetry"
       chamfer="md"
       accent="amber"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="border-b border-[var(--spa-border-dim)] pb-3">

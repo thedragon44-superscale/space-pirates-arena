@@ -7,6 +7,7 @@
 
 ## Root Docs
 - `PERK_AND_SKILL_CREATOR_SPEC.md` — Authoritative Skill & Perk Creator schema, 19 triggers, scopes, echelon rules, and all 63 live unit stat modifier variables.
+- `MENU_CARD_FRAME_HANDOFF.md` — 9-slice metal bezel frame geometry, CSS `border-image` math, and `TacticalFrame` implementation handoff for menu layout cards.
 
 ---
 
@@ -33,7 +34,7 @@
 
 ### Core Infrastructure
 - **Entry & Styles:** `main.tsx`, `App.tsx`, `App.css`, `config.ts`, `styles/spa-tactical.css`, `lib/utils.ts`
-- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `normals/*_n.*`, `materials/*_orm.*`, logos/icons
+- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `frames/menu_card_frame_9slice.webp`, `normals/*_n.*`, `materials/*_orm.*`, logos/icons
 - **Audio (`audio/`):** `bgmCatalog.ts`, `combatAudioBridge.ts`, `globalUiAudio.ts`, `narrativeAudio.ts`, `sfxBank.ts`, `spacePiratesAudio.ts`
 - **Config & Zustand Stores:**
   - `config/`: `arenaSeats.ts`, `displayConfigResolver.ts`, `graphicsConfig.ts`, `settingsStore.ts`, `shellStore.ts`, `storeCartStore.ts`

@@ -11,10 +11,12 @@ import { useEffectiveDisplay } from '../shared/useEffectiveDisplay';
 
 export interface NetworkInterpolationCardProps {
   normalizedFilter: string;
+  className?: string;
 }
 
 export const NetworkInterpolationCard: React.FC<NetworkInterpolationCardProps> = ({
   normalizedFilter,
+  className,
 }) => {
   const netSimulatedLatency = useSettingsStore((s) => s.netSimulatedLatency);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -32,6 +34,7 @@ export const NetworkInterpolationCard: React.FC<NetworkInterpolationCardProps> =
       variant="telemetry"
       chamfer="md"
       accent="cyan"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="border-b border-[var(--spa-border-dim)] pb-3">

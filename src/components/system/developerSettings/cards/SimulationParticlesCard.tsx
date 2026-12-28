@@ -15,10 +15,12 @@ import { useEffectiveDisplay } from '../shared/useEffectiveDisplay';
 
 export interface SimulationParticlesCardProps {
   normalizedFilter: string;
+  className?: string;
 }
 
 export const SimulationParticlesCard: React.FC<SimulationParticlesCardProps> = ({
   normalizedFilter,
+  className,
 }) => {
   const aiUpdateIntervalTicks = useSettingsStore((s) => s.aiUpdateIntervalTicks);
   const setSetting = useSettingsStore((s) => s.setSetting);
@@ -35,6 +37,7 @@ export const SimulationParticlesCard: React.FC<SimulationParticlesCardProps> = (
       variant="telemetry"
       chamfer="md"
       accent="magenta"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="border-b border-[var(--spa-border-dim)] pb-3 flex items-center justify-between gap-2">

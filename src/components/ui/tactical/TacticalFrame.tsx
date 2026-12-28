@@ -5,11 +5,14 @@ import { cn } from '@/lib/utils';
 export type TacticalFrameVariant = 'telemetry' | 'bulkhead' | 'well';
 export type TacticalFrameChamfer = 'sm' | 'md' | 'lg' | 'none';
 export type TacticalFrameAccent = 'cyan' | 'magenta' | 'amber' | 'emerald' | 'none';
+export type TacticalFrameChrome = 'auto' | 'bezel' | 'bezel-lg' | 'flat';
 
 export interface TacticalFrameProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: TacticalFrameVariant;
   chamfer?: TacticalFrameChamfer;
   accent?: TacticalFrameAccent;
+  /** Controls 9-slice metal bezel rendering. 'auto' applies slim bezel to md/lg non-well cards; set 'flat' to disable on a specific card. */
+  frameChrome?: TacticalFrameChrome;
   /** Optional localized 3px left-edge accent strip for faction dossiers, seats, or commanders ONLY. */
   factionColor?: string;
   headerLeft?: React.ReactNode;
@@ -66,12 +69,21 @@ const BRACKET_COLOR: Record<TacticalFrameAccent, string> = {
   emerald: 'border-[var(--spa-emerald)]',
 };
 
+const BEZEL_HOVER_ACCENT: Record<TacticalFrameAccent, string> = {
+  none: 'spa-bezel-chrome-none',
+  cyan: 'spa-bezel-chrome-cyan',
+  magenta: 'spa-bezel-chrome-magenta',
+  amber: 'spa-bezel-chrome-amber',
+  emerald: 'spa-bezel-chrome-emerald',
+};
+
 export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps>(
   (
     {
       variant = 'telemetry',
       chamfer = 'md',
       accent = 'none',
+      frameChrome = 'auto',
       factionColor,
       headerLeft,
       headerRight,
@@ -90,17 +102,34 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         ? 'bg-[var(--spa-border-bright)]'
         : BORDER_SHELL_COLOR[accent];
 
+    const resolvedChrome: 'bezel' | 'bezel-lg' | 'flat' =
+      frameChrome === 'auto'
+        ? variant !== 'well' && (chamfer === 'md' || chamfer === 'lg')
+          ? 'bezel'
+          : 'flat'
+        : frameChrome;
+    const isBezel = resolvedChrome !== 'flat';
+    const isBezelLg = resolvedChrome === 'bezel-lg';
+
     return (
       <div
         ref={ref}
         className={cn(
-          'relative flex flex-col p-[1px] spa-snap',
-          OUTER_CHAMFER[chamfer],
-          baseBorderClass,
-          interactive && [
-            'group cursor-pointer focus-visible:outline-none focus-visible:bg-[var(--spa-cyan)]',
-            INTERACTIVE_HOVER_BORDER[accent],
-          ],
+          'relative flex flex-col spa-snap',
+          isBezel
+            ? [
+                isBezelLg ? 'p-[16px]' : 'p-[12px]',
+                interactive && 'group cursor-pointer focus-visible:outline-none',
+              ]
+            : [
+                'p-[1px]',
+                OUTER_CHAMFER[chamfer],
+                baseBorderClass,
+                interactive && [
+                  'group cursor-pointer focus-visible:outline-none focus-visible:bg-[var(--spa-cyan)]',
+                  INTERACTIVE_HOVER_BORDER[accent],
+                ],
+              ],
           className
         )}
         {...rest}
@@ -108,16 +137,18 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
         <div
           className={cn(
             'relative flex-auto min-h-0 w-full overflow-hidden flex flex-col',
-            INNER_CHAMFER[chamfer],
+            !isBezel && INNER_CHAMFER[chamfer],
             SURFACE_FILL[variant],
             microgrid && 'spa-microgrid'
           )}
         >
-          {/* Specular hairline top highlight */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[rgba(180,225,255,0.22)] z-20"
-          />
+          {/* Specular hairline top highlight (flat chrome only) */}
+          {!isBezel && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-[1px] bg-[rgba(180,225,255,0.22)] z-20"
+            />
+          )}
 
           {/* Localized 3px faction color strip (left edge ONLY) */}
           {factionColor && (
@@ -128,42 +159,43 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
             />
           )}
 
-          {/* CSS L-bracket corner accents */}
-          {chamfer === 'none' ? (
-            <>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 z-20',
-                  BRACKET_COLOR[accent]
-                )}
-              />
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 z-20',
-                  BRACKET_COLOR[accent]
-                )}
-              />
-            </>
-          ) : (
-            <>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 border-t-2 border-r-2 z-20 opacity-85',
-                  BRACKET_COLOR[accent]
-                )}
-              />
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'pointer-events-none absolute bottom-1.5 left-1.5 w-2 h-2 border-b-2 border-l-2 z-20 opacity-85',
-                  BRACKET_COLOR[accent]
-                )}
-              />
-            </>
-          )}
+          {/* CSS L-bracket corner accents (flat chrome only; bezel uses physical armored corners) */}
+          {!isBezel &&
+            (chamfer === 'none' ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute top-0 left-0 w-2.5 h-2.5 border-t-2 border-l-2 z-20',
+                    BRACKET_COLOR[accent]
+                  )}
+                />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute bottom-0 right-0 w-2.5 h-2.5 border-b-2 border-r-2 z-20',
+                    BRACKET_COLOR[accent]
+                  )}
+                />
+              </>
+            ) : (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute top-1.5 right-1.5 w-2 h-2 border-t-2 border-r-2 z-20 opacity-85',
+                    BRACKET_COLOR[accent]
+                  )}
+                />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute bottom-1.5 left-1.5 w-2 h-2 border-b-2 border-l-2 z-20 opacity-85',
+                    BRACKET_COLOR[accent]
+                  )}
+                />
+              </>
+            ))}
 
           {/* Optional slim bulkhead header bar */}
           {hasHeader && (
@@ -186,6 +218,18 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
             {children}
           </div>
         </div>
+
+        {/* 9-slice armored metal bezel overlay */}
+        {isBezel && (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'spa-bezel-chrome',
+              isBezelLg ? 'spa-bezel-chrome-lg' : 'spa-bezel-chrome-sm',
+              interactive && BEZEL_HOVER_ACCENT[accent]
+            )}
+          />
+        )}
       </div>
     );
   }

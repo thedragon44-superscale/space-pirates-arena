@@ -16,12 +16,6 @@ export function getTelemetryVisibility(q: string): boolean {
 export function getGraphicsVisibility(q: string) {
   const gRenderer = matchesSearch(q, 'renderer mode ultra webgl2 standard canvas2d shaders');
   const gPreset = matchesSearch(q, 'video quality preset esports balanced ultra custom');
-  const gPalette = matchesSearch(
-    q,
-    'seat color palette accessibility okabe ito deuteranopia tritanopia high contrast colorblind'
-  );
-  const gDpr = matchesSearch(q, 'canvas resolution scale dpr 1.0x 1.5x native retina fill-rate');
-  const gAutoScale = matchesSearch(q, 'auto-cap scale slow gpu dpr fill-rate stalls');
   const gLighting = matchesSearch(q, 'dynamic combat point lighting lasers muzzle explosions');
   const gBloom = matchesSearch(q, 'hdr bloom intensity webgl2 dual-kawase glow');
   const gSpaceDistortion = matchesSearch(q, 'space distortion rift lensing blast ripples');
@@ -32,40 +26,24 @@ export function getGraphicsVisibility(q: string) {
     q,
     'allied vfx opacity enemy vfx opacity trails weapons esports'
   );
-  const gBackdrop = matchesSearch(
-    q,
-    'animated menu starfield backdrop 2d webkitgtk linux hover'
-  );
-  const gDialogue = matchesSearch(
-    q,
-    'match dialogue comms-hud commander radio voice chirp match_dialogue_enabled'
-  );
   const visible =
-    matchesSearch(q, 'graphics rendering engine') ||
+    matchesSearch(q, 'graphics rendering engine shaders vfx') ||
     gRenderer ||
     gPreset ||
-    gPalette ||
-    gDpr ||
-    gAutoScale ||
     gLighting ||
     gBloom ||
     gSpaceDistortion ||
     gCameraShake ||
     gShadows ||
     gFxaa ||
-    gVfxOpacity ||
-    gBackdrop ||
-    gDialogue;
-  const showAll = !q || matchesSearch(q, 'graphics rendering engine');
+    gVfxOpacity;
+  const showAll = !q || matchesSearch(q, 'graphics rendering engine shaders vfx');
 
   return {
     visible,
     showAll,
     gRenderer,
     gPreset,
-    gPalette,
-    gDpr,
-    gAutoScale,
     gLighting,
     gBloom,
     gSpaceDistortion,
@@ -73,8 +51,44 @@ export function getGraphicsVisibility(q: string) {
     gShadows,
     gFxaa,
     gVfxOpacity,
-    gBackdrop,
-    gDialogue,
+  };
+}
+
+export function getDisplayProfileVisibility(q: string) {
+  const dPresets = matchesSearch(
+    q,
+    'display profile presets crisp low gpu balanced native showcase spa_client_display_v1 canvas resolution scale dpr cap upscale sharpen ui scale target fps cap retina fill-rate'
+  );
+  const dAutoScale = matchesSearch(q, 'auto-cap scale slow gpu dpr fill-rate stalls drs');
+  const dPalette = matchesSearch(
+    q,
+    'seat color palette accessibility okabe ito deuteranopia tritanopia high contrast colorblind'
+  );
+  const dBackdrop = matchesSearch(
+    q,
+    'animated menu starfield backdrop 2d webkitgtk linux hover'
+  );
+  const dDialogue = matchesSearch(
+    q,
+    'match dialogue comms-hud commander radio voice chirp match_dialogue_enabled'
+  );
+  const visible =
+    matchesSearch(q, 'display scaling accessibility interface profile') ||
+    dPresets ||
+    dAutoScale ||
+    dPalette ||
+    dBackdrop ||
+    dDialogue;
+  const showAll = !q || matchesSearch(q, 'display scaling accessibility interface profile');
+
+  return {
+    visible,
+    showAll,
+    dPresets,
+    dAutoScale,
+    dPalette,
+    dBackdrop,
+    dDialogue,
   };
 }
 
@@ -134,22 +148,33 @@ export function getSimVisibility(q: string) {
   };
 }
 
-export function getRightStackVisible(q: string): boolean {
-  return (
-    getUplinkVisibility(q) ||
-    getNetworkVisibility(q).visible ||
-    getDebugVisibility(q).visible ||
-    getSimVisibility(q).visible
+export function getAdminTuningVisibility(q: string): boolean {
+  return matchesSearch(
+    q,
+    'admin dev tuning server persisted display defaults drs dynamic resolution render passes kill-switches pbr normal orm bloom starfield nebula projectile trails screen shake decal limit netcode extrapolation texture dim room limits units projectiles broadcast hz telemetry preset label vsync'
   );
 }
 
-export function countVisibleSections(q: string): number {
+export function countVisibleHalfCards(q: string): number {
+  return [
+    getGraphicsVisibility(q).visible,
+    getDisplayProfileVisibility(q).visible,
+    getNetworkVisibility(q).visible,
+    getSimVisibility(q).visible,
+    getUplinkVisibility(q),
+    getDebugVisibility(q).visible,
+  ].filter(Boolean).length;
+}
+
+export function countVisibleSections(q: string, isAdmin = false): number {
   return [
     getTelemetryVisibility(q),
     getGraphicsVisibility(q).visible,
+    getDisplayProfileVisibility(q).visible,
     getUplinkVisibility(q),
     getNetworkVisibility(q).visible,
     getDebugVisibility(q).visible,
     getSimVisibility(q).visible,
+    isAdmin ? getAdminTuningVisibility(q) : false,
   ].filter(Boolean).length;
 }

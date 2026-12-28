@@ -26,20 +26,32 @@ function ToggleMini({
   label,
   checked,
   onChange,
+  className,
 }: {
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  className?: string;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
-      <span className="text-[11px] font-mono text-[var(--spa-text-primary)]">{label}</span>
-      <Switch checked={checked} onCheckedChange={onChange} />
+    <div
+      className={`flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] min-w-0 ${
+        className ?? ''
+      }`}
+    >
+      <span className="text-[11px] font-mono text-[var(--spa-text-primary)] truncate">
+        {label}
+      </span>
+      <Switch checked={checked} onCheckedChange={onChange} className="shrink-0" />
     </div>
   );
 }
 
-export const AdminDevTuningCard: React.FC = () => {
+export interface AdminDevTuningCardProps {
+  className?: string;
+}
+
+export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ className }) => {
   const [draft, setDraft] = useState<AdminDevTuningConfig>(DEFAULT_ADMIN_DEV_TUNING);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -88,6 +100,7 @@ export const AdminDevTuningCard: React.FC = () => {
       variant="telemetry"
       chamfer="md"
       accent="amber"
+      className={className}
       contentClassName="p-5 gap-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--spa-border-dim)] pb-3">
@@ -193,35 +206,37 @@ export const AdminDevTuningCard: React.FC = () => {
                 }))
               }
             />
-            <TacticalSliderField
-              label="Upscale Sharpen"
-              accent="cyan"
-              min={0.0}
-              max={1.0}
-              step={0.05}
-              value={draft.displayDefaults.upscaleSharpen}
-              onChange={(v) =>
-                setDraft((d) => ({
-                  ...d,
-                  displayDefaults: { ...d.displayDefaults, upscaleSharpen: Number(v.toFixed(2)) },
-                }))
-              }
-            />
-            <TacticalSliderField
-              label="UI Scale"
-              accent="cyan"
-              min={0.8}
-              max={1.4}
-              step={0.05}
-              unit="x"
-              value={draft.displayDefaults.uiScale}
-              onChange={(v) =>
-                setDraft((d) => ({
-                  ...d,
-                  displayDefaults: { ...d.displayDefaults, uiScale: Number(v.toFixed(2)) },
-                }))
-              }
-            />
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+              <TacticalSliderField
+                label="Upscale Sharpen"
+                accent="cyan"
+                min={0.0}
+                max={1.0}
+                step={0.05}
+                value={draft.displayDefaults.upscaleSharpen}
+                onChange={(v) =>
+                  setDraft((d) => ({
+                    ...d,
+                    displayDefaults: { ...d.displayDefaults, upscaleSharpen: Number(v.toFixed(2)) },
+                  }))
+                }
+              />
+              <TacticalSliderField
+                label="UI Scale"
+                accent="cyan"
+                min={0.8}
+                max={1.4}
+                step={0.05}
+                unit="x"
+                value={draft.displayDefaults.uiScale}
+                onChange={(v) =>
+                  setDraft((d) => ({
+                    ...d,
+                    displayDefaults: { ...d.displayDefaults, uiScale: Number(v.toFixed(2)) },
+                  }))
+                }
+              />
+            </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
                 Target FPS Cap (0 = Uncapped)
@@ -250,7 +265,7 @@ export const AdminDevTuningCard: React.FC = () => {
                 ))}
               </ToggleGroup>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <ToggleMini
                 label="Auto Res Scale"
                 checked={draft.displayDefaults.autoResolutionScale}
@@ -294,7 +309,7 @@ export const AdminDevTuningCard: React.FC = () => {
               value={draft.drs.targetFrameMs}
               onChange={(v) => setDraft((d) => ({ ...d, drs: { ...d.drs, targetFrameMs: v } }))}
             />
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
                 label="Min Scale"
                 accent="amber"
@@ -333,7 +348,7 @@ export const AdminDevTuningCard: React.FC = () => {
                 }
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
                 label="Step Down"
                 accent="amber"
@@ -377,7 +392,7 @@ export const AdminDevTuningCard: React.FC = () => {
             <div className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
               Render Passes (Admin Kill-Switches)
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <ToggleMini
                 label="PBR Normal Maps"
                 checked={draft.renderPasses.pbrNormalMaps}
@@ -429,6 +444,7 @@ export const AdminDevTuningCard: React.FC = () => {
                 onChange={(v) =>
                   setDraft((d) => ({ ...d, renderPasses: { ...d.renderPasses, screenShake: v } }))
                 }
+                className="sm:col-span-2"
               />
             </div>
             <TacticalSliderField
@@ -468,7 +484,7 @@ export const AdminDevTuningCard: React.FC = () => {
             <div className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-magenta)]">
               Netcode, Textures, Room Limits &amp; Telemetry
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
                 label="Default Render Delay"
                 accent="cyan"
@@ -576,7 +592,7 @@ export const AdminDevTuningCard: React.FC = () => {
                 ))}
               </ToggleGroup>
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
                 label="Max Units/Room"
                 accent="magenta"
@@ -628,6 +644,7 @@ export const AdminDevTuningCard: React.FC = () => {
                     },
                   }))
                 }
+                className="xl:col-span-2"
               />
             </div>
             <div className="flex flex-col gap-1">

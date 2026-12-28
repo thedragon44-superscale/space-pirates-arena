@@ -5,6 +5,7 @@ export type {
   TacticalFrameVariant,
   TacticalFrameChamfer,
   TacticalFrameAccent,
+  TacticalFrameChrome,
 } from './TacticalFrame';
 
 export { ChamferButton } from './ChamferButton';
