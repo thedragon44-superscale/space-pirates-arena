@@ -18,12 +18,15 @@ const (
 // combatFieldContext coordinates inter-squad target spreading and escort distribution once per tick
 // so separate squads fan out across multiple enemy harvesters/lanes rather than dogpiling one unit.
 type combatFieldContext struct {
-	targetLoadBySeat  [MaxSeats]map[string]int
-	harvEscortsBySeat [MaxSeats]map[string]int
-	squadEscortVIP    map[squadKey]*Unit
-	squadLeaders      map[squadKey]*Unit
-	dockSquadLeader   [MaxSeats]map[int]*Unit
-	resources         map[string]models.SPAResource
+	targetLoadBySeat    [MaxSeats]map[string]int
+	harvEscortsBySeat   [MaxSeats]map[string]int
+	squadEscortVIP      map[squadKey]*Unit
+	squadLeaders        map[squadKey]*Unit
+	dockSquadLeader     [MaxSeats]map[int]*Unit
+	resources           map[string]models.SPAResource
+	seats               *[MaxSeats]Seat
+	sharedAlliedHealing bool
+	friendlyFire        bool
 }
 
 func buildCombatFieldContext(unitsBySeat *[MaxSeats][]*Unit) combatFieldContext {
@@ -89,14 +92,14 @@ func stepCombatUnitAIWithSquad(
 
 	// Universal retaliation: any combat ship hit recently can fight back at its attacker,
 	// bounded below so stray hits do not pull escorts or reforming wingmen off duty.
-	retal := resolveRetaliationTarget(u, units, currentTick)
+	retal := resolveRetaliationTarget(u, units, seats, currentTick)
 
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
 		u.AIState = "EVADE"
 		evadeCourse := math.Atan2(evade.Y, evade.X)
 		aimTarget := retal
 		if aimTarget == nil {
-			aimTarget = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+			aimTarget = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 		}
 		aiming := aimNoseAndFire(u, aimTarget, world)
 		if !aiming {
@@ -145,7 +148,7 @@ func stepCombatUnitAIWithSquad(
 			if u.Retreating {
 				opp := retal
 				if opp == nil {
-					opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+					opp = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 				}
 				if distToBase > 175.0 {
 					u.AIState = "RETREAT"
@@ -169,7 +172,7 @@ func stepCombatUnitAIWithSquad(
 	// so EMP-disarmed combat ships do not morph into shield walls) hold a forward Bulwark Screen vector.
 	isNonFiringChassis := !u.CanFire && !u.ChassisBase.CanFire
 	if isNonFiringChassis && !u.IsHarvester && !isRepairUnit(u) && !u.IsBase {
-		stepBulwarkScreenAI(u, bases, homeSpawn, unitsBySeat, effSpeed, world)
+		stepBulwarkScreenAI(u, bases, homeSpawn, unitsBySeat, seats, effSpeed, world)
 		return
 	}
 
@@ -356,7 +359,7 @@ func stepCombatUnitAIWithSquad(
 	// Staggered target selection cache (~10Hz per unit, immediate invalidation on death)
 	var target *Unit
 	if u.CachedTargetID != "" && currentTick < u.NextTargetEvalTick {
-		if cand, ok := units[u.CachedTargetID]; ok && cand != nil && !cand.IsDestroyed && cand.SeatIndex != u.SeatIndex && cand.SeatIndex >= 0 {
+		if cand, ok := units[u.CachedTargetID]; ok && cand != nil && !cand.IsDestroyed && !AreSeatsAllied(seats, u.SeatIndex, cand.SeatIndex) && cand.SeatIndex >= 0 {
 			target = cand
 		}
 	}
@@ -469,7 +472,7 @@ func stepCombatUnitAIWithSquad(
 				}
 				aimCand := retal
 				if aimCand == nil {
-					aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+					aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 				}
 				aiming := aimNoseAndFire(u, aimCand, world)
 				moveTowardsFormationSlot(u, slot, escortVIP.Vel, effSpeed, !aiming, world)
@@ -487,7 +490,7 @@ func stepCombatUnitAIWithSquad(
 			opp = target
 		}
 		if opp == nil {
-			opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+			opp = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 		}
 		aiming := aimNoseAndFire(u, opp, world)
 		moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed*1.05, !aiming, world)
@@ -500,7 +503,7 @@ func stepCombatUnitAIWithSquad(
 			opp = target
 		}
 		if opp == nil {
-			opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+			opp = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 		}
 		aiming := aimNoseAndFire(u, opp, world)
 		moveTowardsFormationSlot(u, battalionAnchor.Pos, battalionAnchor.Vel, effSpeed, !aiming, world)
@@ -525,7 +528,7 @@ func stepCombatUnitAIWithSquad(
 			}
 			aimCand := retal
 			if aimCand == nil {
-				aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+				aimCand = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 			}
 			aiming := aimNoseAndFire(u, aimCand, world)
 			moveTowardsPointDecoupled(u, orbitPt, effSpeed*0.95, mapObjOrbitR*0.65, !aiming, world)
@@ -538,7 +541,7 @@ func stepCombatUnitAIWithSquad(
 		if behavior == "nearest_threat" || behavior == "flagship" || behavior == "harvester_escort" || behavior == "harvesting_loop" || behavior == "healing_loop" || isMapDoctrine {
 			opp := retal
 			if opp == nil {
-				opp = findOpportunisticInRangeTarget(u, unitsBySeat, world)
+				opp = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 			}
 			holdAtPrimaryAnchor(u, bases[u.SeatIndex], homeSpawn, effSpeed, opp, world)
 			return
@@ -588,7 +591,7 @@ func stepCombatUnitAIWithSquad(
 	}
 
 	if dist > engageThreshold {
-		if opp := findOpportunisticInRangeTarget(u, unitsBySeat, world); opp != nil && opp.ID != target.ID {
+		if opp := findOpportunisticInRangeTarget(u, unitsBySeat, seats, world); opp != nil && opp.ID != target.ID {
 			u.AIState = "ENGAGE"
 			aiming := aimNoseAndFire(u, opp, world)
 			dest := target.Pos
@@ -635,7 +638,7 @@ func stepCombatUnitAIWithSquad(
 	clampUnitPos(u, world)
 }
 
-func resolveRetaliationTarget(u *Unit, units map[string]*Unit, currentTick uint64) *Unit {
+func resolveRetaliationTarget(u *Unit, units map[string]*Unit, seats *[MaxSeats]Seat, currentTick uint64) *Unit {
 	if u.LastAttackerID == "" {
 		return nil
 	}
@@ -644,7 +647,7 @@ func resolveRetaliationTarget(u *Unit, units map[string]*Unit, currentTick uint6
 		return nil
 	}
 	attacker, ok := units[u.LastAttackerID]
-	if !ok || attacker == nil || attacker.IsDestroyed || attacker.SeatIndex == u.SeatIndex || attacker.IsBase {
+	if !ok || attacker == nil || attacker.IsDestroyed || AreSeatsAllied(seats, u.SeatIndex, attacker.SeatIndex) || attacker.IsBase {
 		u.LastAttackerID = ""
 		return nil
 	}

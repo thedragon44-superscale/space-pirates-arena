@@ -18,10 +18,84 @@ func (r *ArenaRoom) canDeployLocked(seatIdx int8) bool {
 		return false
 	}
 	s := &r.seats[seatIdx]
-	if s.HasFlagship && !s.FlagshipAlive && r.activeGameModeLocked().Rules.FlagshipLossLocksDeploy {
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if s.HasFlagship && !s.FlagshipAlive && rules.FlagshipLossLocksDeploy {
 		return false
 	}
-	return s.Occupied && !s.Eliminated && s.BaseAlive && s.DeployCooldown <= 0
+	hasOrigin := false
+	switch rules.DeployOrigin {
+	case "flagship_only":
+		hasOrigin = s.FlagshipAlive
+	case "base_only":
+		hasOrigin = s.BaseAlive
+	default:
+		hasOrigin = s.FlagshipAlive || s.BaseAlive
+	}
+	return s.Occupied && !s.Eliminated && hasOrigin && s.DeployCooldown <= 0
+}
+
+func (r *ArenaRoom) effectiveSquadCostMultiplierLocked() float64 {
+	mult := r.config.Ruleset.SquadCostMultiplier
+	if mult <= 0 {
+		mult = 1.0
+	}
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.UnitCostMult > 0 {
+		mult *= rules.UnitCostMult
+	}
+	return mult
+}
+
+func (r *ArenaRoom) effectiveDeployCooldownTicksLocked() int {
+	base := r.config.Ruleset.DeployCooldownTicks
+	if base <= 0 {
+		return 0
+	}
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.DeployCooldownMult >= 0 && rules.DeployCooldownMult != 1.0 {
+		return int(math.Round(float64(base) * rules.DeployCooldownMult))
+	}
+	return base
+}
+
+func (r *ArenaRoom) computeSeatMinDeployCostLocked(loadout models.SPAPlayerLoadout) int32 {
+	mult := r.effectiveSquadCostMultiplierLocked()
+	var minCost int32 = math.MaxInt32
+	for _, sq := range loadout.Squads {
+		if c, ok := db.ComputeSPASquadCost(sq, r.config.Units, mult); ok && c > 0 && c < minCost {
+			minCost = c
+		}
+	}
+	if minCost == math.MaxInt32 {
+		return db.ComputeLoadoutMinDeployCost(loadout, r.config)
+	}
+	return minCost
+}
+
+func (r *ArenaRoom) deployAnchorLocked(seatIdx int8) *Unit {
+	if seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return nil
+	}
+	s := &r.seats[seatIdx]
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	switch rules.DeployOrigin {
+	case "base_only":
+		if s.BaseUnitID != "" {
+			if u := r.units[s.BaseUnitID]; u != nil && !u.IsDestroyed {
+				return u
+			}
+		}
+		return r.PrimaryAnchorLocked(seatIdx)
+	case "flagship_only":
+		if s.FlagshipUnitID != "" {
+			if u := r.units[s.FlagshipUnitID]; u != nil && !u.IsDestroyed {
+				return u
+			}
+		}
+		return r.PrimaryAnchorLocked(seatIdx)
+	default:
+		return r.PrimaryAnchorLocked(seatIdx)
+	}
 }
 
 func (r *ArenaRoom) countSeatUnits(seatIdx int8) (ships int, harvesters int) {
@@ -90,7 +164,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			return false
 		}
 	}
-	cost, ok := db.ComputeSPASquadCost(*sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+	cost, ok := db.ComputeSPASquadCost(*sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
 	if !ok || cost > s.ResourceCurrent {
 		return false
 	}
@@ -100,7 +174,7 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 	}
 
 	s.ResourceCurrent -= cost
-	s.DeployCooldown = r.config.Ruleset.DeployCooldownTicks
+	s.DeployCooldown = r.effectiveDeployCooldownTicksLocked()
 	runtimeSquadID := r.nextRuntimeGroupID()
 	battalionID := int32(1)
 	if sq.ID > 4 {
@@ -263,12 +337,15 @@ func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass s
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
 	base := spawns[seatIdx]
+	if seatIdx >= 0 && int(seatIdx) < MaxSeats && r.seats[seatIdx].HasSpawnPos {
+		base = r.seats[seatIdx].SpawnPos
+	}
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
 	baseR := UnitHitboxRadius(&Unit{UnitType: "corner_base", IsBase: true, WeightClass: 10})
 	mobileFlagLaunch := false
 	travelHeading := heading
-	if anchor := r.PrimaryAnchorLocked(seatIdx); anchor != nil {
+	if anchor := r.deployAnchorLocked(seatIdx); anchor != nil {
 		base = anchor.Pos
 		baseR = UnitHitboxRadius(anchor)
 		if isMobileFlagship(anchor) {
@@ -533,6 +610,14 @@ func (r *ArenaRoom) spawnUnitLocked(
 				}
 			}
 		}
+	}
+	// Apply per-mode combat & movement multipliers BEFORE CaptureChassisBase so Pilot skills scale cleanly on top
+	modeRules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if modeRules.DamageMult > 0 && modeRules.DamageMult != 1.0 && u.DamagePerShot > 0 {
+		u.DamagePerShot *= modeRules.DamageMult
+	}
+	if modeRules.SpeedMult > 0 && modeRules.SpeedMult != 1.0 && u.Speed > 0 {
+		u.Speed *= modeRules.SpeedMult
 	}
 	CaptureChassisBase(u)
 	resolveUnitCosmeticsCached(u, &r.seats)

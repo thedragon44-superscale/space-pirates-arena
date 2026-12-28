@@ -29,7 +29,10 @@ type ServerStateSnapshot struct {
 	CountdownTicks        uint16
 	ElapsedTicks          uint64
 	WinnerSeatIndex       int8
+	WinnerTeamID          uint8
 	WinReason             SpacePiratesArena.WinReason
+	HasSeatMaskOverride   bool
+	SeatMaskOverride      [MaxSeats]bool
 	MaxResourceMeter      int32
 	MaxActiveUnitsPerSeat uint16
 	MapID                 int
@@ -85,6 +88,7 @@ type DecodedClientAction struct {
 	AimY            float32
 	ManualFire      bool
 	HasAim          bool
+	TeamID          uint8
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -665,6 +669,9 @@ func (c *Codec) encodeDeltaState(snap ServerStateSnapshot) []byte {
 	SpacePiratesArena.SPAServerStateAddElapsedTicks(b, snap.ElapsedTicks)
 	SpacePiratesArena.SPAServerStateAddWinnerSeatIndex(b, snap.WinnerSeatIndex)
 	SpacePiratesArena.SPAServerStateAddWinReason(b, snap.WinReason)
+	if snap.WinnerTeamID > 0 {
+		SpacePiratesArena.SPAServerStateAddWinnerTeamId(b, snap.WinnerTeamID)
+	}
 	SpacePiratesArena.SPAServerStateAddMatchTimeRemainingSec(b, snap.MatchTimeRemainingSec)
 	if compactUnitsVec != 0 {
 		SpacePiratesArena.SPAServerStateAddCompactUnits(b, compactUnitsVec)
@@ -878,8 +885,15 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		anchors = DefaultWidescreenCornerAnchors(float64(arenaW), float64(arenaH), float64(snap.CornerBaseMargin))
 	}
 	seatMask := snap.World.AvailableSeatMask()
+	if snap.HasSeatMaskOverride {
+		seatMask = snap.SeatMaskOverride
+	}
 	for i := 0; i < MaxSeats; i++ {
 		s := snap.Seats[i]
+		anchorPos := anchors[i]
+		if s.HasSpawnPos {
+			anchorPos = s.SpawnPos
+		}
 		userOff := b.CreateString(s.Username)
 		presetOff := b.CreateString(s.AIPresetKey)
 		loadoutOff := b.CreateString(s.Loadout.Name)
@@ -917,7 +931,7 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPASeatStateAddCharacterId(b, int32(s.CharacterID))
 		SpacePiratesArena.SPASeatStateAddAnchorPos(
 			b,
-			SpacePiratesArena.CreateVec2(b, float32(anchors[i].X), float32(anchors[i].Y)),
+			SpacePiratesArena.CreateVec2(b, float32(anchorPos.X), float32(anchorPos.Y)),
 		)
 		SpacePiratesArena.SPASeatStateAddAnchorAvailable(b, seatMask[i])
 		SpacePiratesArena.SPASeatStateAddBaseVisualPreset(b, basePresetOff)
@@ -950,6 +964,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		if s.Occupied && s.FlagshipPilotID > 0 {
 			SpacePiratesArena.SPASeatStateAddFlagshipPilotId(b, int32(s.FlagshipPilotID))
+		}
+		if s.TeamID > 0 {
+			SpacePiratesArena.SPASeatStateAddTeamId(b, s.TeamID)
 		}
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
@@ -999,6 +1016,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 	SpacePiratesArena.SPAServerStateAddElapsedTicks(b, snap.ElapsedTicks)
 	SpacePiratesArena.SPAServerStateAddWinnerSeatIndex(b, snap.WinnerSeatIndex)
 	SpacePiratesArena.SPAServerStateAddWinReason(b, snap.WinReason)
+	if snap.WinnerTeamID > 0 {
+		SpacePiratesArena.SPAServerStateAddWinnerTeamId(b, snap.WinnerTeamID)
+	}
 	SpacePiratesArena.SPAServerStateAddArenaWidth(b, arenaW)
 	SpacePiratesArena.SPAServerStateAddArenaHeight(b, arenaH)
 	SpacePiratesArena.SPAServerStateAddMaxResourceMeter(b, snap.MaxResourceMeter)
@@ -1043,6 +1063,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		SpacePiratesArena.SPAServerStateAddHostPlayerId(b, int32(snap.HostPlayerID))
 	}
 	SpacePiratesArena.SPAServerStateAddRoomOpen(b, snap.RoomOpen)
+	if snap.WinnerTeamID > 0 {
+		SpacePiratesArena.SPAServerStateAddWinnerTeamId(b, snap.WinnerTeamID)
+	}
 	root := SpacePiratesArena.SPAServerStateEnd(b)
 	b.Finish(root)
 
@@ -1091,7 +1114,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeSetGameMode,
 			SpacePiratesArena.ClientActionTypeCloseRoom,
 			SpacePiratesArena.ClientActionTypeSetRoomOpen,
-			SpacePiratesArena.ClientActionTypeSetFlagshipInput:
+			SpacePiratesArena.ClientActionTypeSetFlagshipInput,
+			SpacePiratesArena.ClientActionTypeSetSeatTeam:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -1123,6 +1147,7 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			AimY:            msg.AimY(),
 			ManualFire:      msg.ManualFire(),
 			HasAim:          msg.HasAim(),
+			TeamID:          msg.TeamId(),
 		}
 	}()
 

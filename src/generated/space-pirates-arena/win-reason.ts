@@ -6,5 +6,6 @@ export enum WinReason {
   None = 0,
   ResourceGoalReached = 1,
   LastCommanderStanding = 2,
-  TimeLimitReached = 3
+  TimeLimitReached = 3,
+  KillTargetReached = 4
 }

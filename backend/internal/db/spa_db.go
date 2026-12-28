@@ -364,6 +364,25 @@ func LoadSPAConfigCache() error {
 			if _, ok := rawKeys["cargoBoxColorHex"]; !ok || strings.TrimSpace(m.Rules.CargoBoxColorHex) == "" {
 				m.Rules.CargoBoxColorHex = rs.Tuning.CargoBoxColorHex
 			}
+			// Hydrate Migration 059 defaults when loading pre-059 JSONB rows so booleans & sentinels never zero out.
+			if _, ok := rawKeys["keepDerelictBaseOnElim"]; !ok {
+				m.Rules.KeepDerelictBaseOnElim = m.Rules.SpawnBase && m.Rules.BaseHealthIsResource
+			}
+			if _, ok := rawKeys["allowTeams"]; !ok {
+				m.Rules.AllowTeams = true
+			}
+			if _, ok := rawKeys["sharedAlliedHealing"]; !ok {
+				m.Rules.SharedAlliedHealing = true
+			}
+			if _, ok := rawKeys["enableHarvesters"]; !ok {
+				m.Rules.EnableHarvesters = true
+			}
+			if _, ok := rawKeys["deployCooldownMult"]; !ok {
+				m.Rules.DeployCooldownMult = 1.0
+			}
+			if _, ok := rawKeys["cargoDropPctOverride"]; !ok {
+				m.Rules.CargoDropPctOverride = -1
+			}
 			m = models.NormalizeSPAGameMode(m)
 			allGameModes = append(allGameModes, m)
 			if m.IsEnabled {
@@ -1889,6 +1908,15 @@ func UpsertSPAGameMode(m *models.SPAGameMode) error {
 	if norm.ModeKey == "" {
 		return errors.New("modeKey is required")
 	}
+	if !norm.IsEnabled {
+		var otherEnabled int
+		if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_enabled = TRUE AND mode_key <> $1`, norm.ModeKey).Scan(&otherEnabled); err != nil {
+			return err
+		}
+		if otherEnabled == 0 {
+			return errors.New("cannot disable the last remaining enabled game mode")
+		}
+	}
 	mapsJSON, err := json.Marshal(norm.CompatibleMapIDs)
 	if err != nil {
 		return err
@@ -1963,6 +1991,13 @@ func DeleteSPAGameMode(modeKey string) error {
 	}
 	if isBuiltin {
 		return errors.New("cannot delete a built-in game mode")
+	}
+	var otherEnabled int
+	if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_enabled = TRUE AND mode_key <> $1`, key).Scan(&otherEnabled); err != nil {
+		return err
+	}
+	if otherEnabled == 0 {
+		return errors.New("cannot delete the last remaining enabled game mode")
 	}
 	if _, err := Conn.Exec(`DELETE FROM spa_game_modes WHERE mode_key = $1 AND is_builtin = FALSE`, key); err != nil {
 		return err

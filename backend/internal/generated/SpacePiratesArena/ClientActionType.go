@@ -29,6 +29,7 @@ const (
 	ClientActionTypeCloseRoom        ClientActionType = 19
 	ClientActionTypeSetRoomOpen      ClientActionType = 20
 	ClientActionTypeSetFlagshipInput ClientActionType = 21
+	ClientActionTypeSetSeatTeam      ClientActionType = 22
 )
 
 var EnumNamesClientActionType = map[ClientActionType]string{
@@ -54,6 +55,7 @@ var EnumNamesClientActionType = map[ClientActionType]string{
 	ClientActionTypeCloseRoom:        "CloseRoom",
 	ClientActionTypeSetRoomOpen:      "SetRoomOpen",
 	ClientActionTypeSetFlagshipInput: "SetFlagshipInput",
+	ClientActionTypeSetSeatTeam:      "SetSeatTeam",
 }
 
 var EnumValuesClientActionType = map[string]ClientActionType{
@@ -79,6 +81,7 @@ var EnumValuesClientActionType = map[string]ClientActionType{
 	"CloseRoom":        ClientActionTypeCloseRoom,
 	"SetRoomOpen":      ClientActionTypeSetRoomOpen,
 	"SetFlagshipInput": ClientActionTypeSetFlagshipInput,
+	"SetSeatTeam":      ClientActionTypeSetSeatTeam,
 }
 
 func (v ClientActionType) String() string {

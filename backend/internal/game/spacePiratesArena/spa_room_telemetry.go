@@ -262,6 +262,12 @@ func (r *ArenaRoom) checkDockingUnderFireTelemetryLocked() {
 			continue
 		}
 		home := spawns[u.SeatIndex]
+		if r.seats[u.SeatIndex].HasSpawnPos {
+			home = r.seats[u.SeatIndex].SpawnPos
+		}
+		if anchor := r.PrimaryAnchorLocked(u.SeatIndex); anchor != nil {
+			home = anchor.Pos
+		}
 		if math.Hypot(u.Pos.X-home.X, u.Pos.Y-home.Y) <= threshold {
 			r.seats[u.SeatIndex].TelemetryTicks.DockingUnderFireTick = r.tick
 			r.emitSemanticTelemetryLocked(models.TriggerDockingUnderFire, u.SeatIndex, r.seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
@@ -328,7 +334,10 @@ func (r *ArenaRoom) buildSnapshotLocked(
 		CountdownTicks:        uint16(cd),
 		ElapsedTicks:          elapsed,
 		WinnerSeatIndex:       r.winnerSeat,
+		WinnerTeamID:          r.winnerTeamID,
 		WinReason:             r.winReason,
+		HasSeatMaskOverride:   true,
+		SeatMaskOverride:      r.effectiveSeatMaskLocked(),
 		MaxResourceMeter:      r.effectiveMaxResourceMeterLocked(),
 		MaxActiveUnitsPerSeat: uint16(maxUnits),
 		MapID:                 r.mapID,

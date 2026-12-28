@@ -18,14 +18,16 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	}
 
 	r.stepAICommanders()
+	r.stepFlagshipRespawnsLocked()
 
 	r.StepPilotSkills()
 
-	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	mode := r.activeGameModeLocked()
+	rules := r.effectiveRulesLocked(mode)
 	aiRuleset := r.config.Ruleset
 	aiRuleset.BasePointDefenseEnabled = rules.BasePointDefenseEnabled
 	aiRuleset.BaseSafeZoneRadius = rules.BaseSafeZoneRadius
-	stepAIWithScratch(r.units, &r.seats, r.world, detached, aiRuleset, r.config.Resources, r.tick, r.onHarvestDeliveredLocked, r.aiScratch)
+	stepAIWithMode(r.units, &r.seats, r.world, detached, aiRuleset, rules, r.config.Resources, r.tick, r.onHarvestDeliveredLocked, r.aiScratch)
 
 	for _, u := range r.units {
 		if u.IsDestroyed {
@@ -68,12 +70,46 @@ func (r *ArenaRoom) stepPassiveCapitalLocked() {
 			if s.ResourceMax > 0 && s.ResourceCurrent > s.ResourceMax {
 				s.ResourceCurrent = s.ResourceMax
 			}
-			if r.effectiveWinConditionsLocked(r.activeGameModeLocked()).EnableCapitalVictory && s.ResourceMax > 0 && s.ResourceCurrent >= s.ResourceMax {
-				r.finishMatchLocked(i, SpacePiratesArena.WinReasonResourceGoalReached)
+			if r.checkCapitalVictoryForSeatLocked(i) {
 				return
 			}
 		}
 	}
+}
+
+func (r *ArenaRoom) checkCapitalVictoryForSeatLocked(seatIdx int8) bool {
+	if r.phase != SpacePiratesArena.MatchPhaseActive || seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return false
+	}
+	mode := r.activeGameModeLocked()
+	win := r.effectiveWinConditionsLocked(mode)
+	if !win.EnableCapitalVictory {
+		return false
+	}
+	s := &r.seats[seatIdx]
+	if s.ResourceMax <= 0 {
+		return false
+	}
+	rules := r.effectiveRulesLocked(mode)
+	if rules.SharedTeamCapitalVictory && s.TeamID > 0 {
+		var teamTotal int32
+		for i := 0; i < MaxSeats; i++ {
+			other := &r.seats[i]
+			if other.Kind != SpacePiratesArena.SeatKindClosed && !other.Eliminated && other.TeamID == s.TeamID {
+				teamTotal += other.ResourceCurrent
+			}
+		}
+		if teamTotal >= s.ResourceMax {
+			r.finishMatchLocked(seatIdx, SpacePiratesArena.WinReasonResourceGoalReached)
+			return true
+		}
+		return false
+	}
+	if s.ResourceCurrent >= s.ResourceMax {
+		r.finishMatchLocked(seatIdx, SpacePiratesArena.WinReasonResourceGoalReached)
+		return true
+	}
+	return false
 }
 
 // onHarvestDeliveredLocked refills the seat's resource meter (clamped at max) and checks the 5,000 victory goal.
@@ -84,6 +120,14 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 	s := &r.seats[seatIdx]
 	if s.Eliminated {
 		return
+	}
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if !stolen && rules.HarvestYieldMult > 0 && rules.HarvestYieldMult != 1.0 {
+		scaled := int32(math.Round(float64(amount) * rules.HarvestYieldMult))
+		if scaled < 1 {
+			scaled = 1
+		}
+		amount = scaled
 	}
 	s.ResourceCurrent += amount
 	if s.ResourceMax > 0 && s.ResourceCurrent > s.ResourceMax {
@@ -123,8 +167,8 @@ func (r *ArenaRoom) onHarvestDeliveredLocked(seatIdx int8, amount int32, stolen 
 			s.TelemetryTicks.ResourceMilestoneTick = r.tick
 			r.pushEventLocked(SpacePiratesArena.ArenaEventKindResourceMilestone, seatIdx, -1, pos, s.ResourceCurrent, resType, "75% TO VICTORY")
 		}
-		if s.ResourceCurrent >= s.ResourceMax && r.phase == SpacePiratesArena.MatchPhaseActive {
-			r.finishMatchLocked(seatIdx, SpacePiratesArena.WinReasonResourceGoalReached)
+		if r.checkCapitalVictoryForSeatLocked(seatIdx) {
+			return
 		}
 	}
 }
@@ -625,10 +669,12 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 }
 
 func (r *ArenaRoom) stepProjectilesLocked() {
+	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
 	alive := r.projectiles[:0]
 	for _, p := range r.projectiles {
 		if p.TrackingTurnRate > 0 && p.TargetUnitID != "" {
-			if tgt, ok := r.units[p.TargetUnitID]; ok && !tgt.IsDestroyed && !tgt.IsStealthed && tgt.SeatIndex != p.SeatIndex {
+			if tgt, ok := r.units[p.TargetUnitID]; ok && !tgt.IsDestroyed && !tgt.IsStealthed &&
+				tgt.SeatIndex != p.SeatIndex && (friendlyFire || !AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex)) {
 				spd := math.Hypot(p.Vel.X, p.Vel.Y)
 				if spd > 1e-4 {
 					curAngle := math.Atan2(p.Vel.Y, p.Vel.X)
@@ -662,7 +708,7 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 			minY, maxY = maxY, minY
 		}
 		for seatIdx := int8(0); seatIdx < MaxSeats && !hit; seatIdx++ {
-			if seatIdx == p.SeatIndex {
+			if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
 				continue
 			}
 			for _, t := range r.unitsBySeatScratch[seatIdx] {
@@ -732,13 +778,14 @@ func (r *ArenaRoom) stepCryoDamageLocked() {
 		return
 	}
 	baseDmgMult := r.config.Ruleset.Tuning.CryoBaseDamageMult
+	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
 	for _, cl := range r.world.CryoClouds {
 		if cl.DamagePerTick <= 0 {
 			continue
 		}
 		rSq := cl.Radius * cl.Radius
 		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-			if seatIdx == cl.SeatIndex {
+			if seatIdx == cl.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, cl.SeatIndex, seatIdx)) {
 				continue
 			}
 			for _, u := range r.unitsBySeatScratch[seatIdx] {
@@ -766,9 +813,9 @@ func (r *ArenaRoom) stepCryoDamageLocked() {
 }
 
 // isResourceHealthBase returns true for stationary Bases whose health is represented strictly
-// by held resource (no shield/hull pool). Flagships retain normal shield/hull vitals.
+// by held resource (mode.Rules.BaseHealthIsResource). Shield+Hull Bases & Flagships return false.
 func isResourceHealthBase(u *Unit) bool {
-	return u != nil && u.IsBase && u.UnitType != "flagship"
+	return u != nil && u.IsBase && u.UnitType != "flagship" && u.IsResourceHealth
 }
 
 // applyBaseRaidDamageLocked accumulates damage against a resource-health base and ejects
@@ -874,6 +921,13 @@ func (r *ArenaRoom) deferFleetToBaseDefenseLocked(seatIdx int8) {
 
 // cleanupDestroyedLocked removes dead units, drops stealable cargo pods, credits kills/losses, and flags dead bases.
 func (r *ArenaRoom) cleanupDestroyedLocked() {
+	mode := r.activeGameModeLocked()
+	modeRules := r.effectiveRulesLocked(mode)
+	modeWin := r.effectiveWinConditionsLocked(mode)
+	cargoDropPct := r.config.Ruleset.CargoDropPct
+	if modeRules.CargoDropPctOverride >= 0 {
+		cargoDropPct = modeRules.CargoDropPctOverride
+	}
 	ttl := int(math.Round(r.config.Ruleset.CargoDropTTLSec * TickRateHz))
 	var boxColor string
 	leaderLost := false
@@ -891,11 +945,11 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			}
 			affectedPilotSquads[squadKey{seat: u.SeatIndex, squadID: u.SquadID}] = u
 		}
-		if u.IsHarvester && u.CargoHeld > 0 && r.config.Ruleset.CargoDropPct > 0 {
-			dropAmt := int32(math.Round(float64(u.CargoHeld) * r.config.Ruleset.CargoDropPct))
+		if u.IsHarvester && u.CargoHeld > 0 && cargoDropPct > 0 {
+			dropAmt := int32(math.Round(float64(u.CargoHeld) * cargoDropPct))
 			if dropAmt > 0 {
 				if boxColor == "" {
-					boxColor = r.effectiveRulesLocked(r.activeGameModeLocked()).CargoBoxColorHex
+					boxColor = modeRules.CargoBoxColorHex
 				}
 				drop := r.world.SpawnCargoDrop(u.Pos, dropAmt, "", SpacePiratesArena.ResourceTypeNone, u.SeatIndex, ttl)
 				if drop != nil {
@@ -932,9 +986,14 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			if s.FlagshipUnitID != "" && u.ID == s.FlagshipUnitID {
 				s.FlagshipAlive = false
 				r.markStaticDirtyLocked()
+				canRespawn := modeRules.FlagshipRespawnSec > 0 && !modeWin.EnableFlagshipEliminationVictory &&
+					(!modeRules.SpawnBase || s.BaseAlive)
+				if canRespawn {
+					s.FlagshipRespawnTick = r.tick + uint64(modeRules.FlagshipRespawnSec)*TickRateHz
+				}
 				if s.BaseUnitID == u.ID {
 					s.BaseAlive = false
-				} else if r.activeGameModeLocked().Rules.FlagshipLossDefersToBase && s.BaseAlive {
+				} else if modeRules.FlagshipLossDefersToBase && s.BaseAlive {
 					// Flagship lost while Base stands: remaining fleet defers to Base defense; deploys locked.
 					r.deferFleetToBaseDefenseLocked(u.SeatIndex)
 					s.TelemetryTicks.BaseUnderAttackTick = r.tick

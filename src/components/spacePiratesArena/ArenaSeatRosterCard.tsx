@@ -15,7 +15,7 @@ import type {
   PilotRank,
 } from '../../services/pilotAdminService';
 import type { PlayerPilotCatalogResponse } from '../../services/pilotFleetService';
-import type { LoreAISnapshot, LoreNation, SPAAICommander } from '../../services/spaService';
+import type { LoreAISnapshot, LoreNation, SPAAICommander, SPAGameMode } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import { formatPerkStatSummary } from '../../utils/pilotFleetValidation';
 import { buildUnitModifierRegistryMap } from '../../utils/unitStatModifiers';
@@ -46,6 +46,7 @@ export interface ArenaSeatRosterCardProps {
   playerId: number;
   matchMode?: 'pve' | 'pvp';
   hostSeatIndex?: number;
+  activeGameMode?: SPAGameMode | null;
   loreAI: LoreAISnapshot | null;
   pilotCatalog?: PlayerPilotCatalogResponse | null;
   mySelectedLoadoutSlot?: number;
@@ -64,7 +65,16 @@ export interface ArenaSeatRosterCardProps {
     aiCommanderId?: number,
     characterId?: number
   ) => void;
+  onSetSeatTeam?: (seatIndex: number, teamId: number) => void;
 }
+
+const TEAM_STYLES: Record<number, { label: string; bg: string; border: string; text: string }> = {
+  0: { label: 'FFA', bg: 'rgba(15,23,42,0.88)', border: 'rgba(148,163,184,0.45)', text: '#cbd5e1' },
+  1: { label: 'T1', bg: 'rgba(6,182,212,0.28)', border: '#22d3ee', text: '#67e8f9' },
+  2: { label: 'T2', bg: 'rgba(249,115,22,0.28)', border: '#fb923c', text: '#fed7aa' },
+  3: { label: 'T3', bg: 'rgba(16,185,129,0.28)', border: '#34d399', text: '#a7f3d0' },
+  4: { label: 'T4', bg: 'rgba(217,70,239,0.28)', border: '#e879f9', text: '#f5d0fe' },
+};
 
 export interface RosterCharacterOption {
   key: string;
@@ -189,6 +199,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   playerId,
   matchMode = 'pve',
   hostSeatIndex = -1,
+  activeGameMode,
   loreAI,
   pilotCatalog,
   mySelectedLoadoutSlot,
@@ -200,6 +211,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   onJoinSeat,
   onLeaveSeat,
   onConfigureSeat,
+  onSetSeatTeam,
 }) => {
   const [pickerSeatIndex, setPickerSeatIndex] = useState<number | null>(null);
   const [brokenPortraitUrls, setBrokenPortraitUrls] = useState<Record<string, true>>({});
@@ -437,6 +449,65 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     (s) => s.occupied && (s.kind !== SeatKind.AI || s.aiCommanderId > 0)
   ).length;
 
+  const allowTeams =
+    activeGameMode?.rules?.allowTeams !== false &&
+    activeGameMode?.rules?.teamFormat !== 'ffa_only';
+  const teamFormat = activeGameMode?.rules?.teamFormat || 'any';
+
+  const applyTeamPreset = (preset: 'ffa' | '1v1' | '1v2' | '2v2' | '1v3') => {
+    if (!onSetSeatTeam || !canManageSeats || !allowTeams) return;
+    const occupied = availableSeats.filter((s) => s.occupied);
+    const targets = occupied.length >= 2 ? occupied : availableSeats;
+    if (preset === 'ffa') {
+      for (const s of availableSeats) onSetSeatTeam(s.seatIndex, 0);
+      return;
+    }
+    const pattern: Record<'1v1' | '1v2' | '2v2' | '1v3', number[]> = {
+      '1v1': [1, 2, 0, 0],
+      '1v2': [1, 2, 2, 0],
+      '2v2': [1, 1, 2, 2],
+      '1v3': [1, 2, 2, 2],
+    };
+    const teams = pattern[preset];
+    targets.forEach((s, i) => {
+      onSetSeatTeam(s.seatIndex, teams[i] ?? 2);
+    });
+  };
+
+  const activeTeamSummary = useMemo(() => {
+    const occupied = availableSeats.filter((s) => s.occupied);
+    if (occupied.length < 2) return 'FFA';
+    const counts = new Map<number, number>();
+    let hasTeam = false;
+    for (const s of occupied) {
+      const t = s.teamId ?? 0;
+      if (t > 0) {
+        hasTeam = true;
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      } else {
+        counts.set(100 + s.seatIndex, 1);
+      }
+    }
+    if (!hasTeam) return 'FFA';
+    return Array.from(counts.values())
+      .sort((a, b) => a - b)
+      .join('v');
+  }, [availableSeats]);
+
+  const cycleSeatTeam = (seat: SPASeatSnapshot) => {
+    if (!onSetSeatTeam || !canManageSeats || !allowTeams) return;
+    const cur = seat.teamId ?? 0;
+    const next =
+      teamFormat === 'teams_only'
+        ? cur <= 0 || cur >= 4
+          ? 1
+          : cur + 1
+        : cur >= 4
+        ? 0
+        : cur + 1;
+    onSetSeatTeam(seat.seatIndex, next);
+  };
+
   return (
     <TacticalFrame
       variant="telemetry"
@@ -446,13 +517,58 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     >
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
-          Command Roster
-        </span>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
+            Command Roster
+          </span>
+          {allowTeams && (
+            <span className="h-4 px-1.5 inline-flex items-center bg-[var(--spa-surface-well)] border border-[var(--spa-border-cyan)] font-mono text-[9px] font-bold uppercase text-[var(--spa-cyan)]">
+              {activeTeamSummary}
+            </span>
+          )}
+        </div>
         <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular">
           <strong className="text-[var(--spa-cyan)]">{readyCount}</strong> / {availableSeats.length} Ready
         </span>
       </div>
+
+      {/* Co-op & Team Matchup Preset Strip */}
+      {allowTeams && onSetSeatTeam && canManageSeats && availableSeats.length >= 2 && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-y border-[var(--spa-border-dim)] py-1.5">
+          <span className="text-[9px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)]">
+            Teams / Co-op
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ['ffa', 'FFA', teamFormat !== 'teams_only' && availableSeats.length >= 2],
+                ['1v1', '1v1', availableSeats.length >= 2],
+                ['1v2', '1v2', availableSeats.length >= 3],
+                ['2v2', '2v2', availableSeats.length >= 4],
+                ['1v3', '1v3', availableSeats.length >= 4],
+              ] as const
+            )
+              .filter(([, , show]) => show)
+              .map(([preset, label]) => {
+                const isActive = activeTeamSummary.toLowerCase() === label.toLowerCase();
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => applyTeamPreset(preset)}
+                    className={`h-5 px-1.5 font-mono text-[9px] font-bold uppercase border spa-snap cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#05070d]'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Fixed-Geometry Seat Strip */}
       {availableSeats.length === 0 ? (
@@ -836,6 +952,46 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                   >
                     {seat.isReady ? 'RDY' : 'WAIT'}
                   </span>
+
+                  {/* Bottom-Center Team Badge (clickable for host to cycle FFA / T1..T4) */}
+                  {allowTeams && (() => {
+                    const tid = seat.teamId ?? 0;
+                    const st = TEAM_STYLES[tid] ?? TEAM_STYLES[0];
+                    if (canManageSeats && onSetSeatTeam) {
+                      return (
+                        <button
+                          type="button"
+                          title={`Seat S${idx + 1} Team: ${st.label} — click to cycle team`}
+                          aria-label={`Change team for seat S${idx + 1} (currently ${st.label})`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cycleSeatTeam(seat);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                          style={{
+                            backgroundColor: st.bg,
+                            borderColor: st.border,
+                            color: st.text,
+                          }}
+                          className="absolute bottom-1 left-1/2 -translate-x-1/2 z-30 px-1.5 py-0.5 text-[8px] font-mono font-extrabold uppercase leading-none border hover:brightness-125 cursor-pointer spa-snap"
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    }
+                    return tid > 0 ? (
+                      <span
+                        style={{
+                          backgroundColor: st.bg,
+                          borderColor: st.border,
+                          color: st.text,
+                        }}
+                        className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 z-20 px-1.5 py-0.5 text-[8px] font-mono font-extrabold uppercase leading-none border"
+                      >
+                        {st.label}
+                      </span>
+                    ) : null;
+                  })()}
 
                   {/* Bottom Seat Index Pip */}
                   <span

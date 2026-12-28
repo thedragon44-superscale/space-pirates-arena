@@ -325,8 +325,20 @@ func (rcv *SPAClientAction) MutateHasAim(n bool) bool {
 	return rcv._tab.MutateBoolSlot(52, n)
 }
 
+func (rcv *SPAClientAction) TeamId() byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(54))
+	if o != 0 {
+		return rcv._tab.GetByte(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAClientAction) MutateTeamId(n byte) bool {
+	return rcv._tab.MutateByteSlot(54, n)
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(25)
+	builder.StartObject(26)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -402,6 +414,9 @@ func SPAClientActionAddManualFire(builder *flatbuffers.Builder, manualFire bool)
 }
 func SPAClientActionAddHasAim(builder *flatbuffers.Builder, hasAim bool) {
 	builder.PrependBoolSlot(24, hasAim, false)
+}
+func SPAClientActionAddTeamId(builder *flatbuffers.Builder, teamId byte) {
+	builder.PrependByteSlot(25, teamId, 0)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

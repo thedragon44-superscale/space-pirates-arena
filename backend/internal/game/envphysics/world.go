@@ -36,6 +36,11 @@ type World struct {
 	SeatAnchors          map[int]models.MapSeatAnchor
 }
 
+// IsArenaMapMode reports whether this world was hydrated from an authored Arena map (mapID > 0).
+func (w *World) IsArenaMapMode() bool {
+	return w != nil && w.isArenaMapMode
+}
+
 func buildResourceSnapshot(spaResources map[string]models.SPAResource) (map[string]models.SPAResource, map[string][]string) {
 	resSnap := make(map[string]models.SPAResource, len(spaResources))
 	allowedTypes := make(map[string][]string, len(spaResources))

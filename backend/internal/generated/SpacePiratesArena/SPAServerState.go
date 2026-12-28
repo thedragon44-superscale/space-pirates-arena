@@ -616,8 +616,20 @@ func (rcv *SPAServerState) MutateRoomOpen(n bool) bool {
 	return rcv._tab.MutateBoolSlot(82, n)
 }
 
+func (rcv *SPAServerState) WinnerTeamId() byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(84))
+	if o != 0 {
+		return rcv._tab.GetByte(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPAServerState) MutateWinnerTeamId(n byte) bool {
+	return rcv._tab.MutateByteSlot(84, n)
+}
+
 func SPAServerStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(40)
+	builder.StartObject(41)
 }
 func SPAServerStateAddTick(builder *flatbuffers.Builder, tick uint64) {
 	builder.PrependUint64Slot(0, tick, 0)
@@ -780,6 +792,9 @@ func SPAServerStateAddHostPlayerId(builder *flatbuffers.Builder, hostPlayerId in
 }
 func SPAServerStateAddRoomOpen(builder *flatbuffers.Builder, roomOpen bool) {
 	builder.PrependBoolSlot(39, roomOpen, true)
+}
+func SPAServerStateAddWinnerTeamId(builder *flatbuffers.Builder, winnerTeamId byte) {
+	builder.PrependByteSlot(40, winnerTeamId, 0)
 }
 func SPAServerStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

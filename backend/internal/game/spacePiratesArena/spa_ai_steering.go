@@ -363,7 +363,7 @@ func riftCloseEngagementRange(shooter, target *Unit) float64 {
 	return UnitHitboxRadius(shooter) + UnitHitboxRadius(target) + 38.0
 }
 
-func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState) *Unit {
+func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, world *WorldState) *Unit {
 	if !u.CanFire {
 		return nil
 	}
@@ -371,7 +371,7 @@ func findOpportunisticInRangeTarget(u *Unit, unitsBySeat *[MaxSeats][]*Unit, wor
 	var best *Unit
 	bestScore := -1e18
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex {
+		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		for _, cand := range unitsBySeat[seatIdx] {

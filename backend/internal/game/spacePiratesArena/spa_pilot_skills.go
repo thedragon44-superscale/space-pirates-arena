@@ -215,7 +215,7 @@ func (r *ArenaRoom) shouldTriggerPilotSkillLocked(u *Unit, sk *ActivePilotSkill)
 		}
 		rSq := checkRange * checkRange
 		for _, other := range r.units {
-			if other == nil || other.IsDestroyed || other.SeatIndex == u.SeatIndex || other.IsStealthed {
+			if other == nil || other.IsDestroyed || AreSeatsAllied(&r.seats, u.SeatIndex, other.SeatIndex) || other.IsStealthed {
 				continue
 			}
 			dx, dy := other.Pos.X-u.Pos.X, other.Pos.Y-u.Pos.Y
@@ -367,7 +367,7 @@ func (r *ArenaRoom) forEachSkillTargetLocked(src *Unit, sk *ActivePilotSkill, fn
 		}
 		rSq := rad * rad
 		for _, u := range r.units {
-			if u == nil || u.IsDestroyed || isResourceHealthBase(u) || u.SeatIndex == src.SeatIndex {
+			if u == nil || u.IsDestroyed || isResourceHealthBase(u) || AreSeatsAllied(&r.seats, src.SeatIndex, u.SeatIndex) {
 				continue
 			}
 			dx, dy := u.Pos.X-src.Pos.X, u.Pos.Y-src.Pos.Y
@@ -380,7 +380,7 @@ func (r *ArenaRoom) forEachSkillTargetLocked(src *Unit, sk *ActivePilotSkill, fn
 			return
 		}
 		target := r.units[src.CachedTargetID]
-		if target == nil || target.IsDestroyed || isResourceHealthBase(target) || target.SeatIndex == src.SeatIndex {
+		if target == nil || target.IsDestroyed || isResourceHealthBase(target) || AreSeatsAllied(&r.seats, src.SeatIndex, target.SeatIndex) {
 			return
 		}
 		if sk.Radius > 0 {

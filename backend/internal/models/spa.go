@@ -813,7 +813,7 @@ type SPAAIPreset struct {
 }
 
 // SPAConfigSnapshot is an immutable config snapshot frozen onto each live Arena room at creation time.
-// SPAGameModeRules stores explicit, data-driven per-mode simulation, economy, and base-defense rules.
+// SPAGameModeRules stores explicit, data-driven per-mode simulation, economy, spawning, team, and combat rules.
 type SPAGameModeRules struct {
 	SpawnBase                bool    `json:"spawnBase"`
 	SpawnFlagship            bool    `json:"spawnFlagship"`
@@ -822,6 +822,7 @@ type SPAGameModeRules struct {
 	BaseHealthIsResource     bool    `json:"baseHealthIsResource"`
 	FlagshipLossLocksDeploy  bool    `json:"flagshipLossLocksDeploy"`
 	FlagshipLossDefersToBase bool    `json:"flagshipLossDefersToBase"`
+	KeepDerelictBaseOnElim   bool    `json:"keepDerelictBaseOnElim"`
 	BasePointDefenseEnabled  bool    `json:"basePointDefenseEnabled"`
 	BaseSafeZoneRadius       float64 `json:"baseSafeZoneRadius"`
 	BaseRaidDamagePerDrop    float64 `json:"baseRaidDamagePerDrop"`
@@ -832,7 +833,40 @@ type SPAGameModeRules struct {
 	PassiveCapitalPerSec     int32   `json:"passiveCapitalPerSec"`
 	MaxActiveUnitsPerSeat    int     `json:"maxActiveUnitsPerSeat"`
 	MatchTimeLimitSec        int     `json:"matchTimeLimitSec"` // 0 = unlimited
-	TiebreakerMode           string  `json:"tiebreakerMode"`    // "highest_capital" | "highest_base_hp" | "sudden_death"
+	TiebreakerMode           string  `json:"tiebreakerMode"`    // "highest_capital" | "highest_base_hp" | "highest_kills" | "sudden_death"
+
+	// Spawning, Placement & Seat Bounds (Migration 059)
+	FlagshipSpawnMode        string  `json:"flagshipSpawnMode"`        // "symmetric_random" | "random_safe" | "random_perimeter" | "near_base" | "map_anchor"
+	BaseSpawnMode            string  `json:"baseSpawnMode"`            // "map_anchor" | "corners"
+	MinSpawnSeparationPx     float64 `json:"minSpawnSeparationPx"`     // Min spacing between opposing spawns
+	SpawnEdgeMarginPx        float64 `json:"spawnEdgeMarginPx"`        // Safe clearance from arena edges
+	SpawnObstacleClearancePx float64 `json:"spawnObstacleClearancePx"` // Safe clearance from solid/hazard env objects
+	SeatAvailabilityMode     string  `json:"seatAvailabilityMode"`     // "map_anchors" | "mode_seat_cap" (forced to "map_anchors" when SpawnBase is true)
+	DeployOrigin             string  `json:"deployOrigin"`             // "flagship_or_base" | "base_only" | "flagship_only"
+	FlagshipRespawnSec       int     `json:"flagshipRespawnSec"`       // 0 = no respawn; >0 = seconds until Flagship respawns
+
+	// Teams & Co-op Rules (Migration 059)
+	AllowTeams               bool   `json:"allowTeams"`               // Allows team & co-op matches (1v1, 1v2, 2v2, 1v3, FFA)
+	TeamFormat               string `json:"teamFormat"`               // "any" | "ffa_only" | "teams_only" | "coop_vs_ai"
+	SharedTeamCapitalVictory bool   `json:"sharedTeamCapitalVictory"` // Combined team capital counts toward MaxResourceMeter victory
+	SharedAlliedHealing      bool   `json:"sharedAlliedHealing"`      // Repair ships & rally auras heal/support allied teammates
+	FriendlyFireEnabled      bool   `json:"friendlyFireEnabled"`      // False = teammates never damage/cryo-slow each other
+
+	// Starting Force & Unit Roster Rules (Migration 059)
+	StartingEscortUnits []string `json:"startingEscortUnits"` // Free ships spawned alongside each commander on round start
+	EnableHarvesters    bool     `json:"enableHarvesters"`    // True by default; false disables harvester deployment
+	AllowedUnitClasses  []string `json:"allowedUnitClasses"`  // Empty = all enabled units allowed
+	BannedUnitClasses   []string `json:"bannedUnitClasses"`   // Unit classes banned in this mode
+
+	// Combat, Economy & Pace Multipliers (Migration 059)
+	UnitCostMult         float64 `json:"unitCostMult"`         // 0.25..4.0 (default 1.0)
+	HarvestYieldMult     float64 `json:"harvestYieldMult"`     // 0.25..5.0 (default 1.0)
+	DeployCooldownMult   float64 `json:"deployCooldownMult"`   // 0.0..4.0 (default 1.0)
+	DamageMult           float64 `json:"damageMult"`           // 0.25..4.0 (default 1.0)
+	SpeedMult            float64 `json:"speedMult"`            // 0.4..2.5 (default 1.0)
+	FlagshipHpMult       float64 `json:"flagshipHpMult"`       // 0.25..5.0 (default 1.0)
+	BaseHpMult           float64 `json:"baseHpMult"`           // 0.25..5.0 (default 1.0)
+	CargoDropPctOverride float64 `json:"cargoDropPctOverride"` // -1 = inherit ruleset, 0..1 = mode override
 }
 
 // SPAGameModeWinConditions configures which victory/elimination triggers are active for a mode.
@@ -841,6 +875,7 @@ type SPAGameModeWinConditions struct {
 	EnableFlagshipEliminationVictory bool `json:"enableFlagshipEliminationVictory"`
 	EnableCapitalVictory             bool `json:"enableCapitalVictory"`
 	EnableBankruptcyElimination      bool `json:"enableBankruptcyElimination"`
+	KillScoreVictoryTarget           int  `json:"killScoreVictoryTarget"` // 0 = off; >0 = first seat/team to N kills wins
 }
 
 // SPAGameMode mirrors a row in public.spa_game_modes.
@@ -885,6 +920,7 @@ func DefaultSPAGameModes() []SPAGameMode {
 				BaseHealthIsResource:     true,
 				FlagshipLossLocksDeploy:  true,
 				FlagshipLossDefersToBase: true,
+				KeepDerelictBaseOnElim:   true,
 				BasePointDefenseEnabled:  true,
 				BaseSafeZoneRadius:       0,
 				BaseRaidDamagePerDrop:    1500,
@@ -896,11 +932,37 @@ func DefaultSPAGameModes() []SPAGameMode {
 				MaxActiveUnitsPerSeat:    40,
 				MatchTimeLimitSec:        0,
 				TiebreakerMode:           "highest_capital",
+				FlagshipSpawnMode:        "near_base",
+				BaseSpawnMode:            "map_anchor",
+				MinSpawnSeparationPx:     900,
+				SpawnEdgeMarginPx:        220,
+				SpawnObstacleClearancePx: 120,
+				SeatAvailabilityMode:     "map_anchors",
+				DeployOrigin:             "flagship_or_base",
+				FlagshipRespawnSec:       0,
+				AllowTeams:               true,
+				TeamFormat:               "any",
+				SharedTeamCapitalVictory: false,
+				SharedAlliedHealing:      true,
+				FriendlyFireEnabled:      false,
+				StartingEscortUnits:      []string{},
+				EnableHarvesters:         true,
+				AllowedUnitClasses:       []string{},
+				BannedUnitClasses:        []string{},
+				UnitCostMult:             1.0,
+				HarvestYieldMult:         1.0,
+				DeployCooldownMult:       1.0,
+				DamageMult:               1.0,
+				SpeedMult:                1.0,
+				FlagshipHpMult:           1.0,
+				BaseHpMult:               1.0,
+				CargoDropPctOverride:     -1,
 			},
 			WinConditions: SPAGameModeWinConditions{
 				EnableBaseDestructionVictory: true,
 				EnableCapitalVictory:         true,
 				EnableBankruptcyElimination:  true,
+				KillScoreVictoryTarget:       0,
 			},
 			ShowcaseScene: "logistics",
 			ShowcaseUnits: []string{"mining_barge", "command_escort", "viper_interceptor", "aegis_repair", "torpedo_bomber"},
@@ -908,7 +970,7 @@ func DefaultSPAGameModes() []SPAGameMode {
 		{
 			ModeKey:             "flagship_battle",
 			DisplayName:         "Flagship Battle",
-			Description:         "Mobile Flagships command each fleet with full shield & hull pools. Harvesters deliver directly to your Flagship; eliminate all rival Flagships or clinch the capital goal.",
+			Description:         "Mobile Flagships spawn at symmetric random map coordinates with no bases. Harvesters deliver directly to your Flagship; eliminate rival Flagships or clinch the capital goal.",
 			AccentColor:         "#ff9d00",
 			IsBuiltin:           true,
 			IsEnabled:           true,
@@ -925,6 +987,7 @@ func DefaultSPAGameModes() []SPAGameMode {
 				BaseHealthIsResource:     false,
 				FlagshipLossLocksDeploy:  true,
 				FlagshipLossDefersToBase: false,
+				KeepDerelictBaseOnElim:   false,
 				BasePointDefenseEnabled:  false,
 				BaseSafeZoneRadius:       0,
 				BaseRaidDamagePerDrop:    0,
@@ -936,17 +999,81 @@ func DefaultSPAGameModes() []SPAGameMode {
 				MaxActiveUnitsPerSeat:    40,
 				MatchTimeLimitSec:        0,
 				TiebreakerMode:           "highest_capital",
+				FlagshipSpawnMode:        "symmetric_random",
+				BaseSpawnMode:            "map_anchor",
+				MinSpawnSeparationPx:     900,
+				SpawnEdgeMarginPx:        220,
+				SpawnObstacleClearancePx: 120,
+				SeatAvailabilityMode:     "mode_seat_cap",
+				DeployOrigin:             "flagship_only",
+				FlagshipRespawnSec:       0,
+				AllowTeams:               true,
+				TeamFormat:               "any",
+				SharedTeamCapitalVictory: false,
+				SharedAlliedHealing:      true,
+				FriendlyFireEnabled:      false,
+				StartingEscortUnits:      []string{},
+				EnableHarvesters:         true,
+				AllowedUnitClasses:       []string{},
+				BannedUnitClasses:        []string{},
+				UnitCostMult:             1.0,
+				HarvestYieldMult:         1.0,
+				DeployCooldownMult:       1.0,
+				DamageMult:               1.0,
+				SpeedMult:                1.0,
+				FlagshipHpMult:           1.0,
+				BaseHpMult:               1.0,
+				CargoDropPctOverride:     -1,
 			},
 			WinConditions: SPAGameModeWinConditions{
-				EnableBaseDestructionVictory:     true,
+				EnableBaseDestructionVictory:     false,
 				EnableFlagshipEliminationVictory: true,
 				EnableCapitalVictory:             true,
 				EnableBankruptcyElimination:      true,
+				KillScoreVictoryTarget:           0,
 			},
 			ShowcaseScene: "battle",
 			ShowcaseUnits: []string{"viper_interceptor", "assault_gunship", "lancer_corvette", "cryo_flak", "battalion_command_ship"},
 		},
 	}
+}
+
+func cleanModeUnitClassList(raw []string, maxLen int) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	seen := make(map[string]bool, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		cls := strings.TrimSpace(s)
+		if cls == "" || seen[cls] {
+			continue
+		}
+		seen[cls] = true
+		out = append(out, cls)
+		if maxLen > 0 && len(out) >= maxLen {
+			break
+		}
+	}
+	return out
+}
+
+func cleanModeEscortList(raw []string, maxLen int) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		cls := strings.TrimSpace(s)
+		if cls == "" {
+			continue
+		}
+		out = append(out, cls)
+		if maxLen > 0 && len(out) >= maxLen {
+			break
+		}
+	}
+	return out
 }
 
 func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
@@ -995,15 +1122,19 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 	if !m.Rules.SpawnBase && !m.Rules.SpawnFlagship {
 		m.Rules.SpawnFlagship = true
 	}
-	if m.Rules.ResourceHolder != "base" && m.Rules.ResourceHolder != "flagship" {
-		if m.Rules.SpawnBase {
+	if !m.Rules.SpawnBase {
+		m.Rules.ResourceHolder = "flagship"
+		m.Rules.HarvesterDeliveryTarget = "flagship"
+		m.Rules.BaseHealthIsResource = false
+		m.Rules.BasePointDefenseEnabled = false
+		m.Rules.KeepDerelictBaseOnElim = false
+	} else {
+		if m.Rules.ResourceHolder != "base" && m.Rules.ResourceHolder != "flagship" {
 			m.Rules.ResourceHolder = "base"
-		} else {
-			m.Rules.ResourceHolder = "flagship"
 		}
-	}
-	if m.Rules.HarvesterDeliveryTarget != "base" && m.Rules.HarvesterDeliveryTarget != "flagship" {
-		m.Rules.HarvesterDeliveryTarget = m.Rules.ResourceHolder
+		if m.Rules.HarvesterDeliveryTarget != "base" && m.Rules.HarvesterDeliveryTarget != "flagship" {
+			m.Rules.HarvesterDeliveryTarget = m.Rules.ResourceHolder
+		}
 	}
 	if m.Rules.BaseSafeZoneRadius < 0 {
 		m.Rules.BaseSafeZoneRadius = 0
@@ -1035,11 +1166,140 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 		m.Rules.MatchTimeLimitSec = 0
 	}
 	switch strings.TrimSpace(m.Rules.TiebreakerMode) {
-	case "highest_capital", "highest_base_hp", "sudden_death":
+	case "highest_capital", "highest_base_hp", "highest_kills", "sudden_death":
 		m.Rules.TiebreakerMode = strings.TrimSpace(m.Rules.TiebreakerMode)
 	default:
 		m.Rules.TiebreakerMode = "highest_capital"
 	}
+
+	// Spawning, Placement & Seat Bounds
+	switch strings.TrimSpace(m.Rules.FlagshipSpawnMode) {
+	case "symmetric_random", "random_safe", "random_perimeter", "near_base", "map_anchor":
+		m.Rules.FlagshipSpawnMode = strings.TrimSpace(m.Rules.FlagshipSpawnMode)
+	default:
+		if m.Rules.SpawnBase {
+			m.Rules.FlagshipSpawnMode = "near_base"
+		} else {
+			m.Rules.FlagshipSpawnMode = "symmetric_random"
+		}
+	}
+	if !m.Rules.SpawnBase && m.Rules.FlagshipSpawnMode == "near_base" {
+		m.Rules.FlagshipSpawnMode = "symmetric_random"
+	}
+	switch strings.TrimSpace(m.Rules.BaseSpawnMode) {
+	case "map_anchor", "corners":
+		m.Rules.BaseSpawnMode = strings.TrimSpace(m.Rules.BaseSpawnMode)
+	default:
+		m.Rules.BaseSpawnMode = "map_anchor"
+	}
+	if m.Rules.MinSpawnSeparationPx <= 0 {
+		m.Rules.MinSpawnSeparationPx = 900
+	} else if m.Rules.MinSpawnSeparationPx < 250 {
+		m.Rules.MinSpawnSeparationPx = 250
+	} else if m.Rules.MinSpawnSeparationPx > 2400 {
+		m.Rules.MinSpawnSeparationPx = 2400
+	}
+	if m.Rules.SpawnEdgeMarginPx <= 0 {
+		m.Rules.SpawnEdgeMarginPx = 220
+	} else if m.Rules.SpawnEdgeMarginPx < 100 {
+		m.Rules.SpawnEdgeMarginPx = 100
+	} else if m.Rules.SpawnEdgeMarginPx > 600 {
+		m.Rules.SpawnEdgeMarginPx = 600
+	}
+	if m.Rules.SpawnObstacleClearancePx <= 0 {
+		m.Rules.SpawnObstacleClearancePx = 120
+	} else if m.Rules.SpawnObstacleClearancePx < 40 {
+		m.Rules.SpawnObstacleClearancePx = 40
+	} else if m.Rules.SpawnObstacleClearancePx > 400 {
+		m.Rules.SpawnObstacleClearancePx = 400
+	}
+	// Strict rule: a map with placed bases only ever spawns as many bases as it has placed on it.
+	if m.Rules.SpawnBase {
+		m.Rules.SeatAvailabilityMode = "map_anchors"
+	} else {
+		switch strings.TrimSpace(m.Rules.SeatAvailabilityMode) {
+		case "map_anchors", "mode_seat_cap":
+			m.Rules.SeatAvailabilityMode = strings.TrimSpace(m.Rules.SeatAvailabilityMode)
+		default:
+			m.Rules.SeatAvailabilityMode = "mode_seat_cap"
+		}
+	}
+	switch strings.TrimSpace(m.Rules.DeployOrigin) {
+	case "flagship_or_base", "base_only", "flagship_only":
+		m.Rules.DeployOrigin = strings.TrimSpace(m.Rules.DeployOrigin)
+	default:
+		if m.Rules.SpawnBase && m.Rules.SpawnFlagship {
+			m.Rules.DeployOrigin = "flagship_or_base"
+		} else if m.Rules.SpawnBase {
+			m.Rules.DeployOrigin = "base_only"
+		} else {
+			m.Rules.DeployOrigin = "flagship_only"
+		}
+	}
+	if !m.Rules.SpawnBase && m.Rules.DeployOrigin == "base_only" {
+		m.Rules.DeployOrigin = "flagship_only"
+	}
+	if !m.Rules.SpawnFlagship && m.Rules.DeployOrigin == "flagship_only" {
+		m.Rules.DeployOrigin = "base_only"
+	}
+	if m.Rules.FlagshipRespawnSec < 0 {
+		m.Rules.FlagshipRespawnSec = 0
+	} else if m.Rules.FlagshipRespawnSec > 300 {
+		m.Rules.FlagshipRespawnSec = 300
+	}
+
+	// Teams & Co-op Rules
+	switch strings.TrimSpace(m.Rules.TeamFormat) {
+	case "any", "ffa_only", "teams_only", "coop_vs_ai":
+		m.Rules.TeamFormat = strings.TrimSpace(m.Rules.TeamFormat)
+	default:
+		m.Rules.TeamFormat = "any"
+	}
+	if !m.Rules.AllowTeams {
+		m.Rules.TeamFormat = "ffa_only"
+	}
+
+	// Starting Force & Unit Roster Rules
+	m.Rules.StartingEscortUnits = cleanModeEscortList(m.Rules.StartingEscortUnits, 10)
+	m.Rules.AllowedUnitClasses = cleanModeUnitClassList(m.Rules.AllowedUnitClasses, 64)
+	m.Rules.BannedUnitClasses = cleanModeUnitClassList(m.Rules.BannedUnitClasses, 64)
+
+	// Combat, Economy & Pace Multipliers
+	clampMult := func(v, minV, maxV, def float64) float64 {
+		if v <= 0 {
+			return def
+		}
+		if v < minV {
+			return minV
+		}
+		if v > maxV {
+			return maxV
+		}
+		return v
+	}
+	m.Rules.UnitCostMult = clampMult(m.Rules.UnitCostMult, 0.25, 4.0, 1.0)
+	m.Rules.HarvestYieldMult = clampMult(m.Rules.HarvestYieldMult, 0.25, 5.0, 1.0)
+	if m.Rules.DeployCooldownMult < 0 {
+		m.Rules.DeployCooldownMult = 1.0
+	} else if m.Rules.DeployCooldownMult > 4.0 {
+		m.Rules.DeployCooldownMult = 4.0
+	}
+	m.Rules.DamageMult = clampMult(m.Rules.DamageMult, 0.25, 4.0, 1.0)
+	m.Rules.SpeedMult = clampMult(m.Rules.SpeedMult, 0.4, 2.5, 1.0)
+	m.Rules.FlagshipHpMult = clampMult(m.Rules.FlagshipHpMult, 0.25, 5.0, 1.0)
+	m.Rules.BaseHpMult = clampMult(m.Rules.BaseHpMult, 0.25, 5.0, 1.0)
+	if m.Rules.CargoDropPctOverride < 0 {
+		m.Rules.CargoDropPctOverride = -1
+	} else if m.Rules.CargoDropPctOverride > 1.0 {
+		m.Rules.CargoDropPctOverride = 1.0
+	}
+
+	if m.WinConditions.KillScoreVictoryTarget < 0 {
+		m.WinConditions.KillScoreVictoryTarget = 0
+	} else if m.WinConditions.KillScoreVictoryTarget > 500 {
+		m.WinConditions.KillScoreVictoryTarget = 500
+	}
+
 	if m.ShowcaseScene != "battle" && m.ShowcaseScene != "logistics" && m.ShowcaseScene != "siege" {
 		m.ShowcaseScene = "battle"
 	}
@@ -1060,6 +1320,18 @@ func CloneSPAGameMode(m SPAGameMode) SPAGameMode {
 	cp.ShowcaseUnits = append([]string(nil), m.ShowcaseUnits...)
 	if cp.ShowcaseUnits == nil {
 		cp.ShowcaseUnits = []string{}
+	}
+	cp.Rules.StartingEscortUnits = append([]string(nil), m.Rules.StartingEscortUnits...)
+	if cp.Rules.StartingEscortUnits == nil {
+		cp.Rules.StartingEscortUnits = []string{}
+	}
+	cp.Rules.AllowedUnitClasses = append([]string(nil), m.Rules.AllowedUnitClasses...)
+	if cp.Rules.AllowedUnitClasses == nil {
+		cp.Rules.AllowedUnitClasses = []string{}
+	}
+	cp.Rules.BannedUnitClasses = append([]string(nil), m.Rules.BannedUnitClasses...)
+	if cp.Rules.BannedUnitClasses == nil {
+		cp.Rules.BannedUnitClasses = []string{}
 	}
 	return cp
 }

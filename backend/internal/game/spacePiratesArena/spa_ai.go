@@ -232,6 +232,23 @@ func stepAIWithScratch(
 	onDelivery HarvestDeliveryCallback,
 	scratch *aiTickScratch,
 ) {
+	stepAIWithMode(units, seats, world, detachedObjects, ruleset, models.SPAGameModeRules{
+		SharedAlliedHealing: true,
+	}, resources, currentTick, onDelivery, scratch)
+}
+
+func stepAIWithMode(
+	units map[string]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+	detachedObjects map[uint32]bool,
+	ruleset models.SPARuleset,
+	modeRules models.SPAGameModeRules,
+	resources map[string]models.SPAResource,
+	currentTick uint64,
+	onDelivery HarvestDeliveryCallback,
+	scratch *aiTickScratch,
+) {
 	if scratch == nil {
 		scratch = newAITickScratch()
 	} else {
@@ -258,7 +275,7 @@ func stepAIWithScratch(
 	promoteOrphanedSquadLeadersWithScratch(allUnits, scratch)
 
 	primaryAnchors := resolvePrimaryAnchors(units, &scratch.unitsBySeat, seats)
-	deliveryAnchors := resolveDeliveryAnchors(units, &scratch.unitsBySeat, seats, primaryAnchors)
+	deliveryAnchors := resolveDeliveryAnchors(units, &scratch.unitsBySeat, seats, primaryAnchors, modeRules.HarvesterDeliveryTarget)
 
 	for _, u := range allUnits {
 		if u.SquadID > 0 && !u.IsBase {
@@ -287,9 +304,16 @@ func stepAIWithScratch(
 	}
 	scratch.rallySources = rallySources
 
-	// Pre-normalize tuning and map-driven seat anchors ONCE per tick
+	// Pre-normalize tuning and map-driven seat anchors ONCE per tick (honoring randomized Seat.SpawnPos)
 	tuning := models.NormalizeSPATuningConfig(ruleset.Tuning)
 	spawns := world.ResolveSeatAnchors(tuning.CornerBaseMargin)
+	if seats != nil {
+		for i := 0; i < MaxSeats; i++ {
+			if seats[i].HasSpawnPos {
+				spawns[i] = seats[i].SpawnPos
+			}
+		}
+	}
 
 	// Pre-compute wingman lag & slowest follower speed per squad for out-of-combat leader cruise pacing
 	squadCruiseCap := scratch.squadCruiseCap
@@ -327,23 +351,28 @@ func stepAIWithScratch(
 				continue
 			}
 			healPerTick := src.HealRatePerSec / TickRateHz
-			for _, ally := range scratch.unitsBySeat[src.SeatIndex] {
-				if ally.ID == src.ID || ally.IsBase {
+			for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+				if seatIdx != src.SeatIndex && (!modeRules.SharedAlliedHealing || !AreSeatsAllied(seats, src.SeatIndex, seatIdx)) {
 					continue
 				}
-				if !isUnlimited && src.RepairSupply <= 0 {
-					break
-				}
-				dx := ally.Pos.X - src.Pos.X
-				dy := ally.Pos.Y - src.Pos.Y
-				if dx*dx+dy*dy <= rSq {
-					avail := math.Inf(1)
-					if !isUnlimited {
-						avail = src.RepairSupply
+				for _, ally := range scratch.unitsBySeat[seatIdx] {
+					if ally.ID == src.ID || ally.IsBase {
+						continue
 					}
-					used := applyUnitHeal(ally, healPerTick, avail)
-					if !isUnlimited && used > 0 {
-						src.RepairSupply = math.Max(0, src.RepairSupply-used)
+					if !isUnlimited && src.RepairSupply <= 0 {
+						break
+					}
+					dx := ally.Pos.X - src.Pos.X
+					dy := ally.Pos.Y - src.Pos.Y
+					if dx*dx+dy*dy <= rSq {
+						avail := math.Inf(1)
+						if !isUnlimited {
+							avail = src.RepairSupply
+						}
+						used := applyUnitHeal(ally, healPerTick, avail)
+						if !isUnlimited && used > 0 {
+							src.RepairSupply = math.Max(0, src.RepairSupply-used)
+						}
 					}
 				}
 			}
@@ -358,28 +387,36 @@ func stepAIWithScratch(
 		if regenPerTick <= 0 {
 			continue
 		}
-		for _, ally := range scratch.unitsBySeat[src.SeatIndex] {
-			if ally.ID == src.ID || ally.IsBase {
+		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+			if seatIdx != src.SeatIndex && (!modeRules.SharedAlliedHealing || !AreSeatsAllied(seats, src.SeatIndex, seatIdx)) {
 				continue
 			}
-			dx := ally.Pos.X - src.Pos.X
-			dy := ally.Pos.Y - src.Pos.Y
-			if dx*dx+dy*dy <= rSq {
-				ally.Shields.Front = math.Min(ally.ShieldBase, ally.Shields.Front+regenPerTick)
-				ally.Shields.Rear = math.Min(ally.ShieldBase, ally.Shields.Rear+regenPerTick)
-				ally.Shields.Port = math.Min(ally.ShieldBase, ally.Shields.Port+regenPerTick)
-				ally.Shields.Starboard = math.Min(ally.ShieldBase, ally.Shields.Starboard+regenPerTick)
+			for _, ally := range scratch.unitsBySeat[seatIdx] {
+				if ally.ID == src.ID || ally.IsBase {
+					continue
+				}
+				dx := ally.Pos.X - src.Pos.X
+				dy := ally.Pos.Y - src.Pos.Y
+				if dx*dx+dy*dy <= rSq {
+					ally.Shields.Front = math.Min(ally.ShieldBase, ally.Shields.Front+regenPerTick)
+					ally.Shields.Rear = math.Min(ally.ShieldBase, ally.Shields.Rear+regenPerTick)
+					ally.Shields.Port = math.Min(ally.ShieldBase, ally.Shields.Port+regenPerTick)
+					ally.Shields.Starboard = math.Min(ally.ShieldBase, ally.Shields.Starboard+regenPerTick)
+				}
 			}
 		}
 	}
 
 	// Pre-index active harvester node/cluster/drop reservations and combat target/escort spread
 	// once per tick so harvesters, raiders, and escorts distribute naturally across the map.
-	harvCtx := buildHarvesterFieldContext(&scratch.unitsBySeat, currentTick)
+	harvCtx := buildHarvesterFieldContext(&scratch.unitsBySeat, seats, currentTick)
 	combatCtx := buildCombatFieldContext(&scratch.unitsBySeat)
 	combatCtx.squadLeaders = squadLeaders
 	combatCtx.dockSquadLeader = scratch.dockSquadLeader
 	combatCtx.resources = resources
+	combatCtx.seats = seats
+	combatCtx.sharedAlliedHealing = modeRules.SharedAlliedHealing
+	combatCtx.friendlyFire = modeRules.FriendlyFireEnabled
 
 	// Two-pass role-ordered stepping:
 	// Pass 1: Bases/Flagships, Harvesters, Squad Leaders, and Battalion Command Ships step FIRST so
@@ -396,10 +433,10 @@ func stepAIWithScratch(
 					if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 						navMode = seats[u.SeatIndex].FlagshipNavMode
 					}
-					stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &scratch.unitsBySeat, world, ruleset, tuning, currentTick)
+					stepFlagshipAI(u, navMode, spawns[u.SeatIndex], &scratch.unitsBySeat, seats, world, ruleset, tuning, currentTick)
 				}
 			} else {
-				stepBaseAI(u, &scratch.unitsBySeat, world, ruleset, currentTick)
+				stepBaseAI(u, &scratch.unitsBySeat, seats, world, ruleset, currentTick)
 			}
 			continue
 		}
@@ -457,10 +494,22 @@ func findSeatStationaryBase(seatIdx int8, unitsBySeat *[MaxSeats][]*Unit) *Unit 
 	return nil
 }
 
-// resolveDeliveryAnchors resolves where harvesters deliver resources:
-// the faction's stationary Base when alive (Base Defense), else its PrimaryAnchor (Flagship Battle).
-func resolveDeliveryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, primary [MaxSeats]*Unit) [MaxSeats]*Unit {
+// resolveDeliveryAnchors resolves where harvesters deliver resources honoring mode.Rules.HarvesterDeliveryTarget:
+// "flagship" prefers living Flagship -> fallback stationary Base; "base" (default) prefers stationary Base -> fallback PrimaryAnchor.
+func resolveDeliveryAnchors(units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, primary [MaxSeats]*Unit, deliveryTarget string) [MaxSeats]*Unit {
 	var anchors [MaxSeats]*Unit
+	if deliveryTarget == "flagship" {
+		for s := 0; s < MaxSeats; s++ {
+			if seats != nil && seats[s].FlagshipUnitID != "" {
+				if u := units[seats[s].FlagshipUnitID]; u != nil && !u.IsDestroyed {
+					anchors[s] = u
+					continue
+				}
+			}
+			anchors[s] = primary[s]
+		}
+		return anchors
+	}
 	for s := 0; s < MaxSeats; s++ {
 		if seats != nil && seats[s].BaseUnitID != "" {
 			if u := units[seats[s].BaseUnitID]; u != nil && !u.IsDestroyed && u.UnitType != "flagship" {

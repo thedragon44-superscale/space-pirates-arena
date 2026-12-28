@@ -143,10 +143,20 @@ export function useArenaMatchControls({
     }
   }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat, syncPendingDeployTotals]);
 
+  const activeGameModeForPilot =
+    config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
+  const effectiveSquadCostMult =
+    (config?.ruleset.squadCostMultiplier ?? 1) *
+    (activeGameModeForPilot?.rules.unitCostMult ?? 1);
+  const effectiveDeployCooldownTicks = Math.round(
+    (config?.ruleset.deployCooldownTicks ?? 0) *
+      (activeGameModeForPilot?.rules.deployCooldownMult ?? 1)
+  );
+
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
       const nowMs = performance.now();
-      const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+      const cooldownTicks = effectiveDeployCooldownTicks;
       if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
         const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
         if (nowMs - lastDeployMsRef.current < minIntervalMs) {
@@ -174,7 +184,7 @@ export function useArenaMatchControls({
       if (config && activeLoadout && mySeat && hud.phase === MatchPhase.Active) {
         const sq = activeLoadout.squads.find((s) => s.id === compId);
         if (sq && sq.units.length > 0) {
-          const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
+          const cost = computeSPASquadCost(sq, config.units, effectiveSquadCostMult);
           if (cost > 0) {
             pushDeployEcho(sq.name || `Squad ${sq.id}`, cost);
             const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
@@ -213,6 +223,8 @@ export function useArenaMatchControls({
       pushDeployEcho,
       handleDeployBlocked,
       syncPendingDeployTotals,
+      effectiveSquadCostMult,
+      effectiveDeployCooldownTicks,
     ]
   );
 
@@ -270,11 +282,18 @@ export function useArenaMatchControls({
     }
   }, [activeBattalion, selectedSquadRow, getPopulatedRowsForBattalion]);
 
-  const activeGameModeForPilot =
-    config?.gameModes?.find((m) => m.modeKey === hud.gameModeKey) ?? null;
   const deployLocksOnFlagshipLoss = Boolean(
     activeGameModeForPilot?.rules.spawnFlagship &&
       activeGameModeForPilot.rules.flagshipLossLocksDeploy
+  );
+  const deployOrigin = activeGameModeForPilot?.rules.deployOrigin || 'flagship_or_base';
+  const hasDeployOrigin = Boolean(
+    mySeat &&
+      (deployOrigin === 'flagship_only'
+        ? mySeat.flagshipAlive || (hud.phase === MatchPhase.Countdown && mySeat.baseAlive)
+        : deployOrigin === 'base_only'
+        ? mySeat.baseAlive
+        : mySeat.flagshipAlive || mySeat.baseAlive)
   );
   const modeHasFlagship =
     Boolean(
@@ -289,7 +308,7 @@ export function useArenaMatchControls({
     Boolean(
       mySeat &&
         !mySeat.eliminated &&
-        mySeat.baseAlive &&
+        hasDeployOrigin &&
         !(hud.phase === MatchPhase.Active && deployLocksOnFlagshipLoss && !mySeat.flagshipAlive)
     );
 
@@ -303,7 +322,7 @@ export function useArenaMatchControls({
     ) {
       return;
     }
-    const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+    const cooldownTicks = effectiveDeployCooldownTicks;
     if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
       const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
       if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
@@ -314,7 +333,7 @@ export function useArenaMatchControls({
     const sq = activeLoadout.squads.find((s) => s.id === selectedSquadSlot);
     if (!sq || sq.units.length === 0) return;
     const cost = config
-      ? computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier)
+      ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
       : 0;
     const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
     if (
@@ -347,6 +366,8 @@ export function useArenaMatchControls({
     config,
     latestStateRef,
     deployLocksOnFlagshipLoss,
+    effectiveDeployCooldownTicks,
+    effectiveSquadCostMult,
     handleDeploySquadWithAudio,
     handleDeployBlocked,
   ]);

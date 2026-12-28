@@ -257,6 +257,20 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                                     Flagship Elim: ON
                                   </span>
                                 )}
+                                {(effectiveMode.winConditions.killScoreVictoryTarget ?? 0) > 0 && (
+                                  <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-bold">
+                                    Kill Target: {effectiveMode.winConditions.killScoreVictoryTarget}
+                                  </span>
+                                )}
+                                {effectiveMode.rules.allowTeams !== false &&
+                                  effectiveMode.rules.teamFormat !== 'ffa_only' && (
+                                    <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-bold">
+                                      Teams / Co-op:{' '}
+                                      {effectiveMode.rules.teamFormat === 'teams_only'
+                                        ? 'Teams Only'
+                                        : 'FFA + Co-op'}
+                                    </span>
+                                  )}
                                 <span
                                   className={
                                     effectiveMode.winConditions.enableBankruptcyElimination
@@ -338,21 +352,58 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
 
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-1.5 font-sans">
                             <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                              Skirmish Modes: Base Defense &amp; Flagship Battle
+                              Spawning, Skirmish Modes &amp; Co-op Teams
                             </div>
                             <p>
-                              <strong className="text-[var(--spa-cyan)]">Base Defense</strong>{' '}
-                              anchors a stationary Command Base (health equals held resource) at
-                              each map seat paired with a mobile Flagship.{' '}
-                              <strong className="text-[var(--spa-amber-hot)]">
-                                Flagship Battle
-                              </strong>{' '}
-                              deploys a mobile Flagship controlled via 4 live navigation protocols
-                              (HOLD, ADVANCE, SUPPORT, EVADE). Harvesters offload within{' '}
-                              <strong className="spa-tabular text-[var(--spa-cyan)]">
-                                {rs.baseOffloadRadius}px
-                              </strong>{' '}
-                              of their mode&apos;s delivery target.
+                              {effectiveMode ? (
+                                <>
+                                  <strong className="text-[var(--spa-cyan)]">
+                                    {effectiveMode.displayName}
+                                  </strong>{' '}
+                                  spawns{' '}
+                                  <strong className="text-[var(--spa-text-primary)]">
+                                    {effectiveMode.rules.spawnBase &&
+                                    effectiveMode.rules.spawnFlagship
+                                      ? 'Command Base + Mobile Flagship'
+                                      : effectiveMode.rules.spawnBase
+                                        ? 'Command Base Only'
+                                        : 'Mobile Flagship Only (No Bases)'}
+                                  </strong>{' '}
+                                  using{' '}
+                                  <strong className="text-[var(--spa-amber-hot)] uppercase">
+                                    {(
+                                      effectiveMode.rules.flagshipSpawnMode ||
+                                      (effectiveMode.rules.spawnBase
+                                        ? 'near_base'
+                                        : 'symmetric_random')
+                                    ).replace(/_/g, ' ')}
+                                  </strong>{' '}
+                                  placement. Harvesters deliver to{' '}
+                                  <strong className="text-[var(--spa-emerald)] uppercase">
+                                    {effectiveMode.rules.harvesterDeliveryTarget}
+                                  </strong>{' '}
+                                  within{' '}
+                                  <strong className="spa-tabular text-[var(--spa-cyan)]">
+                                    {rs.baseOffloadRadius}px
+                                  </strong>
+                                  . Supports 1v1, 1v2, 2v2, 1v3 &amp; FFA up to{' '}
+                                  <strong className="spa-tabular text-[var(--spa-text-primary)]">
+                                    {effectiveMode.maxSeats}P
+                                  </strong>
+                                  .
+                                </>
+                              ) : (
+                                <>
+                                  <strong className="text-[var(--spa-cyan)]">Base Defense</strong>{' '}
+                                  anchors a stationary Command Base on each placed map base paired
+                                  with a mobile Flagship.{' '}
+                                  <strong className="text-[var(--spa-amber-hot)]">
+                                    Flagship Battle
+                                  </strong>{' '}
+                                  spawns mobile Flagships at symmetric random map coordinates with
+                                  no bases. Supports 1v1, 1v2, 2v2, 1v3 &amp; FFA up to 4 players.
+                                </>
+                              )}
                             </p>
                           </TelemetryWell>
 

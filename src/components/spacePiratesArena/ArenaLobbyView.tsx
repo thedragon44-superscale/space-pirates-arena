@@ -108,6 +108,7 @@ export interface ArenaLobbyViewProps {
   onSetMap?: (mapId: number) => void;
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
   onSetGameMode?: (modeKey: string) => void;
+  onSetSeatTeam?: (seatIndex: number, teamId: number) => void;
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
@@ -147,6 +148,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onConfigureSeat,
   onSetSkirmishMode,
   onSetGameMode,
+  onSetSeatTeam,
   onOpenMapPicker,
   onOpenBgmPicker,
   onOpenRules,
@@ -286,6 +288,26 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     1,
     activeGameMode?.minSeats || config.ruleset.minPlayersToStart || 2
   );
+  const opposingSideCount = useMemo(() => {
+    const sides = new Set<number>();
+    for (const s of mapSeats) {
+      if (!s.occupied || (s.kind === SeatKind.AI && s.aiCommanderId <= 0)) continue;
+      const tid = s.teamId ?? 0;
+      sides.add(tid > 0 ? tid : 100 + s.seatIndex);
+    }
+    return sides.size;
+  }, [mapSeats]);
+  const missingRequiredTeam = useMemo(() => {
+    if (activeGameMode?.rules?.teamFormat !== 'teams_only') return false;
+    return mapSeats.some(
+      (s) =>
+        s.occupied &&
+        (s.kind !== SeatKind.AI || s.aiCommanderId > 0) &&
+        (s.teamId ?? 0) <= 0
+    );
+  }, [activeGameMode?.rules?.teamFormat, mapSeats]);
+  const hasValidTeams =
+    minPlayers <= 1 || (opposingSideCount >= 2 && !missingRequiredTeam);
   const effectiveStartingResource =
     activeGameMode && activeGameMode.rules.startingResource > 0
       ? activeGameMode.rules.startingResource
@@ -328,6 +350,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     !hasUnassignedAI &&
     !(mySeat && loadoutConflict.hasConflict) &&
     readySeatCount >= minPlayers &&
+    hasValidTeams &&
     allHumansReady &&
     status === 'connected';
 
@@ -337,6 +360,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     mapCompat.compatible &&
     !hasUnassignedAI &&
     readySeatCount >= minPlayers &&
+    hasValidTeams &&
     !allHumansReady &&
     readyCountdownSec === 0 &&
     status === 'connected';
@@ -351,6 +375,10 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
       reasons.push(
         `Need at least ${minPlayers} ready Soldiers (${readySeatCount}/${minPlayers})`
       );
+    } else if (missingRequiredTeam) {
+      reasons.push('Assign every Soldier to a team (T1–T4) for this mode');
+    } else if (minPlayers >= 2 && opposingSideCount < 2) {
+      reasons.push('Need at least 2 opposing teams or FFA commanders to launch');
     }
     if (mySeat && loadoutConflict.hasConflict && loadoutConflict.reason) {
       reasons.push(loadoutConflict.reason);
@@ -369,6 +397,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     hasUnassignedAI,
     readySeatCount,
     minPlayers,
+    missingRequiredTeam,
+    opposingSideCount,
     mySeat,
     myIsReady,
     loadoutConflict,
@@ -711,6 +741,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 playerId={playerId}
                 matchMode={matchMode}
                 hostSeatIndex={hud.hostSeatIndex}
+                activeGameMode={activeGameMode}
                 loreAI={loreAI}
                 pilotCatalog={pilotCatalog}
                 mySelectedLoadoutSlot={selectedLoadoutSlot}
@@ -724,6 +755,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 onJoinSeat={onJoinSeat}
                 onLeaveSeat={onLeaveSeat}
                 onConfigureSeat={onConfigureSeat}
+                onSetSeatTeam={onSetSeatTeam}
               />
             </div>
 

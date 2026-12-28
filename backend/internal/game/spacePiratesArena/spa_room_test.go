@@ -770,19 +770,35 @@ func TestSkirmishModesAndMapDrivenSeatCountEnforcement(t *testing.T) {
 		t.Fatalf("expected seat 0 base_visual_preset=singularity_gate, got %q", string(fbSeat0.BaseVisualPreset()))
 	}
 
-	// Reset to Lobby, switch to Flagship Battle, and verify mobile flagships spawn at anchors
+	// Reset to Lobby, switch to Flagship Battle, and verify mobile flagships spawn symmetrically with zero bases
 	r.resetToLobbyLocked()
 	r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
+	r.gameModeKey = "flagship_battle"
 	r.startMatchLocked()
 
-	flag0 := r.units[r.seats[0].BaseUnitID]
+	flag0 := r.units[r.seats[0].FlagshipUnitID]
+	flag1 := r.units[r.seats[1].FlagshipUnitID]
 	if flag0 == nil || flag0.UnitType != "flagship" || !flag0.IsBase || flag0.Speed <= 0 || flag0.VisualPreset != "" {
 		r.mu.Unlock()
-		t.Fatalf("expected mobile flagship unit at anchor, got %+v", flag0)
+		t.Fatalf("expected mobile flagship unit for seat 0, got %+v", flag0)
 	}
-	if flag0.Pos != (Vec2{X: 400, Y: 900}) {
+	if flag1 == nil || flag1.UnitType != "flagship" {
 		r.mu.Unlock()
-		t.Fatalf("expected flagship to spawn at map anchor (400,900), got %+v", flag0.Pos)
+		t.Fatalf("expected mobile flagship unit for seat 1, got %+v", flag1)
+	}
+	for _, u := range r.units {
+		if u.UnitType == "corner_base" {
+			r.mu.Unlock()
+			t.Fatalf("flagship_battle must spawn zero corner bases, found %+v", u)
+		}
+	}
+	// Symmetric random spawns mirror evenly across arena center
+	midX := (flag0.Pos.X + flag1.Pos.X) * 0.5
+	midY := (flag0.Pos.Y + flag1.Pos.Y) * 0.5
+	if math.Abs(midX-r.world.ArenaWidth*0.5) > 2.0 || math.Abs(midY-r.world.ArenaHeight*0.5) > 2.0 {
+		r.mu.Unlock()
+		t.Fatalf("expected symmetric random flagship spawns mirrored across center (%.1f,%.1f), got midpoint (%.1f,%.1f)",
+			r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5, midX, midY)
 	}
 	rawFB := r.encodeLocked()
 	r.mu.Unlock()
@@ -791,6 +807,69 @@ func TestSkirmishModesAndMapDrivenSeatCountEnforcement(t *testing.T) {
 	if stFB.SkirmishMode() != SpacePiratesArena.SkirmishModeFlagshipBattle {
 		t.Fatalf("expected SkirmishModeFlagshipBattle, got %v", stFB.SkirmishMode())
 	}
+}
+
+func TestDisabledBaseDefenseDefaultsToFlagshipBattleAndCoopTeams(t *testing.T) {
+	cfg := testConfig()
+	cfg.Units["flagship"] = models.SPAUnitConfig{
+		UnitClass: "flagship", DisplayName: "Command Flagship", WeightClass: 9,
+		IsBase: true, UnifiedVitals: true, IsCommandShip: true,
+		AIBehavior: "flagship_hold", ProjType: "laser", CanFire: true,
+		ShieldBase: 10000, HullBase: 14000, Speed: 2.2, TurnRate: 0.12,
+		DamagePerShot: 55, MaxCooldown: 16, ProjectileSpeed: 24, ProjectileRange: 460, OptimalRange: 340,
+		RallyAuraRadius: 320, IsEnabled: true,
+	}
+	// Simulate admin disabling base_defense: only flagship_battle is enabled in SPACache
+	onlyFlagship := models.DefaultSPAGameModes()[1]
+	cfg.GameModes = []models.SPAGameMode{onlyFlagship}
+
+	r := NewArenaRoom("disabled-bd-coop", "pve", cfg)
+	r.mu.Lock()
+	if r.activeGameModeLocked().ModeKey != "flagship_battle" {
+		r.mu.Unlock()
+		t.Fatalf("expected new room to default to first enabled mode flagship_battle, got %q", r.activeGameModeLocked().ModeKey)
+	}
+	// Set up a 1v2 co-op match: Seat 0 (Team 1) vs Seat 1 & Seat 2 (Team 2)
+	observer := &arenaClient{authPlayerID: 999}
+	for s := int8(0); s < 3; s++ {
+		r.handleConfigureSeatLocked(observer, DecodedClientAction{
+			Action:    SpacePiratesArena.ClientActionTypeConfigureSeat,
+			SeatIndex: s,
+			SeatKind:  SpacePiratesArena.SeatKindAI,
+		})
+	}
+	r.handleSetSeatTeamLocked(0, 1)
+	r.handleSetSeatTeamLocked(1, 2)
+	r.handleSetSeatTeamLocked(2, 2)
+	r.world.Env.Objects = nil
+	r.startMatchLocked()
+
+	if r.phase == SpacePiratesArena.MatchPhaseLobby {
+		r.mu.Unlock()
+		t.Fatalf("expected 1v2 co-op match to launch cleanly")
+	}
+	for _, u := range r.units {
+		if u.UnitType == "corner_base" {
+			r.mu.Unlock()
+			t.Fatalf("expected zero corner_base units when base_defense is disabled and flagship_battle runs")
+		}
+	}
+	// Eliminate seat 1 (one of Team 2's members): match must continue because Team 2 still has Seat 2 alive!
+	r.phase = SpacePiratesArena.MatchPhaseActive
+	r.eliminateSeatLocked(1, SpacePiratesArena.EliminationReasonBaseDestroyed)
+	r.checkEliminationsAndVictoryLocked()
+	if r.phase != SpacePiratesArena.MatchPhaseActive {
+		r.mu.Unlock()
+		t.Fatalf("expected 1v2 match to stay active after 1 of 2 Team 2 seats is eliminated, got phase=%v", r.phase)
+	}
+	// Eliminate seat 0 (Team 1's sole member): Team 2 wins!
+	r.eliminateSeatLocked(0, SpacePiratesArena.EliminationReasonBaseDestroyed)
+	r.checkEliminationsAndVictoryLocked()
+	if r.phase != SpacePiratesArena.MatchPhaseFinished || r.winnerTeamID != 2 {
+		r.mu.Unlock()
+		t.Fatalf("expected Team 2 victory after Team 1 wiped, got phase=%v winnerTeamID=%d", r.phase, r.winnerTeamID)
+	}
+	r.mu.Unlock()
 }
 
 func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
@@ -830,7 +909,7 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 		r.mu.Unlock()
 		t.Fatalf("expected default nav Hold, got %v", r.seats[0].FlagshipNavMode)
 	}
-	startPos := flag0.Pos
+	startDist := math.Hypot(flag1.Pos.X-flag0.Pos.X, flag1.Pos.Y-flag0.Pos.Y)
 
 	// 2. AI commander switches to Advance -> moves closer to enemy flagship
 	r.seats[0].FlagshipNavMode = SpacePiratesArena.FlagshipNavModeAdvance
@@ -838,9 +917,10 @@ func TestFlagshipNavModesSupportEvadeCoverAndLiveDeployment(t *testing.T) {
 		r.tick++
 		r.stepActiveLocked(nil)
 	}
-	if flag0.Pos.X <= startPos.X+30 {
+	nowDist := math.Hypot(flag1.Pos.X-flag0.Pos.X, flag1.Pos.Y-flag0.Pos.Y)
+	if nowDist >= startDist-30 {
 		r.mu.Unlock()
-		t.Fatalf("expected ADVANCE flagship to push toward enemy flagship (startX=%.1f, nowX=%.1f)", startPos.X, flag0.Pos.X)
+		t.Fatalf("expected ADVANCE flagship to push closer to enemy flagship (startDist=%.1f, nowDist=%.1f)", startDist, nowDist)
 	}
 
 	// Verify dynamic unit deployment spawns near the flagship's LIVE moved coordinates

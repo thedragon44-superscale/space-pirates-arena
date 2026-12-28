@@ -162,8 +162,13 @@ hasAim():boolean {
   return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
 }
 
+teamId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 54);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(25);
+  builder.startObject(26);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -266,12 +271,16 @@ static addHasAim(builder:flatbuffers.Builder, hasAim:boolean) {
   builder.addFieldInt8(24, +hasAim, +false);
 }
 
+static addTeamId(builder:flatbuffers.Builder, teamId:number) {
+  builder.addFieldInt8(25, teamId, 0);
+}
+
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean, moveForward:number, moveStrafe:number, aimX:number, aimY:number, manualFire:boolean, hasAim:boolean):flatbuffers.Offset {
+static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionType, playerId:number, seatIndex:number, seatKind:SeatKind, aiDifficulty:AIDifficulty, aiPresetKeyOffset:flatbuffers.Offset, loadoutSlot:number, unitTypeOffset:flatbuffers.Offset, compId:number, mapId:number, aiCommanderId:number, characterId:number, skirmishMode:SkirmishMode, flagshipNavMode:FlagshipNavMode, ackTick:bigint, bgmTrackOffset:flatbuffers.Offset, ready:boolean, gameModeKeyOffset:flatbuffers.Offset, roomOpen:boolean, moveForward:number, moveStrafe:number, aimX:number, aimY:number, manualFire:boolean, hasAim:boolean, teamId:number):flatbuffers.Offset {
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, action);
   SPAClientAction.addPlayerId(builder, playerId);
@@ -298,6 +307,7 @@ static createSPAClientAction(builder:flatbuffers.Builder, action:ClientActionTyp
   SPAClientAction.addAimY(builder, aimY);
   SPAClientAction.addManualFire(builder, manualFire);
   SPAClientAction.addHasAim(builder, hasAim);
+  SPAClientAction.addTeamId(builder, teamId);
   return SPAClientAction.endSPAClientAction(builder);
 }
 }

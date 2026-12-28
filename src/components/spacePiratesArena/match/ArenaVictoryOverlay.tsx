@@ -73,6 +73,14 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
   onExitToMenu,
 }) => {
   const winnerSeat = hud.winnerSeatIndex >= 0 ? hud.seats[hud.winnerSeatIndex] : null;
+  const winnerTeamId = hud.winnerTeamId ?? 0;
+  const winningTeamNames =
+    winnerTeamId > 0
+      ? rankedSeats
+          .filter((s) => (s.teamId ?? 0) === winnerTeamId)
+          .map((s) => s.username)
+          .join(' & ')
+      : '';
   const finalElapsedSec = Math.max(0, Math.floor(hud.elapsedTicks / 60));
   const finalTimeStr = `${Math.floor(finalElapsedSec / 60)}:${String(finalElapsedSec % 60).padStart(2, '0')}`;
 
@@ -96,6 +104,10 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
                   ? 'Capital Victory Goal Reached'
                   : hud.winReason === WinReason.TimeLimitReached
                   ? 'Match Time Limit Reached'
+                  : hud.winReason === WinReason.KillTargetReached
+                  ? 'Kill Score Victory Target Reached'
+                  : winnerTeamId > 0
+                  ? 'Last Team Standing'
                   : 'Last Commander Standing'}
               </span>
             </div>
@@ -108,8 +120,17 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
                     : '#eef5ff',
               }}
             >
-              {winnerSeat ? `${winnerSeat.username} Wins!` : 'Draw Match'}
+              {winnerTeamId > 0
+                ? `Team ${winnerTeamId} Wins!`
+                : winnerSeat
+                ? `${winnerSeat.username} Wins!`
+                : 'Draw Match'}
             </h2>
+            {winnerTeamId > 0 && winningTeamNames && (
+              <div className="mt-1 font-mono text-xs text-[var(--spa-text-secondary)]">
+                {winningTeamNames}
+              </div>
+            )}
             <div className="mt-2.5 flex items-center justify-center">
               <TelemetryWell
                 compact
@@ -143,7 +164,9 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
               <tbody className="divide-y divide-[var(--spa-border-dim)] spa-tabular">
                 {rankedSeats.map((s) => {
                   const color = seatColors[s.seatIndex] || '#9ab0cc';
-                  const isWinner = s.seatIndex === hud.winnerSeatIndex;
+                  const isWinner =
+                    s.seatIndex === hud.winnerSeatIndex ||
+                    (winnerTeamId > 0 && (s.teamId ?? 0) === winnerTeamId);
                   const isMe = s.kind === SeatKind.Human && s.playerId === myPlayerId;
                   return (
                     <tr
@@ -160,6 +183,11 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
                             className="size-2.5 shrink-0"
                             style={{ backgroundColor: color }}
                           />
+                          {(s.teamId ?? 0) > 0 && (
+                            <span className="h-4 px-1 inline-flex items-center bg-[var(--spa-surface-well)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold">
+                              T{s.teamId}
+                            </span>
+                          )}
                           <span className="truncate max-w-[150px]">{s.username}</span>
                           {isMe && (
                             <span className="h-4 px-1 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono">

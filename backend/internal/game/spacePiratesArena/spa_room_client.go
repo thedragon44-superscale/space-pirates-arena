@@ -716,15 +716,19 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) {
 			if act.SkirmishMode == SpacePiratesArena.SkirmishModeBaseDefense ||
 				act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
-				if r.skirmishMode != act.SkirmishMode {
-					r.skirmishMode = act.SkirmishMode
-					if act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
-						r.gameModeKey = "flagship_battle"
-					} else {
-						r.gameModeKey = "base_defense"
+				wantKey := "base_defense"
+				if act.SkirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
+					wantKey = "flagship_battle"
+				}
+				if m, ok := r.findGameModeLocked(wantKey); ok && m.IsEnabled {
+					if r.skirmishMode != act.SkirmishMode || r.gameModeKey != m.ModeKey {
+						r.skirmishMode = act.SkirmishMode
+						r.gameModeKey = m.ModeKey
+						r.enforceMapSeatMaskLocked()
+						r.normalizeSeatTeamsForModeLocked()
+						r.resetLobbyReadyLocked()
+						r.markStaticDirtyLocked()
 					}
-					r.resetLobbyReadyLocked()
-					r.markStaticDirtyLocked()
 				}
 			}
 		}
@@ -741,9 +745,21 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 					} else {
 						r.skirmishMode = SpacePiratesArena.SkirmishModeFlagshipBattle
 					}
+					r.enforceMapSeatMaskLocked()
+					r.normalizeSeatTeamsForModeLocked()
 					r.resetLobbyReadyLocked()
 					r.markStaticDirtyLocked()
 				}
+			}
+		}
+		r.mu.Unlock()
+
+	case SpacePiratesArena.ClientActionTypeSetSeatTeam:
+		r.mu.Lock()
+		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) {
+			if r.handleSetSeatTeamLocked(act.SeatIndex, act.TeamID) {
+				r.resetLobbyReadyLocked()
+				r.markStaticDirtyLocked()
 			}
 		}
 		r.mu.Unlock()
@@ -783,7 +799,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeStartReadyTimer:
 		r.mu.Lock()
-		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) && r.countHumansLocked() >= 2 && r.allOccupiedSeatsHaveFleetLocked() {
+		if r.phase == SpacePiratesArena.MatchPhaseLobby && r.canControlRoomLocked(client) && r.countHumansLocked() >= 2 && r.allOccupiedSeatsHaveFleetLocked() && r.hasValidTeamsForStartLocked() {
 			if r.allHumansReadyLocked() {
 				r.readyTimerEndTick = 0
 				r.lastReadyCountdownSec = 0
@@ -803,7 +819,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeStartMatch:
 		r.mu.Lock()
-		if r.canControlRoomLocked(client) && r.allHumansReadyLocked() && r.allOccupiedSeatsHaveFleetLocked() {
+		if r.canControlRoomLocked(client) && r.allHumansReadyLocked() && r.allOccupiedSeatsHaveFleetLocked() && r.hasValidTeamsForStartLocked() {
 			r.readyTimerEndTick = 0
 			r.lastReadyCountdownSec = 0
 			r.startMatchLocked()

@@ -79,7 +79,7 @@ func (w *WorldState) SeatAnchor(seatIdx int8, margin float64) Vec2 {
 
 // AvailableSeatMask returns which seats (0..MaxSeats-1) exist on the current map.
 // When a map has authored map_seat_anchors / command_base placements, ONLY those seats are available.
-// Unauthored legacy maps (0 anchors) fall back to all 4 widescreen corner seats.
+// Unauthored procedural maps (mapID == 0) fall back to all 4 widescreen corner seats.
 func (w *WorldState) AvailableSeatMask() [MaxSeats]bool {
 	if w != nil && w.Env != nil && len(w.Env.SeatAnchors) > 0 {
 		var mask [MaxSeats]bool
@@ -91,6 +91,22 @@ func (w *WorldState) AvailableSeatMask() [MaxSeats]bool {
 		return mask
 	}
 	return [MaxSeats]bool{true, true, true, true}
+}
+
+// PlacedBaseMask returns the exact mask of seats that have placed bases on an authored Arena map.
+// On procedural fallback worlds (no authored map), all 4 corner seats are available.
+// On authored maps with 0 placed bases, returns all-false so a map never invents unplaced bases.
+func (w *WorldState) PlacedBaseMask() [MaxSeats]bool {
+	if w != nil && w.Env != nil && w.Env.IsArenaMapMode() {
+		var mask [MaxSeats]bool
+		for seatIdx := range w.Env.SeatAnchors {
+			if seatIdx >= 0 && seatIdx < MaxSeats {
+				mask[seatIdx] = true
+			}
+		}
+		return mask
+	}
+	return w.AvailableSeatMask()
 }
 
 // SeatVisualPreset returns the purely aesthetic Command Base visual_preset key assigned to seatIdx.
@@ -304,13 +320,17 @@ func (w *WorldState) CryoSpeedMultiplier(pos Vec2, unitSeat int8) float64 {
 }
 
 func (w *WorldState) CryoSpeedMultiplierWithFloor(pos Vec2, unitSeat int8, minFloor float64) float64 {
+	return w.CryoSpeedMultiplierWithSeats(pos, unitSeat, minFloor, nil, false)
+}
+
+func (w *WorldState) CryoSpeedMultiplierWithSeats(pos Vec2, unitSeat int8, minFloor float64, seats *[MaxSeats]Seat, friendlyFire bool) float64 {
 	if minFloor <= 0 || minFloor > 0.95 {
 		minFloor = 0.25
 	}
 	scale := 1.0
 	for _, cloud := range w.CryoClouds {
-		if cloud.SeatIndex == unitSeat {
-			continue // Friendly cryo clouds don't slow own ships
+		if cloud.SeatIndex == unitSeat || (!friendlyFire && AreSeatsAllied(seats, cloud.SeatIndex, unitSeat)) {
+			continue // Friendly / allied cryo clouds don't slow teammates
 		}
 		if math.Hypot(pos.X-cloud.Pos.X, pos.Y-cloud.Pos.Y) <= cloud.Radius {
 			s := 1.0 - cloud.SlowFactor

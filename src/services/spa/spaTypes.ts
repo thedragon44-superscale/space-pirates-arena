@@ -138,8 +138,18 @@ export function isUnitCompatibleWithDoctrine(
   return list.includes(doctrine);
 }
 export type SPABattalionStance = 'vanguard' | 'siege' | 'defensive';
-export type SPATiebreakerMode = 'highest_capital' | 'highest_base_hp' | 'sudden_death';
+export type SPATiebreakerMode = 'highest_capital' | 'highest_base_hp' | 'highest_kills' | 'sudden_death';
 export type SPARematchMapMode = 'same' | 'random_arena' | 'rotate_arena';
+export type SPAGameModeFlagshipSpawnMode =
+  | 'symmetric_random'
+  | 'random_safe'
+  | 'random_perimeter'
+  | 'near_base'
+  | 'map_anchor';
+export type SPAGameModeBaseSpawnMode = 'map_anchor' | 'corners';
+export type SPAGameModeSeatAvailabilityMode = 'map_anchors' | 'mode_seat_cap';
+export type SPAGameModeDeployOrigin = 'flagship_or_base' | 'base_only' | 'flagship_only';
+export type SPAGameModeTeamFormat = 'any' | 'ffa_only' | 'teams_only' | 'coop_vs_ai';
 
 export interface SPATuningConfig {
   nonSpecialtyHarvestMult: number;
@@ -593,6 +603,7 @@ export interface SPAGameModeRules {
   baseHealthIsResource: boolean;
   flagshipLossLocksDeploy: boolean;
   flagshipLossDefersToBase: boolean;
+  keepDerelictBaseOnElim?: boolean;
   basePointDefenseEnabled: boolean;
   baseSafeZoneRadius: number;
   baseRaidDamagePerDrop: number;
@@ -604,6 +615,39 @@ export interface SPAGameModeRules {
   maxActiveUnitsPerSeat: number;
   matchTimeLimitSec: number;
   tiebreakerMode: string;
+
+  // Spawning, Placement & Seat Bounds (Migration 059)
+  flagshipSpawnMode?: SPAGameModeFlagshipSpawnMode;
+  baseSpawnMode?: SPAGameModeBaseSpawnMode;
+  minSpawnSeparationPx?: number;
+  spawnEdgeMarginPx?: number;
+  spawnObstacleClearancePx?: number;
+  seatAvailabilityMode?: SPAGameModeSeatAvailabilityMode;
+  deployOrigin?: SPAGameModeDeployOrigin;
+  flagshipRespawnSec?: number;
+
+  // Teams & Co-op Rules (Migration 059)
+  allowTeams?: boolean;
+  teamFormat?: SPAGameModeTeamFormat;
+  sharedTeamCapitalVictory?: boolean;
+  sharedAlliedHealing?: boolean;
+  friendlyFireEnabled?: boolean;
+
+  // Starting Force & Unit Roster Rules (Migration 059)
+  startingEscortUnits?: string[];
+  enableHarvesters?: boolean;
+  allowedUnitClasses?: string[];
+  bannedUnitClasses?: string[];
+
+  // Combat, Economy & Pace Multipliers (Migration 059)
+  unitCostMult?: number;
+  harvestYieldMult?: number;
+  deployCooldownMult?: number;
+  damageMult?: number;
+  speedMult?: number;
+  flagshipHpMult?: number;
+  baseHpMult?: number;
+  cargoDropPctOverride?: number;
 }
 
 export interface SPAGameModeWinConditions {
@@ -611,6 +655,7 @@ export interface SPAGameModeWinConditions {
   enableFlagshipEliminationVictory: boolean;
   enableCapitalVictory: boolean;
   enableBankruptcyElimination: boolean;
+  killScoreVictoryTarget?: number;
 }
 
 export type SPAGameModeShowcaseScene = 'battle' | 'logistics' | 'siege';

@@ -20,6 +20,7 @@ const (
 // unit positions so harvesters fan out across available resource nodes and avoid warzones.
 type harvesterFieldContext struct {
 	unitsBySeat       *[MaxSeats][]*Unit
+	seats             *[MaxSeats]Seat
 	currentTick       uint64
 	nodeHarvBySeat    [MaxSeats]map[uint32]int
 	clusterHarvBySeat [MaxSeats]map[uint32]int
@@ -28,9 +29,10 @@ type harvesterFieldContext struct {
 	nav               *harvesterNavCache
 }
 
-func buildHarvesterFieldContext(unitsBySeat *[MaxSeats][]*Unit, currentTick uint64) harvesterFieldContext {
+func buildHarvesterFieldContext(unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, currentTick uint64) harvesterFieldContext {
 	ctx := harvesterFieldContext{
 		unitsBySeat: unitsBySeat,
+		seats:       seats,
 		currentTick: currentTick,
 		nodeAllHarv: make(map[uint32]int, 16),
 	}
@@ -252,7 +254,11 @@ func stepHarvesterAIWithTuning(
 					u.ResourceType = drop.ResourceType
 					u.ResourceKey = drop.ResourceKey
 				}
-				if drop.OriginalSeatIndex != u.SeatIndex {
+				var seatsPtr *[MaxSeats]Seat
+				if ctx != nil {
+					seatsPtr = ctx.seats
+				}
+				if !AreSeatsAllied(seatsPtr, u.SeatIndex, drop.OriginalSeatIndex) {
 					u.CarryingStolen = true
 				}
 				u.TargetCargoDropID = 0
@@ -510,7 +516,7 @@ func selectBestResourceNode(
 						dx := other.Pos.X - node.Pos.X
 						dy := other.Pos.Y - node.Pos.Y
 						dSq := dx*dx + dy*dy
-						if s == u.SeatIndex {
+						if AreSeatsAllied(ctx.seats, u.SeatIndex, s) {
 							if !other.IsHarvester && dSq <= allyCoverRSq {
 								allyCover += 110.0
 							}

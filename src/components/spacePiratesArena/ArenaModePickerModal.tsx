@@ -31,17 +31,20 @@ export function isMapCompatibleWithGameMode(
   if (!mode) {
     return { compatible: true, reason: null };
   }
-  if (mode.requiresBaseAnchors && (map.baseCount ?? 0) <= 0) {
+  const requiresPlacedBases = mode.requiresBaseAnchors || mode.rules.spawnBase;
+  if (requiresPlacedBases && (map.baseCount ?? 0) <= 0) {
     return {
       compatible: false,
       reason: `${map.name} has no Base Anchors for ${mode.displayName}`,
     };
   }
+  const usesMapSeatsOnly =
+    requiresPlacedBases || mode.rules.seatAvailabilityMode === 'map_anchors';
   const mapSeats = map.seatAnchors?.length ?? map.baseCount ?? 4;
-  if (mapSeats > 0 && mapSeats < mode.minSeats) {
+  if (usesMapSeatsOnly && mapSeats > 0 && mapSeats < mode.minSeats) {
     return {
       compatible: false,
-      reason: `${mode.displayName} requires at least ${mode.minSeats} seats`,
+      reason: `${mode.displayName} requires at least ${mode.minSeats} placed bases`,
     };
   }
   if (
@@ -310,10 +313,51 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                 const raidVal = mode.rules.baseRaidCargoValue ?? 0;
 
                 const winChips: string[] = [];
-                if (mode.winConditions.enableBaseDestructionVictory) winChips.push('Base Kill');
+                if (mode.winConditions.enableBaseDestructionVictory && mode.rules.spawnBase) {
+                  winChips.push('Base Kill');
+                }
                 if (mode.winConditions.enableFlagshipEliminationVictory) winChips.push('Flagship Kill');
                 if (mode.winConditions.enableCapitalVictory) winChips.push('Capital Goal');
+                if ((mode.winConditions.killScoreVictoryTarget ?? 0) > 0) {
+                  winChips.push(`${mode.winConditions.killScoreVictoryTarget} Kills`);
+                }
                 if (mode.winConditions.enableBankruptcyElimination) winChips.push('Bankruptcy');
+
+                const spawnLabelMap: Record<string, string> = {
+                  symmetric_random: 'Sym Rand',
+                  random_safe: 'Rand Safe',
+                  random_perimeter: 'Perimeter',
+                  near_base: 'Near Base',
+                  map_anchor: 'Anchor',
+                };
+                const spawnBadge =
+                  spawnLabelMap[mode.rules.flagshipSpawnMode || ''] ||
+                  (mode.rules.spawnBase ? 'Near Base' : 'Sym Rand');
+
+                const modifierTags: string[] = [];
+                if (mode.rules.allowTeams !== false && mode.rules.teamFormat !== 'ffa_only') {
+                  modifierTags.push(
+                    mode.rules.teamFormat === 'teams_only' ? 'Co-op / Teams' : 'FFA + Co-op'
+                  );
+                }
+                if ((mode.rules.harvestYieldMult ?? 1) !== 1) {
+                  modifierTags.push(`${mode.rules.harvestYieldMult}× Yield`);
+                }
+                if ((mode.rules.damageMult ?? 1) !== 1) {
+                  modifierTags.push(`${mode.rules.damageMult}× Dmg`);
+                }
+                if ((mode.rules.flagshipHpMult ?? 1) !== 1) {
+                  modifierTags.push(`${mode.rules.flagshipHpMult}× Flag HP`);
+                }
+                if ((mode.rules.flagshipRespawnSec ?? 0) > 0) {
+                  modifierTags.push(`Respawn ${mode.rules.flagshipRespawnSec}s`);
+                }
+                if (mode.rules.enableHarvesters === false) {
+                  modifierTags.push('No Harvesters');
+                }
+                if ((mode.rules.startingEscortUnits?.length ?? 0) > 0) {
+                  modifierTags.push(`+${mode.rules.startingEscortUnits!.length} Escorts`);
+                }
 
                 return (
                   <button
@@ -405,9 +449,9 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                           </div>
                         </div>
                         <div>
-                          <div className="text-[8px] uppercase text-slate-500">Delivery</div>
-                          <div className="text-emerald-300 font-bold uppercase">
-                            → {mode.rules.harvesterDeliveryTarget}
+                          <div className="text-[8px] uppercase text-slate-500">Spawn</div>
+                          <div className="text-amber-300 font-bold uppercase">
+                            {spawnBadge}
                           </div>
                         </div>
                         <div>
@@ -418,7 +462,7 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Win Conditions & Raid note */}
+                      {/* Win Conditions, Modifiers & Raid note */}
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <div className="flex flex-wrap gap-1">
                           {winChips.map((chip) => (
@@ -429,8 +473,16 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                               {chip}
                             </span>
                           ))}
+                          {modifierTags.slice(0, 3).map((tag) => (
+                            <span
+                              key={tag}
+                              className="px-1.5 py-0.5 bg-cyan-950/60 border border-cyan-500/40 text-[8px] font-bold uppercase text-cyan-200"
+                            >
+                              {tag}
+                            </span>
+                          ))}
                         </div>
-                        {mode.rules.spawnBase && (
+                        {mode.rules.spawnBase && mode.rules.baseHealthIsResource && (
                           <span className="text-[9px] text-emerald-300 font-bold spa-tabular">
                             Raid: ${raidVal} / {raidDmg} dmg
                           </span>

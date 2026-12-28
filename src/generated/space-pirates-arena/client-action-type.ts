@@ -24,5 +24,6 @@ export enum ClientActionType {
   SetGameMode = 18,
   CloseRoom = 19,
   SetRoomOpen = 20,
-  SetFlagshipInput = 21
+  SetFlagshipInput = 21,
+  SetSeatTeam = 22
 }

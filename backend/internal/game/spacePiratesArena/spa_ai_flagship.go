@@ -16,7 +16,7 @@ const (
 // 1. CORNER COMMAND BASE (UNIFIED SHIELD REGEN + POINT-DEFENSE TURRET)
 // ============================================================================
 
-func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, ruleset models.SPARuleset, currentTick uint64) {
+func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, world *WorldState, ruleset models.SPARuleset, currentTick uint64) {
 	u.Vel = Vec2{}
 	u.IsFiring = false
 
@@ -35,7 +35,7 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, world *WorldState, rule
 	}
 	bestDistSq := bestDist * bestDist
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex {
+		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		for _, other := range unitsBySeat[seatIdx] {
@@ -168,6 +168,7 @@ func stepFlagshipAI(
 	navMode SpacePiratesArena.FlagshipNavMode,
 	homeAnchor Vec2,
 	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
 	world *WorldState,
 	ruleset models.SPARuleset,
 	tuning models.SPATuningConfig,
@@ -198,7 +199,7 @@ func stepFlagshipAI(
 	bestEnemyDistSq := math.MaxFloat64
 
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex {
+		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		for _, other := range unitsBySeat[seatIdx] {

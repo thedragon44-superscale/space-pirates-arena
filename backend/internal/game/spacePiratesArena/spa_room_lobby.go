@@ -154,12 +154,114 @@ func (r *ArenaRoom) seatHasConfiguredFleetLocked(seatIdx int8) bool {
 }
 
 func (r *ArenaRoom) allOccupiedSeatsHaveFleetLocked() bool {
-	seatMask := r.world.AvailableSeatMask()
+	seatMask := r.effectiveSeatMaskLocked()
 	for i := int8(0); i < MaxSeats; i++ {
 		if r.seats[i].Occupied && seatMask[i] && !r.seatHasConfiguredFleetLocked(i) {
 			return false
 		}
 	}
+	return true
+}
+
+// effectiveSeatMaskLocked returns which seats (0..MaxSeats-1) are playable for the active map + game mode.
+// Strict rule: whenever the active mode spawns bases (or requires map anchors), ONLY seats with placed
+// bases on the map are available (a map never spawns more bases than it has placed on it).
+// For base-free modes with seatAvailabilityMode == "mode_seat_cap", up to mode.MaxSeats seats open
+// regardless of placed bases so 1v1, 1v2, 2v2, 1v3, and 4P FFA work on any map.
+func (r *ArenaRoom) effectiveSeatMaskLocked() [MaxSeats]bool {
+	mode := r.activeGameModeLocked()
+	maxSeats := mode.MaxSeats
+	if maxSeats < 1 || maxSeats > MaxSeats {
+		maxSeats = MaxSeats
+	}
+	var mask [MaxSeats]bool
+	if mode.Rules.SpawnBase || mode.RequiresBaseAnchors || mode.Rules.SeatAvailabilityMode == "map_anchors" {
+		if mode.Rules.SpawnBase {
+			mask = r.world.PlacedBaseMask()
+		} else {
+			mask = r.world.AvailableSeatMask()
+		}
+	} else {
+		for i := 0; i < maxSeats && i < MaxSeats; i++ {
+			mask[i] = true
+		}
+		return mask
+	}
+	// Clamp enabled anchors to mode.MaxSeats
+	enabled := 0
+	for i := 0; i < MaxSeats; i++ {
+		if mask[i] {
+			enabled++
+			if enabled > maxSeats {
+				mask[i] = false
+			}
+		}
+	}
+	return mask
+}
+
+// distinctOccupiedSideCountLocked returns how many distinct opposing sides (teams or solo FFA seats)
+// are currently occupied in available seats.
+func (r *ArenaRoom) distinctOccupiedSideCountLocked() int {
+	seatMask := r.effectiveSeatMaskLocked()
+	sides := make(map[int]bool, MaxSeats)
+	for i := int8(0); i < MaxSeats; i++ {
+		if r.seats[i].Occupied && seatMask[i] {
+			sides[SeatSideKey(&r.seats, i)] = true
+		}
+	}
+	return len(sides)
+}
+
+// hasValidTeamsForStartLocked verifies occupied seats form at least 2 opposing sides (when minPlayers >= 2)
+// and conform to the active mode's teamFormat.
+func (r *ArenaRoom) hasValidTeamsForStartLocked() bool {
+	minPlayers := r.effectiveMinPlayersLocked()
+	if minPlayers <= 1 {
+		return true
+	}
+	if r.distinctOccupiedSideCountLocked() < 2 {
+		return false
+	}
+	mode := r.activeGameModeLocked()
+	if mode.Rules.TeamFormat == "teams_only" {
+		seatMask := r.effectiveSeatMaskLocked()
+		for i := int8(0); i < MaxSeats; i++ {
+			if r.seats[i].Occupied && seatMask[i] && r.seats[i].TeamID == 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (r *ArenaRoom) normalizeSeatTeamsForModeLocked() {
+	mode := r.activeGameModeLocked()
+	if !mode.Rules.AllowTeams || mode.Rules.TeamFormat == "ffa_only" {
+		for i := 0; i < MaxSeats; i++ {
+			r.seats[i].TeamID = 0
+		}
+	}
+}
+
+func (r *ArenaRoom) handleSetSeatTeamLocked(seatIdx int8, teamID uint8) bool {
+	if r.phase != SpacePiratesArena.MatchPhaseLobby || seatIdx < 0 || int(seatIdx) >= MaxSeats {
+		return false
+	}
+	if !r.effectiveSeatMaskLocked()[seatIdx] {
+		return false
+	}
+	mode := r.activeGameModeLocked()
+	if !mode.Rules.AllowTeams || mode.Rules.TeamFormat == "ffa_only" {
+		teamID = 0
+	}
+	if teamID > 4 {
+		teamID = 0
+	}
+	if r.seats[seatIdx].TeamID == teamID {
+		return false
+	}
+	r.seats[seatIdx].TeamID = teamID
 	return true
 }
 
@@ -214,6 +316,10 @@ func (r *ArenaRoom) findGameModeLocked(modeKey string) (models.SPAGameMode, bool
 			return m, true
 		}
 	}
+	// Never resurrect disabled built-in modes when DB-backed GameModes are present.
+	if len(r.config.GameModes) > 0 {
+		return models.SPAGameMode{}, false
+	}
 	for _, m := range models.DefaultSPAGameModes() {
 		if m.ModeKey == key {
 			return m, true
@@ -222,8 +328,26 @@ func (r *ArenaRoom) findGameModeLocked(modeKey string) (models.SPAGameMode, bool
 	return models.SPAGameMode{}, false
 }
 
-// activeGameModeLocked resolves the room's active data-driven game mode (falling back to built-ins).
+// activeGameModeLocked resolves the room's active data-driven game mode.
+// When DB-backed enabled GameModes are loaded, disabled built-in modes are never resurrected;
+// the room strictly resolves from r.config.GameModes (falling back to the first enabled mode).
 func (r *ArenaRoom) activeGameModeLocked() models.SPAGameMode {
+	if len(r.config.GameModes) > 0 {
+		if r.gameModeKey != "" {
+			if m, ok := r.findGameModeLocked(r.gameModeKey); ok {
+				return m
+			}
+		}
+		wantKey := "base_defense"
+		if r.skirmishMode == SpacePiratesArena.SkirmishModeFlagshipBattle {
+			wantKey = "flagship_battle"
+		}
+		if m, ok := r.findGameModeLocked(wantKey); ok {
+			return m
+		}
+		return r.config.GameModes[0]
+	}
+	// Minimal unit-test fallback when cfg.GameModes is unpopulated
 	if r.gameModeKey != "" && r.gameModeKey != "base_defense" && r.gameModeKey != "flagship_battle" {
 		if m, ok := r.findGameModeLocked(r.gameModeKey); ok {
 			return m
@@ -404,7 +528,7 @@ func (r *ArenaRoom) handleJoinSeatLocked(client *arenaClient, preferred int8, sl
 	}
 
 	target := int8(-1)
-	seatMask := r.world.AvailableSeatMask()
+	seatMask := r.effectiveSeatMaskLocked()
 	isOpenHuman := func(i int8) bool {
 		if i < 0 || int(i) >= MaxSeats || !seatMask[i] {
 			return false
@@ -460,10 +584,37 @@ func (r *ArenaRoom) isUnitClassAllowedForSeatLocked(seatIdx int8, unitClass stri
 	if seatIdx < 0 || seatIdx >= MaxSeats {
 		return false
 	}
-	if len(r.campaignAllowedUnits) == 0 || r.seats[seatIdx].Kind != SpacePiratesArena.SeatKindHuman {
-		return true
+	if len(r.campaignAllowedUnits) > 0 && r.seats[seatIdx].Kind == SpacePiratesArena.SeatKindHuman {
+		if !r.campaignAllowedUnits[unitClass] {
+			return false
+		}
 	}
-	return r.campaignAllowedUnits[unitClass]
+	mode := r.activeGameModeLocked()
+	if r.isConfiguredGameModeLocked(mode.ModeKey) {
+		if !mode.Rules.EnableHarvesters {
+			if cfg, ok := r.config.Units[unitClass]; ok && cfg.IsHarvester {
+				return false
+			}
+		}
+		if len(mode.Rules.AllowedUnitClasses) > 0 {
+			allowed := false
+			for _, cls := range mode.Rules.AllowedUnitClasses {
+				if cls == unitClass {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return false
+			}
+		}
+		for _, banned := range mode.Rules.BannedUnitClasses {
+			if banned == unitClass {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (r *ArenaRoom) sanitizeLoadoutForCampaignLocked(loadout models.SPAPlayerLoadout) models.SPAPlayerLoadout {
@@ -529,7 +680,7 @@ func (r *ArenaRoom) handleConfigureSeatLocked(client *arenaClient, act DecodedCl
 	if idx < 0 || idx >= MaxSeats {
 		return
 	}
-	if !r.world.AvailableSeatMask()[idx] {
+	if !r.effectiveSeatMaskLocked()[idx] {
 		return
 	}
 	s := &r.seats[idx]
@@ -569,10 +720,10 @@ func (r *ArenaRoom) handleConfigureSeatLocked(client *arenaClient, act DecodedCl
 	}
 }
 
-// enforceMapSeatMaskLocked strictly aligns lobby seats with the selected map's placed bases/anchors.
-// Seats without an anchor on the map are vacated and closed; newly available seats open for assignment.
+// enforceMapSeatMaskLocked strictly aligns lobby seats with the active map + game mode seat mask.
+// Unavailable seats are vacated and closed; newly available seats open for assignment.
 func (r *ArenaRoom) enforceMapSeatMaskLocked() {
-	mask := r.world.AvailableSeatMask()
+	mask := r.effectiveSeatMaskLocked()
 	for i := 0; i < MaxSeats; i++ {
 		if !mask[i] {
 			if r.seats[i].Occupied {
@@ -625,6 +776,7 @@ func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey strin
 			}
 			s := Seat{
 				SeatIndex:           idx,
+				TeamID:              r.seats[idx].TeamID,
 				Kind:                SpacePiratesArena.SeatKindAI,
 				Occupied:            true,
 				AIDifficulty:        SpacePiratesArena.AIDifficultyTactician,
@@ -670,6 +822,7 @@ func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey strin
 
 	s := Seat{
 		SeatIndex:    idx,
+		TeamID:       r.seats[idx].TeamID,
 		Kind:         SpacePiratesArena.SeatKindAI,
 		Occupied:     true,
 		AIDifficulty: SpacePiratesArena.AIDifficultyTactician,

@@ -242,8 +242,13 @@ flagshipPilotId():number {
   return offset ? this.bb!.readInt32(this.bb_pos + offset) : 0;
 }
 
+teamId():number {
+  const offset = this.bb!.__offset(this.bb_pos, 86);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(41);
+  builder.startObject(42);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -408,6 +413,10 @@ static addCosmeticKitId(builder:flatbuffers.Builder, cosmeticKitId:number) {
 
 static addFlagshipPilotId(builder:flatbuffers.Builder, flagshipPilotId:number) {
   builder.addFieldInt32(40, flagshipPilotId, 0);
+}
+
+static addTeamId(builder:flatbuffers.Builder, teamId:number) {
+  builder.addFieldInt8(41, teamId, 0);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

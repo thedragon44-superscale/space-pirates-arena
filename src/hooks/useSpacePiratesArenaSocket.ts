@@ -33,6 +33,7 @@ import {
   encodeSPASetMap,
   encodeSPASetReady,
   encodeSPASetRoomOpen,
+  encodeSPASetSeatTeam,
   encodeSPASetSkirmishMode,
   encodeSPAStartMatch,
   encodeSPAStartReadyTimer,
@@ -62,6 +63,7 @@ export interface SPAHudState {
   countdownTicks: number;
   elapsedTicks: number;
   winnerSeatIndex: number;
+  winnerTeamId: number;
   winReason: WinReason;
   arenaWidth: number;
   arenaHeight: number;
@@ -91,6 +93,7 @@ const INITIAL_HUD: SPAHudState = {
   countdownTicks: 0,
   elapsedTicks: 0,
   winnerSeatIndex: -1,
+  winnerTeamId: 0,
   winReason: WinReason.None,
   arenaWidth: 3200,
   arenaHeight: 1800,
@@ -141,7 +144,8 @@ function seatsChangedStructurally(
       a.baseVisualPreset !== b.baseVisualPreset ||
       a.flagshipNavMode !== b.flagshipNavMode ||
       a.flagshipAlive !== b.flagshipAlive ||
-      a.isReady !== b.isReady
+      a.isReady !== b.isReady ||
+      (a.teamId ?? 0) !== (b.teamId ?? 0)
     ) {
       return true;
     }
@@ -200,6 +204,7 @@ export interface UseSpacePiratesArenaSocketResult {
   setMap: (mapId: number) => void;
   setSkirmishMode: (mode: SkirmishMode) => void;
   setGameMode: (modeKey: string) => void;
+  setSeatTeam: (seatIndex: number, teamId: number) => void;
   setBgmTrack: (track: string) => void;
   sendFlagshipInput: (
     moveForward: number,
@@ -310,6 +315,7 @@ export function useSpacePiratesArenaSocket(
         prev.roomId !== resolvedRoomId ||
         prev.phase !== decoded.phase ||
         prev.winnerSeatIndex !== decoded.winnerSeatIndex ||
+        prev.winnerTeamId !== (decoded.winnerTeamId ?? 0) ||
         prev.mapId !== decoded.mapId ||
         prev.skirmishMode !== decoded.skirmishMode ||
         prev.gameModeKey !== decoded.gameModeKey ||
@@ -351,6 +357,7 @@ export function useSpacePiratesArenaSocket(
         countdownTicks: decoded.countdownTicks,
         elapsedTicks: decoded.elapsedTicks,
         winnerSeatIndex: decoded.winnerSeatIndex,
+        winnerTeamId: decoded.winnerTeamId ?? 0,
         winReason: decoded.winReason,
         arenaWidth: decoded.arenaWidth,
         arenaHeight: decoded.arenaHeight,
@@ -435,6 +442,7 @@ export function useSpacePiratesArenaSocket(
       prev.roomId !== (lastDecoded.roomId || roomIdRef.current) ||
       prev.phase !== lastDecoded.phase ||
       prev.winnerSeatIndex !== lastDecoded.winnerSeatIndex ||
+      prev.winnerTeamId !== (lastDecoded.winnerTeamId ?? 0) ||
       prev.mapId !== lastDecoded.mapId ||
       prev.skirmishMode !== lastDecoded.skirmishMode ||
       prev.gameModeKey !== lastDecoded.gameModeKey ||
@@ -826,6 +834,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setSeatTeam = useCallback(
+    (seatIndex: number, teamId: number) => {
+      sendBinary(encodeSPASetSeatTeam(seatIndex, teamId));
+    },
+    [sendBinary]
+  );
+
   const sendFlagshipInput = useCallback(
     (
       moveForward: number,
@@ -923,6 +938,7 @@ export function useSpacePiratesArenaSocket(
     setMap,
     setSkirmishMode,
     setGameMode,
+    setSeatTeam,
     setBgmTrack,
     sendFlagshipInput,
     selectLoadout,

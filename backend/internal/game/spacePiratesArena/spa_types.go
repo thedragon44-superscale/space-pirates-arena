@@ -57,6 +57,7 @@ type SeatTelemetryTicks struct {
 
 type Seat struct {
 	SeatIndex           int8
+	TeamID              uint8 // 0 = FFA (solo), 1..4 = Team 1..4 (co-op / team battles)
 	Kind                SpacePiratesArena.SeatKind
 	Occupied            bool
 	Conn                *websocket.Conn
@@ -88,6 +89,9 @@ type Seat struct {
 	FlagshipHullMax     float64
 	BaseAlive           bool
 	FlagshipAlive       bool
+	FlagshipRespawnTick uint64 // Tick when destroyed Flagship respawns (0 = none scheduled)
+	SpawnPos            Vec2   // Authoritative round spawn anchor for this seat (random or map anchor)
+	HasSpawnPos         bool
 	BaseRaidDamageAccum float64
 	IsReady             bool
 	FlagshipNavMode     SpacePiratesArena.FlagshipNavMode
@@ -114,16 +118,41 @@ type Seat struct {
 	SeriesWins     uint16
 }
 
+// AreSeatsAllied reports whether seatA and seatB fight on the same side.
+// Same seat is always allied; two distinct seats are allied when both carry the same non-zero TeamID (1..4).
+// TeamID == 0 means FFA (solo / hostile to every other seat).
+func AreSeatsAllied(seats *[MaxSeats]Seat, seatA, seatB int8) bool {
+	if seatA == seatB {
+		return true
+	}
+	if seats == nil || seatA < 0 || int(seatA) >= MaxSeats || seatB < 0 || int(seatB) >= MaxSeats {
+		return false
+	}
+	ta := seats[seatA].TeamID
+	tb := seats[seatB].TeamID
+	return ta > 0 && ta == tb
+}
+
+// SeatSideKey returns a unique side identifier for victory/elimination grouping:
+// TeamID > 0 groups all teammates under team key (1..4); TeamID == 0 (FFA) gives each seat a distinct solo key (100+seatIdx).
+func SeatSideKey(seats *[MaxSeats]Seat, seatIdx int8) int {
+	if seats != nil && seatIdx >= 0 && int(seatIdx) < MaxSeats && seats[seatIdx].TeamID > 0 {
+		return int(seats[seatIdx].TeamID)
+	}
+	return 100 + int(seatIdx)
+}
+
 type Unit struct {
 	SeqID         uint32
 	ID            string
 	UnitType      string
 	OwnerID       string
 	SeatIndex     int8
-	WeightClass   int
-	UnitSizePx    float64
-	IsBase        bool
-	UnifiedVitals bool // true for Corner Command Base (single unified shield & hull pool)
+	WeightClass      int
+	UnitSizePx       float64
+	IsBase           bool
+	IsResourceHealth bool // True when stationary Base health equals held capital (mode.Rules.BaseHealthIsResource)
+	UnifiedVitals    bool // true for Corner Command Base (single unified shield & hull pool)
 	IsHarvester   bool
 	IsCommandShip bool
 

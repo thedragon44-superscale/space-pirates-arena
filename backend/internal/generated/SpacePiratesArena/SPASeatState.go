@@ -518,8 +518,20 @@ func (rcv *SPASeatState) MutateFlagshipPilotId(n int32) bool {
 	return rcv._tab.MutateInt32Slot(84, n)
 }
 
+func (rcv *SPASeatState) TeamId() byte {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(86))
+	if o != 0 {
+		return rcv._tab.GetByte(o + rcv._tab.Pos)
+	}
+	return 0
+}
+
+func (rcv *SPASeatState) MutateTeamId(n byte) bool {
+	return rcv._tab.MutateByteSlot(86, n)
+}
+
 func SPASeatStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(41)
+	builder.StartObject(42)
 }
 func SPASeatStateAddSeatIndex(builder *flatbuffers.Builder, seatIndex int8) {
 	builder.PrependInt8Slot(0, seatIndex, 0)
@@ -643,6 +655,9 @@ func SPASeatStateAddCosmeticKitId(builder *flatbuffers.Builder, cosmeticKitId ui
 }
 func SPASeatStateAddFlagshipPilotId(builder *flatbuffers.Builder, flagshipPilotId int32) {
 	builder.PrependInt32Slot(40, flagshipPilotId, 0)
+}
+func SPASeatStateAddTeamId(builder *flatbuffers.Builder, teamId byte) {
+	builder.PrependByteSlot(41, teamId, 0)
 }
 func SPASeatStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

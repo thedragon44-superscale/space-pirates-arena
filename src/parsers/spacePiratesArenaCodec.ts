@@ -202,6 +202,7 @@ export interface SPASeatSnapshot {
   cosmeticShieldId?: number;
   cosmeticKitId?: number;
   flagshipPilotId?: number;
+  teamId?: number;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -239,6 +240,7 @@ export interface SPAServerStateSnapshot {
   countdownTicks: number;
   elapsedTicks: number;
   winnerSeatIndex: number;
+  winnerTeamId?: number;
   winReason: WinReason;
   arenaWidth: number;
   arenaHeight: number;
@@ -294,6 +296,7 @@ export interface SPAClientActionParams {
   aimY?: number;
   manualFire?: boolean;
   hasAim?: boolean;
+  teamId?: number;
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -829,6 +832,7 @@ function decodeDeltaServerState(
     countdownTicks: state.countdownTicks(),
     elapsedTicks: Number(state.elapsedTicks()),
     winnerSeatIndex: state.winnerSeatIndex(),
+    winnerTeamId: state.winnerTeamId(),
     winReason: state.winReason(),
     arenaWidth: cache.arenaWidth,
     arenaHeight: cache.arenaHeight,
@@ -990,6 +994,7 @@ function decodeFullServerState(
       cosmeticShieldId: s.cosmeticShieldId(),
       cosmeticKitId: s.cosmeticKitId(),
       flagshipPilotId: s.flagshipPilotId(),
+      teamId: s.teamId(),
     };
   }
 
@@ -1064,6 +1069,7 @@ function decodeFullServerState(
     countdownTicks: state.countdownTicks(),
     elapsedTicks: Number(state.elapsedTicks()),
     winnerSeatIndex: state.winnerSeatIndex(),
+    winnerTeamId: state.winnerTeamId(),
     winReason: state.winReason(),
     arenaWidth,
     arenaHeight,
@@ -1185,6 +1191,9 @@ export function encodeSPAClientAction(
   if (params.hasAim !== undefined) {
     SPAClientAction.addHasAim(builder, params.hasAim);
   }
+  if (params.teamId !== undefined) {
+    SPAClientAction.addTeamId(builder, params.teamId);
+  }
 
   const root = SPAClientAction.endSPAClientAction(builder);
   builder.finish(root);
@@ -1269,6 +1278,17 @@ export function encodeSPASetGameMode(gameModeKey: string): Uint8Array<ArrayBuffe
   return encodeSPAClientAction({
     action: ClientActionType.SetGameMode,
     gameModeKey,
+  });
+}
+
+export function encodeSPASetSeatTeam(
+  seatIndex: number,
+  teamId: number
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetSeatTeam,
+    seatIndex,
+    teamId,
   });
 }
 

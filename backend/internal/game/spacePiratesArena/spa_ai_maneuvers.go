@@ -374,6 +374,7 @@ func stepBulwarkScreenAI(
 	bases [MaxSeats]*Unit,
 	homeSpawn Vec2,
 	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
 	effSpeed float64,
 	world *WorldState,
 ) {
@@ -418,7 +419,7 @@ func stepBulwarkScreenAI(
 	var closestThreat *Unit
 	closestDistSq := math.MaxFloat64
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex {
+		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		for _, other := range unitsBySeat[seatIdx] {

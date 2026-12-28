@@ -525,6 +525,7 @@ type ArenaRoom struct {
 	matchStartTick        uint64
 	finalElapsedTicks     uint64
 	winnerSeat            int8
+	winnerTeamID          uint8
 	winReason             SpacePiratesArena.WinReason
 	roundNumber           uint16
 	mapChangedInFinished  bool
@@ -596,31 +597,42 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		loreSnap := db.SnapshotLoreAI(false)
 		arbiter = NewBarkArbiter(campSnap.Barks, campSnap.Characters, loreSnap.Commanders)
 	}
+	initialModeKey := "base_defense"
+	initialSkirmish := SpacePiratesArena.SkirmishModeBaseDefense
+	if len(cfg.GameModes) > 0 {
+		firstMode := cfg.GameModes[0]
+		initialModeKey = firstMode.ModeKey
+		if !firstMode.Rules.SpawnBase {
+			initialSkirmish = SpacePiratesArena.SkirmishModeFlagshipBattle
+		}
+	}
 	r := &ArenaRoom{
-		roomID:          roomID,
-		matchMode:       matchMode,
-		gameModeKey:     "base_defense",
-		mapID:           initialMapID,
-		bgmTrack:        models.NormalizeSPABgmTrack(rs.BGMTrack, "none"),
-		config:          cfg,
-		world:           world,
-		codec:           NewCodec(),
-		clients:         make(map[*arenaClient]bool),
-		hostSeat:        -1,
-		roomOpen:        true,
-		phase:           SpacePiratesArena.MatchPhaseLobby,
-		winnerSeat:      -1,
+		roomID:               roomID,
+		matchMode:            matchMode,
+		skirmishMode:         initialSkirmish,
+		gameModeKey:          initialModeKey,
+		mapID:                initialMapID,
+		bgmTrack:             models.NormalizeSPABgmTrack(rs.BGMTrack, "none"),
+		config:               cfg,
+		world:                world,
+		codec:                NewCodec(),
+		clients:              make(map[*arenaClient]bool),
+		hostSeat:             -1,
+		roomOpen:             true,
+		phase:                SpacePiratesArena.MatchPhaseLobby,
+		winnerSeat:           -1,
 		units:                make(map[string]*Unit, 128),
 		aiScratch:            newAITickScratch(),
 		skillEmittersScratch: make([]*Unit, 0, 16),
 		envPresentScratch:    make(map[uint32]bool, 24),
 		staticVersion:        1,
 		broadcastEnvIDs:      make(map[uint32]bool, 24),
-		barkArbiter:     arbiter,
-		stopCh:          make(chan struct{}),
+		barkArbiter:          arbiter,
+		stopCh:               make(chan struct{}),
 	}
 	r.rebuildUnitTypeTableLocked()
 	r.resetSeatsLocked()
+	r.enforceMapSeatMaskLocked()
 	return r
 }
 

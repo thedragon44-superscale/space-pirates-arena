@@ -161,15 +161,19 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 		if u == nil || u.IsDestroyed {
 			continue
 		}
-		if u.SeatIndex == seatIdx {
+		if AreSeatsAllied(&r.seats, seatIdx, u.SeatIndex) {
 			if u.IsBase {
 				continue
 			}
-			hasAnyFriendlyUnit = true
-			if u.IsHarvester {
-				if u.LastAttackedTick > 0 && r.tick <= u.LastAttackedTick+3*TickRateHz {
-					harvesterUnderFire = true
+			if u.SeatIndex == seatIdx {
+				hasAnyFriendlyUnit = true
+				if u.IsHarvester {
+					if u.LastAttackedTick > 0 && r.tick <= u.LastAttackedTick+3*TickRateHz {
+						harvesterUnderFire = true
+					}
+					continue
 				}
+			} else if u.IsHarvester {
 				continue
 			}
 			w := float64(u.WeightClass)
@@ -192,9 +196,8 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 				enemyInRange = true
 			}
 			if u.IsBase {
-				// Ignore stationary resource-health bases (whose UnifiedHull/HullBase mirrors starting capital, e.g. 10%)
-				// so AdvanceEnemyFlagshipHullPct evaluates only actual mobile enemy flagships.
-				if !isResourceHealthBase(u) {
+				// Evaluate AdvanceEnemyFlagshipHullPct strictly against actual mobile enemy flagships.
+				if isMobileFlagship(u) {
 					hasEnemyFlagship = true
 					if u.HullBase > 0 {
 						eh := (u.UnifiedHull / u.HullBase) * 100.0
@@ -355,7 +358,7 @@ func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp
 	//     allowing harvester, mixed harvester+escort, and repair squads with default sq.Doctrine.)
 	for _, cls := range sq.Units {
 		cfg, ok := r.config.Units[cls]
-		if !ok || !cfg.IsEnabled || cfg.IsBase {
+		if !ok || !cfg.IsEnabled || cfg.IsBase || !r.isUnitClassAllowedForSeatLocked(seatIdx, cls) {
 			return false
 		}
 	}

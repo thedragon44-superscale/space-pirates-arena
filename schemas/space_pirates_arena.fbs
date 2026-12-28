@@ -35,7 +35,8 @@ enum WinReason : ubyte {
   None = 0,
   ResourceGoalReached = 1,
   LastCommanderStanding = 2,
-  TimeLimitReached = 3
+  TimeLimitReached = 3,
+  KillTargetReached = 4
 }
 
 enum SeatKind : ubyte {
@@ -86,7 +87,8 @@ enum ClientActionType : ubyte {
   SetGameMode = 18,
   CloseRoom = 19,
   SetRoomOpen = 20,
-  SetFlagshipInput = 21
+  SetFlagshipInput = 21,
+  SetSeatTeam = 22
 }
 
 enum ArenaEventKind : ubyte {
@@ -367,6 +369,7 @@ table SPASeatState {
   cosmetic_shield_id: ushort = 0;
   cosmetic_kit_id: ushort = 0;
   flagship_pilot_id: int = 0;
+  team_id: ubyte = 0;
 }
 
 table SPAArenaEvent {
@@ -439,6 +442,7 @@ table SPAServerState {
   game_mode_key: string;
   host_player_id: int;
   room_open: bool = true;
+  winner_team_id: ubyte = 0;
 }
 
 // --- UPSTREAM: CLIENT ACTIONS (Binary WebSocket Messages) ---
@@ -469,6 +473,7 @@ table SPAClientAction {
   aim_y: float;
   manual_fire: bool;
   has_aim: bool;
+  team_id: ubyte = 0;
 }
 
 root_type SPAServerState;

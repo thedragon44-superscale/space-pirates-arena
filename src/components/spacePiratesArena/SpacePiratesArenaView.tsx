@@ -210,6 +210,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setMap,
     setSkirmishMode,
     setGameMode,
+    setSeatTeam,
     setBgmTrack,
     sendFlagshipInput,
     selectLoadout,
@@ -402,7 +403,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
       setConfirmExitMenu(false);
-      const iWon = !!(mySeat && hud.winnerSeatIndex === mySeat.seatIndex);
+      const iWon = !!(
+        mySeat &&
+        (hud.winnerSeatIndex === mySeat.seatIndex ||
+          (hud.winnerTeamId > 0 && (mySeat.teamId ?? 0) === hud.winnerTeamId))
+      );
       if (iWon) {
         spAudio.playBossJackpot(true);
       } else {
@@ -653,13 +658,17 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     const active = hud.seats.filter(
       (s) => s.kind !== SeatKind.Closed && (s.occupied || s.eliminated || s.totalHarvested > 0 || s.kills > 0)
     );
+    const isSeatWinner = (s: SPASeatSnapshot) =>
+      s.seatIndex === hud.winnerSeatIndex ||
+      (hud.winnerTeamId > 0 && (s.teamId ?? 0) === hud.winnerTeamId);
     return [...active].sort((a, b) => {
-      if (a.seatIndex === hud.winnerSeatIndex) return -1;
-      if (b.seatIndex === hud.winnerSeatIndex) return 1;
+      const aw = isSeatWinner(a);
+      const bw = isSeatWinner(b);
+      if (aw !== bw) return aw ? -1 : 1;
       if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
       return b.resourceCurrent - a.resourceCurrent || b.totalHarvested - a.totalHarvested;
     });
-  }, [hud.seats, hud.winnerSeatIndex]);
+  }, [hud.seats, hud.winnerSeatIndex, hud.winnerTeamId]);
 
   // When a room uses a private map (e.g. created by a non-admin host) not in the viewer's own
   // /api/maps list, fetch its read-only detail scoped to the active room so lobby preview and
@@ -766,6 +775,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSetMap={handleSetMap}
           onSetSkirmishMode={setSkirmishMode}
           onSetGameMode={setGameMode}
+          onSetSeatTeam={setSeatTeam}
           onOpenMapPicker={handleOpenMapPicker}
           onOpenBgmPicker={handleOpenBgmPicker}
           onOpenRules={handleOpenRules}

@@ -41,8 +41,12 @@ func stepRepairUnitAIWithCtx(
 
 	isUnlimited := u.RepairSupplyMax < 0
 
+	var seats *[MaxSeats]Seat
+	if combatCtx != nil {
+		seats = combatCtx.seats
+	}
 	// Self-defense target for decoupled point-defense while healing or returning
-	nearbyHostile := findOpportunisticInRangeTarget(u, unitsBySeat, world)
+	nearbyHostile := findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
 
 	// Urgent hazard avoidance
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
@@ -175,14 +179,14 @@ func stepRepairUnitAIWithCtx(
 				healRange = 180.0
 			}
 			secondaryScan := math.Max(healRange*2.5, 450.0)
-			if cand := findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex]); cand != nil {
+			if cand := findMostDamagedAlliedUnit(u, units, unitsBySeat, combatCtx); cand != nil {
 				if math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y) <= secondaryScan {
 					patient = cand
 				}
 			}
 		}
 	} else {
-		patient = findMostDamagedAlly(u, units, unitsBySeat[u.SeatIndex])
+		patient = findMostDamagedAlliedUnit(u, units, unitsBySeat, combatCtx)
 	}
 	if patient == nil {
 		u.RepairTargetID = ""
@@ -281,6 +285,56 @@ func unitMissingVitals(u *Unit) (missingShield float64, missingHull float64) {
 		math.Max(0, u.HullBase-u.Hull.Port) +
 		math.Max(0, u.HullBase-u.Hull.Starboard)
 	return missingShield, missingHull
+}
+
+func findMostDamagedAlliedUnit(healer *Unit, units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, combatCtx *combatFieldContext) *Unit {
+	if combatCtx == nil || !combatCtx.sharedAlliedHealing || combatCtx.seats == nil {
+		return findMostDamagedAlly(healer, units, unitsBySeat[healer.SeatIndex])
+	}
+	if healer.RepairTargetID != "" {
+		if cur, ok := units[healer.RepairTargetID]; ok && cur != nil && !cur.IsDestroyed && AreSeatsAllied(combatCtx.seats, healer.SeatIndex, cur.SeatIndex) {
+			ms, mh := unitMissingVitals(cur)
+			if ms+mh > 2.0 {
+				return cur
+			}
+		}
+	}
+	var best *Unit
+	bestScore := -1e18
+	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
+		if !AreSeatsAllied(combatCtx.seats, healer.SeatIndex, seatIdx) {
+			continue
+		}
+		for _, ally := range unitsBySeat[seatIdx] {
+			if ally.ID == healer.ID || ally.IsBase {
+				continue
+			}
+			ms, mh := unitMissingVitals(ally)
+			if ms+mh <= 2.0 {
+				continue
+			}
+			totalMax := (ally.ShieldBase + ally.HullBase) * 4.0
+			dmgRatio := 0.0
+			if totalMax > 0 {
+				dmgRatio = (ms + mh) / totalMax
+			}
+			dx := ally.Pos.X - healer.Pos.X
+			dy := ally.Pos.Y - healer.Pos.Y
+			d := math.Sqrt(dx*dx + dy*dy)
+			score := dmgRatio*1200.0 + mh*2.5 - d*0.45
+			if ally.IsHarvester && ally.CargoHeld > 0 {
+				score += 220.0
+			}
+			if seatIdx == healer.SeatIndex {
+				score += 80.0 // slight preference for own ships over teammates at equal need
+			}
+			if score > bestScore {
+				bestScore = score
+				best = ally
+			}
+		}
+	}
+	return best
 }
 
 func findMostDamagedAlly(healer *Unit, units map[string]*Unit, allies []*Unit) *Unit {

@@ -62,7 +62,7 @@ func selectHostileTargetWithCtx(
 			var nearestFallback *Unit
 			nearestFallbackDistSq := math.MaxFloat64
 			for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-				if seatIdx == u.SeatIndex {
+				if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 					continue
 				}
 				if sb := findSeatStationaryBase(seatIdx, unitsBySeat); sb != nil {
@@ -93,7 +93,7 @@ func selectHostileTargetWithCtx(
 			var nearestEnemy *Unit
 			nearestDistSq := math.MaxFloat64
 			for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-				if seatIdx == u.SeatIndex {
+				if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 					continue
 				}
 				cand := bases[seatIdx]
@@ -120,7 +120,7 @@ func selectHostileTargetWithCtx(
 	isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
 
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex {
+		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		rivalSeat := &seats[seatIdx]
@@ -214,7 +214,7 @@ func selectHostileTargetWithCtx(
 						score += 120.0
 					}
 				case "attack_enemy_flagship", "flagship_spearhead":
-					if other.IsBase && !isResourceHealthBase(other) {
+					if isMobileFlagship(other) {
 						score -= 460.0
 					} else if other.IsCommandShip {
 						score -= 320.0
@@ -327,7 +327,7 @@ func selectHostileTargetWithCtx(
 						score += 450.0
 					}
 				case "flagship":
-					if other.IsBase && !isResourceHealthBase(other) {
+					if isMobileFlagship(other) {
 						score -= 920.0
 					} else if other.IsCommandShip {
 						score -= 580.0
@@ -551,7 +551,7 @@ func findSeatMobileFlagship(seatIdx int8, unitsBySeat *[MaxSeats][]*Unit) *Unit 
 		return nil
 	}
 	for _, u := range unitsBySeat[seatIdx] {
-		if u != nil && !u.IsDestroyed && u.IsBase && !isResourceHealthBase(u) {
+		if u != nil && !u.IsDestroyed && u.IsBase && u.UnitType == "flagship" {
 			return u
 		}
 	}

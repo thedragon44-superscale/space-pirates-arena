@@ -1,14 +1,20 @@
 // src/components/admin/SPAGameModesEditor.tsx
-// Toonami Broadcast Deck Game Modes CRUD workstation inside SPAAdminDashboard Arena Config.
-// Full dirty/undo stack, OKLCH ColorSwatchPicker, TacticalChipMatrix, TacticalSegmentedControl,
-// ConfigHelpTrigger coverage, WorkbenchCommitBar, UnsavedChangesGuardDialog & AdminConfirmDialog.
+// Toonami Broadcast Deck Game Mode Builder Studio inside SPAAdminDashboard Arena Config.
+// Supports Mode Blueprint Templates, Duplicate Mode, Symmetric Random / Safe Spawning,
+// Teams & Co-op configuration, Combat/Economy Multipliers, Starting Escort Fleet,
+// Unit Allowlist/Banlist, Live Conflict Validation, and full Undo/Dirty Commit Bar.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Copy, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useWorkspaceDirty } from '../../config/shellStore';
 import { fetchMaps, type MapDefinition } from '../../services/mapService';
 import {
   type SPAGameMode,
+  type SPAGameModeBaseSpawnMode,
+  type SPAGameModeDeployOrigin,
+  type SPAGameModeFlagshipSpawnMode,
+  type SPAGameModeSeatAvailabilityMode,
   type SPAGameModeShowcaseScene,
+  type SPAGameModeTeamFormat,
   type SPAUnitConfig,
   adminDeleteSPAGameMode,
   adminSaveSPAGameMode,
@@ -37,76 +43,377 @@ export interface SPAGameModesEditorProps {
   onModesChanged: () => Promise<void> | void;
 }
 
-function createBlankMode(nextOrder: number): SPAGameMode {
+type ModeTemplateId =
+  | 'flagship_skirmish'
+  | 'classic_base_siege'
+  | 'resource_raid'
+  | 'deathmatch_blitz'
+  | 'juggernaut_coop';
+
+interface ModeBlueprintTemplate {
+  id: ModeTemplateId;
+  label: string;
+  tagline: string;
+  accent: string;
+  build: (nextOrder: number) => SPAGameMode;
+}
+
+function defaultRulesForMode(spawnBase: boolean): SPAGameMode['rules'] {
   return {
-    modeKey: `custom_mode_${Date.now().toString(36).slice(-4)}`,
-    displayName: 'New Arena Mode',
-    description: '',
-    accentColor: '#00e5ff',
-    isBuiltin: false,
-    isEnabled: true,
-    displayOrder: nextOrder,
-    requiresBaseAnchors: false,
-    compatibleMapIds: [],
-    minSeats: 2,
-    maxSeats: 4,
-    rules: {
-      spawnBase: true,
-      spawnFlagship: true,
-      resourceHolder: 'base',
-      harvesterDeliveryTarget: 'base',
-      baseHealthIsResource: true,
-      flagshipLossLocksDeploy: true,
-      flagshipLossDefersToBase: true,
-      basePointDefenseEnabled: true,
-      baseSafeZoneRadius: 0,
-      baseRaidDamagePerDrop: 1500,
-      baseRaidCargoValue: 250,
-      cargoBoxColorHex: '#00ff88',
-      startingResource: 1000,
-      maxResourceMeter: 5000,
-      passiveCapitalPerSec: 0,
-      maxActiveUnitsPerSeat: 40,
-      matchTimeLimitSec: 0,
-      tiebreakerMode: 'highest_capital',
-    },
-    winConditions: {
-      enableBaseDestructionVictory: true,
-      enableFlagshipEliminationVictory: false,
-      enableCapitalVictory: true,
-      enableBankruptcyElimination: true,
-    },
-    showcaseScene: 'battle',
-    showcaseUnits: ['viper_interceptor', 'assault_gunship', 'mining_barge'],
+    spawnBase,
+    spawnFlagship: true,
+    resourceHolder: spawnBase ? 'base' : 'flagship',
+    harvesterDeliveryTarget: spawnBase ? 'base' : 'flagship',
+    baseHealthIsResource: spawnBase,
+    flagshipLossLocksDeploy: true,
+    flagshipLossDefersToBase: spawnBase,
+    keepDerelictBaseOnElim: spawnBase,
+    basePointDefenseEnabled: spawnBase,
+    baseSafeZoneRadius: 0,
+    baseRaidDamagePerDrop: spawnBase ? 1500 : 0,
+    baseRaidCargoValue: spawnBase ? 250 : 0,
+    cargoBoxColorHex: '#22c55e',
+    startingResource: 1000,
+    maxResourceMeter: 5000,
+    passiveCapitalPerSec: 0,
+    maxActiveUnitsPerSeat: 40,
+    matchTimeLimitSec: 0,
+    tiebreakerMode: 'highest_capital',
+    flagshipSpawnMode: spawnBase ? 'near_base' : 'symmetric_random',
+    baseSpawnMode: 'map_anchor',
+    minSpawnSeparationPx: 900,
+    spawnEdgeMarginPx: 220,
+    spawnObstacleClearancePx: 120,
+    seatAvailabilityMode: spawnBase ? 'map_anchors' : 'mode_seat_cap',
+    deployOrigin: spawnBase ? 'flagship_or_base' : 'flagship_only',
+    flagshipRespawnSec: 0,
+    allowTeams: true,
+    teamFormat: 'any',
+    sharedTeamCapitalVictory: false,
+    sharedAlliedHealing: true,
+    friendlyFireEnabled: false,
+    startingEscortUnits: [],
+    enableHarvesters: true,
+    allowedUnitClasses: [],
+    bannedUnitClasses: [],
+    unitCostMult: 1,
+    harvestYieldMult: 1,
+    deployCooldownMult: 1,
+    damageMult: 1,
+    speedMult: 1,
+    flagshipHpMult: 1,
+    baseHpMult: 1,
+    cargoDropPctOverride: -1,
   };
 }
 
-function cloneMode(m: SPAGameMode): SPAGameMode {
+function hydrateMode(m: SPAGameMode): SPAGameMode {
+  const spawnBase = Boolean(m.rules?.spawnBase);
+  const baseDefaults = defaultRulesForMode(spawnBase);
   return {
     ...m,
     compatibleMapIds: [...(m.compatibleMapIds ?? [])],
     rules: {
+      ...baseDefaults,
       ...m.rules,
-      baseHealthIsResource: Boolean(m.rules.baseHealthIsResource),
-      basePointDefenseEnabled: Boolean(m.rules.basePointDefenseEnabled),
-      baseSafeZoneRadius: m.rules.baseSafeZoneRadius ?? 0,
-      passiveCapitalPerSec: m.rules.passiveCapitalPerSec ?? 0,
-      matchTimeLimitSec: Math.max(0, m.rules.matchTimeLimitSec ?? 0),
-      tiebreakerMode: m.rules.tiebreakerMode || 'highest_capital',
+      baseHealthIsResource: Boolean(m.rules?.baseHealthIsResource),
+      basePointDefenseEnabled: Boolean(m.rules?.basePointDefenseEnabled),
+      keepDerelictBaseOnElim:
+        m.rules?.keepDerelictBaseOnElim ?? (spawnBase && Boolean(m.rules?.baseHealthIsResource)),
+      baseSafeZoneRadius: m.rules?.baseSafeZoneRadius ?? 0,
+      passiveCapitalPerSec: m.rules?.passiveCapitalPerSec ?? 0,
+      matchTimeLimitSec: Math.max(0, m.rules?.matchTimeLimitSec ?? 0),
+      tiebreakerMode: m.rules?.tiebreakerMode || 'highest_capital',
+      flagshipSpawnMode:
+        m.rules?.flagshipSpawnMode || (spawnBase ? 'near_base' : 'symmetric_random'),
+      baseSpawnMode: m.rules?.baseSpawnMode || 'map_anchor',
+      minSpawnSeparationPx: m.rules?.minSpawnSeparationPx ?? 900,
+      spawnEdgeMarginPx: m.rules?.spawnEdgeMarginPx ?? 220,
+      spawnObstacleClearancePx: m.rules?.spawnObstacleClearancePx ?? 120,
+      seatAvailabilityMode: spawnBase
+        ? 'map_anchors'
+        : m.rules?.seatAvailabilityMode || 'mode_seat_cap',
+      deployOrigin:
+        m.rules?.deployOrigin || (spawnBase ? 'flagship_or_base' : 'flagship_only'),
+      flagshipRespawnSec: m.rules?.flagshipRespawnSec ?? 0,
+      allowTeams: m.rules?.allowTeams ?? true,
+      teamFormat: m.rules?.teamFormat || 'any',
+      sharedTeamCapitalVictory: Boolean(m.rules?.sharedTeamCapitalVictory),
+      sharedAlliedHealing: m.rules?.sharedAlliedHealing ?? true,
+      friendlyFireEnabled: Boolean(m.rules?.friendlyFireEnabled),
+      startingEscortUnits: [...(m.rules?.startingEscortUnits ?? [])],
+      enableHarvesters: m.rules?.enableHarvesters ?? true,
+      allowedUnitClasses: [...(m.rules?.allowedUnitClasses ?? [])],
+      bannedUnitClasses: [...(m.rules?.bannedUnitClasses ?? [])],
+      unitCostMult: m.rules?.unitCostMult ?? 1,
+      harvestYieldMult: m.rules?.harvestYieldMult ?? 1,
+      deployCooldownMult: m.rules?.deployCooldownMult ?? 1,
+      damageMult: m.rules?.damageMult ?? 1,
+      speedMult: m.rules?.speedMult ?? 1,
+      flagshipHpMult: m.rules?.flagshipHpMult ?? 1,
+      baseHpMult: m.rules?.baseHpMult ?? 1,
+      cargoDropPctOverride: m.rules?.cargoDropPctOverride ?? -1,
     },
-    winConditions: { ...m.winConditions },
+    winConditions: {
+      enableBaseDestructionVictory: Boolean(m.winConditions?.enableBaseDestructionVictory),
+      enableFlagshipEliminationVictory: Boolean(
+        m.winConditions?.enableFlagshipEliminationVictory
+      ),
+      enableCapitalVictory: Boolean(m.winConditions?.enableCapitalVictory),
+      enableBankruptcyElimination: Boolean(m.winConditions?.enableBankruptcyElimination),
+      killScoreVictoryTarget: m.winConditions?.killScoreVictoryTarget ?? 0,
+    },
     showcaseUnits: [...(m.showcaseUnits ?? [])],
   };
 }
+
+const MODE_BLUEPRINT_TEMPLATES: readonly ModeBlueprintTemplate[] = [
+  {
+    id: 'flagship_skirmish',
+    label: 'Flagship Skirmish',
+    tagline: 'No bases · Symmetric Random spawns · 1v1 / 2v2 / 1v3 / FFA',
+    accent: '#ff9d00',
+    build: (nextOrder) =>
+      hydrateMode({
+        modeKey: `flagship_skirmish_${Date.now().toString(36).slice(-4)}`,
+        displayName: 'Flagship Skirmish',
+        description:
+          'No bases. Mobile Flagships spawn at symmetric random map positions every match. Supports FFA and Co-op teams.',
+        accentColor: '#ff9d00',
+        isBuiltin: false,
+        isEnabled: true,
+        displayOrder: nextOrder,
+        requiresBaseAnchors: false,
+        compatibleMapIds: [],
+        minSeats: 2,
+        maxSeats: 4,
+        rules: defaultRulesForMode(false),
+        winConditions: {
+          enableBaseDestructionVictory: false,
+          enableFlagshipEliminationVictory: true,
+          enableCapitalVictory: true,
+          enableBankruptcyElimination: true,
+          killScoreVictoryTarget: 0,
+        },
+        showcaseScene: 'battle',
+        showcaseUnits: ['viper_interceptor', 'assault_gunship', 'lancer_corvette', 'cryo_flak'],
+      }),
+  },
+  {
+    id: 'classic_base_siege',
+    label: 'Base Siege (Shield+Hull)',
+    tagline: 'Shield+Hull Bases · Respawning Flagships · Heavy Siege',
+    accent: '#ef4444',
+    build: (nextOrder) =>
+      hydrateMode({
+        modeKey: `base_siege_${Date.now().toString(36).slice(-4)}`,
+        displayName: 'Base Siege',
+        description:
+          'Fortified Shield+Hull Command Bases paired with respawning Flagships. Destroy rival Command Bases to claim victory.',
+        accentColor: '#ef4444',
+        isBuiltin: false,
+        isEnabled: true,
+        displayOrder: nextOrder,
+        requiresBaseAnchors: true,
+        compatibleMapIds: [],
+        minSeats: 2,
+        maxSeats: 4,
+        rules: {
+          ...defaultRulesForMode(true),
+          baseHealthIsResource: false,
+          keepDerelictBaseOnElim: false,
+          flagshipLossLocksDeploy: false,
+          flagshipRespawnSec: 25,
+          baseHpMult: 1.5,
+        },
+        winConditions: {
+          enableBaseDestructionVictory: true,
+          enableFlagshipEliminationVictory: false,
+          enableCapitalVictory: false,
+          enableBankruptcyElimination: false,
+          killScoreVictoryTarget: 0,
+        },
+        showcaseScene: 'siege',
+        showcaseUnits: ['torpedo_bomber', 'lancer_corvette', 'aegis_wall', 'aegis_repair'],
+      }),
+  },
+  {
+    id: 'resource_raid',
+    label: 'Resource Raid',
+    tagline: 'Bank-Health Bases · 1.5× Harvest Yield · High-Stakes Heist',
+    accent: '#00e5ff',
+    build: (nextOrder) =>
+      hydrateMode({
+        modeKey: `resource_raid_${Date.now().toString(36).slice(-4)}`,
+        displayName: 'Resource Raid',
+        description:
+          'Bank-health bases spill $250 cargo crates under fire. Accelerated harvesting with shared team capital race.',
+        accentColor: '#00e5ff',
+        isBuiltin: false,
+        isEnabled: true,
+        displayOrder: nextOrder,
+        requiresBaseAnchors: true,
+        compatibleMapIds: [],
+        minSeats: 2,
+        maxSeats: 4,
+        rules: {
+          ...defaultRulesForMode(true),
+          harvestYieldMult: 1.5,
+          sharedTeamCapitalVictory: true,
+          startingEscortUnits: ['mining_barge'],
+        },
+        winConditions: {
+          enableBaseDestructionVictory: true,
+          enableFlagshipEliminationVictory: false,
+          enableCapitalVictory: true,
+          enableBankruptcyElimination: true,
+          killScoreVictoryTarget: 0,
+        },
+        showcaseScene: 'logistics',
+        showcaseUnits: ['mining_barge', 'command_escort', 'viper_interceptor', 'aegis_repair'],
+      }),
+  },
+  {
+    id: 'deathmatch_blitz',
+    label: 'Deathmatch Blitz',
+    tagline: 'No Bases · No Harvesters · Passive $45/s · First to 25 Kills',
+    accent: '#d946ef',
+    build: (nextOrder) =>
+      hydrateMode({
+        modeKey: `deathmatch_blitz_${Date.now().toString(36).slice(-4)}`,
+        displayName: 'Deathmatch Blitz',
+        description:
+          'Pure fleet combat! Symmetric random Flagships with respawns, no harvesters, rapid passive income, and first side to 25 kills wins.',
+        accentColor: '#d946ef',
+        isBuiltin: false,
+        isEnabled: true,
+        displayOrder: nextOrder,
+        requiresBaseAnchors: false,
+        compatibleMapIds: [],
+        minSeats: 2,
+        maxSeats: 4,
+        rules: {
+          ...defaultRulesForMode(false),
+          startingResource: 1600,
+          maxResourceMeter: 4000,
+          passiveCapitalPerSec: 45,
+          enableHarvesters: false,
+          flagshipRespawnSec: 15,
+          flagshipLossLocksDeploy: false,
+          deployCooldownMult: 0.5,
+          damageMult: 1.25,
+          speedMult: 1.15,
+          tiebreakerMode: 'highest_kills',
+          matchTimeLimitSec: 420,
+        },
+        winConditions: {
+          enableBaseDestructionVictory: false,
+          enableFlagshipEliminationVictory: false,
+          enableCapitalVictory: false,
+          enableBankruptcyElimination: false,
+          killScoreVictoryTarget: 25,
+        },
+        showcaseScene: 'battle',
+        showcaseUnits: ['viper_interceptor', 'assault_gunship', 'ion_interceptor', 'lancer_corvette'],
+      }),
+  },
+  {
+    id: 'juggernaut_coop',
+    label: 'Co-op Juggernaut',
+    tagline: 'Teams Only · 2.5× Flagship HP · Starting Escorts · 1v2 / 1v3 / 2v2',
+    accent: '#10e898',
+    build: (nextOrder) =>
+      hydrateMode({
+        modeKey: `juggernaut_coop_${Date.now().toString(36).slice(-4)}`,
+        displayName: 'Co-op Juggernaut',
+        description:
+          'Team & Co-op showdown (1v2, 1v3, 2v2). Armored 2.5× HP Flagships spawn symmetrically with free escort wings and allied healing.',
+        accentColor: '#10e898',
+        isBuiltin: false,
+        isEnabled: true,
+        displayOrder: nextOrder,
+        requiresBaseAnchors: false,
+        compatibleMapIds: [],
+        minSeats: 2,
+        maxSeats: 4,
+        rules: {
+          ...defaultRulesForMode(false),
+          teamFormat: 'teams_only',
+          sharedTeamCapitalVictory: true,
+          sharedAlliedHealing: true,
+          flagshipHpMult: 2.5,
+          startingResource: 1400,
+          passiveCapitalPerSec: 15,
+          startingEscortUnits: ['viper_interceptor', 'viper_interceptor'],
+        },
+        winConditions: {
+          enableBaseDestructionVictory: false,
+          enableFlagshipEliminationVictory: true,
+          enableCapitalVictory: true,
+          enableBankruptcyElimination: true,
+          killScoreVictoryTarget: 0,
+        },
+        showcaseScene: 'battle',
+        showcaseUnits: ['battalion_command_ship', 'aegis_repair', 'assault_gunship', 'lancer_corvette'],
+      }),
+  },
+];
 
 const HOLDER_OPTIONS = [
   { value: 'base', label: 'Base' },
   { value: 'flagship', label: 'Flagship' },
 ] as const;
 
+const FLAGSHIP_SPAWN_OPTIONS: ReadonlyArray<{
+  value: SPAGameModeFlagshipSpawnMode;
+  label: string;
+}> = [
+  { value: 'symmetric_random', label: 'Symmetric Rand' },
+  { value: 'random_safe', label: 'Random Safe' },
+  { value: 'random_perimeter', label: 'Perimeter Rand' },
+  { value: 'near_base', label: 'Near Base' },
+  { value: 'map_anchor', label: 'Map Anchor' },
+];
+
+const BASE_SPAWN_OPTIONS: ReadonlyArray<{
+  value: SPAGameModeBaseSpawnMode;
+  label: string;
+}> = [
+  { value: 'map_anchor', label: 'Placed Bases' },
+  { value: 'corners', label: 'Corner Fallback' },
+];
+
+const SEAT_AVAIL_OPTIONS: ReadonlyArray<{
+  value: SPAGameModeSeatAvailabilityMode;
+  label: string;
+}> = [
+  { value: 'mode_seat_cap', label: 'Mode Cap (Up to 4P)' },
+  { value: 'map_anchors', label: 'Map Placed Only' },
+];
+
+const DEPLOY_ORIGIN_OPTIONS: ReadonlyArray<{
+  value: SPAGameModeDeployOrigin;
+  label: string;
+}> = [
+  { value: 'flagship_or_base', label: 'Flagship / Base' },
+  { value: 'flagship_only', label: 'Flagship Only' },
+  { value: 'base_only', label: 'Base Only' },
+];
+
+const TEAM_FORMAT_OPTIONS: ReadonlyArray<{
+  value: SPAGameModeTeamFormat;
+  label: string;
+}> = [
+  { value: 'any', label: 'Any (FFA + Co-op)' },
+  { value: 'teams_only', label: 'Teams Only' },
+  { value: 'ffa_only', label: 'FFA Only' },
+  { value: 'coop_vs_ai', label: 'Co-op vs AI' },
+];
+
 const TIEBREAKER_OPTIONS = [
   { value: 'highest_capital', label: 'Capital $' },
   { value: 'highest_base_hp', label: 'Base HP' },
+  { value: 'highest_kills', label: 'Kills' },
   { value: 'sudden_death', label: 'Sudden Death' },
 ] as const;
 
@@ -119,7 +426,10 @@ const SHOWCASE_SCENE_OPTIONS: ReadonlyArray<{
   { value: 'siege', label: 'Siege' },
 ];
 
-type PendingNavAction = { kind: 'select'; modeKey: string } | { kind: 'new' };
+type PendingNavAction =
+  | { kind: 'select'; modeKey: string }
+  | { kind: 'new'; templateId: ModeTemplateId }
+  | { kind: 'duplicate' };
 
 export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   gameModes,
@@ -128,11 +438,12 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 }) => {
   const [selectedKey, setSelectedKey] = useState<string>(() => gameModes[0]?.modeKey ?? '');
   const draftStack = useUndoStack<SPAGameMode | null>(
-    gameModes[0] ? cloneMode(gameModes[0]) : null
+    gameModes[0] ? hydrateMode(gameModes[0]) : null
   );
   const draft = draftStack.state;
 
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [showTemplateTray, setShowTemplateTray] = useState(false);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -169,31 +480,28 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     const pendingKey = pendingCreatedKeyRef.current;
     if (pendingKey) {
       const pendingFound = gameModes.find((m) => m.modeKey === pendingKey);
-      if (!pendingFound) {
-        return;
-      }
+      if (!pendingFound) return;
       pendingCreatedKeyRef.current = null;
       lastSyncedKeyRef.current = pendingFound.modeKey;
       setSelectedKey(pendingFound.modeKey);
-      draftStack.reset(cloneMode(pendingFound));
+      draftStack.reset(hydrateMode(pendingFound));
       return;
     }
     const exactMatch = gameModes.find((m) => m.modeKey === selectedKey) ?? null;
     const keyChanged = selectedKey !== lastSyncedKeyRef.current;
     if (exactMatch) {
-      // Preserve uncommitted edits when gameModes prop refreshes for the currently selected mode
       if (!keyChanged && (dirtyFieldCountRef.current > 0 || draftStack.canUndo)) {
         return;
       }
       lastSyncedKeyRef.current = exactMatch.modeKey;
-      draftStack.reset(cloneMode(exactMatch));
+      draftStack.reset(hydrateMode(exactMatch));
       return;
     }
     const fallback = gameModes[0] ?? null;
     if (fallback) {
       lastSyncedKeyRef.current = fallback.modeKey;
       setSelectedKey(fallback.modeKey);
-      draftStack.reset(cloneMode(fallback));
+      draftStack.reset(hydrateMode(fallback));
     } else {
       lastSyncedKeyRef.current = '';
       draftStack.reset(null);
@@ -201,13 +509,18 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gameModes, selectedKey, isCreatingNew]);
 
-  const savedSelected = useMemo(
-    () => (isCreatingNew ? null : gameModes.find((m) => m.modeKey === selectedKey) ?? null),
-    [gameModes, selectedKey, isCreatingNew]
-  );
+  const savedSelected = useMemo(() => {
+    if (isCreatingNew) return null;
+    const raw = gameModes.find((m) => m.modeKey === selectedKey) ?? null;
+    return raw ? hydrateMode(raw) : null;
+  }, [gameModes, selectedKey, isCreatingNew]);
 
   const isRuleDirty = <K extends keyof SPAGameMode['rules']>(key: K): boolean =>
-    Boolean(savedSelected && draft && draft.rules[key] !== savedSelected.rules[key]);
+    Boolean(
+      savedSelected &&
+        draft &&
+        JSON.stringify(draft.rules[key]) !== JSON.stringify(savedSelected.rules[key])
+    );
 
   const isWinDirty = <K extends keyof SPAGameMode['winConditions']>(key: K): boolean =>
     Boolean(
@@ -220,7 +533,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   const fmtNumDelta = (savedVal: number | undefined, curVal: number | undefined): string => {
     const a = savedVal ?? 0;
     const b = curVal ?? 0;
-    const diff = b - a;
+    const diff = Number((b - a).toFixed(2));
     return `${a}→${b} (${diff > 0 ? `+${diff}` : diff})`;
   };
 
@@ -245,7 +558,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       count++;
     }
     for (const k of Object.keys(draft.rules) as Array<keyof SPAGameMode['rules']>) {
-      if (draft.rules[k] !== savedSelected.rules[k]) count++;
+      if (JSON.stringify(draft.rules[k]) !== JSON.stringify(savedSelected.rules[k])) count++;
     }
     for (const k of Object.keys(draft.winConditions) as Array<keyof SPAGameMode['winConditions']>) {
       if (draft.winConditions[k] !== savedSelected.winConditions[k]) count++;
@@ -254,7 +567,6 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   }, [isCreatingNew, savedSelected, draft]);
 
   dirtyFieldCountRef.current = dirtyFieldCount;
-
   useWorkspaceDirty('game-modes', dirtyFieldCount);
 
   const patchDraft = useCallback(
@@ -268,7 +580,37 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 
   const patchRules = useCallback(
     (patch: Partial<SPAGameMode['rules']>) => {
-      draftStack.push((prev) => (prev ? { ...prev, rules: { ...prev.rules, ...patch } } : prev));
+      draftStack.push((prev) => {
+        if (!prev) return prev;
+        const nextRules = { ...prev.rules, ...patch };
+        let nextRequiresAnchors = prev.requiresBaseAnchors;
+        // Maintain smart invariants when toggling Spawn Base
+        if (patch.spawnBase === false) {
+          nextRules.resourceHolder = 'flagship';
+          nextRules.harvesterDeliveryTarget = 'flagship';
+          nextRules.baseHealthIsResource = false;
+          nextRules.basePointDefenseEnabled = false;
+          nextRules.keepDerelictBaseOnElim = false;
+          if (nextRules.flagshipSpawnMode === 'near_base') {
+            nextRules.flagshipSpawnMode = 'symmetric_random';
+          }
+          if (nextRules.deployOrigin === 'base_only') {
+            nextRules.deployOrigin = 'flagship_only';
+          }
+          nextRequiresAnchors = false;
+        } else if (patch.spawnBase === true) {
+          nextRules.seatAvailabilityMode = 'map_anchors';
+          nextRequiresAnchors = true;
+        }
+        if (patch.allowTeams === false) {
+          nextRules.teamFormat = 'ffa_only';
+        }
+        return {
+          ...prev,
+          requiresBaseAnchors: nextRequiresAnchors,
+          rules: nextRules,
+        };
+      });
       setStatusMsg(null);
       setErrorMsg(null);
     },
@@ -290,20 +632,37 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     pendingCreatedKeyRef.current = null;
     setStatusMsg(null);
     setErrorMsg(null);
+    setShowTemplateTray(false);
     if (action.kind === 'select') {
       const target = gameModes.find((m) => m.modeKey === action.modeKey) ?? null;
       setIsCreatingNew(false);
       setSelectedKey(action.modeKey);
       lastSyncedKeyRef.current = action.modeKey;
-      draftStack.reset(target ? cloneMode(target) : null);
-    } else {
+      draftStack.reset(target ? hydrateMode(target) : null);
+    } else if (action.kind === 'duplicate' && draft) {
       const nextOrder =
         gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
-      const fresh = createBlankMode(nextOrder);
+      const cloned = hydrateMode({
+        ...draft,
+        modeKey: `${draft.modeKey}_copy_${Date.now().toString(36).slice(-3)}`,
+        displayName: `${draft.displayName} Copy`,
+        isBuiltin: false,
+        displayOrder: nextOrder,
+      });
       setIsCreatingNew(true);
       setSelectedKey('');
       lastSyncedKeyRef.current = '';
-      draftStack.reset(fresh);
+      draftStack.reset(cloned);
+    } else if (action.kind === 'new') {
+      const nextOrder =
+        gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
+      const tmpl =
+        MODE_BLUEPRINT_TEMPLATES.find((t) => t.id === action.templateId) ||
+        MODE_BLUEPRINT_TEMPLATES[0];
+      setIsCreatingNew(true);
+      setSelectedKey('');
+      lastSyncedKeyRef.current = '';
+      draftStack.reset(tmpl.build(nextOrder));
     }
   };
 
@@ -316,12 +675,21 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     executeNav({ kind: 'select', modeKey });
   };
 
-  const handleNewMode = () => {
+  const handleCreateFromTemplate = (templateId: ModeTemplateId) => {
     if (dirtyFieldCount > 0) {
-      setPendingNav({ kind: 'new' });
+      setPendingNav({ kind: 'new', templateId });
       return;
     }
-    executeNav({ kind: 'new' });
+    executeNav({ kind: 'new', templateId });
+  };
+
+  const handleDuplicate = () => {
+    if (!draft) return;
+    if (dirtyFieldCount > 0) {
+      setPendingNav({ kind: 'duplicate' });
+      return;
+    }
+    executeNav({ kind: 'duplicate' });
   };
 
   const handleDiscard = () => {
@@ -332,16 +700,63 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       setIsCreatingNew(false);
       if (fallback) {
         setSelectedKey(fallback.modeKey);
-        draftStack.reset(cloneMode(fallback));
+        draftStack.reset(hydrateMode(fallback));
       } else {
         draftStack.reset(null);
       }
       return;
     }
     if (savedSelected) {
-      draftStack.reset(cloneMode(savedSelected));
+      draftStack.reset(hydrateMode(savedSelected));
     }
   };
+
+  // Live conflict & design warnings to prevent contradictory custom modes
+  const validationWarnings = useMemo<string[]>(() => {
+    if (!draft) return [];
+    const list: string[] = [];
+    if (!draft.rules.spawnBase && !draft.rules.spawnFlagship) {
+      list.push('Both Spawn Base and Spawn Flagship are OFF — backend will force Spawn Flagship ON.');
+    }
+    if (!draft.rules.spawnBase && draft.winConditions.enableBaseDestructionVictory) {
+      list.push(
+        'Base Destruction Victory is ON while Spawn Base is OFF (will mirror Flagship elimination).'
+      );
+    }
+    if (
+      draft.rules.enableHarvesters === false &&
+      (draft.rules.passiveCapitalPerSec ?? 0) <= 0
+    ) {
+      list.push(
+        'Harvesters are disabled with $0/s passive income — commanders cannot replenish funds after spending starting capital.'
+      );
+    }
+    if (
+      (draft.rules.flagshipRespawnSec ?? 0) > 0 &&
+      draft.winConditions.enableFlagshipEliminationVictory
+    ) {
+      list.push(
+        'Flagship Respawn Timer is set, but Flagship Kill Eliminates is ON — disable Flagship Elimination so destroyed Flagships can respawn.'
+      );
+    }
+    if (
+      !draft.winConditions.enableBaseDestructionVictory &&
+      !draft.winConditions.enableFlagshipEliminationVictory &&
+      !draft.winConditions.enableCapitalVictory &&
+      !draft.winConditions.enableBankruptcyElimination &&
+      (draft.winConditions.killScoreVictoryTarget ?? 0) <= 0 &&
+      (draft.rules.matchTimeLimitSec ?? 0) <= 0
+    ) {
+      list.push('No victory condition or time limit is enabled — matches will never end automatically.');
+    }
+    if (
+      (draft.rules.allowedUnitClasses?.length ?? 0) > 0 &&
+      (draft.rules.bannedUnitClasses?.length ?? 0) > 0
+    ) {
+      list.push('Both Allowed and Banned unit lists are set — Banned classes override Allowed.');
+    }
+    return list;
+  }, [draft]);
 
   const handleSave = async (): Promise<boolean> => {
     if (!draft) return false;
@@ -368,7 +783,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       (draft.rules.resourceHolder === 'base' || draft.rules.harvesterDeliveryTarget === 'base')
     ) {
       setErrorMsg(
-        'Spawn Base is disabled: Resource Holder and Harvester Delivery Target cannot be set to "Base".'
+        'Spawn Base is disabled: Resource Holder and Harvester Delivery Target must be "Flagship".'
       );
       return false;
     }
@@ -383,7 +798,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       });
       pendingCreatedKeyRef.current = res.mode.modeKey;
       setSelectedKey(res.mode.modeKey);
-      draftStack.reset(cloneMode(res.mode));
+      draftStack.reset(hydrateMode(res.mode));
       await onModesChanged();
       setIsCreatingNew(false);
       setStatusMsg(`Saved game mode "${res.mode.displayName}".`);
@@ -421,9 +836,30 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         value: String(m.id),
         label: m.name,
         badge: `${m.baseCount ?? 0} BASES`,
-        dotColor: '#00e5ff',
+        dotColor: (m.baseCount ?? 0) > 0 ? '#00e5ff' : '#ff9d00',
       })),
     [arenaMaps]
+  );
+
+  const deployableUnits = useMemo(
+    () =>
+      Object.values(units)
+        .filter((u) => !u.isBase && u.isEnabled)
+        .sort(
+          (a, b) => a.weightClass - b.weightClass || a.displayName.localeCompare(b.displayName)
+        ),
+    [units]
+  );
+
+  const rosterUnitChipOptions = useMemo<TacticalChipOption[]>(
+    () =>
+      deployableUnits.map((u) => ({
+        value: u.unitClass,
+        label: u.displayName || formatUnitClassName(u.unitClass),
+        badge: u.isHarvester ? 'HARV' : `W${u.weightClass}`,
+        iconUrl: getUnitSpriteUrl(u.unitClass) || undefined,
+      })),
+    [deployableUnits]
   );
 
   const showcaseChipOptions = useMemo<TacticalChipOption[]>(
@@ -442,6 +878,14 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     [units]
   );
 
+  const enabledModeCount = useMemo(
+    () => gameModes.filter((m) => m.isEnabled).length,
+    [gameModes]
+  );
+  const isLastEnabledMode = Boolean(
+    !isCreatingNew && savedSelected?.isEnabled && enabledModeCount <= 1
+  );
+
   const mapsDirty = Boolean(
     savedSelected &&
       draft &&
@@ -452,6 +896,20 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       draft &&
       JSON.stringify(draft.showcaseUnits) !== JSON.stringify(savedSelected.showcaseUnits)
   );
+
+  const addStartingEscort = (unitClass: string) => {
+    if (!draft) return;
+    const cur = draft.rules.startingEscortUnits ?? [];
+    if (cur.length >= 10) return;
+    patchRules({ startingEscortUnits: [...cur, unitClass] });
+  };
+
+  const removeStartingEscortAt = (index: number) => {
+    if (!draft) return;
+    const cur = [...(draft.rules.startingEscortUnits ?? [])];
+    cur.splice(index, 1);
+    patchRules({ startingEscortUnits: cur });
+  };
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
@@ -510,34 +968,107 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {!isCreatingNew && draft && (
+            <DeckButton
+              type="button"
+              variant="secondary"
+              size="md"
+              disabled={busy}
+              onClick={handleDuplicate}
+            >
+              <Copy className="size-3.5" />
+              <span>Duplicate</span>
+            </DeckButton>
+          )}
           {!isCreatingNew && draft && !draft.isBuiltin && (
             <DeckButton
               type="button"
               variant="danger"
               size="md"
-              disabled={busy}
+              disabled={busy || isLastEnabledMode}
               onClick={() => setDeleteDialogOpen(true)}
             >
               <Trash2 className="size-3.5" />
               <span>Delete</span>
             </DeckButton>
           )}
-          <DeckButton type="button" variant="primary" size="md" onClick={handleNewMode}>
+          <DeckButton
+            type="button"
+            variant="primary"
+            size="md"
+            onClick={() => setShowTemplateTray((v) => !v)}
+          >
             <Plus className="size-3.5" />
             <span>New Mode</span>
           </DeckButton>
         </div>
       </div>
 
+      {/* Mode Blueprint Template Picker Tray */}
+      {showTemplateTray && (
+        <div className="shrink-0 border-b-2 border-[var(--spa-amber)] bg-[#080e1a] px-5 py-3">
+          <div className="max-w-7xl mx-auto flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                <Sparkles className="size-3.5" />
+                <span>Choose Mode Blueprint Template</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowTemplateTray(false)}
+                className="text-[10px] font-mono uppercase text-[var(--spa-text-muted)] hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+              {MODE_BLUEPRINT_TEMPLATES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => handleCreateFromTemplate(t.id)}
+                  className="text-left p-2.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-cyan)] hover:bg-[#0d192e] spa-snap cursor-pointer flex flex-col gap-1"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="size-2.5 shrink-0" style={{ backgroundColor: t.accent }} />
+                    <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)]">
+                      {t.label}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[10px] text-[var(--spa-text-secondary)] leading-snug">
+                    {t.tagline}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Scrollable Editor Deck */}
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4">
         <div className="max-w-7xl mx-auto w-full flex flex-col gap-4 pb-2">
           {!draft ? (
             <div className="py-16 text-center font-mono text-xs text-[var(--spa-text-muted)]">
-              Select a Game Mode or create a new one.
+              Select a Game Mode or create a new one from a Blueprint Template.
             </div>
           ) : (
             <>
+              {/* Live Rule Validation Warnings */}
+              {validationWarnings.length > 0 && (
+                <div className="rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)]/30 px-4 py-2.5 flex flex-col gap-1">
+                  <div className="flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    <span>Rule Advisory ({validationWarnings.length})</span>
+                  </div>
+                  {validationWarnings.map((w, idx) => (
+                    <p key={idx} className="font-mono text-[11px] text-amber-100/90">
+                      • {w}
+                    </p>
+                  ))}
+                </div>
+              )}
+
               {/* 1. Identity & Metadata */}
               <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
@@ -650,9 +1181,10 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 
                   <div className="md:col-span-2 pt-5">
                     <TacticalSwitchRow
-                      label="Enabled"
+                      label={isLastEnabledMode ? 'Enabled (Last)' : 'Enabled'}
                       size="sm"
                       accent="emerald"
+                      disabled={isLastEnabledMode}
                       checked={draft.isEnabled}
                       dirty={isTopDirty('isEnabled')}
                       baselineChecked={savedSelected?.isEnabled}
@@ -682,18 +1214,402 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     onChange={(e) => patchDraft({ description: e.target.value })}
                     placeholder="Concise mode briefing shown on the Arena lobby card..."
                     className={cn(
-                      'spa-input-deck min-h-[58px] w-full px-2.5 py-2 font-mono text-xs resize-y',
+                      'spa-input-deck min-h-[54px] w-full px-2.5 py-2 font-mono text-xs resize-y',
                       isTopDirty('description') && 'border-l-4 border-l-[var(--spa-amber)]'
                     )}
                   />
                 </TacticalField>
               </section>
 
-              {/* 2. Win Conditions & Spawn Rules */}
+              {/* 2. Spawning, Placement & Command Vessels */}
+              <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-1.5">
+                  <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
+                    2. Spawning, Placement &amp; Command Vessels
+                  </h4>
+                  <span className="font-mono text-[10px] text-[var(--spa-text-muted)]">
+                    {draft.rules.spawnBase
+                      ? 'Placed Bases Only · Maps never spawn unplaced bases'
+                      : 'Base-Free Mode · Flagships spawn dynamically across the arena'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                  {(
+                    [
+                      ['spawnBase', 'Spawn Command Base', undefined, false],
+                      ['spawnFlagship', 'Spawn Mobile Flagship', undefined, false],
+                      ['baseHealthIsResource', 'Base Health = Held Capital', undefined, !draft.rules.spawnBase],
+                      ['basePointDefenseEnabled', 'Base Point-Defense', 'basePointDefenseEnabled', !draft.rules.spawnBase],
+                      ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss', undefined, !draft.rules.spawnFlagship],
+                      ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss', undefined, !draft.rules.spawnBase],
+                      ['keepDerelictBaseOnElim', 'Keep Derelict Base to Raid', undefined, !draft.rules.spawnBase || !draft.rules.baseHealthIsResource],
+                    ] as const
+                  ).map(([key, label, helpKey, disabled]) => (
+                    <TacticalSwitchRow
+                      key={key}
+                      fieldId={helpKey}
+                      helpKey={helpKey}
+                      label={label}
+                      size="sm"
+                      accent="emerald"
+                      disabled={disabled}
+                      checked={Boolean(draft.rules[key])}
+                      dirty={isRuleDirty(key)}
+                      baselineChecked={savedSelected ? Boolean(savedSelected.rules[key]) : undefined}
+                      onCheckedChange={(v) => patchRules({ [key]: v })}
+                      onUndo={
+                        savedSelected
+                          ? () => patchRules({ [key]: savedSelected.rules[key] })
+                          : undefined
+                      }
+                    />
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
+                  <TacticalField
+                    label="Flagship Spawn Pattern"
+                    className="md:col-span-7"
+                    dirty={isRuleDirty('flagshipSpawnMode')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              flagshipSpawnMode: savedSelected.rules.flagshipSpawnMode,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.flagshipSpawnMode || 'symmetric_random'}
+                      onValueChange={(next) => patchRules({ flagshipSpawnMode: next })}
+                      options={
+                        draft.rules.spawnBase
+                          ? FLAGSHIP_SPAWN_OPTIONS
+                          : FLAGSHIP_SPAWN_OPTIONS.filter((o) => o.value !== 'near_base')
+                      }
+                      accent="emerald"
+                      size="sm"
+                      fullWidth
+                      ariaLabel="Flagship Spawn Pattern"
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Deploy Launch Origin"
+                    className="md:col-span-5"
+                    dirty={isRuleDirty('deployOrigin')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ deployOrigin: savedSelected.rules.deployOrigin })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.deployOrigin || 'flagship_or_base'}
+                      onValueChange={(next) => patchRules({ deployOrigin: next })}
+                      options={DEPLOY_ORIGIN_OPTIONS}
+                      accent="cyan"
+                      size="sm"
+                      fullWidth
+                      ariaLabel="Deploy Launch Origin"
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Seat Availability"
+                    className="md:col-span-4"
+                    locked={draft.rules.spawnBase}
+                    lockedReason="Modes with Command Bases strictly use placed map bases"
+                    dirty={isRuleDirty('seatAvailabilityMode')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              seatAvailabilityMode: savedSelected.rules.seatAvailabilityMode,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={
+                        draft.rules.spawnBase
+                          ? 'map_anchors'
+                          : draft.rules.seatAvailabilityMode || 'mode_seat_cap'
+                      }
+                      onValueChange={(next) => patchRules({ seatAvailabilityMode: next })}
+                      options={SEAT_AVAIL_OPTIONS}
+                      accent="emerald"
+                      size="sm"
+                      fullWidth
+                      disabled={draft.rules.spawnBase}
+                      ariaLabel="Seat Availability"
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Resource Holder"
+                    className="md:col-span-2"
+                    dirty={isRuleDirty('resourceHolder')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ resourceHolder: savedSelected.rules.resourceHolder })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.resourceHolder}
+                      onValueChange={(next) => patchRules({ resourceHolder: next })}
+                      options={HOLDER_OPTIONS}
+                      accent="emerald"
+                      size="sm"
+                      fullWidth
+                      disabled={!draft.rules.spawnBase}
+                      ariaLabel="Resource Holder"
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Harvester Delivery"
+                    className="md:col-span-2"
+                    dirty={isRuleDirty('harvesterDeliveryTarget')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              harvesterDeliveryTarget: savedSelected.rules.harvesterDeliveryTarget,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.harvesterDeliveryTarget}
+                      onValueChange={(next) => patchRules({ harvesterDeliveryTarget: next })}
+                      options={HOLDER_OPTIONS}
+                      accent="emerald"
+                      size="sm"
+                      fullWidth
+                      disabled={!draft.rules.spawnBase}
+                      ariaLabel="Harvester Delivery Target"
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Base Spawn Mode"
+                    className="md:col-span-4"
+                    dirty={isRuleDirty('baseSpawnMode')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ baseSpawnMode: savedSelected.rules.baseSpawnMode })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.baseSpawnMode || 'map_anchor'}
+                      onValueChange={(next) => patchRules({ baseSpawnMode: next })}
+                      options={BASE_SPAWN_OPTIONS}
+                      accent="cyan"
+                      size="sm"
+                      fullWidth
+                      disabled={!draft.rules.spawnBase}
+                      ariaLabel="Base Spawn Mode"
+                    />
+                  </TacticalField>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                  <TacticalField
+                    label="Min Spawn Separation"
+                    dirty={isRuleDirty('minSpawnSeparationPx')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.minSpawnSeparationPx,
+                      draft.rules.minSpawnSeparationPx
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              minSpawnSeparationPx: savedSelected.rules.minSpawnSeparationPx,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={250}
+                      max={2400}
+                      step={50}
+                      integer
+                      unit="px"
+                      scrubbable
+                      dirty={isRuleDirty('minSpawnSeparationPx')}
+                      value={draft.rules.minSpawnSeparationPx ?? 900}
+                      onCommit={(v) => patchRules({ minSpawnSeparationPx: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Arena Edge Margin"
+                    dirty={isRuleDirty('spawnEdgeMarginPx')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.spawnEdgeMarginPx,
+                      draft.rules.spawnEdgeMarginPx
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              spawnEdgeMarginPx: savedSelected.rules.spawnEdgeMarginPx,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={100}
+                      max={600}
+                      step={20}
+                      integer
+                      unit="px"
+                      scrubbable
+                      dirty={isRuleDirty('spawnEdgeMarginPx')}
+                      value={draft.rules.spawnEdgeMarginPx ?? 220}
+                      onCommit={(v) => patchRules({ spawnEdgeMarginPx: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Obstacle Clearance"
+                    dirty={isRuleDirty('spawnObstacleClearancePx')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.spawnObstacleClearancePx,
+                      draft.rules.spawnObstacleClearancePx
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              spawnObstacleClearancePx:
+                                savedSelected.rules.spawnObstacleClearancePx,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={40}
+                      max={400}
+                      step={10}
+                      integer
+                      unit="px"
+                      scrubbable
+                      dirty={isRuleDirty('spawnObstacleClearancePx')}
+                      value={draft.rules.spawnObstacleClearancePx ?? 120}
+                      onCommit={(v) => patchRules({ spawnObstacleClearancePx: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Flagship Respawn (0=Off)"
+                    dirty={isRuleDirty('flagshipRespawnSec')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.flagshipRespawnSec,
+                      draft.rules.flagshipRespawnSec
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              flagshipRespawnSec: savedSelected.rules.flagshipRespawnSec,
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0}
+                      max={300}
+                      step={5}
+                      integer
+                      unit="s"
+                      scrubbable
+                      dirty={isRuleDirty('flagshipRespawnSec')}
+                      value={draft.rules.flagshipRespawnSec ?? 0}
+                      onCommit={(v) => patchRules({ flagshipRespawnSec: v })}
+                    />
+                  </TacticalField>
+                </div>
+              </section>
+
+              {/* 3. Teams/Co-op & Win Conditions */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+                  <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)] border-b-2 border-[var(--spa-border-dim)] pb-1.5">
+                    3. Teams &amp; Co-op Rules (1v1 · 1v2 · 2v2 · 1v3 · FFA)
+                  </h4>
+
+                  <TacticalField
+                    label="Allowed Team Format"
+                    dirty={isRuleDirty('teamFormat')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ teamFormat: savedSelected.rules.teamFormat })
+                        : undefined
+                    }
+                  >
+                    <TacticalSegmentedControl
+                      value={draft.rules.teamFormat || 'any'}
+                      onValueChange={(next) =>
+                        patchRules({
+                          teamFormat: next,
+                          allowTeams: next !== 'ffa_only',
+                        })
+                      }
+                      options={TEAM_FORMAT_OPTIONS}
+                      accent="cyan"
+                      size="sm"
+                      fullWidth
+                      ariaLabel="Allowed Team Format"
+                    />
+                  </TacticalField>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        ['allowTeams', 'Enable Teams / Co-op'],
+                        ['sharedTeamCapitalVictory', 'Shared Team Capital Goal'],
+                        ['sharedAlliedHealing', 'Allied Repair & Rally Auras'],
+                        ['friendlyFireEnabled', 'Friendly Fire (Hardcore)'],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <TacticalSwitchRow
+                        key={key}
+                        label={label}
+                        size="sm"
+                        accent={key === 'friendlyFireEnabled' ? 'amber' : 'cyan'}
+                        checked={Boolean(draft.rules[key])}
+                        dirty={isRuleDirty(key)}
+                        baselineChecked={
+                          savedSelected ? Boolean(savedSelected.rules[key]) : undefined
+                        }
+                        onCheckedChange={(v) => patchRules({ [key]: v })}
+                        onUndo={
+                          savedSelected
+                            ? () => patchRules({ [key]: savedSelected.rules[key] })
+                            : undefined
+                        }
+                      />
+                    ))}
+                  </div>
+                </section>
+
+                <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
                   <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)] border-b-2 border-[var(--spa-border-dim)] pb-1.5">
-                    2. Win Conditions &amp; Elimination
+                    4. Win Conditions, Kill Target &amp; Timer
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {(
@@ -723,113 +1639,117 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                       />
                     ))}
                   </div>
-                </section>
 
-                <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
-                  <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)] border-b-2 border-[var(--spa-border-dim)] pb-1.5">
-                    3. Spawn &amp; Resource Holder Rules
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {(
-                      [
-                        ['spawnBase', 'Spawn Base', undefined],
-                        ['spawnFlagship', 'Spawn Flagship', undefined],
-                        ['baseHealthIsResource', 'Base Health = Held Capital', undefined],
-                        ['basePointDefenseEnabled', 'Base Point-Defense', 'basePointDefenseEnabled'],
-                        ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss', undefined],
-                        ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss', undefined],
-                      ] as const
-                    ).map(([key, label, helpKey]) => (
-                      <TacticalSwitchRow
-                        key={key}
-                        fieldId={helpKey}
-                        helpKey={helpKey}
-                        label={label}
-                        size="sm"
-                        accent="emerald"
-                        checked={draft.rules[key]}
-                        dirty={isRuleDirty(key)}
-                        baselineChecked={savedSelected?.rules[key]}
-                        onCheckedChange={(v) => patchRules({ [key]: v })}
-                        onUndo={
-                          savedSelected
-                            ? () => patchRules({ [key]: savedSelected.rules[key] })
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
                     <TacticalField
-                      label="Resource Holder"
-                      dirty={isRuleDirty('resourceHolder')}
-                      delta={
-                        savedSelected
-                          ? `${savedSelected.rules.resourceHolder}→${draft.rules.resourceHolder}`
-                          : undefined
-                      }
+                      label="Kill Target (0 = Off)"
+                      dirty={isWinDirty('killScoreVictoryTarget')}
+                      delta={fmtNumDelta(
+                        savedSelected?.winConditions.killScoreVictoryTarget,
+                        draft.winConditions.killScoreVictoryTarget
+                      )}
                       onUndo={
                         savedSelected
-                          ? () => patchRules({ resourceHolder: savedSelected.rules.resourceHolder })
+                          ? () =>
+                              patchWin({
+                                killScoreVictoryTarget:
+                                  savedSelected.winConditions.killScoreVictoryTarget ?? 0,
+                              })
                           : undefined
                       }
                     >
-                      <TacticalSegmentedControl
-                        value={draft.rules.resourceHolder}
-                        onValueChange={(next) => patchRules({ resourceHolder: next })}
-                        options={HOLDER_OPTIONS}
-                        accent="emerald"
-                        size="sm"
-                        fullWidth
-                        ariaLabel="Resource Holder"
+                      <TacticalNumberInput
+                        min={0}
+                        max={500}
+                        step={5}
+                        integer
+                        unit="kills"
+                        scrubbable
+                        dirty={isWinDirty('killScoreVictoryTarget')}
+                        value={draft.winConditions.killScoreVictoryTarget ?? 0}
+                        onCommit={(v) => patchWin({ killScoreVictoryTarget: v })}
                       />
                     </TacticalField>
 
                     <TacticalField
-                      label="Harvester Delivery Target"
-                      dirty={isRuleDirty('harvesterDeliveryTarget')}
-                      delta={
-                        savedSelected
-                          ? `${savedSelected.rules.harvesterDeliveryTarget}→${draft.rules.harvesterDeliveryTarget}`
-                          : undefined
-                      }
+                      fieldId="matchTimeLimitSec"
+                      helpKey="matchTimeLimitSec"
+                      label="Time Limit (0 = ∞)"
+                      dirty={isRuleDirty('matchTimeLimitSec')}
+                      delta={fmtNumDelta(
+                        savedSelected?.rules.matchTimeLimitSec,
+                        draft.rules.matchTimeLimitSec
+                      )}
                       onUndo={
                         savedSelected
                           ? () =>
                               patchRules({
-                                harvesterDeliveryTarget:
-                                  savedSelected.rules.harvesterDeliveryTarget,
+                                matchTimeLimitSec: Math.max(
+                                  0,
+                                  savedSelected.rules.matchTimeLimitSec ?? 0
+                                ),
+                              })
+                          : undefined
+                      }
+                    >
+                      <TacticalNumberInput
+                        min={0}
+                        step={30}
+                        integer
+                        unit="s"
+                        scrubbable
+                        dirty={isRuleDirty('matchTimeLimitSec')}
+                        value={Math.max(0, draft.rules.matchTimeLimitSec ?? 0)}
+                        onCommit={(v) => patchRules({ matchTimeLimitSec: v })}
+                      />
+                    </TacticalField>
+
+                    <TacticalField
+                      fieldId="tiebreakerMode"
+                      helpKey="tiebreakerMode"
+                      label="Tiebreaker"
+                      className="col-span-2 sm:col-span-3"
+                      dirty={isRuleDirty('tiebreakerMode')}
+                      delta="MOD"
+                      onUndo={
+                        savedSelected
+                          ? () =>
+                              patchRules({
+                                tiebreakerMode:
+                                  savedSelected.rules.tiebreakerMode || 'highest_capital',
                               })
                           : undefined
                       }
                     >
                       <TacticalSegmentedControl
-                        value={draft.rules.harvesterDeliveryTarget}
-                        onValueChange={(next) => patchRules({ harvesterDeliveryTarget: next })}
-                        options={HOLDER_OPTIONS}
-                        accent="emerald"
+                        value={draft.rules.tiebreakerMode || 'highest_capital'}
+                        onValueChange={(next) => patchRules({ tiebreakerMode: next })}
+                        options={TIEBREAKER_OPTIONS}
+                        accent="amber"
                         size="sm"
                         fullWidth
-                        ariaLabel="Harvester Delivery Target"
+                        ariaLabel="Tiebreaker Mode"
                       />
                     </TacticalField>
                   </div>
                 </section>
               </div>
 
-              {/* 4. Economy, Timer & Base-Defense Rules */}
+              {/* 5. Economy, Combat & Pace Multipliers */}
               <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
                 <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)] border-b-2 border-[var(--spa-border-dim)] pb-1.5">
-                  4. Economy, Timer &amp; Base-Defense Rules
+                  5. Economy, Combat Multipliers &amp; Base-Raid Tuning
                 </h4>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                   <TacticalField
                     fieldId="startingResource"
                     helpKey="startingResource"
                     label="Starting Capital"
                     dirty={isRuleDirty('startingResource')}
-                    delta={fmtNumDelta(savedSelected?.rules.startingResource, draft.rules.startingResource)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.startingResource,
+                      draft.rules.startingResource
+                    )}
                     onUndo={
                       savedSelected
                         ? () => patchRules({ startingResource: savedSelected.rules.startingResource })
@@ -837,7 +1757,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     }
                   >
                     <TacticalNumberInput
-                      min={50}
+                      min={0}
                       step={50}
                       integer
                       unit="$"
@@ -853,7 +1773,10 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="maxResourceMeter"
                     label="Victory Goal"
                     dirty={isRuleDirty('maxResourceMeter')}
-                    delta={fmtNumDelta(savedSelected?.rules.maxResourceMeter, draft.rules.maxResourceMeter)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.maxResourceMeter,
+                      draft.rules.maxResourceMeter
+                    )}
                     onUndo={
                       savedSelected
                         ? () => patchRules({ maxResourceMeter: savedSelected.rules.maxResourceMeter })
@@ -877,16 +1800,22 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="passiveCapitalPerSec"
                     label="Passive Income"
                     dirty={isRuleDirty('passiveCapitalPerSec')}
-                    delta={fmtNumDelta(savedSelected?.rules.passiveCapitalPerSec, draft.rules.passiveCapitalPerSec)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.passiveCapitalPerSec,
+                      draft.rules.passiveCapitalPerSec
+                    )}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ passiveCapitalPerSec: savedSelected.rules.passiveCapitalPerSec ?? 0 })
+                        ? () =>
+                            patchRules({
+                              passiveCapitalPerSec: savedSelected.rules.passiveCapitalPerSec ?? 0,
+                            })
                         : undefined
                     }
                   >
                     <TacticalNumberInput
                       min={0}
-                      step={1}
+                      step={5}
                       integer
                       unit="$/s"
                       scrubbable
@@ -901,10 +1830,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="maxActiveUnitsPerSeat"
                     label="Unit Cap / Seat"
                     dirty={isRuleDirty('maxActiveUnitsPerSeat')}
-                    delta={fmtNumDelta(savedSelected?.rules.maxActiveUnitsPerSeat, draft.rules.maxActiveUnitsPerSeat)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.maxActiveUnitsPerSeat,
+                      draft.rules.maxActiveUnitsPerSeat
+                    )}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ maxActiveUnitsPerSeat: savedSelected.rules.maxActiveUnitsPerSeat })
+                        ? () =>
+                            patchRules({
+                              maxActiveUnitsPerSeat: savedSelected.rules.maxActiveUnitsPerSeat,
+                            })
                         : undefined
                     }
                   >
@@ -922,53 +1857,197 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                   </TacticalField>
 
                   <TacticalField
-                    fieldId="matchTimeLimitSec"
-                    helpKey="matchTimeLimitSec"
-                    label="Time Limit (0 = ∞)"
-                    dirty={isRuleDirty('matchTimeLimitSec')}
-                    delta={fmtNumDelta(savedSelected?.rules.matchTimeLimitSec, draft.rules.matchTimeLimitSec)}
+                    label="Unit Cost Mult"
+                    dirty={isRuleDirty('unitCostMult')}
+                    delta={fmtNumDelta(savedSelected?.rules.unitCostMult, draft.rules.unitCostMult)}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ matchTimeLimitSec: Math.max(0, savedSelected.rules.matchTimeLimitSec ?? 0) })
+                        ? () => patchRules({ unitCostMult: savedSelected.rules.unitCostMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.25}
+                      max={4}
+                      step={0.05}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('unitCostMult')}
+                      value={draft.rules.unitCostMult ?? 1}
+                      onCommit={(v) => patchRules({ unitCostMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Harvest Yield Mult"
+                    dirty={isRuleDirty('harvestYieldMult')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.harvestYieldMult,
+                      draft.rules.harvestYieldMult
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({ harvestYieldMult: savedSelected.rules.harvestYieldMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.25}
+                      max={5}
+                      step={0.1}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('harvestYieldMult')}
+                      value={draft.rules.harvestYieldMult ?? 1}
+                      onCommit={(v) => patchRules({ harvestYieldMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Weapon Dmg Mult"
+                    dirty={isRuleDirty('damageMult')}
+                    delta={fmtNumDelta(savedSelected?.rules.damageMult, draft.rules.damageMult)}
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ damageMult: savedSelected.rules.damageMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.25}
+                      max={4}
+                      step={0.05}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('damageMult')}
+                      value={draft.rules.damageMult ?? 1}
+                      onCommit={(v) => patchRules({ damageMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Ship Speed Mult"
+                    dirty={isRuleDirty('speedMult')}
+                    delta={fmtNumDelta(savedSelected?.rules.speedMult, draft.rules.speedMult)}
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ speedMult: savedSelected.rules.speedMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.4}
+                      max={2.5}
+                      step={0.05}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('speedMult')}
+                      value={draft.rules.speedMult ?? 1}
+                      onCommit={(v) => patchRules({ speedMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Flagship HP Mult"
+                    dirty={isRuleDirty('flagshipHpMult')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.flagshipHpMult,
+                      draft.rules.flagshipHpMult
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ flagshipHpMult: savedSelected.rules.flagshipHpMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.25}
+                      max={5}
+                      step={0.1}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('flagshipHpMult')}
+                      value={draft.rules.flagshipHpMult ?? 1}
+                      onCommit={(v) => patchRules({ flagshipHpMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Base HP Mult"
+                    dirty={isRuleDirty('baseHpMult')}
+                    delta={fmtNumDelta(savedSelected?.rules.baseHpMult, draft.rules.baseHpMult)}
+                    onUndo={
+                      savedSelected
+                        ? () => patchRules({ baseHpMult: savedSelected.rules.baseHpMult })
+                        : undefined
+                    }
+                  >
+                    <TacticalNumberInput
+                      min={0.25}
+                      max={5}
+                      step={0.1}
+                      unit="×"
+                      scrubbable
+                      dirty={isRuleDirty('baseHpMult')}
+                      value={draft.rules.baseHpMult ?? 1}
+                      onCommit={(v) => patchRules({ baseHpMult: v })}
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label="Deploy CD Mult"
+                    dirty={isRuleDirty('deployCooldownMult')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.deployCooldownMult,
+                      draft.rules.deployCooldownMult
+                    )}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              deployCooldownMult: savedSelected.rules.deployCooldownMult,
+                            })
                         : undefined
                     }
                   >
                     <TacticalNumberInput
                       min={0}
-                      step={30}
-                      integer
-                      unit="s"
+                      max={4}
+                      step={0.1}
+                      unit="×"
                       scrubbable
-                      dirty={isRuleDirty('matchTimeLimitSec')}
-                      value={Math.max(0, draft.rules.matchTimeLimitSec ?? 0)}
-                      onCommit={(v) => patchRules({ matchTimeLimitSec: v })}
+                      dirty={isRuleDirty('deployCooldownMult')}
+                      value={draft.rules.deployCooldownMult ?? 1}
+                      onCommit={(v) => patchRules({ deployCooldownMult: v })}
                     />
                   </TacticalField>
 
                   <TacticalField
-                    fieldId="tiebreakerMode"
-                    helpKey="tiebreakerMode"
-                    label="Tiebreaker Rule"
-                    className="col-span-2"
-                    dirty={isRuleDirty('tiebreakerMode')}
-                    delta="MOD"
+                    label="Cargo Drop Override"
+                    dirty={isRuleDirty('cargoDropPctOverride')}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.cargoDropPctOverride,
+                      draft.rules.cargoDropPctOverride
+                    )}
                     onUndo={
                       savedSelected
                         ? () =>
                             patchRules({
-                              tiebreakerMode: savedSelected.rules.tiebreakerMode || 'highest_capital',
+                              cargoDropPctOverride: savedSelected.rules.cargoDropPctOverride,
                             })
                         : undefined
                     }
                   >
-                    <TacticalSegmentedControl
-                      value={draft.rules.tiebreakerMode || 'highest_capital'}
-                      onValueChange={(next) => patchRules({ tiebreakerMode: next })}
-                      options={TIEBREAKER_OPTIONS}
-                      accent="cyan"
-                      size="sm"
-                      fullWidth
-                      ariaLabel="Tiebreaker Mode"
+                    <TacticalNumberInput
+                      min={-1}
+                      max={1}
+                      step={0.1}
+                      unit="-1=def"
+                      scrubbable
+                      dirty={isRuleDirty('cargoDropPctOverride')}
+                      value={draft.rules.cargoDropPctOverride ?? -1}
+                      onCommit={(v) => patchRules({ cargoDropPctOverride: v })}
                     />
                   </TacticalField>
 
@@ -977,10 +2056,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="baseSafeZoneRadius"
                     label="Safe Zone Radius"
                     dirty={isRuleDirty('baseSafeZoneRadius')}
-                    delta={fmtNumDelta(savedSelected?.rules.baseSafeZoneRadius, draft.rules.baseSafeZoneRadius)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.baseSafeZoneRadius,
+                      draft.rules.baseSafeZoneRadius
+                    )}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ baseSafeZoneRadius: savedSelected.rules.baseSafeZoneRadius ?? 0 })
+                        ? () =>
+                            patchRules({
+                              baseSafeZoneRadius: savedSelected.rules.baseSafeZoneRadius ?? 0,
+                            })
                         : undefined
                     }
                   >
@@ -1000,10 +2085,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="baseRaidDamagePerDrop"
                     label="Raid Dmg / Drop"
                     dirty={isRuleDirty('baseRaidDamagePerDrop')}
-                    delta={fmtNumDelta(savedSelected?.rules.baseRaidDamagePerDrop, draft.rules.baseRaidDamagePerDrop)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.baseRaidDamagePerDrop,
+                      draft.rules.baseRaidDamagePerDrop
+                    )}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ baseRaidDamagePerDrop: savedSelected.rules.baseRaidDamagePerDrop })
+                        ? () =>
+                            patchRules({
+                              baseRaidDamagePerDrop: savedSelected.rules.baseRaidDamagePerDrop,
+                            })
                         : undefined
                     }
                   >
@@ -1023,10 +2114,16 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     helpKey="baseRaidCargoValue"
                     label="Raid Cargo Value"
                     dirty={isRuleDirty('baseRaidCargoValue')}
-                    delta={fmtNumDelta(savedSelected?.rules.baseRaidCargoValue, draft.rules.baseRaidCargoValue)}
+                    delta={fmtNumDelta(
+                      savedSelected?.rules.baseRaidCargoValue,
+                      draft.rules.baseRaidCargoValue
+                    )}
                     onUndo={
                       savedSelected
-                        ? () => patchRules({ baseRaidCargoValue: savedSelected.rules.baseRaidCargoValue })
+                        ? () =>
+                            patchRules({
+                              baseRaidCargoValue: savedSelected.rules.baseRaidCargoValue,
+                            })
                         : undefined
                     }
                   >
@@ -1058,14 +2155,15 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                     }
                   >
                     <ColorSwatchPicker
-                      value={draft.rules.cargoBoxColorHex || '#00ff88'}
+                      value={draft.rules.cargoBoxColorHex || '#22c55e'}
                       onChange={(hex) => patchRules({ cargoBoxColorHex: hex })}
                       title="Cargo Box Color"
                       ariaLabel="Cargo Box Color"
                       showHexLabel
                       onReset={
                         savedSelected
-                          ? () => patchRules({ cargoBoxColorHex: savedSelected.rules.cargoBoxColorHex })
+                          ? () =>
+                              patchRules({ cargoBoxColorHex: savedSelected.rules.cargoBoxColorHex })
                           : undefined
                       }
                       className="h-7 w-full rounded-none border-2"
@@ -1074,15 +2172,174 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                 </div>
               </section>
 
-              {/* 5. Map Compatibility */}
+              {/* 6. Starting Escort Fleet & Unit Roster Rules */}
+              <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2">
+                  <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-amber-hot)]">
+                    6. Starting Escort Fleet &amp; Unit Roster Rules
+                  </h4>
+                  <TacticalSwitchRow
+                    label="Allow Harvesters"
+                    size="sm"
+                    accent="emerald"
+                    checked={draft.rules.enableHarvesters ?? true}
+                    dirty={isRuleDirty('enableHarvesters')}
+                    baselineChecked={savedSelected?.rules.enableHarvesters ?? true}
+                    onCheckedChange={(v) => patchRules({ enableHarvesters: v })}
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              enableHarvesters: savedSelected.rules.enableHarvesters ?? true,
+                            })
+                        : undefined
+                    }
+                  />
+                </div>
+
+                {/* Starting Escort Fleet Builder */}
+                <TacticalField
+                  label={`Free Starting Escort Ships (${(draft.rules.startingEscortUnits ?? []).length}/10)`}
+                  dirty={isRuleDirty('startingEscortUnits')}
+                  delta="MOD"
+                  onUndo={
+                    savedSelected
+                      ? () =>
+                          patchRules({
+                            startingEscortUnits: [...(savedSelected.rules.startingEscortUnits ?? [])],
+                          })
+                      : undefined
+                  }
+                >
+                  <div className="flex flex-col gap-2">
+                    {(draft.rules.startingEscortUnits ?? []).length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 p-2 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]">
+                        {(draft.rules.startingEscortUnits ?? []).map((cls, idx) => {
+                          const url = getUnitSpriteUrl(cls);
+                          const name = units[cls]?.displayName || formatUnitClassName(cls);
+                          return (
+                            <span
+                              key={`${cls}-${idx}`}
+                              className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#0b1526] border border-[var(--spa-border-cyan)] font-mono text-[10px] text-[var(--spa-text-primary)]"
+                            >
+                              {url && (
+                                <img
+                                  src={url}
+                                  alt=""
+                                  className="size-4 object-contain"
+                                  draggable={false}
+                                />
+                              )}
+                              <span>{name}</span>
+                              <button
+                                type="button"
+                                onClick={() => removeStartingEscortAt(idx)}
+                                className="text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer"
+                                aria-label={`Remove ${name}`}
+                              >
+                                <X className="size-3" />
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="px-2.5 py-1.5 bg-[var(--spa-surface-well)] border border-dashed border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-text-muted)]">
+                        No free starting escorts — click any ship below to spawn it alongside every commander on round start.
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {deployableUnits.map((u) => {
+                        const url = getUnitSpriteUrl(u.unitClass);
+                        return (
+                          <button
+                            key={u.unitClass}
+                            type="button"
+                            disabled={(draft.rules.startingEscortUnits ?? []).length >= 10}
+                            onClick={() => addStartingEscort(u.unitClass)}
+                            className="h-7 px-2 inline-flex items-center gap-1.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] hover:border-[var(--spa-amber)] text-[10px] font-mono text-[var(--spa-text-secondary)] hover:text-white disabled:opacity-40 cursor-pointer spa-snap"
+                          >
+                            {url && (
+                              <img
+                                src={url}
+                                alt=""
+                                className="size-4 object-contain"
+                                draggable={false}
+                              />
+                            )}
+                            <span>+ {u.displayName || formatUnitClassName(u.unitClass)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </TacticalField>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+                  <TacticalField
+                    label={`Allowed Units Only (${(draft.rules.allowedUnitClasses ?? []).length === 0 ? 'All Enabled' : `${draft.rules.allowedUnitClasses?.length} Allowlisted`})`}
+                    dirty={isRuleDirty('allowedUnitClasses')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              allowedUnitClasses: [...(savedSelected.rules.allowedUnitClasses ?? [])],
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalChipMatrix
+                      label="UNIT ALLOWLIST (EMPTY = ALL)"
+                      options={rosterUnitChipOptions}
+                      selectedValues={draft.rules.allowedUnitClasses ?? []}
+                      onChange={(next) => patchRules({ allowedUnitClasses: next })}
+                      accent="emerald"
+                      columnsClassName="grid-cols-2 sm:grid-cols-3"
+                      emptyText="No deployable units."
+                    />
+                  </TacticalField>
+
+                  <TacticalField
+                    label={`Banned Units (${(draft.rules.bannedUnitClasses ?? []).length} Banned)`}
+                    dirty={isRuleDirty('bannedUnitClasses')}
+                    delta="MOD"
+                    onUndo={
+                      savedSelected
+                        ? () =>
+                            patchRules({
+                              bannedUnitClasses: [...(savedSelected.rules.bannedUnitClasses ?? [])],
+                            })
+                        : undefined
+                    }
+                  >
+                    <TacticalChipMatrix
+                      label="UNIT BANLIST"
+                      options={rosterUnitChipOptions}
+                      selectedValues={draft.rules.bannedUnitClasses ?? []}
+                      onChange={(next) => patchRules({ bannedUnitClasses: next })}
+                      accent="amber"
+                      columnsClassName="grid-cols-2 sm:grid-cols-3"
+                      emptyText="No deployable units."
+                    />
+                  </TacticalField>
+                </div>
+              </section>
+
+              {/* 7. Map Compatibility */}
               <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2">
                   <div className="flex items-center gap-2">
                     <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-magenta)]">
-                      5. Map Compatibility
+                      7. Map Compatibility
                     </h4>
                     <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
-                      ({draft.compatibleMapIds.length === 0 ? 'All Matching Maps' : `${draft.compatibleMapIds.length} Allowlisted`})
+                      (
+                      {draft.compatibleMapIds.length === 0
+                        ? 'All Matching Maps'
+                        : `${draft.compatibleMapIds.length} Allowlisted`}
+                      )
                     </span>
                   </div>
 
@@ -1097,7 +2354,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                       onCheckedChange={(v) => patchDraft({ requiresBaseAnchors: v })}
                       onUndo={
                         savedSelected
-                          ? () => patchDraft({ requiresBaseAnchors: savedSelected.requiresBaseAnchors })
+                          ? () =>
+                              patchDraft({ requiresBaseAnchors: savedSelected.requiresBaseAnchors })
                           : undefined
                       }
                     />
@@ -1190,11 +2448,11 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                 </TacticalField>
               </section>
 
-              {/* 6. Lobby Mode Card Vignette */}
+              {/* 8. Lobby Mode Card Vignette */}
               <section className="rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2">
                   <h4 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
-                    6. Lobby Mode Card Vignette
+                    8. Lobby Mode Card Vignette
                   </h4>
                   <TacticalField
                     label="Showcase Scene"
