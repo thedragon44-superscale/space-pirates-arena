@@ -62,6 +62,23 @@ type SeatTelemetryTicks struct {
 	ResourceMilestoneTick uint64
 }
 
+// PendingModeRespawn tracks a scheduled free-respawn ship for duel/stock/respawn game modes.
+type PendingModeRespawn struct {
+	RespawnAtTick     uint64
+	UnitClass         string
+	PilotID           int
+	SquadID           int32
+	BattalionID       int32
+	DockID            int
+	IsLeader          bool
+	Formation         string
+	Doctrine          string
+	DoctrineTargetRef string
+	SlotOffset        int
+	WasManualControl  bool
+	SpawnPos          Vec2
+}
+
 type Seat struct {
 	SeatIndex           int8
 	TeamID              uint8 // 0 = FFA (solo), 1..4 = Team 1..4 (co-op / team battles)
@@ -116,6 +133,14 @@ type Seat struct {
 	Milestone75Sent     bool
 	Milestone90Sent     bool
 	TelemetryTicks      SeatTelemetryTicks
+
+	// Mode-driven duel loadout, deploy caps & free respawn runtime state
+	DuelSlots           []models.SPAModeUnitSlot
+	TotalUnitsDeployed  int
+	TotalSquadsDeployed int
+	RemainingLives      int
+	PendingUnitRespawns []PendingModeRespawn
+	SquadTemplates      map[int32][]PendingModeRespawn
 
 	// Match statistics
 	TotalHarvested int32

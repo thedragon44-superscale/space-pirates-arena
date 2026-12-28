@@ -136,6 +136,21 @@ export type SPAGameModeBaseSpawnMode = 'map_anchor' | 'corners';
 export type SPAGameModeSeatAvailabilityMode = 'map_anchors' | 'mode_seat_cap';
 export type SPAGameModeDeployOrigin = 'flagship_or_base' | 'base_only' | 'flagship_only';
 export type SPAGameModeTeamFormat = 'any' | 'ffa_only' | 'teams_only' | 'coop_vs_ai';
+export type SPAGameModeMatchFormat =
+  | 'standard'
+  | 'solo_duel'
+  | 'squad_duel'
+  | 'full_fleet_elimination';
+export type SPAGameModePlayerLoadoutMode =
+  | 'barracks_fleet'
+  | 'lobby_duel_picker'
+  | 'mode_preconfigured';
+export type SPAGameModeRespawnGranularity = 'individual' | 'whole_squad';
+
+export interface SPAModeUnitSlot {
+  unitClass: string;
+  pilotId?: number;
+}
 
 export interface SPATuningConfig {
   nonSpecialtyHarvestMult: number;
@@ -598,6 +613,28 @@ export interface SPAGameModeRules {
   flagshipHpMult?: number;
   baseHpMult?: number;
   cargoDropPctOverride?: number;
+
+  // Match Format, Loadout Source & Duel Slots
+  matchFormat?: SPAGameModeMatchFormat;
+  playerLoadoutMode?: SPAGameModePlayerLoadoutMode;
+  duelMaxSquadSize?: number;
+  allowPlayerPilots?: boolean;
+  pveEnemySlots?: SPAModeUnitSlot[];
+  preconfiguredPlayerSlots?: SPAModeUnitSlot[];
+
+  // Full-Fleet Start, Deploy Caps & Free Cost
+  deployFullFleetOnStart?: boolean;
+  fullFleetRespectUnitCap?: boolean;
+  disableMidMatchDeploy?: boolean;
+  freeDeployEnabled?: boolean;
+  maxTotalUnitsDeployedPerSeat?: number;
+  maxTotalSquadsDeployedPerSeat?: number;
+
+  // Free Unit Respawns & Stock Lives
+  freeUnitRespawnSec?: number;
+  freeRespawnMaxLives?: number;
+  freeRespawnGranularity?: SPAGameModeRespawnGranularity;
+  respawnPreservesPilots?: boolean;
 }
 
 export interface SPAGameModeWinConditions {

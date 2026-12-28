@@ -335,6 +335,32 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                   (mode.rules.spawnBase ? 'Near Base' : 'Sym Rand');
 
                 const modifierTags: string[] = [];
+                if (mode.rules.matchFormat === 'solo_duel') {
+                  modifierTags.push('Solo Duel');
+                } else if (mode.rules.matchFormat === 'squad_duel') {
+                  modifierTags.push('Squad Duel');
+                }
+                if (
+                  mode.rules.matchFormat === 'full_fleet_elimination' ||
+                  mode.rules.deployFullFleetOnStart
+                ) {
+                  modifierTags.push('Full Fleet Start');
+                }
+                if (mode.rules.freeDeployEnabled) {
+                  modifierTags.push('Free Deploy');
+                }
+                if ((mode.rules.freeUnitRespawnSec ?? 0) > 0) {
+                  modifierTags.push(`Respawn ${mode.rules.freeUnitRespawnSec}s`);
+                  if ((mode.rules.freeRespawnMaxLives ?? 0) > 0) {
+                    modifierTags.push(`${mode.rules.freeRespawnMaxLives} Lives`);
+                  }
+                }
+                if ((mode.rules.maxTotalUnitsDeployedPerSeat ?? 0) > 0) {
+                  modifierTags.push(`Cap ${mode.rules.maxTotalUnitsDeployedPerSeat} Units`);
+                }
+                if ((mode.rules.maxTotalSquadsDeployedPerSeat ?? 0) > 0) {
+                  modifierTags.push(`Cap ${mode.rules.maxTotalSquadsDeployedPerSeat} Squads`);
+                }
                 if (mode.rules.allowTeams !== false && mode.rules.teamFormat !== 'ffa_only') {
                   modifierTags.push(
                     mode.rules.teamFormat === 'teams_only' ? 'Co-op / Teams' : 'FFA + Co-op'
@@ -350,7 +376,7 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                   modifierTags.push(`${mode.rules.flagshipHpMult}× Flag HP`);
                 }
                 if ((mode.rules.flagshipRespawnSec ?? 0) > 0) {
-                  modifierTags.push(`Respawn ${mode.rules.flagshipRespawnSec}s`);
+                  modifierTags.push(`Flag Respawn ${mode.rules.flagshipRespawnSec}s`);
                 }
                 if (mode.rules.enableHarvesters === false) {
                   modifierTags.push('No Harvesters');
@@ -445,7 +471,9 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                               ? 'Base + Flag'
                               : mode.rules.spawnBase
                                 ? 'Base Only'
-                                : 'Flagship'}
+                                : mode.rules.spawnFlagship
+                                  ? 'Flagship'
+                                  : 'Direct Force'}
                           </div>
                         </div>
                         <div>
@@ -473,7 +501,7 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                               {chip}
                             </span>
                           ))}
-                          {modifierTags.slice(0, 3).map((tag) => (
+                          {modifierTags.slice(0, 6).map((tag) => (
                             <span
                               key={tag}
                               className="px-1.5 py-0.5 bg-cyan-950/60 border border-cyan-500/40 text-[8px] font-bold uppercase text-cyan-200"

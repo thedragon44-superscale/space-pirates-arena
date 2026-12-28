@@ -1166,6 +1166,12 @@ type SPAAIPreset struct {
 	IsEnabled        bool               `json:"isEnabled"`
 }
 
+// SPAModeUnitSlot specifies a single unit class and optional pilot for mode duel/enemy/preconfigured slots.
+type SPAModeUnitSlot struct {
+	UnitClass string `json:"unitClass"`
+	PilotID   int    `json:"pilotId,omitempty"`
+}
+
 // SPAConfigSnapshot is an immutable config snapshot frozen onto each live Arena room at creation time.
 // SPAGameModeRules stores explicit, data-driven per-mode simulation, economy, spawning, team, and combat rules.
 type SPAGameModeRules struct {
@@ -1221,6 +1227,28 @@ type SPAGameModeRules struct {
 	FlagshipHpMult       float64 `json:"flagshipHpMult"`       // 0.25..5.0 (default 1.0)
 	BaseHpMult           float64 `json:"baseHpMult"`           // 0.25..5.0 (default 1.0)
 	CargoDropPctOverride float64 `json:"cargoDropPctOverride"` // -1 = inherit ruleset, 0..1 = mode override
+
+	// Match Format, Loadout Source & Duel Slots
+	MatchFormat              string            `json:"matchFormat"`              // "standard" | "solo_duel" | "squad_duel" | "full_fleet_elimination"
+	PlayerLoadoutMode        string            `json:"playerLoadoutMode"`        // "barracks_fleet" | "lobby_duel_picker" | "mode_preconfigured"
+	DuelMaxSquadSize         int               `json:"duelMaxSquadSize"`         // 1..5
+	AllowPlayerPilots        bool              `json:"allowPlayerPilots"`        // true = players can slot owned pilots in lobby duel picker
+	PveEnemySlots            []SPAModeUnitSlot `json:"pveEnemySlots"`            // Admin-configured PvE AI unit(s) + pilot(s)
+	PreconfiguredPlayerSlots []SPAModeUnitSlot `json:"preconfiguredPlayerSlots"` // Admin-configured player unit(s) + pilot(s) when mode_preconfigured
+
+	// Full-Fleet Start, Deploy Caps & Free Cost
+	DeployFullFleetOnStart        bool `json:"deployFullFleetOnStart"`        // Spawn all populated loadout squads at round start
+	FullFleetRespectUnitCap       bool `json:"fullFleetRespectUnitCap"`       // false = spawn all squads; true = cap at maxActiveUnitsPerSeat
+	DisableMidMatchDeploy         bool `json:"disableMidMatchDeploy"`         // Lock radial/hotkey deploys after round start
+	FreeDeployEnabled             bool `json:"freeDeployEnabled"`             // true = $0 resource cost per deploy
+	MaxTotalUnitsDeployedPerSeat  int  `json:"maxTotalUnitsDeployedPerSeat"`  // 0 = unlimited; 1..200 total ships across match
+	MaxTotalSquadsDeployedPerSeat int  `json:"maxTotalSquadsDeployedPerSeat"` // 0 = unlimited; 1..100 total squad drops across match
+
+	// Free Unit Respawns & Stock Lives
+	FreeUnitRespawnSec     int    `json:"freeUnitRespawnSec"`     // 0 = off; 1..120s
+	FreeRespawnMaxLives    int    `json:"freeRespawnMaxLives"`    // 0 = endless; 1..99 stock lives per seat
+	FreeRespawnGranularity string `json:"freeRespawnGranularity"` // "individual" | "whole_squad"
+	RespawnPreservesPilots bool   `json:"respawnPreservesPilots"` // Re-hydrate same pilot on respawn
 }
 
 // SPAGameModeWinConditions configures which victory/elimination triggers are active for a mode.
@@ -1311,6 +1339,14 @@ func DefaultSPAGameModes() []SPAGameMode {
 				FlagshipHpMult:           1.0,
 				BaseHpMult:               1.0,
 				CargoDropPctOverride:     -1,
+				MatchFormat:              "standard",
+				PlayerLoadoutMode:        "barracks_fleet",
+				DuelMaxSquadSize:         5,
+				AllowPlayerPilots:        true,
+				PveEnemySlots:            []SPAModeUnitSlot{},
+				PreconfiguredPlayerSlots: []SPAModeUnitSlot{},
+				FreeRespawnGranularity:   "individual",
+				RespawnPreservesPilots:   true,
 			},
 			WinConditions: SPAGameModeWinConditions{
 				EnableBaseDestructionVictory: true,
@@ -1378,6 +1414,14 @@ func DefaultSPAGameModes() []SPAGameMode {
 				FlagshipHpMult:           1.0,
 				BaseHpMult:               1.0,
 				CargoDropPctOverride:     -1,
+				MatchFormat:              "standard",
+				PlayerLoadoutMode:        "barracks_fleet",
+				DuelMaxSquadSize:         5,
+				AllowPlayerPilots:        true,
+				PveEnemySlots:            []SPAModeUnitSlot{},
+				PreconfiguredPlayerSlots: []SPAModeUnitSlot{},
+				FreeRespawnGranularity:   "individual",
+				RespawnPreservesPilots:   true,
 			},
 			WinConditions: SPAGameModeWinConditions{
 				EnableBaseDestructionVictory:     false,
@@ -1430,6 +1474,31 @@ func cleanModeEscortList(raw []string, maxLen int) []string {
 	return out
 }
 
+func cleanModeUnitSlots(raw []SPAModeUnitSlot, maxLen int) []SPAModeUnitSlot {
+	if len(raw) == 0 {
+		return []SPAModeUnitSlot{}
+	}
+	out := make([]SPAModeUnitSlot, 0, len(raw))
+	for _, slot := range raw {
+		cls := strings.TrimSpace(slot.UnitClass)
+		if cls == "" {
+			continue
+		}
+		pid := slot.PilotID
+		if pid < 0 {
+			pid = 0
+		}
+		out = append(out, SPAModeUnitSlot{
+			UnitClass: cls,
+			PilotID:   pid,
+		})
+		if maxLen > 0 && len(out) >= maxLen {
+			break
+		}
+	}
+	return out
+}
+
 func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 	rawKey := strings.ToLower(strings.TrimSpace(m.ModeKey))
 	var b strings.Builder
@@ -1473,7 +1542,59 @@ func NormalizeSPAGameMode(m SPAGameMode) SPAGameMode {
 		}
 		m.CompatibleMapIDs = dedup
 	}
-	if !m.Rules.SpawnBase && !m.Rules.SpawnFlagship {
+	switch strings.TrimSpace(m.Rules.MatchFormat) {
+	case "standard", "solo_duel", "squad_duel", "full_fleet_elimination":
+		m.Rules.MatchFormat = strings.TrimSpace(m.Rules.MatchFormat)
+	default:
+		m.Rules.MatchFormat = "standard"
+	}
+	switch strings.TrimSpace(m.Rules.PlayerLoadoutMode) {
+	case "barracks_fleet", "lobby_duel_picker", "mode_preconfigured":
+		m.Rules.PlayerLoadoutMode = strings.TrimSpace(m.Rules.PlayerLoadoutMode)
+	default:
+		m.Rules.PlayerLoadoutMode = "barracks_fleet"
+	}
+	if m.Rules.DuelMaxSquadSize <= 0 {
+		if m.Rules.MatchFormat == "solo_duel" {
+			m.Rules.DuelMaxSquadSize = 1
+		} else {
+			m.Rules.DuelMaxSquadSize = 5
+		}
+	} else if m.Rules.DuelMaxSquadSize < 1 {
+		m.Rules.DuelMaxSquadSize = 1
+	} else if m.Rules.DuelMaxSquadSize > 5 {
+		m.Rules.DuelMaxSquadSize = 5
+	}
+	m.Rules.PveEnemySlots = cleanModeUnitSlots(m.Rules.PveEnemySlots, 5)
+	m.Rules.PreconfiguredPlayerSlots = cleanModeUnitSlots(m.Rules.PreconfiguredPlayerSlots, 5)
+	if m.Rules.MaxTotalUnitsDeployedPerSeat < 0 {
+		m.Rules.MaxTotalUnitsDeployedPerSeat = 0
+	} else if m.Rules.MaxTotalUnitsDeployedPerSeat > 200 {
+		m.Rules.MaxTotalUnitsDeployedPerSeat = 200
+	}
+	if m.Rules.MaxTotalSquadsDeployedPerSeat < 0 {
+		m.Rules.MaxTotalSquadsDeployedPerSeat = 0
+	} else if m.Rules.MaxTotalSquadsDeployedPerSeat > 100 {
+		m.Rules.MaxTotalSquadsDeployedPerSeat = 100
+	}
+	if m.Rules.FreeUnitRespawnSec < 0 {
+		m.Rules.FreeUnitRespawnSec = 0
+	} else if m.Rules.FreeUnitRespawnSec > 120 {
+		m.Rules.FreeUnitRespawnSec = 120
+	}
+	if m.Rules.FreeRespawnMaxLives < 0 {
+		m.Rules.FreeRespawnMaxLives = 0
+	} else if m.Rules.FreeRespawnMaxLives > 99 {
+		m.Rules.FreeRespawnMaxLives = 99
+	}
+	switch strings.TrimSpace(m.Rules.FreeRespawnGranularity) {
+	case "individual", "whole_squad":
+		m.Rules.FreeRespawnGranularity = strings.TrimSpace(m.Rules.FreeRespawnGranularity)
+	default:
+		m.Rules.FreeRespawnGranularity = "individual"
+	}
+
+	if !m.Rules.SpawnBase && !m.Rules.SpawnFlagship && m.Rules.MatchFormat == "standard" {
 		m.Rules.SpawnFlagship = true
 	}
 	if !m.Rules.SpawnBase {
@@ -1686,6 +1807,14 @@ func CloneSPAGameMode(m SPAGameMode) SPAGameMode {
 	cp.Rules.BannedUnitClasses = append([]string(nil), m.Rules.BannedUnitClasses...)
 	if cp.Rules.BannedUnitClasses == nil {
 		cp.Rules.BannedUnitClasses = []string{}
+	}
+	cp.Rules.PveEnemySlots = append([]SPAModeUnitSlot(nil), m.Rules.PveEnemySlots...)
+	if cp.Rules.PveEnemySlots == nil {
+		cp.Rules.PveEnemySlots = []SPAModeUnitSlot{}
+	}
+	cp.Rules.PreconfiguredPlayerSlots = append([]SPAModeUnitSlot(nil), m.Rules.PreconfiguredPlayerSlots...)
+	if cp.Rules.PreconfiguredPlayerSlots == nil {
+		cp.Rules.PreconfiguredPlayerSlots = []SPAModeUnitSlot{}
 	}
 	return cp
 }

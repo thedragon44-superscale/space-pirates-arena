@@ -27,5 +27,6 @@ export enum ClientActionType {
   SetFlagshipInput = 21,
   SetSeatTeam = 22,
   PracticeInit = 23,
-  PracticeCommand = 24
+  PracticeCommand = 24,
+  SetLobbyDuelLoadout = 25
 }

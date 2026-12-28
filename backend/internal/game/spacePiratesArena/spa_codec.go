@@ -129,6 +129,7 @@ type DecodedClientAction struct {
 	TeamID          uint8
 	PracticeConfig  *PracticeRoomConfig
 	PracticeCmd     *PracticeCommand
+	DuelSlots       []practice.SlotSpec
 }
 
 // Codec reuses a FlatBuffers builder and scratch offset slices to keep 60Hz encoding low-allocation.
@@ -1355,7 +1356,8 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 			SpacePiratesArena.ClientActionTypeSetFlagshipInput,
 			SpacePiratesArena.ClientActionTypeSetSeatTeam,
 			SpacePiratesArena.ClientActionTypePracticeInit,
-			SpacePiratesArena.ClientActionTypePracticeCommand:
+			SpacePiratesArena.ClientActionTypePracticeCommand,
+			SpacePiratesArena.ClientActionTypeSetLobbyDuelLoadout:
 		default:
 			parseErr = fmt.Errorf("%w: %d", ErrUnknownClientAction, act)
 			return
@@ -1417,6 +1419,22 @@ func DecodeClientAction(payload []byte) (DecodedClientAction, error) {
 				cmd.RoomConfig = decodePracticeRoomConfig(fbRC)
 			}
 			decoded.PracticeCmd = cmd
+		}
+		if slotLen := msg.DuelSlotsLength(); slotLen > 0 {
+			if slotLen > 5 {
+				slotLen = 5
+			}
+			decoded.DuelSlots = make([]practice.SlotSpec, 0, slotLen)
+			var slotFB SpacePiratesArena.PracticeSlotSpec
+			for i := 0; i < slotLen; i++ {
+				if msg.DuelSlots(&slotFB, i) {
+					decoded.DuelSlots = append(decoded.DuelSlots, practice.SlotSpec{
+						UnitTemplateID: string(slotFB.UnitTemplateId()),
+						PilotID:        string(slotFB.PilotId()),
+						SlotIndex:      slotFB.SlotIndex(),
+					})
+				}
+			}
 		}
 	}()
 

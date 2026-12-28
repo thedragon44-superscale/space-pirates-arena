@@ -676,7 +676,17 @@ func (r *ArenaRoom) isSquadReadyForAI(seat *Seat, sq models.SPASquadComp, active
 	if !r.isSquadValidForAIDeploy(seat.SeatIndex, sq) {
 		return false
 	}
-	cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.MaxTotalUnitsDeployedPerSeat > 0 && seat.TotalUnitsDeployed+len(sq.Units) > rules.MaxTotalUnitsDeployedPerSeat {
+		return false
+	}
+	if rules.MaxTotalSquadsDeployedPerSeat > 0 && seat.TotalSquadsDeployed+1 > rules.MaxTotalSquadsDeployedPerSeat {
+		return false
+	}
+	if rules.FreeDeployEnabled {
+		return true
+	}
+	cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
 	return ok && cost <= spendable
 }
 
@@ -708,8 +718,9 @@ func (r *ArenaRoom) tryDeployExplicitSquad(
 		return false
 	}
 	seat := &r.seats[seatIdx]
+	freeDeploy := r.effectiveRulesLocked(r.activeGameModeLocked()).FreeDeployEnabled
 	spendable := seat.ResourceCurrent - reserve
-	if spendable <= 0 {
+	if !freeDeploy && spendable <= 0 {
 		return false
 	}
 	sq, ok := r.findSeatSquadByID(seat, squadID)
@@ -740,8 +751,9 @@ func (r *ArenaRoom) tryDeployEconomySquad(
 		}
 	}
 	seat := &r.seats[seatIdx]
+	freeDeploy := r.effectiveRulesLocked(r.activeGameModeLocked()).FreeDeployEnabled
 	spendable := seat.ResourceCurrent - reserve
-	if spendable <= 0 {
+	if !freeDeploy && spendable <= 0 {
 		return false
 	}
 	preferRich := spendable >= 500
@@ -783,6 +795,9 @@ func (r *ArenaRoom) tryDeployEconomySquad(
 }
 
 func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile) {
+	if !r.canDeployLocked(seatIdx) {
+		return
+	}
 	seat := &r.seats[seatIdx]
 	if len(seat.Loadout.Squads) == 0 {
 		return
@@ -977,30 +992,36 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	}
 
 	combatReserve := reserve
-	switch profile.DeployTempo {
-	case "swarm_stream":
-		// Continuous pressure: spend all available capital beyond minimum harvester recovery
+	freeDeploy := r.effectiveRulesLocked(r.activeGameModeLocked()).FreeDeployEnabled
+	if freeDeploy {
 		combatReserve = 0
 		seat.AIWaveBurstActive = false
-	case "wave_hoarder":
-		waveTarget := profile.WaveTargetDollars
-		if waveTarget <= 0 {
-			waveTarget = reserve + 300
-		}
-		if !seat.AIWaveBurstActive {
-			if seat.ResourceCurrent < waveTarget {
+	} else {
+		switch profile.DeployTempo {
+		case "swarm_stream":
+			// Continuous pressure: spend all available capital beyond minimum harvester recovery
+			combatReserve = 0
+			seat.AIWaveBurstActive = false
+		case "wave_hoarder":
+			waveTarget := profile.WaveTargetDollars
+			if waveTarget <= 0 {
+				waveTarget = reserve + 300
+			}
+			if !seat.AIWaveBurstActive {
+				if seat.ResourceCurrent < waveTarget {
+					return
+				}
+				seat.AIWaveBurstActive = true
+			}
+			if seat.ResourceCurrent <= combatReserve {
+				seat.AIWaveBurstActive = false
 				return
 			}
-			seat.AIWaveBurstActive = true
-		}
-		if seat.ResourceCurrent <= combatReserve {
+		default: // "adaptive"
 			seat.AIWaveBurstActive = false
-			return
-		}
-	default: // "adaptive"
-		seat.AIWaveBurstActive = false
-		if seat.ResourceCurrent <= combatReserve {
-			return
+			if seat.ResourceCurrent <= combatReserve {
+				return
+			}
 		}
 	}
 
@@ -1033,8 +1054,9 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 	if len(seat.Loadout.Squads) == 0 {
 		return false
 	}
+	freeDeploy := r.effectiveRulesLocked(r.activeGameModeLocked()).FreeDeployEnabled
 	spendable := seat.ResourceCurrent - reserve
-	if spendable <= 0 {
+	if !freeDeploy && spendable <= 0 {
 		return false
 	}
 

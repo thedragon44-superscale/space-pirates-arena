@@ -150,7 +150,30 @@ func (r *ArenaRoom) seatHasConfiguredFleetLocked(seatIdx int8) bool {
 	if seatIdx < 0 || seatIdx >= MaxSeats {
 		return false
 	}
-	return loadoutHasConfiguredFleet(r.seats[seatIdx].Loadout)
+	s := &r.seats[seatIdx]
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.PlayerLoadoutMode == "mode_preconfigured" {
+		return true
+	}
+	if s.Kind == SpacePiratesArena.SeatKindHuman && rules.PlayerLoadoutMode == "lobby_duel_picker" {
+		return len(s.DuelSlots) > 0
+	}
+	if s.Kind == SpacePiratesArena.SeatKindAI && len(rules.PveEnemySlots) > 0 {
+		return true
+	}
+	return loadoutHasConfiguredFleet(s.Loadout)
+}
+
+func (r *ArenaRoom) seatHasManualUnitLocked(seatIdx int8) bool {
+	if seatIdx < 0 || seatIdx >= MaxSeats {
+		return false
+	}
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == seatIdx && u.ManualControl {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *ArenaRoom) allOccupiedSeatsHaveFleetLocked() bool {

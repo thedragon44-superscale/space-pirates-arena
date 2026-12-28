@@ -22,6 +22,7 @@ func (r *ArenaRoom) stepActiveLocked(detached map[uint32]bool) {
 	} else {
 		r.stepAICommanders()
 		r.stepFlagshipRespawnsLocked()
+		r.stepModeUnitRespawnsLocked()
 	}
 
 	r.StepPilotSkills()
@@ -2052,6 +2053,86 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 		}
 		if r.IsPracticeModeLocked() {
 			r.PracticeOnUnitDestroyedLocked(u)
+		} else if !u.IsBase && modeRules.FreeUnitRespawnSec > 0 && u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
+			s := &r.seats[u.SeatIndex]
+			if !s.Eliminated {
+				respawnAt := r.tick + uint64(modeRules.FreeUnitRespawnSec)*TickRateHz
+				spawnOrigin := s.SpawnPos
+				if !s.HasSpawnPos {
+					tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
+					spawnOrigin = r.world.SeatAnchor(u.SeatIndex, tuning.CornerBaseMargin)
+				}
+				if modeRules.FreeRespawnGranularity == "whole_squad" && u.SquadID > 0 {
+					anyLiving := false
+					for otherID, other := range r.units {
+						if otherID == id || other == nil || other.IsDestroyed || other.IsBase {
+							continue
+						}
+						if other.SeatIndex == u.SeatIndex && other.SquadID == u.SquadID {
+							anyLiving = true
+							break
+						}
+					}
+					alreadyQueued := false
+					if !anyLiving {
+						for _, pending := range s.PendingUnitRespawns {
+							if pending.SquadID == u.SquadID {
+								alreadyQueued = true
+								break
+							}
+						}
+					}
+					if !anyLiving && !alreadyQueued && (modeRules.FreeRespawnMaxLives == 0 || s.RemainingLives > 0) {
+						if modeRules.FreeRespawnMaxLives > 0 {
+							s.RemainingLives--
+						}
+						if tpl := s.SquadTemplates[u.SquadID]; len(tpl) > 0 {
+							for _, entry := range tpl {
+								entry.RespawnAtTick = respawnAt
+								if entry.SpawnPos == (Vec2{}) {
+									entry.SpawnPos = spawnOrigin
+								}
+								s.PendingUnitRespawns = append(s.PendingUnitRespawns, entry)
+							}
+						} else {
+							s.PendingUnitRespawns = append(s.PendingUnitRespawns, PendingModeRespawn{
+								RespawnAtTick:     respawnAt,
+								UnitClass:         u.UnitType,
+								PilotID:           u.Brain.PilotID,
+								SquadID:           u.SquadID,
+								BattalionID:       u.BattalionID,
+								DockID:            u.DockID,
+								IsLeader:          u.IsSquadLeader,
+								Formation:         u.Formation,
+								Doctrine:          u.Doctrine,
+								DoctrineTargetRef: u.DoctrineTargetRef,
+								SlotOffset:        u.SlotOffset,
+								WasManualControl:  u.ManualControl,
+								SpawnPos:          spawnOrigin,
+							})
+						}
+					}
+				} else if modeRules.FreeRespawnMaxLives == 0 || s.RemainingLives > 0 {
+					if modeRules.FreeRespawnMaxLives > 0 {
+						s.RemainingLives--
+					}
+					s.PendingUnitRespawns = append(s.PendingUnitRespawns, PendingModeRespawn{
+						RespawnAtTick:     respawnAt,
+						UnitClass:         u.UnitType,
+						PilotID:           u.Brain.PilotID,
+						SquadID:           u.SquadID,
+						BattalionID:       u.BattalionID,
+						DockID:            u.DockID,
+						IsLeader:          u.IsSquadLeader,
+						Formation:         u.Formation,
+						Doctrine:          u.Doctrine,
+						DoctrineTargetRef: u.DoctrineTargetRef,
+						SlotOffset:        u.SlotOffset,
+						WasManualControl:  u.ManualControl,
+						SpawnPos:          spawnOrigin,
+					})
+				}
+			}
 		}
 		delete(r.units, id)
 	}

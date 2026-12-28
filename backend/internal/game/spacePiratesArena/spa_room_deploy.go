@@ -19,6 +19,15 @@ func (r *ArenaRoom) canDeployLocked(seatIdx int8) bool {
 	}
 	s := &r.seats[seatIdx]
 	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.DisableMidMatchDeploy {
+		return false
+	}
+	if rules.MaxTotalUnitsDeployedPerSeat > 0 && s.TotalUnitsDeployed >= rules.MaxTotalUnitsDeployedPerSeat {
+		return false
+	}
+	if rules.MaxTotalSquadsDeployedPerSeat > 0 && s.TotalSquadsDeployed >= rules.MaxTotalSquadsDeployedPerSeat {
+		return false
+	}
 	if s.HasFlagship && !s.FlagshipAlive && rules.FlagshipLossLocksDeploy {
 		return false
 	}
@@ -59,6 +68,9 @@ func (r *ArenaRoom) effectiveDeployCooldownTicksLocked() int {
 }
 
 func (r *ArenaRoom) computeSeatMinDeployCostLocked(loadout models.SPAPlayerLoadout) int32 {
+	if r.effectiveRulesLocked(r.activeGameModeLocked()).FreeDeployEnabled {
+		return 0
+	}
 	mult := r.effectiveSquadCostMultiplierLocked()
 	var minCost int32 = math.MaxInt32
 	for _, sq := range loadout.Squads {
@@ -159,22 +171,37 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 	if sq == nil || len(sq.Units) == 0 {
 		return false
 	}
+	rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	if rules.MaxTotalUnitsDeployedPerSeat > 0 && s.TotalUnitsDeployed+len(sq.Units) > rules.MaxTotalUnitsDeployedPerSeat {
+		return false
+	}
+	if rules.MaxTotalSquadsDeployedPerSeat > 0 && s.TotalSquadsDeployed+1 > rules.MaxTotalSquadsDeployedPerSeat {
+		return false
+	}
 	for _, cls := range sq.Units {
 		if !r.isUnitClassAllowedForSeatLocked(seatIdx, cls) {
 			return false
 		}
 	}
-	cost, ok := db.ComputeSPASquadCost(*sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
-	if !ok || cost > s.ResourceCurrent {
-		return false
+	var cost int32
+	if !rules.FreeDeployEnabled {
+		var ok bool
+		cost, ok = db.ComputeSPASquadCost(*sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
+		if !ok || cost > s.ResourceCurrent {
+			return false
+		}
 	}
 	ships, _ := r.countSeatUnits(seatIdx)
 	if ships+len(sq.Units) > r.effectiveMaxUnitsLocked() {
 		return false
 	}
 
-	s.ResourceCurrent -= cost
+	if cost > 0 {
+		s.ResourceCurrent -= cost
+	}
 	s.DeployCooldown = r.effectiveDeployCooldownTicksLocked()
+	s.TotalUnitsDeployed += len(sq.Units)
+	s.TotalSquadsDeployed++
 	runtimeSquadID := r.nextRuntimeGroupID()
 	battalionID := int32(1)
 	if sq.ID > 4 {
@@ -190,6 +217,10 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 		targetRef = *sq.DoctrineTargetRef
 	}
 	spawnedMembers := make([]*Unit, 0, len(sq.Units))
+	var templateEntries []PendingModeRespawn
+	if rules.FreeUnitRespawnSec > 0 && rules.FreeRespawnGranularity == "whole_squad" {
+		templateEntries = make([]PendingModeRespawn, 0, len(sq.Units))
+	}
 	hasPilots := false
 	for i, cls := range sq.Units {
 		isLeader := i == leaderIdx
@@ -198,19 +229,44 @@ func (r *ArenaRoom) deploySquadLocked(seatIdx int8, squadID int) bool {
 			offset = slot
 			slot++
 		}
-		spawned := r.spawnUnitLocked(seatIdx, cls, r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader), runtimeSquadID, battalionID, isLeader, sq.Formation, sq.Doctrine, offset)
+		pt := r.launchPointForUnitLocked(seatIdx, i, len(sq.Units), cls, isLeader)
+		spawned := r.spawnUnitLocked(seatIdx, cls, pt, runtimeSquadID, battalionID, isLeader, sq.Formation, sq.Doctrine, offset)
 		if spawned != nil {
 			r.applyFlagshipLaunchEgressLocked(seatIdx, spawned)
 			spawned.DockID = sq.ID
 			spawned.DoctrineTargetRef = targetRef
+			pilotID := 0
 			if i < len(sq.PilotIDs) && sq.PilotIDs[i] > 0 {
-				spawned.Brain.PilotID = sq.PilotIDs[i]
+				pilotID = sq.PilotIDs[i]
+				spawned.Brain.PilotID = pilotID
 				spawned.CosmeticResolved = false
 				hasPilots = true
 			}
 			resolveUnitCosmeticsCached(spawned, &r.seats)
 			spawnedMembers = append(spawnedMembers, spawned)
+			if rules.FreeUnitRespawnSec > 0 && rules.FreeRespawnGranularity == "whole_squad" {
+				templateEntries = append(templateEntries, PendingModeRespawn{
+					UnitClass:         cls,
+					PilotID:           pilotID,
+					SquadID:           runtimeSquadID,
+					BattalionID:       battalionID,
+					DockID:            sq.ID,
+					IsLeader:          isLeader,
+					Formation:         sq.Formation,
+					Doctrine:          sq.Doctrine,
+					DoctrineTargetRef: targetRef,
+					SlotOffset:        offset,
+					WasManualControl:  false,
+					SpawnPos:          pt,
+				})
+			}
 		}
+	}
+	if len(templateEntries) > 0 {
+		if s.SquadTemplates == nil {
+			s.SquadTemplates = make(map[int32][]PendingModeRespawn, 8)
+		}
+		s.SquadTemplates[runtimeSquadID] = templateEntries
 	}
 	// Always hydrate via seat-wide echelon context when DB PilotCatalog is loaded so
 	// Admiral fleet_perks, Captain battalion perks, and fleet FullChainOfCommand stay in sync.

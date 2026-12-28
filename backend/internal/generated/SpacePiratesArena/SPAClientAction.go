@@ -363,8 +363,28 @@ func (rcv *SPAClientAction) PracticeCommand(obj *PracticeCommand) *PracticeComma
 	return nil
 }
 
+func (rcv *SPAClientAction) DuelSlots(obj *PracticeSlotSpec, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(60))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 4
+		x = rcv._tab.Indirect(x)
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPAClientAction) DuelSlotsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(60))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
 func SPAClientActionStart(builder *flatbuffers.Builder) {
-	builder.StartObject(28)
+	builder.StartObject(29)
 }
 func SPAClientActionAddAction(builder *flatbuffers.Builder, action ClientActionType) {
 	builder.PrependByteSlot(0, byte(action), 0)
@@ -449,6 +469,12 @@ func SPAClientActionAddPracticeConfig(builder *flatbuffers.Builder, practiceConf
 }
 func SPAClientActionAddPracticeCommand(builder *flatbuffers.Builder, practiceCommand flatbuffers.UOffsetT) {
 	builder.PrependUOffsetTSlot(27, flatbuffers.UOffsetT(practiceCommand), 0)
+}
+func SPAClientActionAddDuelSlots(builder *flatbuffers.Builder, duelSlots flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(28, flatbuffers.UOffsetT(duelSlots), 0)
+}
+func SPAClientActionStartDuelSlotsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(4, numElems, 4)
 }
 func SPAClientActionEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

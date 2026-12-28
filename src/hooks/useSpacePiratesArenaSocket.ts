@@ -13,6 +13,7 @@ import {
   MatchPhase,
   PracticeCommandInput,
   PracticeRoomConfigInput,
+  PracticeSlotSpecInput,
   PracticeTelemetrySnapshot,
   SPAClientStateCache,
   SPACommsEventSnapshot,
@@ -37,6 +38,7 @@ import {
   encodeSPASetFlagshipInput,
   encodeSPASetFlagshipNav,
   encodeSPASetGameMode,
+  encodeSPASetLobbyDuelLoadout,
   encodeSPASetMap,
   encodeSPASetReady,
   encodeSPASetRoomOpen,
@@ -278,6 +280,7 @@ export interface UseSpacePiratesArenaSocketResult {
   deploySquad: (compId: number) => void;
   practiceInit: (config: PracticeRoomConfigInput) => boolean;
   sendPracticeCommand: (command: PracticeCommandInput) => void;
+  setLobbyDuelLoadout: (slots: PracticeSlotSpecInput[]) => void;
 }
 
 export function useSpacePiratesArenaSocket(
@@ -926,6 +929,13 @@ export function useSpacePiratesArenaSocket(
     [sendBinary]
   );
 
+  const setLobbyDuelLoadout = useCallback(
+    (slots: PracticeSlotSpecInput[]) => {
+      sendBinary(encodeSPASetLobbyDuelLoadout(slots));
+    },
+    [sendBinary]
+  );
+
   const sendFlagshipInput = useCallback(
     (
       moveForward: number,
@@ -1036,5 +1046,6 @@ export function useSpacePiratesArenaSocket(
     deploySquad,
     practiceInit,
     sendPracticeCommand,
+    setLobbyDuelLoadout,
   };
 }

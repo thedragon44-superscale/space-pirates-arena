@@ -650,6 +650,79 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		r.mu.Unlock()
 
+	case SpacePiratesArena.ClientActionTypeSetLobbyDuelLoadout:
+		if client.authPlayerID <= 0 {
+			return
+		}
+		parsed := make([]models.SPAModeUnitSlot, 0, len(act.DuelSlots))
+		pilotIDs := make([]int, 0, len(act.DuelSlots))
+		for _, slot := range act.DuelSlots {
+			cls := strings.TrimSpace(slot.UnitTemplateID)
+			if cls == "" {
+				continue
+			}
+			pid := 0
+			if rawPID := strings.TrimSpace(slot.PilotID); rawPID != "" {
+				if n, err := strconv.Atoi(rawPID); err == nil && n > 0 {
+					pid = n
+					pilotIDs = append(pilotIDs, n)
+				}
+			}
+			parsed = append(parsed, models.SPAModeUnitSlot{
+				UnitClass: cls,
+				PilotID:   pid,
+			})
+			if len(parsed) >= 5 {
+				break
+			}
+		}
+		// Validate pilot ownership strictly outside r.mu so the 60Hz tick never blocks on PostgreSQL.
+		if len(pilotIDs) > 0 && db.Conn != nil {
+			if err := db.VerifyPlayerOwnsPilots(client.authPlayerID, pilotIDs); err != nil {
+				return
+			}
+		}
+		r.mu.Lock()
+		if r.phase == SpacePiratesArena.MatchPhaseLobby {
+			if idx := r.findSeatByClientLocked(client); idx >= 0 && r.seats[idx].Occupied && r.seats[idx].Kind == SpacePiratesArena.SeatKindHuman {
+				rules := r.effectiveRulesLocked(r.activeGameModeLocked())
+				maxSlots := rules.DuelMaxSquadSize
+				if maxSlots < 1 {
+					maxSlots = 1
+				} else if maxSlots > 5 {
+					maxSlots = 5
+				}
+				if rules.MatchFormat == "solo_duel" {
+					maxSlots = 1
+				}
+				cleaned := make([]models.SPAModeUnitSlot, 0, maxSlots)
+				for _, slot := range parsed {
+					if len(cleaned) >= maxSlots {
+						break
+					}
+					cfg, ok := r.config.Units[slot.UnitClass]
+					if !ok || !cfg.IsEnabled || cfg.IsBase {
+						continue
+					}
+					if !r.isUnitClassAllowedForSeatLocked(idx, slot.UnitClass) {
+						continue
+					}
+					pid := slot.PilotID
+					if !rules.AllowPlayerPilots {
+						pid = 0
+					}
+					cleaned = append(cleaned, models.SPAModeUnitSlot{
+						UnitClass: slot.UnitClass,
+						PilotID:   pid,
+					})
+				}
+				r.seats[idx].DuelSlots = cleaned
+				r.seats[idx].IsReady = false
+				r.markStaticDirtyLocked()
+			}
+		}
+		r.mu.Unlock()
+
 	case SpacePiratesArena.ClientActionTypeSelectLoadout:
 		if client.authPlayerID <= 0 {
 			return
@@ -890,6 +963,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 				!r.seats[idx].Eliminated &&
 				(r.seats[idx].FlagshipAlive ||
 					(r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive) ||
+					r.seatHasManualUnitLocked(idx) ||
 					(r.IsPracticeModeLocked() && r.practiceCtrl != nil && r.practiceCtrl.ControlledEntityID != 0)) {
 				s := &r.seats[idx]
 				fwd := float64(act.MoveForward)

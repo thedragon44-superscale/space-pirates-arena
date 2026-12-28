@@ -90,7 +90,8 @@ enum ClientActionType : ubyte {
   SetFlagshipInput = 21,
   SetSeatTeam = 22,
   PracticeInit = 23,
-  PracticeCommand = 24
+  PracticeCommand = 24,
+  SetLobbyDuelLoadout = 25
 }
 
 enum PracticeDeployScope : ubyte {
@@ -652,6 +653,7 @@ table SPAClientAction {
   team_id: ubyte = 0;
   practice_config: PracticeRoomConfig;
   practice_command: PracticeCommand;
+  duel_slots: [PracticeSlotSpec];
 }
 
 root_type SPAServerState;

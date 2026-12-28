@@ -388,6 +388,20 @@ func LoadSPAConfigCache() error {
 			if _, ok := rawKeys["cargoDropPctOverride"]; !ok {
 				m.Rules.CargoDropPctOverride = -1
 			}
+			// Hydrate Mode Builder Upgrade defaults for pre-existing JSONB rows
+			if _, ok := rawKeys["allowPlayerPilots"]; !ok {
+				m.Rules.AllowPlayerPilots = true
+			}
+			if _, ok := rawKeys["respawnPreservesPilots"]; !ok {
+				m.Rules.RespawnPreservesPilots = true
+			}
+			if _, ok := rawKeys["duelMaxSquadSize"]; !ok || m.Rules.DuelMaxSquadSize <= 0 {
+				if m.Rules.MatchFormat == "solo_duel" {
+					m.Rules.DuelMaxSquadSize = 1
+				} else {
+					m.Rules.DuelMaxSquadSize = 5
+				}
+			}
 			m = models.NormalizeSPAGameMode(m)
 			allGameModes = append(allGameModes, m)
 			if m.IsEnabled {

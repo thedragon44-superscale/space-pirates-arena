@@ -9,6 +9,7 @@ import { ClientActionType } from '../space-pirates-arena/client-action-type.js';
 import { FlagshipNavMode } from '../space-pirates-arena/flagship-nav-mode.js';
 import { PracticeCommand } from '../space-pirates-arena/practice-command.js';
 import { PracticeRoomConfig } from '../space-pirates-arena/practice-room-config.js';
+import { PracticeSlotSpec } from '../space-pirates-arena/practice-slot-spec.js';
 import { SeatKind } from '../space-pirates-arena/seat-kind.js';
 import { SkirmishMode } from '../space-pirates-arena/skirmish-mode.js';
 
@@ -179,8 +180,18 @@ practiceCommand(obj?:PracticeCommand):PracticeCommand|null {
   return offset ? (obj || new PracticeCommand()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
 }
 
+duelSlots(index: number, obj?:PracticeSlotSpec):PracticeSlotSpec|null {
+  const offset = this.bb!.__offset(this.bb_pos, 60);
+  return offset ? (obj || new PracticeSlotSpec()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+duelSlotsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 60);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startSPAClientAction(builder:flatbuffers.Builder) {
-  builder.startObject(28);
+  builder.startObject(29);
 }
 
 static addAction(builder:flatbuffers.Builder, action:ClientActionType) {
@@ -293,6 +304,22 @@ static addPracticeConfig(builder:flatbuffers.Builder, practiceConfigOffset:flatb
 
 static addPracticeCommand(builder:flatbuffers.Builder, practiceCommandOffset:flatbuffers.Offset) {
   builder.addFieldOffset(27, practiceCommandOffset, 0);
+}
+
+static addDuelSlots(builder:flatbuffers.Builder, duelSlotsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(28, duelSlotsOffset, 0);
+}
+
+static createDuelSlotsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startDuelSlotsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
 }
 
 static endSPAClientAction(builder:flatbuffers.Builder):flatbuffers.Offset {

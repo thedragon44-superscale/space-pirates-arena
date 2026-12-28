@@ -30,6 +30,7 @@ import {
 } from '../../hooks/useSpacePiratesArenaSocket';
 import {
   AIDifficulty,
+  PracticeSlotSpecInput,
   SPASeatSnapshot,
   SeatKind,
   SkirmishMode,
@@ -71,6 +72,7 @@ import {
 import type { EnvObjectType } from '../../services/envService';
 import type { ActiveMapManifest, LoadoutConflictSummary } from '../common/FleetDockCard';
 import { ArenaDockingCard } from './ArenaDockingCard';
+import { ArenaDuelPickerCard } from './ArenaDuelPickerCard';
 import { ArenaMapModeCard, getMapModeCompatibility } from './ArenaMapModeCard';
 import { ArenaModePickerModal } from './ArenaModePickerModal';
 import { ArenaSeatRosterCard } from './ArenaSeatRosterCard';
@@ -110,6 +112,7 @@ export interface ArenaLobbyViewProps {
   onSetSkirmishMode?: (mode: SkirmishMode) => void;
   onSetGameMode?: (modeKey: string) => void;
   onSetSeatTeam?: (seatIndex: number, teamId: number) => void;
+  onSetLobbyDuelLoadout?: (slots: PracticeSlotSpecInput[]) => void;
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
   onOpenRules?: () => void;
@@ -151,6 +154,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onSetSkirmishMode,
   onSetGameMode,
   onSetSeatTeam,
+  onSetLobbyDuelLoadout,
   onOpenMapPicker,
   onOpenBgmPicker,
   onOpenRules,
@@ -775,21 +779,35 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               />
             </div>
 
-            {/* Right Column: Canonical 760px Fleet Docking Card (internally scrollable squads, Grand Admiral pinned) */}
+            {/* Right Column: Duel Picker Card (when mode uses lobby_duel_picker) or Canonical 760px Fleet Docking Card */}
             <div className="min-w-0 min-h-0 max-h-[68vh] lg:max-h-none lg:h-full flex flex-col">
-              <ArenaDockingCard
-                config={config}
-                loadouts={loadouts}
-                selectedSlot={selectedLoadoutSlot}
-                onSelectSlot={onSelectLoadoutSlot}
-                onSaved={onLoadoutSaved}
-                activeMapManifest={activeMapManifest}
-                onConflictChange={setLoadoutConflict}
-                externalStatus={dockStatusMsg}
-                onOpenBarracks={onOpenBarracks}
-                pilotCatalog={pilotCatalog}
-                scrollableSquads
-              />
+              {activeGameMode?.rules.playerLoadoutMode === 'lobby_duel_picker' &&
+              onSetLobbyDuelLoadout ? (
+                <ArenaDuelPickerCard
+                  config={config}
+                  activeGameMode={activeGameMode}
+                  pilotCatalog={pilotCatalog}
+                  connected={status === 'connected'}
+                  onChangeDuelSlots={onSetLobbyDuelLoadout}
+                  onConflictChange={setLoadoutConflict}
+                  externalStatus={dockStatusMsg}
+                />
+              ) : (
+                <ArenaDockingCard
+                  config={config}
+                  loadouts={loadouts}
+                  selectedSlot={selectedLoadoutSlot}
+                  onSelectSlot={onSelectLoadoutSlot}
+                  onSaved={onLoadoutSaved}
+                  activeMapManifest={activeMapManifest}
+                  activeGameMode={activeGameMode}
+                  onConflictChange={setLoadoutConflict}
+                  externalStatus={dockStatusMsg}
+                  onOpenBarracks={onOpenBarracks}
+                  pilotCatalog={pilotCatalog}
+                  scrollableSquads
+                />
+              )}
             </div>
           </div>
         </div>

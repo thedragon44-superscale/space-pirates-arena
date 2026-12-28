@@ -89,6 +89,11 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 			s.FlagshipRespawnTick = 0
 			s.HasSpawnPos = false
 			s.BaseRaidDamageAccum = 0
+			s.TotalUnitsDeployed = 0
+			s.TotalSquadsDeployed = 0
+			s.RemainingLives = 0
+			s.PendingUnitRespawns = s.PendingUnitRespawns[:0]
+			s.SquadTemplates = nil
 			continue
 		}
 		s.ResourceCurrent = rules.StartingResource
@@ -127,13 +132,18 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 		s.Milestone75Sent, s.Milestone90Sent = false, false
 		s.TelemetryTicks = SeatTelemetryTicks{}
 		s.NextAIDecision = 0
+		s.TotalUnitsDeployed = 0
+		s.TotalSquadsDeployed = 0
+		s.RemainingLives = rules.FreeRespawnMaxLives
+		s.PendingUnitRespawns = s.PendingUnitRespawns[:0]
+		s.SquadTemplates = nil
 
 		// Recompute MinDeployCost using active mode's UnitCostMult
 		s.MinDeployCost = r.computeSeatMinDeployCostLocked(s.Loadout)
 
 		spawnBase := rules.SpawnBase
 		spawnFlagship := rules.SpawnFlagship
-		if !spawnBase && !spawnFlagship {
+		if !spawnBase && !spawnFlagship && (rules.MatchFormat == "" || rules.MatchFormat == "standard") {
 			spawnFlagship = true
 		}
 
@@ -203,6 +213,14 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 					}
 				}
 			}
+		}
+
+		// 4. Spawn mode-format initial forces (Solo/Squad Duel or Full Fleet Start)
+		switch {
+		case rules.MatchFormat == "solo_duel" || rules.MatchFormat == "squad_duel":
+			r.spawnInitialDuelForcesLocked(int8(i), flagshipSpawns[i], rules)
+		case rules.MatchFormat == "full_fleet_elimination" || rules.DeployFullFleetOnStart:
+			r.spawnFullFleetOnStartLocked(int8(i), rules)
 		}
 	}
 
@@ -301,6 +319,326 @@ func (r *ArenaRoom) stepFlagshipRespawnsLocked() {
 				s.BaseAlive = true
 			}
 			r.markStaticDirtyLocked()
+		}
+	}
+}
+
+func firstPopulatedSquadSlots(loadout models.SPAPlayerLoadout) []models.SPAModeUnitSlot {
+	for _, sq := range loadout.Squads {
+		if len(sq.Units) == 0 {
+			continue
+		}
+		slots := make([]models.SPAModeUnitSlot, 0, len(sq.Units))
+		for idx, cls := range sq.Units {
+			pid := 0
+			if idx < len(sq.PilotIDs) && sq.PilotIDs[idx] > 0 {
+				pid = sq.PilotIDs[idx]
+			}
+			slots = append(slots, models.SPAModeUnitSlot{
+				UnitClass: cls,
+				PilotID:   pid,
+			})
+		}
+		return slots
+	}
+	return nil
+}
+
+func (r *ArenaRoom) rehydrateSeatUnitsWithGrandAdmiralCheckLocked(seatIdx int8) {
+	r.rehydrateSeatEchelonsLocked(seatIdx)
+	for _, u := range r.units {
+		if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != seatIdx || u.Brain.PilotID <= 0 {
+			continue
+		}
+		if pilot, ok := r.config.PilotCatalog.PilotsByID[u.Brain.PilotID]; ok {
+			if rank, hasRank := r.config.PilotCatalog.RanksBySlug[pilot.RankSlug]; hasRank && isFlagshipOnlyRank(rank) {
+				HydrateFlagshipGrandAdmiral(u, &r.config.PilotCatalog)
+				resolveUnitCosmeticsCached(u, &r.seats)
+			}
+		}
+	}
+}
+
+func (r *ArenaRoom) spawnInitialDuelForcesLocked(seatIdx int8, anchor Vec2, rules models.SPAGameModeRules) {
+	s := &r.seats[seatIdx]
+	var rawSlots []models.SPAModeUnitSlot
+	if s.Kind == SpacePiratesArena.SeatKindAI {
+		if len(rules.PveEnemySlots) > 0 {
+			rawSlots = rules.PveEnemySlots
+		} else {
+			rawSlots = firstPopulatedSquadSlots(s.Loadout)
+		}
+	} else {
+		switch rules.PlayerLoadoutMode {
+		case "mode_preconfigured":
+			rawSlots = rules.PreconfiguredPlayerSlots
+		case "lobby_duel_picker":
+			rawSlots = s.DuelSlots
+		default:
+			rawSlots = firstPopulatedSquadSlots(s.Loadout)
+		}
+	}
+
+	limit := rules.DuelMaxSquadSize
+	if limit < 1 {
+		limit = 1
+	} else if limit > 5 {
+		limit = 5
+	}
+	if rules.MatchFormat == "solo_duel" {
+		limit = 1
+	}
+
+	slots := make([]models.SPAModeUnitSlot, 0, limit)
+	for _, slot := range rawSlots {
+		if len(slots) >= limit {
+			break
+		}
+		cfg, ok := r.config.Units[slot.UnitClass]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			continue
+		}
+		slots = append(slots, slot)
+	}
+	if len(slots) == 0 {
+		// Deterministic fallback to first enabled combat non-base unit if no slots resolved
+		if fb := r.resolvePracticeUnitClassLocked(""); fb != "" {
+			slots = append(slots, models.SPAModeUnitSlot{UnitClass: fb})
+		}
+	}
+	if len(slots) == 0 {
+		return
+	}
+
+	runtimeSquadID := r.nextRuntimeGroupID()
+	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
+	heading := math.Atan2(cy-anchor.Y, cx-anchor.X)
+	fwdX, fwdY := math.Cos(heading), math.Sin(heading)
+	perpX, perpY := -math.Sin(heading), math.Cos(heading)
+
+	var templateEntries []PendingModeRespawn
+	if rules.FreeRespawnGranularity == "whole_squad" {
+		templateEntries = make([]PendingModeRespawn, 0, len(slots))
+	}
+
+	for idx, slot := range slots {
+		rawPos := anchor
+		if idx > 0 {
+			row := (idx + 1) / 2
+			side := 1.0
+			if idx%2 == 0 {
+				side = -1.0
+			}
+			back := float64(row) * 76.0
+			lat := side * float64(row) * 68.0
+			rawPos = Vec2{
+				X: anchor.X - fwdX*back + perpX*lat,
+				Y: anchor.Y - fwdY*back + perpY*lat,
+			}
+		}
+		shipR := 28.0
+		if cfg, ok := r.config.Units[slot.UnitClass]; ok {
+			shipR = UnitHitboxRadius(&Unit{
+				UnitType:      slot.UnitClass,
+				WeightClass:   cfg.WeightClass,
+				UnitSizePx:    cfg.UnitSizePx,
+				IsSquadLeader: idx == 0,
+			})
+		}
+		spawnPos := r.findNearestSafeSpawnPointLocked(rawPos, shipR, math.Max(48.0, rules.SpawnEdgeMarginPx*0.5), math.Max(24.0, rules.SpawnObstacleClearancePx*0.5))
+		isLeader := idx == 0
+		u := r.spawnUnitLocked(seatIdx, slot.UnitClass, spawnPos, runtimeSquadID, 1, isLeader, "wedge", "nearest_threat", idx)
+		if u == nil {
+			continue
+		}
+		u.DockID = 1
+		if idx == 0 && s.Kind == SpacePiratesArena.SeatKindHuman {
+			u.ManualControl = true
+		}
+		pilotID := slot.PilotID
+		if s.Kind == SpacePiratesArena.SeatKindHuman && rules.PlayerLoadoutMode == "lobby_duel_picker" && !rules.AllowPlayerPilots {
+			pilotID = 0
+		}
+		if pilotID > 0 {
+			u.Brain.PilotID = pilotID
+			u.CosmeticResolved = false
+			resolveUnitCosmeticsCached(u, &r.seats)
+		}
+		if rules.FreeRespawnGranularity == "whole_squad" {
+			templateEntries = append(templateEntries, PendingModeRespawn{
+				UnitClass:        slot.UnitClass,
+				PilotID:          pilotID,
+				SquadID:          runtimeSquadID,
+				BattalionID:      1,
+				DockID:           1,
+				IsLeader:         isLeader,
+				Formation:        "wedge",
+				Doctrine:         "nearest_threat",
+				SlotOffset:       idx,
+				WasManualControl: u.ManualControl,
+				SpawnPos:         spawnPos,
+			})
+		}
+	}
+
+	if rules.FreeRespawnGranularity == "whole_squad" && len(templateEntries) > 0 {
+		if s.SquadTemplates == nil {
+			s.SquadTemplates = make(map[int32][]PendingModeRespawn, 4)
+		}
+		s.SquadTemplates[runtimeSquadID] = templateEntries
+	}
+	if len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 || len(r.config.PilotCatalog.DoctrinesByID) > 0 || len(r.config.PilotCatalog.PilotsByID) > 0 {
+		r.rehydrateSeatUnitsWithGrandAdmiralCheckLocked(seatIdx)
+	}
+	s.BaseAlive = true
+}
+
+func (r *ArenaRoom) spawnFullFleetOnStartLocked(seatIdx int8, rules models.SPAGameModeRules) {
+	s := &r.seats[seatIdx]
+	spawned := 0
+	maxCap := rules.MaxActiveUnitsPerSeat
+	for _, sq := range s.Loadout.Squads {
+		if len(sq.Units) == 0 {
+			continue
+		}
+		if rules.FullFleetRespectUnitCap && maxCap > 0 && spawned >= maxCap {
+			break
+		}
+		runtimeSquadID := r.nextRuntimeGroupID()
+		battalionID := int32(1)
+		if sq.ID > 4 {
+			battalionID = 2
+		}
+		leaderIdx := sq.LeaderSlot
+		if leaderIdx < 0 || leaderIdx >= len(sq.Units) {
+			leaderIdx = 0
+		}
+		targetRef := ""
+		if sq.DoctrineTargetRef != nil {
+			targetRef = *sq.DoctrineTargetRef
+		}
+		var templateEntries []PendingModeRespawn
+		if rules.FreeRespawnGranularity == "whole_squad" {
+			templateEntries = make([]PendingModeRespawn, 0, len(sq.Units))
+		}
+		slot := 1
+		for uIdx, cls := range sq.Units {
+			if rules.FullFleetRespectUnitCap && maxCap > 0 && spawned >= maxCap {
+				break
+			}
+			cfg, ok := r.config.Units[cls]
+			if !ok || !cfg.IsEnabled || cfg.IsBase {
+				continue
+			}
+			if !r.isUnitClassAllowedForSeatLocked(seatIdx, cls) {
+				continue
+			}
+			isLeader := uIdx == leaderIdx
+			offset := 0
+			if !isLeader {
+				offset = slot
+				slot++
+			}
+			pt := r.launchPointForUnitLocked(seatIdx, uIdx, len(sq.Units), cls, isLeader)
+			u := r.spawnUnitLocked(seatIdx, cls, pt, runtimeSquadID, battalionID, isLeader, sq.Formation, sq.Doctrine, offset)
+			if u == nil {
+				continue
+			}
+			u.DockID = sq.ID
+			u.DoctrineTargetRef = targetRef
+			pilotID := 0
+			if uIdx < len(sq.PilotIDs) && sq.PilotIDs[uIdx] > 0 {
+				pilotID = sq.PilotIDs[uIdx]
+				u.Brain.PilotID = pilotID
+				u.CosmeticResolved = false
+			}
+			resolveUnitCosmeticsCached(u, &r.seats)
+			if rules.FreeRespawnGranularity == "whole_squad" {
+				templateEntries = append(templateEntries, PendingModeRespawn{
+					UnitClass:         cls,
+					PilotID:           pilotID,
+					SquadID:           runtimeSquadID,
+					BattalionID:       battalionID,
+					DockID:            sq.ID,
+					IsLeader:          isLeader,
+					Formation:         sq.Formation,
+					Doctrine:          sq.Doctrine,
+					DoctrineTargetRef: targetRef,
+					SlotOffset:        offset,
+					WasManualControl:  false,
+					SpawnPos:          pt,
+				})
+			}
+			spawned++
+		}
+		if rules.FreeRespawnGranularity == "whole_squad" && len(templateEntries) > 0 {
+			if s.SquadTemplates == nil {
+				s.SquadTemplates = make(map[int32][]PendingModeRespawn, 8)
+			}
+			s.SquadTemplates[runtimeSquadID] = templateEntries
+		}
+	}
+	if spawned > 0 && (len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 || len(r.config.PilotCatalog.DoctrinesByID) > 0 || len(r.config.PilotCatalog.PilotsByID) > 0) {
+		r.rehydrateSeatUnitsWithGrandAdmiralCheckLocked(seatIdx)
+	}
+	s.BaseAlive = true
+}
+
+// stepModeUnitRespawnsLocked spawns queued free-respawn ships once their respawn timer expires.
+func (r *ArenaRoom) stepModeUnitRespawnsLocked() {
+	mode := r.activeGameModeLocked()
+	rules := r.effectiveRulesLocked(mode)
+	if rules.FreeUnitRespawnSec <= 0 {
+		return
+	}
+	for i := int8(0); i < MaxSeats; i++ {
+		s := &r.seats[i]
+		if !s.Occupied || s.Eliminated || len(s.PendingUnitRespawns) == 0 {
+			continue
+		}
+		remaining := s.PendingUnitRespawns[:0]
+		spawnedAny := false
+		for _, pr := range s.PendingUnitRespawns {
+			if r.tick < pr.RespawnAtTick {
+				remaining = append(remaining, pr)
+				continue
+			}
+			shipR := 28.0
+			if cfg, ok := r.config.Units[pr.UnitClass]; ok {
+				shipR = UnitHitboxRadius(&Unit{
+					UnitType:      pr.UnitClass,
+					WeightClass:   cfg.WeightClass,
+					UnitSizePx:    cfg.UnitSizePx,
+					IsSquadLeader: pr.IsLeader,
+				})
+			}
+			origin := pr.SpawnPos
+			if origin == (Vec2{}) && s.HasSpawnPos {
+				origin = s.SpawnPos
+			}
+			spawnPos := r.findNearestSafeSpawnPointLocked(origin, shipR, math.Max(48.0, rules.SpawnEdgeMarginPx*0.5), math.Max(24.0, rules.SpawnObstacleClearancePx*0.5))
+			u := r.spawnUnitLocked(i, pr.UnitClass, spawnPos, pr.SquadID, pr.BattalionID, pr.IsLeader, pr.Formation, pr.Doctrine, pr.SlotOffset)
+			if u == nil {
+				continue
+			}
+			u.DockID = pr.DockID
+			u.DoctrineTargetRef = pr.DoctrineTargetRef
+			if rules.RespawnPreservesPilots && pr.PilotID > 0 {
+				u.Brain.PilotID = pr.PilotID
+				u.CosmeticResolved = false
+				resolveUnitCosmeticsCached(u, &r.seats)
+			}
+			if pr.WasManualControl && s.Kind == SpacePiratesArena.SeatKindHuman && !r.seatHasManualUnitLocked(i) {
+				u.ManualControl = true
+			}
+			spawnedAny = true
+		}
+		s.PendingUnitRespawns = remaining
+		if spawnedAny {
+			if len(r.config.PilotCatalog.EnsignDefaultsByLayer) > 0 || len(r.config.PilotCatalog.DoctrinesByID) > 0 || len(r.config.PilotCatalog.PilotsByID) > 0 {
+				r.rehydrateSeatUnitsWithGrandAdmiralCheckLocked(i)
+			}
+			r.stateDirty = true
 		}
 	}
 }
@@ -798,6 +1136,11 @@ func (r *ArenaRoom) resetToLobbyLocked() {
 		s.FlagshipRespawnTick = 0
 		s.HasSpawnPos = false
 		s.BaseRaidDamageAccum = 0
+		s.TotalUnitsDeployed = 0
+		s.TotalSquadsDeployed = 0
+		s.RemainingLives = 0
+		s.PendingUnitRespawns = s.PendingUnitRespawns[:0]
+		s.SquadTemplates = nil
 		s.AIWaveBurstActive = false
 		s.ManualMoveForward = 0
 		s.ManualMoveStrafe = 0
@@ -912,6 +1255,9 @@ func (r *ArenaRoom) checkEliminationsAndVictoryLocked() {
 		if s.Kind == SpacePiratesArena.SeatKindClosed || s.Eliminated || s.ResourceMax == 0 {
 			continue
 		}
+		if len(s.PendingUnitRespawns) > 0 {
+			continue
+		}
 		if win.EnableBaseDestructionVictory && rules.SpawnBase && !s.BaseAlive {
 			r.eliminateSeatLocked(i, SpacePiratesArena.EliminationReasonBaseDestroyed)
 			continue
@@ -924,11 +1270,19 @@ func (r *ArenaRoom) checkEliminationsAndVictoryLocked() {
 			r.eliminateSeatLocked(i, SpacePiratesArena.EliminationReasonBaseDestroyed)
 			continue
 		}
+		if shipCounts[i] == 0 && !s.FlagshipAlive && s.FlagshipRespawnTick == 0 && len(s.PendingUnitRespawns) == 0 &&
+			((rules.MatchFormat != "" && rules.MatchFormat != "standard") ||
+				rules.DisableMidMatchDeploy ||
+				(rules.MaxTotalUnitsDeployedPerSeat > 0 && s.TotalUnitsDeployed >= rules.MaxTotalUnitsDeployedPerSeat) ||
+				(rules.MaxTotalSquadsDeployedPerSeat > 0 && s.TotalSquadsDeployed >= rules.MaxTotalSquadsDeployedPerSeat)) {
+			r.eliminateSeatLocked(i, SpacePiratesArena.EliminationReasonBankruptNoUnits)
+			continue
+		}
 		if rules.FlagshipLossLocksDeploy && s.HasFlagship && !s.FlagshipAlive && s.FlagshipRespawnTick == 0 && shipCounts[i] == 0 {
 			r.eliminateSeatLocked(i, SpacePiratesArena.EliminationReasonBankruptNoUnits)
 			continue
 		}
-		if win.EnableBankruptcyElimination && shipCounts[i] == 0 && s.ResourceCurrent < s.MinDeployCost && s.FlagshipRespawnTick == 0 {
+		if win.EnableBankruptcyElimination && !rules.FreeDeployEnabled && shipCounts[i] == 0 && s.ResourceCurrent < s.MinDeployCost && s.FlagshipRespawnTick == 0 {
 			r.eliminateSeatLocked(i, SpacePiratesArena.EliminationReasonBankruptNoUnits)
 		}
 	}

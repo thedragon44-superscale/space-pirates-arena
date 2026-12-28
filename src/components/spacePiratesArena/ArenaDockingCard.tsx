@@ -15,9 +15,11 @@ import {
 } from '@/components/ui/tooltip';
 import {
   type SPAConfigSnapshot,
+  type SPAGameMode,
   type SPAPlayerLoadout,
   type SPASquadComp,
 } from '../../services/spaService';
+import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormatting';
 import {
   type PlayerFleetPilotSlot,
   type PlayerPilotCatalogResponse,
@@ -45,6 +47,7 @@ export interface ArenaDockingCardProps {
   onSelectSlot: (slot: number) => void;
   onSaved?: (saved: SPAPlayerLoadout) => void;
   activeMapManifest?: ActiveMapManifest | null;
+  activeGameMode?: SPAGameMode | null;
   onConflictChange?: (summary: LoadoutConflictSummary) => void;
   externalStatus?: { kind: 'ok' | 'err'; text: string; nonce: number } | null;
   onOpenBarracks?: () => void;
@@ -63,6 +66,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     selectedSlot,
     onSelectSlot,
     activeMapManifest,
+    activeGameMode,
     onConflictChange,
     externalStatus,
     onOpenBarracks,
@@ -193,9 +197,17 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return null;
     }, [squadsById, config.units, activeMapManifest]);
 
+    const isModePreconfigured =
+      activeGameMode?.rules.playerLoadoutMode === 'mode_preconfigured';
+    const preconfiguredSlots = activeGameMode?.rules.preconfiguredPlayerSlots ?? [];
+
     // Report combined fleet presence + chassis + pilot validation state to ArenaLobbyView
     useEffect(() => {
       if (!onConflictChange) return;
+      if (isModePreconfigured) {
+        onConflictChange({ hasConflict: false, reason: null });
+        return;
+      }
       if (!hasConfiguredFleet) {
         onConflictChange({
           hasConflict: true,
@@ -214,7 +226,14 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
         hasConflict: !validation.valid,
         reason: validation.valid ? null : validation.errors[0] ?? 'Invalid fleet pilot roster.',
       });
-    }, [onConflictChange, hasConfiguredFleet, activeSlot, chassisConflictReason, validation]);
+    }, [
+      onConflictChange,
+      isModePreconfigured,
+      hasConfiguredFleet,
+      activeSlot,
+      chassisConflictReason,
+      validation,
+    ]);
 
     const pilotDockContext = useMemo<FleetDockPilotContext | undefined>(() => {
       if (!pilotCatalog) return undefined;
@@ -296,7 +315,100 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       </div>
     );
 
-    if (!hasConfiguredFleet) {
+    const preconfiguredBanner = isModePreconfigured ? (
+      <div className="shrink-0 px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)]/30 flex flex-col gap-1.5 font-mono">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+            Mode-Preconfigured Loadout Active
+          </span>
+          <span className="text-[9px] text-slate-300">
+            {preconfiguredSlots.length} {preconfiguredSlots.length === 1 ? 'Unit' : 'Units'} Assigned
+          </span>
+        </div>
+        {preconfiguredSlots.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {preconfiguredSlots.map((slot, idx) => {
+              const sprite = getUnitSpriteUrl(slot.unitClass);
+              const unitName =
+                config.units[slot.unitClass]?.displayName ||
+                formatUnitClassName(slot.unitClass);
+              const pilot =
+                slot.pilotId && slot.pilotId > 0
+                  ? pilotCatalog?.pilots?.find((p) => p.pilotId === slot.pilotId)
+                  : null;
+              return (
+                <span
+                  key={`precfg-${idx}`}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#081224] border border-cyan-500/40 text-[10px] text-slate-100"
+                >
+                  {sprite && (
+                    <img
+                      src={sprite}
+                      alt=""
+                      className="size-4 object-contain"
+                      draggable={false}
+                    />
+                  )}
+                  <span>{unitName}</span>
+                  {pilot && (
+                    <span className="text-amber-300 text-[9px]">· {pilot.name}</span>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="text-[10px] text-slate-300">
+            Ships are assigned automatically by this mode on match start.
+          </span>
+        )}
+      </div>
+    ) : null;
+
+    if (!hasConfiguredFleet || isModePreconfigured) {
+      if (isModePreconfigured && !hasConfiguredFleet) {
+        return (
+          <TacticalFrame
+            variant="telemetry"
+            chamfer="md"
+            accent="cyan"
+            className={
+              scrollableSquads
+                ? 'w-full max-w-[760px] mx-auto min-w-0 h-full min-h-0'
+                : 'w-full max-w-[760px] mx-auto min-w-0'
+            }
+            contentClassName="p-3.5 gap-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
+                  <Anchor className="size-3.5" />
+                </div>
+                <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
+                  {activeGameMode?.displayName || 'Preconfigured Mode'}
+                </span>
+              </div>
+              {headerRight}
+            </div>
+            {preconfiguredBanner}
+            {externalStatus && (
+              <div
+                className={`px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
+                  externalStatus.kind === 'err'
+                    ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
+                    : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                }`}
+              >
+                {externalStatus.text}
+              </div>
+            )}
+            <div className="py-6 text-center font-mono text-xs text-slate-300">
+              Barracks fleet is optional for this mode — you are cleared to Ready Up.
+            </div>
+          </TacticalFrame>
+        );
+      }
+      if (!hasConfiguredFleet) {
       return (
         <TacticalFrame
           variant="telemetry"
@@ -349,30 +461,34 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           </div>
         </TacticalFrame>
       );
+      }
     }
 
     return (
-      <FleetDockCard
-        units={config.units}
-        resources={config.resources}
-        activeMapManifest={activeMapManifest}
-        squadCostMultiplier={config.ruleset.squadCostMultiplier}
-        squadsById={squadsById}
-        pilotDock={pilotDockContext}
-        readOnly
-        title={headerTitle}
-        headerRight={headerRight}
-        scrollableSquads={scrollableSquads}
-        className={scrollableSquads ? 'w-full h-full min-h-0 min-w-0' : 'w-full min-w-0'}
-        statusToast={
-          externalStatus
-            ? { kind: externalStatus.kind, text: externalStatus.text }
-            : !validation.valid
-            ? { kind: 'err', text: validation.errors[0] || 'Invalid pilot roster' }
-            : null
-        }
-        resetKey={activeSlot}
-      />
+      <div className={scrollableSquads ? 'w-full h-full min-h-0 min-w-0 flex flex-col gap-2' : 'w-full min-w-0 flex flex-col gap-2'}>
+        {preconfiguredBanner}
+        <FleetDockCard
+          units={config.units}
+          resources={config.resources}
+          activeMapManifest={activeMapManifest}
+          squadCostMultiplier={config.ruleset.squadCostMultiplier}
+          squadsById={squadsById}
+          pilotDock={pilotDockContext}
+          readOnly
+          title={headerTitle}
+          headerRight={headerRight}
+          scrollableSquads={scrollableSquads}
+          className={scrollableSquads ? 'w-full flex-1 min-h-0 min-w-0' : 'w-full min-w-0'}
+          statusToast={
+            externalStatus
+              ? { kind: externalStatus.kind, text: externalStatus.text }
+              : !validation.valid
+              ? { kind: 'err', text: validation.errors[0] || 'Invalid pilot roster' }
+              : null
+          }
+          resetKey={activeSlot}
+        />
+      </div>
     );
   }
 );

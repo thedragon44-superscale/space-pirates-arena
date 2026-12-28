@@ -416,6 +416,7 @@ export interface SPAClientActionParams {
   teamId?: number;
   practiceConfig?: PracticeRoomConfigInput;
   practiceCommand?: PracticeCommandInput;
+  duelSlots?: PracticeSlotSpecInput[];
 }
 
 // Compact unit bitmask constants (matching backend/internal/game/spacePiratesArena/spa_types.go)
@@ -1317,6 +1318,24 @@ function decodeFullServerState(
   };
 }
 
+function buildPracticeSlotOffsets(
+  builder: Builder,
+  slots: PracticeSlotSpecInput[]
+): number[] {
+  const slotOffsets: number[] = [];
+  for (let i = 0; i < Math.min(slots.length, 5); i++) {
+    const s = slots[i];
+    const uOff = s.unitTemplateId ? builder.createString(s.unitTemplateId) : 0;
+    const pOff = s.pilotId ? builder.createString(s.pilotId) : 0;
+    PracticeSlotSpec.startPracticeSlotSpec(builder);
+    if (uOff) PracticeSlotSpec.addUnitTemplateId(builder, uOff);
+    if (pOff) PracticeSlotSpec.addPilotId(builder, pOff);
+    PracticeSlotSpec.addSlotIndex(builder, s.slotIndex & 0xff);
+    slotOffsets.push(PracticeSlotSpec.endPracticeSlotSpec(builder));
+  }
+  return slotOffsets;
+}
+
 function buildPracticeRoomConfig(
   builder: Builder,
   cfg: PracticeRoomConfigInput
@@ -1332,18 +1351,10 @@ function buildPracticeRoomConfig(
 
   let slotsVec = 0;
   if (cfg.squadSlots && cfg.squadSlots.length > 0) {
-    const slotOffsets: number[] = [];
-    for (let i = 0; i < Math.min(cfg.squadSlots.length, 5); i++) {
-      const s = cfg.squadSlots[i];
-      const uOff = s.unitTemplateId ? builder.createString(s.unitTemplateId) : 0;
-      const pOff = s.pilotId ? builder.createString(s.pilotId) : 0;
-      PracticeSlotSpec.startPracticeSlotSpec(builder);
-      if (uOff) PracticeSlotSpec.addUnitTemplateId(builder, uOff);
-      if (pOff) PracticeSlotSpec.addPilotId(builder, pOff);
-      PracticeSlotSpec.addSlotIndex(builder, s.slotIndex & 0xff);
-      slotOffsets.push(PracticeSlotSpec.endPracticeSlotSpec(builder));
-    }
-    slotsVec = PracticeRoomConfig.createSquadSlotsVector(builder, slotOffsets);
+    slotsVec = PracticeRoomConfig.createSquadSlotsVector(
+      builder,
+      buildPracticeSlotOffsets(builder, cfg.squadSlots)
+    );
   }
 
   PracticeRoomConfig.startPracticeRoomConfig(builder);
@@ -1418,6 +1429,13 @@ export function encodeSPAClientAction(
   const practiceCommandOffset = params.practiceCommand
     ? buildPracticeCommand(builder, params.practiceCommand)
     : 0;
+  const duelSlotsVec =
+    params.duelSlots && params.duelSlots.length > 0
+      ? SPAClientAction.createDuelSlotsVector(
+          builder,
+          buildPracticeSlotOffsets(builder, params.duelSlots)
+        )
+      : 0;
 
   SPAClientAction.startSPAClientAction(builder);
   SPAClientAction.addAction(builder, params.action);
@@ -1501,6 +1519,9 @@ export function encodeSPAClientAction(
   }
   if (practiceCommandOffset) {
     SPAClientAction.addPracticeCommand(builder, practiceCommandOffset);
+  }
+  if (duelSlotsVec) {
+    SPAClientAction.addDuelSlots(builder, duelSlotsVec);
   }
 
   const root = SPAClientAction.endSPAClientAction(builder);
@@ -1713,5 +1734,14 @@ export function encodeSPAPracticeCommand(
   return encodeSPAClientAction({
     action: ClientActionType.PracticeCommand,
     practiceCommand,
+  });
+}
+
+export function encodeSPASetLobbyDuelLoadout(
+  duelSlots: PracticeSlotSpecInput[]
+): Uint8Array<ArrayBuffer> {
+  return encodeSPAClientAction({
+    action: ClientActionType.SetLobbyDuelLoadout,
+    duelSlots,
   });
 }

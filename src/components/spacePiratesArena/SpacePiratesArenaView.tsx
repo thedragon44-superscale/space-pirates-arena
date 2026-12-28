@@ -250,6 +250,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     deploySquad,
     practiceInit,
     sendPracticeCommand,
+    setLobbyDuelLoadout,
   } = useSpacePiratesArenaSocket(roomId, matchMode, player.id);
 
   const lobbyRefreshSyncRef = useRef({
@@ -1055,6 +1056,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSetSkirmishMode={setSkirmishMode}
           onSetGameMode={setGameMode}
           onSetSeatTeam={setSeatTeam}
+          onSetLobbyDuelLoadout={setLobbyDuelLoadout}
           onOpenMapPicker={handleOpenMapPicker}
           onOpenBgmPicker={handleOpenBgmPicker}
           onOpenRules={handleOpenRules}

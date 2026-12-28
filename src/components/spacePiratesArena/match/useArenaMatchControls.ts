@@ -323,13 +323,22 @@ export function useArenaMatchControls({
     hud.practiceTelemetry?.deployScope ?? PracticeDeployScope.SOLO;
   const practiceControlledId = hud.practiceTelemetry?.controlledEntityId ?? 0;
 
+  const isFreeDeploy = Boolean(activeGameModeForPilot?.rules.freeDeployEnabled);
+  const isMidMatchDeployDisabled = Boolean(
+    activeGameModeForPilot?.rules.disableMidMatchDeploy
+  );
+  const isDuelFormat =
+    activeGameModeForPilot?.rules.matchFormat === 'solo_duel' ||
+    activeGameModeForPilot?.rules.matchFormat === 'squad_duel';
+
   const deployControlsEnabled =
     status === 'connected' &&
     !isOverlayOpen &&
     (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
     (isPracticeMode
       ? practiceDeployScope === PracticeDeployScope.FULL_FLEET && Boolean(mySeat && !mySeat.eliminated)
-      : Boolean(
+      : !isMidMatchDeployDisabled &&
+        Boolean(
           mySeat &&
             !mySeat.eliminated &&
             hasDeployOrigin &&
@@ -356,9 +365,15 @@ export function useArenaMatchControls({
           return;
         }
       }
+      if (isMidMatchDeployDisabled) {
+        handleDeployBlocked();
+        return;
+      }
       const sq = activeLoadout.squads.find((s) => s.id === slotId);
       if (!sq || sq.units.length === 0) return;
-      const cost = config
+      const cost = isFreeDeploy
+        ? 0
+        : config
         ? computeSPASquadCost(sq, config.units, effectiveSquadCostMult)
         : 0;
       const liveSeat =
@@ -377,7 +392,7 @@ export function useArenaMatchControls({
       const shipCount = (liveSeat.activeUnitCount ?? 0) + pendingUnits;
       const shipCap =
         latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
-      if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
+      if ((isFreeDeploy || (cost > 0 && resCurrent >= cost)) && shipCount + sq.units.length <= shipCap) {
         handleDeploySquadWithAudio(sq.id);
       } else {
         handleDeployBlocked();
@@ -393,6 +408,8 @@ export function useArenaMatchControls({
       config,
       latestStateRef,
       deployLocksOnFlagshipLoss,
+      isFreeDeploy,
+      isMidMatchDeployDisabled,
       effectiveDeployCooldownTicks,
       effectiveSquadCostMult,
       handleDeploySquadWithAudio,
@@ -417,10 +434,10 @@ export function useArenaMatchControls({
       hud.phase === MatchPhase.Active &&
       practiceControlledId > 0
     : status === 'connected' &&
-      modeHasFlagship &&
       !isOverlayOpen &&
       (hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown) &&
-      hasLiveFlagship;
+      ((modeHasFlagship && hasLiveFlagship) ||
+        (isDuelFormat && Boolean(mySeat && !mySeat.eliminated)));
 
   const flushFlagshipInput = useCallback(
     (force = false) => {
