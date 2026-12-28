@@ -80,6 +80,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   const testLaunchConsumedRef = useRef<boolean>(false);
   const isMountedRef = useRef<boolean>(true);
+  const victoryRuntimeRefreshedRef = useRef<boolean>(false);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -134,7 +135,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   const completedMissionIds = useMemo(() => {
     const set = new Set<number>();
-    for (const p of runtime?.progress || []) set.add(p.missionId);
+    for (const p of runtime?.progress || []) {
+      if (p.completedAt) set.add(p.missionId);
+    }
     return set;
   }, [runtime?.progress]);
 
@@ -201,7 +204,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   useHideGlobalNav(stage === 'live-match');
   useSubmodeTag(
     stage === 'curated-loadout' && currentMission
-      ? `Campaign · M0${currentMission.missionOrder} Loadout`
+      ? `Campaign · M${String(currentMission.missionOrder).padStart(2, '0')} Loadout`
       : 'Campaign'
   );
 
@@ -253,14 +256,39 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     }
   };
 
+  const handleInstantRetryMission = useCallback(async () => {
+    if (!currentMission || !activeLoadout) return;
+    const launched = await launchCampaignMission(
+      currentMission.id,
+      activeLoadout,
+      Boolean(initialTestMissionId)
+    );
+    if (!isMountedRef.current) return;
+    setRoomId(launched.roomId);
+    setStage('live-match');
+  }, [currentMission, activeLoadout, initialTestMissionId]);
+
+  const refreshRuntimeSilently = useCallback(async () => {
+    try {
+      const nextRuntime = await fetchCampaignRuntime();
+      if (isMountedRef.current) {
+        setRuntime(nextRuntime);
+      }
+    } catch {
+      // Keep existing runtime snapshot if silent refresh fails
+    }
+  }, []);
+
   const handleLiveMatchVictory = useCallback(
     (result: CompleteMissionResult | null) => {
       if (result) {
         setMatchResult(result);
       }
+      victoryRuntimeRefreshedRef.current = false;
       void fetchCampaignRuntime()
         .then((nextRuntime) => {
           if (isMountedRef.current) {
+            victoryRuntimeRefreshedRef.current = true;
             setRuntime(nextRuntime);
           }
         })
@@ -329,6 +357,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
 
   // STAGE 3: MISSION SETUP & CAMPAIGN LOADOUT SELECTOR
   if (stage === 'curated-loadout' && currentMission) {
+    const currentMapMeta = arenaMaps.find((mp) => mp.id === currentMission.mapId) || null;
+    const currentEnemyCmd =
+      loreAI?.commanders.find((c) => c.commanderId === currentMission.enemyCommanderId) || null;
     return (
       <CuratedLoadoutOverlay
         mission={currentMission}
@@ -340,6 +371,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           setLobbyTab('docker');
           setStage('mission-select');
         }}
+        onLoadoutSaved={handleLoadoutSaved}
+        mapName={currentMapMeta?.name ?? null}
+        enemyCommander={currentEnemyCmd}
         launching={launching}
         launchError={launchError}
         onBack={() => setStage('mission-select')}
@@ -378,7 +412,9 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
           }
         }}
         onReturnToSelect={() => {
-          void loadAll();
+          if (!victoryRuntimeRefreshedRef.current) {
+            void refreshRuntimeSilently();
+          }
           setStage('mission-select');
         }}
       />
@@ -389,12 +425,14 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   if (stage === 'live-match' && currentMission) {
     return (
       <CampaignLiveMatch
+        key={roomId || `mission-${currentMission.id}`}
         player={player}
         roomId={roomId}
         mission={currentMission}
         config={config}
         activeLoadout={activeLoadout}
         onVictory={handleLiveMatchVictory}
+        onInstantRetry={handleInstantRetryMission}
         onRefitAndRetry={() => {
           setRoomId('');
           setStage('curated-loadout');

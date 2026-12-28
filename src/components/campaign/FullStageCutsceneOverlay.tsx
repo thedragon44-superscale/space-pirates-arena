@@ -15,6 +15,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { BGM_TRACK_NONE, isLegacyRemovedBgmKey } from '../../audio/bgmCatalog';
 import { narrativeAudio } from '../../audio/narrativeAudio';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
@@ -184,7 +185,8 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   // Play cutscene background music track while overlay is mounted (only stop if started)
   useEffect(() => {
     const track = (cutscene.musicTrack || '').trim();
-    if (!track || track === 'none') return;
+    if (!track || track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) return;
+    spAudio.unlock();
     const sessionId = spAudio.startBGM(track);
     return () => {
       if (sessionId) spAudio.stopBGM(sessionId);

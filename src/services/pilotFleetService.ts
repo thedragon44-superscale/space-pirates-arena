@@ -35,9 +35,69 @@ export interface PlayerPilotCatalogResponse {
   unitModifierRegistry?: UnitStatVarMeta[];
 }
 
+export interface FleetValidationErrorBody {
+  error?: string;
+  message?: string;
+  fleetErrors?: string[];
+  slotErrors?: Record<string, string>;
+}
+
+export interface PilotFleetApiError extends Error {
+  fleetErrors?: string[];
+  slotErrors?: Record<string, string>;
+}
+
 async function parseJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const txt = (await res.text()).trim();
+    let parsed: FleetValidationErrorBody | null = null;
+    if (txt) {
+      try {
+        const candidate = JSON.parse(txt);
+        if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          parsed = candidate as FleetValidationErrorBody;
+        }
+      } catch {
+        parsed = null;
+      }
+    }
+    if (parsed) {
+      const fleetErrors = Array.isArray(parsed.fleetErrors)
+        ? parsed.fleetErrors.filter((e): e is string => typeof e === 'string' && e.trim().length > 0)
+        : [];
+      const slotErrors =
+        parsed.slotErrors &&
+        typeof parsed.slotErrors === 'object' &&
+        !Array.isArray(parsed.slotErrors)
+          ? Object.fromEntries(
+              Object.entries(parsed.slotErrors).filter(
+                ([, v]) => typeof v === 'string' && v.trim().length > 0
+              )
+            )
+          : undefined;
+      const details = Array.from(
+        new Set([...fleetErrors, ...(slotErrors ? Object.values(slotErrors) : [])])
+      );
+      const primary =
+        (typeof parsed.error === 'string' && parsed.error.trim()) ||
+        (typeof parsed.message === 'string' && parsed.message.trim()) ||
+        '';
+      let humanMsg = primary;
+      if (!humanMsg && details.length > 0) {
+        humanMsg = details.join('; ');
+      } else if (humanMsg && details.length > 0) {
+        const extra = details.filter((d) => !humanMsg.includes(d));
+        if (extra.length > 0) {
+          humanMsg = `${humanMsg} (${extra.join('; ')})`;
+        }
+      }
+      if (humanMsg) {
+        const err = new Error(humanMsg) as PilotFleetApiError;
+        if (fleetErrors.length > 0) err.fleetErrors = fleetErrors;
+        if (slotErrors && Object.keys(slotErrors).length > 0) err.slotErrors = slotErrors;
+        throw err;
+      }
+    }
     throw new Error(txt || `HTTP ${res.status}`);
   }
   return (await res.json()) as T;

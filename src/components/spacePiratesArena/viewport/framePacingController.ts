@@ -53,23 +53,30 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
       const gfxStore = useGraphicsConfigStore.getState();
       const gfxCfg = gfxStore.config;
       const displayStore = useDisplayConfigStore.getState();
-      const resolvedDisplay = displayStore.getEffectiveConfig({
+      const deviceInfo = {
         devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
         viewportWidth: canvasRect?.width || container.clientWidth || 1280,
         viewportHeight: canvasRect?.height || container.clientHeight || 720,
-      });
+      };
+      const resolvedDisplay = displayStore.getEffectiveConfig(deviceInfo);
 
       // Unified FPS cap from displayConfigResolver (0 = uncapped/vsync) & legacy graphicsStore cap.
+      // Honor explicit user override in displayStore directly (0 = VSync uncapped); otherwise honor
+      // legacy graphicsStore frameCap so VSync ('vsync' -> 0) is never clamped down to 30/60.
       // Apply jitter tolerance (~14% / max 2.5ms) so native 60Hz VSync ticks arriving at 15.0-16.5ms
       // never falsely drop a frame into a 33.3ms stutter, while 120Hz+ monitors lock cleanly 2:1 / 4:1.
       const displayCap = resolvedDisplay.values.display.targetFpsCap;
+      const displayCapIsUserOverride = resolvedDisplay.sources.targetFpsCap === 'user_override';
       const legacyCap = gfxCfg.frameCap === 'vsync' ? 0 : gfxCfg.frameCap;
-      const effectiveCap =
-        displayCap > 0 && legacyCap > 0
-          ? Math.min(displayCap, legacyCap)
-          : displayCap > 0
-          ? displayCap
-          : legacyCap;
+      const effectiveCap = displayCapIsUserOverride
+        ? displayCap
+        : gfxCfg.frameCap === 'vsync'
+        ? 0
+        : displayCap === 0
+        ? 0
+        : legacyCap > 0
+        ? legacyCap
+        : displayCap;
 
       if (!tuneActive && lastRenderMs > 0 && effectiveCap > 0) {
         const targetIntervalMs = 1000 / effectiveCap;
@@ -111,12 +118,18 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
         tuneBestAvgMs = 999;
         tunePrevScale = gfxCfg.renderScale;
         currentDynScale = AUTO_TUNE_CANDIDATES[0];
-        liveGraphicsRuntime.activeRenderScale = currentDynScale;
+        displayStore.setDrsState({
+          active: true,
+          currentScale: currentDynScale,
+          reason: 'auto_tune',
+        });
+        liveGraphicsRuntime.activeRenderScale =
+          displayStore.getEffectiveConfig(deviceInfo).values.display.effectiveDpr;
       }
 
       if (tuneActive) {
         const stepElapsed = rafNow - tuneStepStartMs;
-        // Skip first 2 frames after scale change so backbuffer resize settles
+        // Skip first 50ms after scale change so backbuffer resize settles
         if (stepElapsed > 50) {
           tuneStepSumMs += frameIntervalMs;
           tuneStepFrames++;
@@ -136,16 +149,35 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
               tuneBestScale !== null
                 ? `Auto-Tune applied ${chosen}x (${tuneBestAvgMs.toFixed(1)}ms avg).`
                 : `Auto-Tune applied ${chosen}x (lowest scale for max headroom).`;
-            currentDynScale = chosen;
-            lastCfgScale = chosen;
-            liveGraphicsRuntime.activeRenderScale = chosen;
+            // Clear temporary benchmark override and persist chosen resolution scale to both stores
+            displayStore.setDrsState({ active: false, currentScale: null, reason: undefined });
+            displayStore.setUserSetting('resolutionScale', chosen);
+            if (chosen > resolvedDisplay.values.display.dprCap) {
+              displayStore.setUserSetting('dprCap', chosen);
+            }
+            const persistedDisplay = displayStore.getEffectiveConfig(deviceInfo);
+            const persistedBaseScale = Math.min(
+              persistedDisplay.values.display.resolutionScale,
+              persistedDisplay.values.display.dprCap
+            );
+            currentDynScale = persistedBaseScale;
+            lastCfgScale = persistedBaseScale;
+            slowSinceMs = 0;
+            fastSinceMs = 0;
             gfxStore.finishAutoTune(chosen, summary);
+            liveGraphicsRuntime.activeRenderScale = persistedDisplay.values.display.effectiveDpr;
           } else {
             tuneStepStartMs = rafNow;
             tuneStepSumMs = 0;
             tuneStepFrames = 0;
             currentDynScale = AUTO_TUNE_CANDIDATES[tuneStepIdx];
-            liveGraphicsRuntime.activeRenderScale = currentDynScale;
+            displayStore.setDrsState({
+              active: true,
+              currentScale: currentDynScale,
+              reason: 'auto_tune',
+            });
+            liveGraphicsRuntime.activeRenderScale =
+              displayStore.getEffectiveConfig(deviceInfo).values.display.effectiveDpr;
           }
         }
       } else {
@@ -155,7 +187,10 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
           drsCfg.enabled ||
           resolvedDisplay.values.display.autoResolutionScale ||
           gfxCfg.dynamicResolution;
-        const baseTargetScale = resolvedDisplay.values.display.resolutionScale;
+        const baseTargetScale = Math.min(
+          resolvedDisplay.values.display.resolutionScale,
+          resolvedDisplay.values.display.dprCap
+        );
         const fpsCap = effectiveCap;
 
         if (Math.abs(baseTargetScale - lastCfgScale) > 0.001) {
@@ -163,11 +198,12 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
           currentDynScale = baseTargetScale;
           slowSinceMs = 0;
           fastSinceMs = 0;
-          displayStore.setDrsState({ active: drsActive, currentScale: null });
-          liveGraphicsRuntime.activeRenderScale = resolvedDisplay.values.display.effectiveDpr;
+          displayStore.setDrsState({ active: drsActive, currentScale: null, reason: undefined });
+          liveGraphicsRuntime.activeRenderScale =
+            displayStore.getEffectiveConfig(deviceInfo).values.display.effectiveDpr;
         }
 
-        if (drsActive && fpsCap !== 30 && gfxCfg.frameCap !== 30) {
+        if (drsActive && fpsCap !== 30) {
           const sampleWindow = Math.max(5, Math.min(120, drsCfg.sampleWindowFrames || 30));
           const targetFrameMs = drsCfg.targetFrameMs || 25.0;
           const cooldownMs = drsCfg.cooldownMs || 1200;
@@ -185,8 +221,13 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
                 Math.round((currentDynScale - drsCfg.stepDown) * 100) / 100
               );
               slowSinceMs = rafNow;
-              displayStore.setDrsState({ active: true, currentScale: currentDynScale });
-              liveGraphicsRuntime.activeRenderScale = currentDynScale;
+              displayStore.setDrsState({
+                active: true,
+                currentScale: currentDynScale,
+                reason: 'drs',
+              });
+              liveGraphicsRuntime.activeRenderScale =
+                displayStore.getEffectiveConfig(deviceInfo).values.display.effectiveDpr;
             }
           } else if (
             frameRingCount >= sampleWindow &&
@@ -202,8 +243,13 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
                 Math.round((currentDynScale + drsCfg.stepUp) * 100) / 100
               );
               fastSinceMs = rafNow;
-              displayStore.setDrsState({ active: true, currentScale: currentDynScale });
-              liveGraphicsRuntime.activeRenderScale = currentDynScale;
+              displayStore.setDrsState({
+                active: true,
+                currentScale: currentDynScale,
+                reason: 'drs',
+              });
+              liveGraphicsRuntime.activeRenderScale =
+                displayStore.getEffectiveConfig(deviceInfo).values.display.effectiveDpr;
             }
           } else {
             slowSinceMs = 0;
@@ -215,7 +261,7 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
             slowSinceMs = 0;
             fastSinceMs = 0;
           }
-          displayStore.setDrsState({ active: false, currentScale: null });
+          displayStore.setDrsState({ active: false, currentScale: null, reason: undefined });
           liveGraphicsRuntime.activeRenderScale = resolvedDisplay.values.display.effectiveDpr;
         }
       }
@@ -226,6 +272,9 @@ export function createFramePacingController(initialScale: RenderScale): FramePac
     cancelOnUnmount(): void {
       if (tuneActive) {
         tuneActive = false;
+        useDisplayConfigStore
+          .getState()
+          .setDrsState({ active: false, currentScale: null, reason: undefined });
         liveGraphicsRuntime.activeRenderScale = tunePrevScale;
         useGraphicsConfigStore
           .getState()

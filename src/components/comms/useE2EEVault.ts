@@ -18,7 +18,7 @@ import {
 } from '../../services/e2eeClient';
 import type { MessageDeliveryStatus } from './CommsMessageBubble';
 
-export type VaultStatus = 'loading' | 'needs_setup' | 'needs_unlock' | 'ready';
+export type VaultStatus = 'loading' | 'needs_setup' | 'needs_unlock' | 'ready' | 'error';
 
 export interface DecryptedChatMessage {
   id: number;
@@ -43,6 +43,8 @@ export function useE2EEVault(playerId: number, serverScope: string) {
   const [vaultStatus, setVaultStatus] = useState<VaultStatus>('loading');
   const [serverActiveKey, setServerActiveKey] = useState<E2EEKeyBundle | null>(null);
   const [serverHistoricalKeys, setServerHistoricalKeys] = useState<E2EEKeyBundle[]>([]);
+  const serverActiveKeyRef = useRef<E2EEKeyBundle | null>(null);
+  serverActiveKeyRef.current = serverActiveKey;
   const localKeysRef = useRef<Map<number, StoredIdentityRecord>>(new Map());
   const [localKeysNonce, setLocalKeysNonce] = useState(0);
 
@@ -123,8 +125,13 @@ export function useE2EEVault(playerId: number, serverScope: string) {
       } else {
         setVaultStatus('needs_unlock');
       }
-    } catch {
-      setVaultStatus('needs_setup');
+    } catch (err) {
+      setVaultError(
+        err instanceof Error
+          ? `Failed to load E2EE key vault: ${err.message}`
+          : 'Failed to load E2EE key vault. Check your connection and retry.'
+      );
+      setVaultStatus('error');
     }
   }, [playerId, serverScope]);
 
@@ -174,7 +181,28 @@ export function useE2EEVault(playerId: number, serverScope: string) {
           privateKey: wrapped.nonExtractablePrivateKey,
         });
         setLocalKeysNonce((n) => n + 1);
+        const prevActive = serverActiveKeyRef.current;
+        if (rotate && prevActive && prevActive.keyVersion !== uploaded.keyVersion) {
+          setServerHistoricalKeys((prevHist) =>
+            prevHist.some((k) => k.keyVersion === prevActive.keyVersion)
+              ? prevHist
+              : [{ ...prevActive, isActive: false }, ...prevHist]
+          );
+        }
         setServerActiveKey(uploaded);
+        if (rotate) {
+          try {
+            const refreshed = await fetchMyE2EEKeys();
+            if (refreshed.activeKey) {
+              setServerActiveKey(refreshed.activeKey);
+            }
+            if (Array.isArray(refreshed.historicalKeys)) {
+              setServerHistoricalKeys(refreshed.historicalKeys);
+            }
+          } catch {
+            // Prior active key is already preserved in serverHistoricalKeys above
+          }
+        }
         setPinInput('');
         setPinConfirm('');
         setVaultStatus('ready');
@@ -190,7 +218,12 @@ export function useE2EEVault(playerId: number, serverScope: string) {
   );
 
   const handleUnlockBackup = useCallback(async (): Promise<boolean> => {
-    if (vaultBusy || !serverActiveKey) return false;
+    if (vaultBusy) return false;
+    if (vaultStatus === 'error') {
+      await initVault();
+      return false;
+    }
+    if (!serverActiveKey) return false;
     setVaultError(null);
     if (!pinInput.trim()) {
       setVaultError('Enter your Recovery Passphrase/PIN to unlock E2EE history.');
@@ -250,7 +283,7 @@ export function useE2EEVault(playerId: number, serverScope: string) {
     } finally {
       setVaultBusy(false);
     }
-  }, [vaultBusy, serverActiveKey, serverHistoricalKeys, pinInput, serverScope, playerId]);
+  }, [vaultBusy, vaultStatus, initVault, serverActiveKey, serverHistoricalKeys, pinInput, serverScope, playerId]);
 
   const resetToSetup = useCallback(() => {
     setVaultStatus('needs_setup');

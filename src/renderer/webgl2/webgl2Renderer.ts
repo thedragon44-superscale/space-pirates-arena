@@ -99,7 +99,12 @@ import {
 import { DirectionalShadowPass } from './shadowPass';
 import { ShipBatcher } from './shipBatcher';
 import { VfxBatcher } from './vfxBatcher';
-import { renderTacticalOverlay2D, resetTacticalOverlayState } from './webgl2TacticalOverlay';
+import {
+  createTacticalOverlayState,
+  renderTacticalOverlay2D,
+  resetTacticalOverlayState,
+  type TacticalOverlayState,
+} from './webgl2TacticalOverlay';
 
 const STAR_COUNT = 260;
 const DUST_COUNT = 140;
@@ -193,6 +198,11 @@ export class WebGL2Renderer implements ViewportRenderer {
   private gl: WebGL2RenderingContext | null = null;
   private overlayCanvas: HTMLCanvasElement | null = null;
   private overlayCtx: CanvasRenderingContext2D | null = null;
+  private readonly tacticalOverlayState: TacticalOverlayState = createTacticalOverlayState();
+
+  public isInitialized(): boolean {
+    return this.gl !== null;
+  }
 
   private viewWidth = 1;
   private viewHeight = 1;
@@ -315,7 +325,12 @@ export class WebGL2Renderer implements ViewportRenderer {
       this.resize(this.viewWidth, this.viewHeight, this.dpr);
     }
     if (this.envObjects.length > 0) {
-      this.setEnvObjects(this.envObjects, this.lastEnvColorMap ?? undefined);
+      const prevEnvObjects = this.envObjects;
+      const prevColorMap = this.lastEnvColorMap ?? undefined;
+      this.envObjects = [];
+      this.lastEnvColorMap = null;
+      this.lastEnvBakeDpr = 0;
+      this.setEnvObjects(prevEnvObjects, prevColorMap);
     }
     this.contextLost = false;
     console.info('[WEBGL2] WebGL2 context restored and GPU resources reinitialized.');
@@ -1249,7 +1264,8 @@ export class WebGL2Renderer implements ViewportRenderer {
         scale,
         offsetX + shake.x,
         offsetY + shake.y,
-        bounds
+        bounds,
+        this.tacticalOverlayState
       );
     }
   }
@@ -1307,7 +1323,7 @@ export class WebGL2Renderer implements ViewportRenderer {
     this.lastEnvColorMap = null;
     this.healthySinceMs = 0;
     this.vfxEngine.reset();
-    resetTacticalOverlayState();
+    resetTacticalOverlayState(this.tacticalOverlayState);
 
     if (this.overlayCanvas && this.overlayCanvas.parentElement) {
       this.overlayCanvas.parentElement.removeChild(this.overlayCanvas);

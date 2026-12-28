@@ -48,6 +48,8 @@ export interface ArenaDockingCardProps {
   onConflictChange?: (summary: LoadoutConflictSummary) => void;
   externalStatus?: { kind: 'ok' | 'err'; text: string; nonce: number } | null;
   onOpenBarracks?: () => void;
+  /** Optional shared pilot catalog from parent ArenaLobbyView to avoid duplicate fetches */
+  pilotCatalog?: PlayerPilotCatalogResponse | null;
 }
 
 const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
@@ -62,25 +64,30 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     onConflictChange,
     externalStatus,
     onOpenBarracks,
+    pilotCatalog: externalPilotCatalog,
   }) => {
     const activeSlot = selectedSlot >= 1 && selectedSlot <= 5 ? selectedSlot : 1;
-    const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+    const [fetchedPilotCatalog, setFetchedPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+    const pilotCatalog = externalPilotCatalog ?? fetchedPilotCatalog;
     const [fallbackFleetSlots, setFallbackFleetSlots] = useState<PlayerFleetPilotSlot[]>([]);
 
     useEffect(() => {
       let active = true;
+      const catPromise = externalPilotCatalog
+        ? Promise.resolve(externalPilotCatalog)
+        : fetchPlayerPilotCatalog().catch(() => null);
       Promise.all([
-        fetchPlayerPilotCatalog().catch(() => null),
+        catPromise,
         fetchMyFleetPilots().catch(() => ({ playerId: 0, slots: [] as PlayerFleetPilotSlot[] })),
       ]).then(([cat, fleet]) => {
         if (!active) return;
-        if (cat) setPilotCatalog(cat);
+        if (cat && !externalPilotCatalog) setFetchedPilotCatalog(cat);
         setFallbackFleetSlots(fleet.slots ?? []);
       });
       return () => {
         active = false;
       };
-    }, [loadouts]);
+    }, [loadouts, externalPilotCatalog]);
 
     const selectedLoadout: SPAPlayerLoadout | null = useMemo(() => {
       return loadouts.find((l) => l.slotIndex === activeSlot) ?? null;

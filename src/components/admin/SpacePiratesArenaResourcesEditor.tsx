@@ -155,9 +155,11 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
     [resDrafts, resources]
   );
 
-  const totalDirtyCount =
-    dirtyResourceKeys.length +
-    (createOpen && (newDraft.displayName.trim() || newDraft.resourceKey.trim()) ? 1 : 0);
+  const hasUnsavedNewDraft = Boolean(
+    createOpen && (newDraft.displayName.trim() || newDraft.resourceKey.trim())
+  );
+
+  const totalDirtyCount = dirtyResourceKeys.length + (hasUnsavedNewDraft ? 1 : 0);
 
   const onDirtyCountChangeRef = useRef(onDirtyCountChange);
   onDirtyCountChangeRef.current = onDirtyCountChange;
@@ -259,15 +261,20 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
   const handleSaveResource = async (r: SPAResource) => {
     const cur = getResDraft(r);
+    const trimmedName = cur.displayName.trim();
+    if (!trimmedName) {
+      setResErr(`${r.resourceKey}: Display Name cannot be empty.`);
+      return;
+    }
     if (!cur.allowedObjectTypes || cur.allowedObjectTypes.length === 0) {
-      setResErr(`${cur.displayName}: select at least one Allowed Celestial Archetype.`);
+      setResErr(`${trimmedName}: select at least one Allowed Celestial Archetype.`);
       return;
     }
     setBusyResKey(r.resourceKey);
     setResErr(null);
     setResMsg(null);
     try {
-      await adminUpdateSPAResource(cur);
+      await adminUpdateSPAResource({ ...cur, displayName: trimmedName });
       setResDrafts((prev) => {
         const copy = { ...prev };
         delete copy[r.resourceKey];
@@ -275,7 +282,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
       });
       await onConfigChanged();
       window.dispatchEvent(new CustomEvent('spa:config-updated'));
-      setResMsg(`Updated ${cur.displayName}.`);
+      setResMsg(`Updated ${trimmedName}.`);
     } catch (err) {
       setResErr(err instanceof Error ? err.message : 'Failed to update resource');
     } finally {
@@ -284,23 +291,56 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
   };
 
   const handleSaveAll = async () => {
-    if (dirtyResourceKeys.length === 0) return;
+    if (dirtyResourceKeys.length === 0 && !hasUnsavedNewDraft) return;
     for (const key of dirtyResourceKeys) {
       const cur = resDrafts[key];
-      if (cur && (!cur.allowedObjectTypes || cur.allowedObjectTypes.length === 0)) {
-        setResErr(`${cur.displayName}: select at least one Allowed Celestial Archetype.`);
+      if (!cur) continue;
+      const trimmedName = cur.displayName.trim();
+      if (!trimmedName) {
+        setResErr(`${key}: Display Name cannot be empty.`);
         return;
       }
+      if (!cur.allowedObjectTypes || cur.allowedObjectTypes.length === 0) {
+        setResErr(`${trimmedName}: select at least one Allowed Celestial Archetype.`);
+        return;
+      }
+    }
+    let validatedNewDraft: SPAResource | null = null;
+    if (hasUnsavedNewDraft) {
+      const displayName = newDraft.displayName.trim();
+      const resourceKey = (
+        newDraft.resourceKey.trim() || slugifyResourceKey(displayName)
+      ).toLowerCase();
+      if (!displayName) {
+        setResErr('Display Name is required for a new resource.');
+        return;
+      }
+      if (!RESOURCE_KEY_RE.test(resourceKey)) {
+        setResErr(
+          'Resource Key must be 1–32 lowercase letters, numbers, or underscores (starting with a letter or digit).'
+        );
+        return;
+      }
+      if (resources[resourceKey]) {
+        setResErr(`A resource with key "${resourceKey}" already exists.`);
+        return;
+      }
+      if (!newDraft.allowedObjectTypes || newDraft.allowedObjectTypes.length === 0) {
+        setResErr('Select at least one Allowed Celestial Archetype so this resource can spawn.');
+        return;
+      }
+      validatedNewDraft = { ...newDraft, resourceKey, displayName };
     }
     setSavingAll(true);
     setResErr(null);
     setResMsg(null);
     let savedCount = 0;
+    const expectedTotal = dirtyResourceKeys.length + (validatedNewDraft ? 1 : 0);
     try {
       for (const key of dirtyResourceKeys) {
         const cur = resDrafts[key];
         if (!cur) continue;
-        await adminUpdateSPAResource(cur);
+        await adminUpdateSPAResource({ ...cur, displayName: cur.displayName.trim() });
         savedCount++;
         setResDrafts((prev) => {
           const copy = { ...prev };
@@ -308,15 +348,26 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
           return copy;
         });
       }
+      if (validatedNewDraft) {
+        await adminUpdateSPAResource(validatedNewDraft);
+        savedCount++;
+        setCreateOpen(false);
+        setKeyManuallyEdited(false);
+        setNewDraft(makeBlankResource());
+      }
       await onConfigChanged();
       window.dispatchEvent(new CustomEvent('spa:config-updated'));
       setResMsg(
         `Committed ${savedCount} resource ${savedCount === 1 ? 'update' : 'updates'}.`
       );
     } catch (err) {
+      if (savedCount > 0) {
+        await onConfigChanged().catch(() => {});
+        window.dispatchEvent(new CustomEvent('spa:config-updated'));
+      }
       setResErr(
         err instanceof Error
-          ? `${err.message} (${savedCount}/${dirtyResourceKeys.length} saved)`
+          ? `${err.message} (${savedCount}/${expectedTotal} saved)`
           : 'Failed to save all resources'
       );
     } finally {
@@ -326,6 +377,11 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
   const handleDiscardAll = () => {
     setResDrafts({});
+    if (createOpen) {
+      setCreateOpen(false);
+      setKeyManuallyEdited(false);
+      setNewDraft(makeBlankResource());
+    }
     setResMsg(null);
     setResErr(null);
   };
@@ -954,8 +1010,8 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
       {/* Docked Commit Bar with Save All */}
       <WorkbenchCommitBar
         alwaysVisible
-        dirtyCount={dirtyResourceKeys.length}
-        saving={savingAll || busyResKey !== null}
+        dirtyCount={totalDirtyCount}
+        saving={savingAll || creating || busyResKey !== null}
         statusMessage={resMsg}
         errorMessage={resErr}
         onDismissToast={() => {
@@ -965,8 +1021,10 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
         onDiscard={handleDiscardAll}
         onCommit={() => void handleSaveAll()}
         commitLabel={
-          dirtyResourceKeys.length > 1
-            ? `COMMIT ALL (${dirtyResourceKeys.length})`
+          totalDirtyCount > 1
+            ? `COMMIT ALL (${totalDirtyCount})`
+            : hasUnsavedNewDraft
+            ? 'CREATE RESOURCE'
             : 'COMMIT RESOURCE'
         }
         hotkeysDisabled={deleteTarget !== null}

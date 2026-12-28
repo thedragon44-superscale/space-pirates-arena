@@ -16,6 +16,8 @@ import {
   setMapUniversal,
 } from '../../../services/mapService';
 import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
+import { useCommsUiStore } from '../../../stores/useCommsUiStore';
+import { useClientSettingsUiStore } from '../../common/ClientSettingsSidebar';
 import {
   BASE_HITBOX_RADIUS_FACTOR,
   SPAResource,
@@ -47,6 +49,8 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   onMapCountChange,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
+  const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
+  const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
   const boundsRef = useRef<HTMLDivElement | null>(null);
 
   const [maps, setMaps] = useState<MapDefinition[]>([]);
@@ -790,7 +794,12 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         dirty={dirty}
         propertiesOpen={propertiesOpen}
         objectsModalOpen={objectsModalOpen}
-        hotkeysDisabled={libraryModalOpen || pendingDeleteMap !== null}
+        hotkeysDisabled={
+          libraryModalOpen ||
+          pendingDeleteMap !== null ||
+          commsModalOpen ||
+          clientSettingsOpen
+        }
         boundsRef={boundsRef}
         onSelectIdx={handleSelectIdx}
         onPlaceAt={handlePlaceAt}

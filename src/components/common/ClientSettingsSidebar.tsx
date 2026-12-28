@@ -9,11 +9,16 @@ import {
   Activity,
   Coins,
   Crown,
+  Eye,
   Gauge,
   LogOut,
+  MessageSquare,
   Monitor,
+  PanelLeft,
   Sliders,
   Sparkles,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -36,6 +41,13 @@ import {
   type PbrQuality,
   type QualityPreset,
 } from '../../config/graphicsConfig';
+import {
+  SEAT_COLOR_PALETTES,
+  SEAT_PALETTE_LABELS,
+  useSettingsStore,
+  type MatchHudSide,
+  type SeatColorPalette,
+} from '../../config/settingsStore';
 import { useStoreCartStore } from '../../config/storeCartStore';
 import { formatSpaceBucks } from '../../services/storeService';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
@@ -66,28 +78,33 @@ export interface ClientSettingsSidebarProps {
   onLogout?: () => void;
 }
 
-const PRESET_OPTIONS: readonly { id: Exclude<QualityPreset, 'custom'>; label: string }[] = [
-  { id: 'auto', label: 'Auto' },
-  { id: 'low', label: 'Low' },
-  { id: 'medium', label: 'Med' },
-  { id: 'high', label: 'High' },
+const UNIFIED_PRESET_OPTIONS: readonly {
+  id: Exclude<QualityPreset, 'custom'>;
+  label: string;
+  description: string;
+}[] = [
+  { id: 'auto', label: 'Auto', description: 'Hardware-detected graphics & display profile' },
+  { id: 'low', label: 'Low', description: PLAYER_DISPLAY_PRESET_META.crisp_low_gpu.description },
+  { id: 'medium', label: 'Balanced', description: PLAYER_DISPLAY_PRESET_META.balanced.description },
+  {
+    id: 'high',
+    label: 'High',
+    description: PLAYER_DISPLAY_PRESET_META.native_showcase.description,
+  },
+];
+
+const SEAT_PALETTE_ORDER: readonly SeatColorPalette[] = [
+  'default',
+  'okabe_ito',
+  'deuteranopia',
+  'tritanopia',
+  'high_contrast',
 ];
 
 const PBR_OPTIONS: readonly { id: PbrQuality; label: string }[] = [
   { id: 'low', label: 'Low' },
   { id: 'medium', label: 'Medium' },
   { id: 'high', label: 'High' },
-];
-
-const NET_SMOOTHING_OPTIONS: readonly {
-  id: NetSmoothingMode;
-  label: string;
-  sublabel: string;
-}[] = [
-  { id: 'tight', label: 'Tight', sublabel: `${NET_SMOOTHING_DELAY_MS.tight}ms` },
-  { id: 'balanced', label: 'Balanced', sublabel: `${NET_SMOOTHING_DELAY_MS.balanced}ms` },
-  { id: 'high_jitter', label: 'High Jitter', sublabel: `${NET_SMOOTHING_DELAY_MS.high_jitter}ms` },
-  { id: 'adaptive', label: 'Adaptive', sublabel: 'p95 Auto' },
 ];
 
 export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
@@ -102,10 +119,10 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
   const detectedPreset = useGraphicsConfigStore((s) => s.detectedPreset);
   const detectedGpuRenderer = useGraphicsConfigStore((s) => s.detectedGpuRenderer);
   const initialAntialias = useGraphicsConfigStore((s) => s.initialAntialias);
-  const devNetBounds = useGraphicsConfigStore((s) => s.devNetBounds);
   const autoTuneState = useGraphicsConfigStore((s) => s.autoTuneState);
   const autoTuneMessage = useGraphicsConfigStore((s) => s.autoTuneMessage);
   const applyPreset = useGraphicsConfigStore((s) => s.applyPreset);
+  const resetGfxToAdminDefaults = useGraphicsConfigStore((s) => s.resetToAdminDefaults);
   const setKnob = useGraphicsConfigStore((s) => s.setKnob);
   const startAutoTune = useGraphicsConfigStore((s) => s.startAutoTune);
 
@@ -116,6 +133,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
   const setUserDisplaySetting = useDisplayConfigStore((s) => s.setUserSetting);
   const applyPlayerDisplayPreset = useDisplayConfigStore((s) => s.applyPlayerPreset);
   const resetDisplayToAdminDefault = useDisplayConfigStore((s) => s.resetToAdminDefault);
+
+  const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const sfxVolume = useSettingsStore((s) => s.sfxVolume);
+  const musicVolume = useSettingsStore((s) => s.musicVolume);
+  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
+  const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
+  const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
+  const setAppSetting = useSettingsStore((s) => s.setSetting);
 
   const effectiveDisplay = resolveEffectiveDisplayConfig(
     adminDevConfig,
@@ -130,6 +155,8 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
   const dynResId = useId();
   const aaId = useId();
   const perfHudId = useId();
+  const audioMuteId = useId();
+  const matchDialogueId = useId();
 
   // Calmly poll live runtime telemetry ONLY while sidebar is open (zero overhead when closed)
   const [liveTelemetry, setLiveTelemetry] = useState(() => ({
@@ -160,12 +187,113 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
 
   const aaNeedsReload = initialAntialias !== null && config.antialias !== initialAntialias;
 
-  const fixedDelayDisplay =
-    config.netSmoothing === 'adaptive'
-      ? liveTelemetry.viewportMounted
-        ? `${liveTelemetry.effectiveDelayMs}ms live`
-        : `${clampClientRenderDelayMs(config.renderDelayMs, devNetBounds)}ms target`
-      : `${clampClientRenderDelayMs(NET_SMOOTHING_DELAY_MS[config.netSmoothing], devNetBounds)}ms locked`;
+  const isCustomProfile = config.preset === 'custom' || userDisplaySettings.preset === 'custom';
+  const activePresetLabel = isCustomProfile
+    ? 'custom'
+    : config.preset === 'auto' && detectedPreset
+    ? `Auto · ${detectedPreset}`
+    : config.preset === 'medium'
+    ? 'Balanced'
+    : config.preset;
+
+  const handleApplyUnifiedPreset = (preset: Exclude<QualityPreset, 'custom'>) => {
+    applyPreset(preset);
+    const resolvedTier = preset === 'auto' ? (detectedPreset ?? 'medium') : preset;
+    const displayPreset: SelectablePlayerDisplayPreset =
+      resolvedTier === 'low'
+        ? 'crisp_low_gpu'
+        : resolvedTier === 'high'
+        ? 'native_showcase'
+        : 'balanced';
+    applyPlayerDisplayPreset(displayPreset, {
+      autoResolutionScale: resolvedTier !== 'high',
+    });
+  };
+
+  const handleResetToAdminDefault = () => {
+    resetDisplayToAdminDefault();
+    const adminResolved = resolveEffectiveDisplayConfig(
+      adminDevConfig,
+      {},
+      null,
+      lastDeviceInfo
+    );
+    resetGfxToAdminDefaults({
+      resolutionScale: adminResolved.values.display.resolutionScale,
+      targetFpsCap: adminResolved.values.display.targetFpsCap,
+      autoResolutionScale: adminResolved.values.display.autoResolutionScale,
+      adaptiveRenderDelay: adminResolved.values.netcode.adaptiveRenderDelay,
+      renderDelayMs: adminResolved.values.netcode.renderDelayMs,
+      particleDensity: adminResolved.values.renderPasses.particleDensity,
+    });
+  };
+
+  const activeParticleScalar =
+    effectiveDisplay.sources.particleDensity === 'user_override'
+      ? effectiveDisplay.values.renderPasses.particleDensity
+      : config.preset !== 'auto'
+      ? config.particleBudget
+      : effectiveDisplay.values.renderPasses.particleDensity;
+  const matchedParticleOption = PARTICLE_BUDGET_OPTIONS.find(
+    (opt) => Math.abs(opt - activeParticleScalar) < 0.01
+  );
+
+  const effectiveTargetFpsCap = effectiveDisplay.values.display.targetFpsCap;
+  const activeFrameCap: FrameCap | number =
+    effectiveDisplay.sources.targetFpsCap === 'user_override'
+      ? effectiveTargetFpsCap === 0
+        ? 'vsync'
+        : effectiveTargetFpsCap
+      : config.frameCap;
+
+  const dynamicResChecked =
+    effectiveDisplay.sources.autoResolutionScale === 'user_override'
+      ? effectiveDisplay.values.display.autoResolutionScale
+      : config.dynamicResolution || effectiveDisplay.values.display.autoResolutionScale;
+
+  // Read active netcode bounds & values directly from displayConfigResolver so displayed ms
+  // matches exactly what buildArenaFrame.ts applies.
+  const activeNetcode = effectiveDisplay.values.netcode;
+  const activeNetBounds = {
+    minRenderDelayMs: activeNetcode.minRenderDelayMs,
+    maxRenderDelayMs: activeNetcode.maxRenderDelayMs,
+  };
+  const tightDelayMs = clampClientRenderDelayMs(NET_SMOOTHING_DELAY_MS.tight, activeNetBounds);
+  const balancedDelayMs = clampClientRenderDelayMs(
+    NET_SMOOTHING_DELAY_MS.balanced,
+    activeNetBounds
+  );
+  const highJitterDelayMs = clampClientRenderDelayMs(
+    NET_SMOOTHING_DELAY_MS.high_jitter,
+    activeNetBounds
+  );
+
+  const netSmoothingOptions: readonly {
+    id: NetSmoothingMode;
+    label: string;
+    sublabel: string;
+  }[] = [
+    { id: 'tight', label: 'Tight', sublabel: `${tightDelayMs}ms` },
+    { id: 'balanced', label: 'Balanced', sublabel: `${balancedDelayMs}ms` },
+    { id: 'high_jitter', label: 'High Jitter', sublabel: `${highJitterDelayMs}ms` },
+    { id: 'adaptive', label: 'Adaptive', sublabel: 'p95 Auto' },
+  ];
+
+  const activeNetSmoothingValue: NetSmoothingMode = activeNetcode.adaptiveRenderDelay
+    ? 'adaptive'
+    : config.netSmoothing !== 'adaptive'
+    ? config.netSmoothing
+    : activeNetcode.renderDelayMs <= tightDelayMs
+    ? 'tight'
+    : activeNetcode.renderDelayMs >= highJitterDelayMs
+    ? 'high_jitter'
+    : 'balanced';
+
+  const fixedDelayDisplay = activeNetcode.adaptiveRenderDelay
+    ? liveTelemetry.viewportMounted
+      ? `${liveTelemetry.effectiveDelayMs}ms live`
+      : `${activeNetcode.renderDelayMs}ms target`
+    : `${activeNetcode.renderDelayMs}ms locked`;
 
   return (
     <DialogPrimitive.Root
@@ -257,110 +385,72 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 <span
                   className={cn(
                     'px-1.5 py-0.5 spa-chamfer-sm border font-mono text-[9px] font-bold uppercase',
-                    config.preset === 'custom'
+                    isCustomProfile
                       ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
                       : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
                   )}
                 >
-                  {config.preset === 'auto' && detectedPreset
-                    ? `Auto · ${detectedPreset}`
-                    : config.preset}
+                  {activePresetLabel}
                 </span>
               </div>
 
-              {/* Preset Selector */}
+              {/* Unified Quality & Display Preset Selector */}
               <div className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)]">
-                    Quality Preset
+                    Quality &amp; Display Preset
                   </span>
-                  {detectedGpuRenderer && (
-                    <span
-                      title={detectedGpuRenderer}
-                      className="font-mono text-[9px] text-[var(--spa-text-muted)] max-w-[190px] truncate"
-                    >
-                      {detectedGpuRenderer}
-                    </span>
-                  )}
+                  <button
+                    type="button"
+                    onClick={handleResetToAdminDefault}
+                    className="px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase cursor-pointer shrink-0"
+                  >
+                    Reset to Admin Default
+                  </button>
                 </div>
+                {detectedGpuRenderer && (
+                  <span
+                    title={detectedGpuRenderer}
+                    className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate"
+                  >
+                    GPU: {detectedGpuRenderer}
+                  </span>
+                )}
                 <ToggleGroup
                   multiple={false}
                   spacing={1}
-                  value={config.preset === 'custom' ? [] : [config.preset]}
+                  value={isCustomProfile ? [] : [config.preset]}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
                     const v = nextValues[0];
                     if (v === 'auto' || v === 'low' || v === 'medium' || v === 'high') {
-                      applyPreset(v);
+                      handleApplyUnifiedPreset(v);
                     }
                   }}
-                  aria-label="Graphics Quality Preset"
+                  aria-label="Unified Quality and Display Preset"
                   className="w-full grid grid-cols-4 gap-1.5"
                 >
-                  {PRESET_OPTIONS.map((opt) => (
+                  {UNIFIED_PRESET_OPTIONS.map((opt) => (
                     <ToggleGroupItem
                       key={opt.id}
                       value={opt.id}
+                      title={opt.description}
                       className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
                     >
                       {opt.label}
                     </ToggleGroupItem>
                   ))}
                 </ToggleGroup>
-                {config.preset === 'custom' && (
+                {isCustomProfile && (
                   <span className="font-mono text-[9px] text-[var(--spa-amber-hot)]">
-                    Custom profile active — pick a preset above to re-sync.
+                    Custom profile active — pick a preset above or reset to admin default.
                   </span>
                 )}
               </div>
 
-              {/* Arena Render Scale (0.05-step slider + Player Presets + Admin Default Reset) */}
+              {/* Arena Render Scale (0.05-step slider) */}
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-[var(--spa-text-primary)]">
-                    Display Presets
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => resetDisplayToAdminDefault()}
-                    className="px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase cursor-pointer"
-                  >
-                    Reset to Admin Default
-                  </button>
-                </div>
-                <ToggleGroup
-                  multiple={false}
-                  spacing={1}
-                  value={
-                    userDisplaySettings.preset && userDisplaySettings.preset !== 'custom'
-                      ? [userDisplaySettings.preset]
-                      : []
-                  }
-                  onValueChange={(nextValues) => {
-                    if (nextValues.length === 0) return;
-                    const p = nextValues[0] as SelectablePlayerDisplayPreset;
-                    if (p in PLAYER_DISPLAY_PRESET_META) {
-                      applyPlayerDisplayPreset(p);
-                    }
-                  }}
-                  aria-label="Player Display Presets"
-                  className="w-full grid grid-cols-3 gap-1"
-                >
-                  {(
-                    ['crisp_low_gpu', 'balanced', 'native_showcase'] as const
-                  ).map((presetId) => (
-                    <ToggleGroupItem
-                      key={presetId}
-                      value={presetId}
-                      title={PLAYER_DISPLAY_PRESET_META[presetId].description}
-                      className="h-7 px-1 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer truncate"
-                    >
-                      {PLAYER_DISPLAY_PRESET_META[presetId].label}
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
-
-                <div className="flex items-center justify-between text-[11px] pt-1">
                   <span className="font-semibold text-[var(--spa-text-primary)]">
                     Arena Resolution Scale
                   </span>
@@ -369,15 +459,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     <span className="text-[var(--spa-text-muted)] ml-1">
                       ({effectiveDisplay.sources.resolutionScale})
                     </span>
-                    {liveTelemetry.viewportMounted &&
-                      Math.abs(
-                        liveTelemetry.activeScale -
-                          effectiveDisplay.values.display.resolutionScale
-                      ) > 0.01 && (
-                        <span className="text-[var(--spa-amber-hot)] ml-1">
-                          · eff {effectiveDisplay.values.display.effectiveDpr.toFixed(2)}x
-                        </span>
-                      )}
+                    {Math.abs(
+                      effectiveDisplay.values.display.effectiveDpr -
+                        effectiveDisplay.values.display.resolutionScale
+                    ) > 0.01 && (
+                      <span className="text-[var(--spa-amber-hot)] ml-1">
+                        · eff {effectiveDisplay.values.display.effectiveDpr.toFixed(2)}x
+                      </span>
+                    )}
                   </span>
                 </div>
                 <input
@@ -448,18 +537,19 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)]">Particles</span>
                   <span className="font-mono text-[10px] font-bold text-[var(--spa-emerald)] spa-tabular">
-                    {Math.round(config.particleBudget * 100)}%
+                    {Math.round(activeParticleScalar * 100)}%
                   </span>
                 </div>
                 <ToggleGroup
                   multiple={false}
                   spacing={1}
-                  value={[String(config.particleBudget)]}
+                  value={matchedParticleOption !== undefined ? [String(matchedParticleOption)] : []}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
                     const v = Number(nextValues[0]) as ParticleBudget;
                     if (PARTICLE_BUDGET_OPTIONS.includes(v)) {
                       setKnob('particleBudget', v);
+                      setUserDisplaySetting('particleDensity', v);
                     }
                   }}
                   aria-label="Particle Budget"
@@ -482,19 +572,24 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)]">Frame Cap</span>
                   <span className="font-mono text-[10px] uppercase text-[var(--spa-cyan)]">
-                    {config.frameCap === 'vsync' ? 'VSync' : `${config.frameCap} FPS`}
+                    {activeFrameCap === 'vsync' ? 'VSync' : `${activeFrameCap} FPS`}
                   </span>
                 </div>
                 <ToggleGroup
                   multiple={false}
                   spacing={1}
-                  value={[String(config.frameCap)]}
+                  value={
+                    activeFrameCap === 'vsync' || activeFrameCap === 60 || activeFrameCap === 30
+                      ? [String(activeFrameCap)]
+                      : []
+                  }
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
                     const raw = nextValues[0];
                     const next: FrameCap = raw === 'vsync' ? 'vsync' : raw === '30' ? 30 : 60;
                     if (FRAME_CAP_OPTIONS.includes(next)) {
                       setKnob('frameCap', next);
+                      setUserDisplaySetting('targetFpsCap', next === 'vsync' ? 0 : next);
                     }
                   }}
                   aria-label="Frame Cap"
@@ -528,8 +623,11 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   </Label>
                   <Switch
                     id={dynResId}
-                    checked={config.dynamicResolution}
-                    onCheckedChange={(checked) => setKnob('dynamicResolution', checked)}
+                    checked={dynamicResChecked}
+                    onCheckedChange={(checked) => {
+                      setKnob('dynamicResolution', checked);
+                      setUserDisplaySetting('autoResolutionScale', checked);
+                    }}
                   />
                 </TelemetryWell>
 
@@ -572,7 +670,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 <ToggleGroup
                   multiple={false}
                   spacing={1}
-                  value={[config.netSmoothing]}
+                  value={[activeNetSmoothingValue]}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
                     const v = nextValues[0];
@@ -585,14 +683,17 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       setKnob('netSmoothing', v);
                       setUserDisplaySetting('adaptiveRenderDelay', v === 'adaptive');
                       if (v !== 'adaptive') {
-                        setUserDisplaySetting('renderDelay', NET_SMOOTHING_DELAY_MS[v]);
+                        setUserDisplaySetting(
+                          'renderDelay',
+                          clampClientRenderDelayMs(NET_SMOOTHING_DELAY_MS[v], activeNetBounds)
+                        );
                       }
                     }
                   }}
                   aria-label="Network Smoothing"
                   className="w-full grid grid-cols-2 gap-1.5"
                 >
-                  {NET_SMOOTHING_OPTIONS.map((opt) => (
+                  {netSmoothingOptions.map((opt) => (
                     <ToggleGroupItem
                       key={opt.id}
                       value={opt.id}
@@ -608,8 +709,210 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   ))}
                 </ToggleGroup>
                 <span className="font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
-                  Server ruleset bounds: {devNetBounds.minRenderDelayMs}–{devNetBounds.maxRenderDelayMs}ms (updates live without reconnect)
+                  Server ruleset bounds: {activeNetcode.minRenderDelayMs}–
+                  {activeNetcode.maxRenderDelayMs}ms (updates live without reconnect)
                 </span>
+              </div>
+
+              {/* Audio Controls */}
+              <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--spa-border-dim)]">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {audioMuted ? (
+                      <VolumeX className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
+                    ) : (
+                      <Volume2 className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+                    )}
+                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                      Audio
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+                    {audioMuted ? 'Muted' : 'Active'}
+                  </span>
+                </div>
+
+                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+                  <Label
+                    htmlFor={audioMuteId}
+                    className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--spa-text-primary)]">
+                      Master Mute
+                    </span>
+                    <span className="text-[10px] font-normal text-[var(--spa-text-secondary)]">
+                      Silence all combat SFX, UI cues &amp; music
+                    </span>
+                  </Label>
+                  <Switch
+                    id={audioMuteId}
+                    checked={audioMuted}
+                    onCheckedChange={(checked) => setAppSetting('audioMuted', checked)}
+                  />
+                </TelemetryWell>
+
+                <div className={cn('flex flex-col gap-1.5', audioMuted && 'opacity-50')}>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[var(--spa-text-primary)]">SFX Volume</span>
+                    <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)] spa-tabular">
+                      {Math.round(sfxVolume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="SFX Volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={sfxVolume}
+                    onChange={(e) =>
+                      setAppSetting('sfxVolume', Number(Number(e.target.value).toFixed(2)))
+                    }
+                    className="w-full accent-[#00e5ff] cursor-pointer"
+                  />
+                </div>
+
+                <div className={cn('flex flex-col gap-1.5', audioMuted && 'opacity-50')}>
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[var(--spa-text-primary)]">
+                      Music Volume
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)] spa-tabular">
+                      {Math.round(musicVolume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Music Volume"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={musicVolume}
+                    onChange={(e) =>
+                      setAppSetting('musicVolume', Number(Number(e.target.value).toFixed(2)))
+                    }
+                    className="w-full accent-[#00e5ff] cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* HUD & Accessibility Controls */}
+              <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--spa-border-dim)]">
+                <div className="flex items-center gap-2">
+                  <Eye className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
+                  <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
+                    HUD &amp; Accessibility
+                  </h3>
+                </div>
+
+                {/* Match HUD Side */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[var(--spa-text-primary)] flex items-center gap-1.5">
+                      <PanelLeft className="size-3 text-[var(--spa-cyan)] shrink-0" />
+                      <span>Match HUD Side</span>
+                    </span>
+                    <span className="font-mono text-[10px] uppercase text-[var(--spa-cyan)]">
+                      {matchHudSide}
+                    </span>
+                  </div>
+                  <ToggleGroup
+                    multiple={false}
+                    spacing={1}
+                    value={[matchHudSide]}
+                    onValueChange={(nextValues) => {
+                      if (nextValues.length === 0) return;
+                      const v = nextValues[0] as MatchHudSide;
+                      if (v === 'left' || v === 'right') {
+                        setAppSetting('matchHudSide', v);
+                      }
+                    }}
+                    aria-label="Match HUD Side"
+                    className="w-full grid grid-cols-2 gap-1.5"
+                  >
+                    {(['left', 'right'] as const).map((side) => (
+                      <ToggleGroupItem
+                        key={side}
+                        value={side}
+                        className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                      >
+                        {side === 'left' ? 'Left Dock' : 'Right Dock'}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </div>
+
+                {/* Match Dialogue / Comms Toggle */}
+                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+                  <Label
+                    htmlFor={matchDialogueId}
+                    className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--spa-text-primary)] flex items-center gap-1.5">
+                      <MessageSquare className="size-3 text-[var(--spa-cyan)] shrink-0" />
+                      <span>Match Dialogue &amp; Comms</span>
+                    </span>
+                    <span className="text-[10px] font-normal text-[var(--spa-text-secondary)]">
+                      Show live pilot comms-HUD banners &amp; voice barks
+                    </span>
+                  </Label>
+                  <Switch
+                    id={matchDialogueId}
+                    checked={matchDialogueEnabled}
+                    onCheckedChange={(checked) => setAppSetting('matchDialogueEnabled', checked)}
+                  />
+                </TelemetryWell>
+
+                {/* Colorblind Seat Palette */}
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[var(--spa-text-primary)]">
+                      Colorblind Seat Palette
+                    </span>
+                    <span className="font-mono text-[9px] uppercase text-[var(--spa-emerald)]">
+                      4-Seat Colors
+                    </span>
+                  </div>
+                  <ToggleGroup
+                    multiple={false}
+                    spacing={1}
+                    value={[seatColorPalette]}
+                    onValueChange={(nextValues) => {
+                      if (nextValues.length === 0) return;
+                      const v = nextValues[0] as SeatColorPalette;
+                      if (v in SEAT_COLOR_PALETTES) {
+                        setAppSetting('seatColorPalette', v);
+                      }
+                    }}
+                    aria-label="Colorblind Seat Palette"
+                    className="w-full flex flex-col gap-1"
+                  >
+                    {SEAT_PALETTE_ORDER.map((paletteId) => {
+                      const swatches = SEAT_COLOR_PALETTES[paletteId];
+                      return (
+                        <ToggleGroupItem
+                          key={paletteId}
+                          value={paletteId}
+                          className="h-8 px-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex items-center justify-between gap-2 text-left text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-white spa-snap cursor-pointer"
+                        >
+                          <span className="font-mono text-[10px] font-bold truncate">
+                            {SEAT_PALETTE_LABELS[paletteId]}
+                          </span>
+                          <span className="inline-flex items-center gap-1 shrink-0">
+                            {swatches.map((hex, idx) => (
+                              <span
+                                key={idx}
+                                aria-hidden="true"
+                                className="size-2.5 rounded-[1px] border border-black/50"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                        </ToggleGroupItem>
+                      );
+                    })}
+                  </ToggleGroup>
+                </div>
               </div>
 
               {/* Performance HUD Toggle */}

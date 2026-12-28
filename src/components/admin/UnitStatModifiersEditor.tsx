@@ -128,8 +128,11 @@ export const UnitStatModifiersEditor: React.FC<UnitStatModifiersEditorProps> = (
   unitClasses,
   defaultTargetUnitClass = '',
 }) => {
-  const initialBaselineRef = useRef<UnitStatModifier[]>(modifiers);
-  const effectiveBaseline = baselineModifiers ?? initialBaselineRef.current;
+  const fallbackBaselineRef = useRef<UnitStatModifier[] | null>(null);
+  if (baselineModifiers === undefined && fallbackBaselineRef.current === null) {
+    fallbackBaselineRef.current = modifiers.map((m) => ({ ...m }));
+  }
+  const effectiveBaseline = baselineModifiers ?? fallbackBaselineRef.current ?? [];
 
   const [filterUnitClass, setFilterUnitClass] = useState<string>(defaultTargetUnitClass);
   const [showAllLiveStats, setShowAllLiveStats] = useState<boolean>(!defaultTargetUnitClass);

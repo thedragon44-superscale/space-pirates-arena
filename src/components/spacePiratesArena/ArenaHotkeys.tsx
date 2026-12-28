@@ -4,6 +4,8 @@
 import React, { useEffect, useRef } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import { useCommsUiStore } from '../../stores/useCommsUiStore';
 import {
   SPAConnectionStatus,
   SPAHudState,
@@ -24,10 +26,18 @@ const SQUAD_SLOT_BY_CODE: Record<string, number> = {
   Digit2: 2,
   Digit3: 3,
   Digit4: 4,
+  Digit5: 5,
+  Digit6: 6,
+  Digit7: 7,
+  Digit8: 8,
   Numpad1: 1,
   Numpad2: 2,
   Numpad3: 3,
   Numpad4: 4,
+  Numpad5: 5,
+  Numpad6: 6,
+  Numpad7: 7,
+  Numpad8: 8,
 };
 
 const SQUAD_SLOT_BY_KEY: Record<string, number> = {
@@ -35,6 +45,10 @@ const SQUAD_SLOT_BY_KEY: Record<string, number> = {
   '2': 2,
   '3': 3,
   '4': 4,
+  '5': 5,
+  '6': 6,
+  '7': 7,
+  '8': 8,
 };
 
 const resolveSquadDigitSlot = (e: KeyboardEvent): number | null => {
@@ -92,6 +106,8 @@ export interface ArenaHotkeysProps {
   /** True when the lobby is open (defaults to hud.phase === MatchPhase.Lobby) */
   isLobbyOpen?: boolean;
   onDeploySquad: (compId: number) => void;
+  /** Optional callback fired when a deploy hotkey is blocked (cooldown, funds, unit cap, or flagship lock) */
+  onDeployBlocked?: () => void;
   /** True when the human player has a live mobile flagship to pilot with WASD */
   manualFlagshipEnabled?: boolean;
   /** Called with normalized ship-relative movement axes (W=+1, S=-1; D=+1, A=-1) */
@@ -121,6 +137,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     isModalOpen = false,
     isLobbyOpen = false,
     onDeploySquad,
+    onDeployBlocked,
     manualFlagshipEnabled = false,
     onFlagshipMoveChange,
     onToggleMenu,
@@ -129,8 +146,11 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     onTabAction,
   }) => {
     const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
+    const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+    const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
     const lobbyOpen = isLobbyOpen || hud.phase === MatchPhase.Lobby;
-    const isOverlayOpen = isPaused || isModalOpen || lobbyOpen || clientSettingsOpen;
+    const isOverlayOpen =
+      isPaused || isModalOpen || lobbyOpen || clientSettingsOpen || diagnosticsOpen || commsModalOpen;
     const isMatchActive = hud.phase === MatchPhase.Active;
     const isLiveOrCountdown =
       hud.phase === MatchPhase.Active || hud.phase === MatchPhase.Countdown;
@@ -151,9 +171,8 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         ? mySeat.flagshipAlive || mySeat.baseAlive
         : mySeat.flagshipAlive);
 
-    // 1. Squad deploy shortcuts (physical Digit1–Digit4 / Numpad1–4 deploy active battalion:
-    // I -> slots 1–4, II -> slots 5–8; works on non-QWERTY layouts and even if Shift is held).
-    const combatEnabled = isMatchActive && !isOverlayOpen && seatCanDeploy && !!activeLoadout;
+    // 1. Squad deploy shortcuts (Digit1–4 deploy active battalion; Digit5–8 directly deploy Battalion II slots 5–8)
+    const combatEnabled = isMatchActive && !isOverlayOpen && seatCanAct && !!activeLoadout;
     useEffect(() => {
       if (!combatEnabled) return;
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -163,15 +182,21 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         if (!baseSlot || !activeLoadout || !mySeat) return;
         e.preventDefault();
 
+        if (!seatCanDeploy) {
+          onDeployBlocked?.();
+          return;
+        }
+
         const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
         if (cooldownTicks > 0 && lastDeployMsRef?.current) {
           const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
           if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+            onDeployBlocked?.();
             return;
           }
         }
 
-        const slotNum = activeBattalion === 2 ? baseSlot + 4 : baseSlot;
+        const slotNum = baseSlot >= 5 ? baseSlot : activeBattalion === 2 ? baseSlot + 4 : baseSlot;
         const sq = activeLoadout.squads.find((s) => s.id === slotNum);
         if (!sq || sq.units.length === 0) return;
 
@@ -184,6 +209,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
           !liveSeat.baseAlive ||
           (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
         ) {
+          onDeployBlocked?.();
           return;
         }
         const pendingCost = pendingDeployRef?.current?.cost ?? 0;
@@ -195,6 +221,8 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
 
         if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
           onDeploySquad(sq.id);
+        } else {
+          onDeployBlocked?.();
         }
       };
       window.addEventListener('keydown', handleKeyDown);
@@ -203,6 +231,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       };
     }, [
       combatEnabled,
+      seatCanDeploy,
       activeLoadout,
       mySeat,
       activeBattalion,
@@ -213,25 +242,45 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       deployLocksOnFlagshipLoss,
       hud.maxActiveUnitsPerSeat,
       onDeploySquad,
+      onDeployBlocked,
     ]);
 
-    // 2. Shift key toggles active battalion (Battalion I <-> Battalion II) during both Countdown & Active
-    // (matching Middle-Click, Scroll Wheel, and Command Card header toggles).
+    // 2. Clean Shift tap (keyup with no chorded keys) toggles active battalion (Battalion I <-> II)
+    // so OS/overlay chords like Shift+Tab or Alt+Shift never accidentally flip battalions.
     const seatCanToggleBattalion =
       seatCanAct && !(isMatchActive && deployLocksOnFlagshipLoss && mySeat && !mySeat.flagshipAlive);
     const shiftToggleEnabled =
       isLiveOrCountdown && !isOverlayOpen && seatCanToggleBattalion && !!activeLoadout;
     useEffect(() => {
       if (!shiftToggleEnabled) return;
+      let shiftArmed = false;
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key !== 'Shift' || e.repeat) return;
-        if (e.ctrlKey || e.altKey || e.metaKey) return;
-        if (isEditableTarget(e.target)) return;
-        onToggleBattalion();
+        if (e.key === 'Shift') {
+          if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !isEditableTarget(e.target)) {
+            shiftArmed = true;
+          }
+        } else if (shiftArmed) {
+          shiftArmed = false;
+        }
+      };
+      const handleKeyUp = (e: KeyboardEvent) => {
+        if (e.key === 'Shift' && shiftArmed) {
+          shiftArmed = false;
+          if (!e.ctrlKey && !e.altKey && !e.metaKey && !isEditableTarget(e.target)) {
+            onToggleBattalion();
+          }
+        }
+      };
+      const handleBlur = () => {
+        shiftArmed = false;
       };
       window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('keyup', handleKeyUp);
+      window.addEventListener('blur', handleBlur);
       return () => {
         window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('keyup', handleKeyUp);
+        window.removeEventListener('blur', handleBlur);
       };
     }, [shiftToggleEnabled, onToggleBattalion]);
 
@@ -342,7 +391,11 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         if (matchedKey === 'space') {
           onSpaceAction?.();
         } else if (matchedKey === 'tab') {
-          onTabAction?.();
+          if (onTabAction) {
+            onTabAction();
+          } else if (shiftToggleEnabled) {
+            onToggleBattalion();
+          }
         }
       },
       {
@@ -358,6 +411,8 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       !isModalOpen &&
       !lobbyOpen &&
       !clientSettingsOpen &&
+      !diagnosticsOpen &&
+      !commsModalOpen &&
       !(escapeManagedByDialog && isPaused) &&
       !!onToggleMenu;
     useHotkeys(

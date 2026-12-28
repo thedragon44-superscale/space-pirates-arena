@@ -41,6 +41,7 @@ export interface SkillsCatalogEditorProps {
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
   busy: boolean;
   onChangeDraft: (next: CatalogSkill) => void;
+  onSelectSkill?: (next: CatalogSkill) => void;
   onRequestDelete: (target: PendingConfirmDelete) => void;
   onBusyChange: (busy: boolean) => void;
   onCatalogUpdated: (next: PilotAdminCatalogResponse) => void;
@@ -56,11 +57,13 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
   unitModifierRegistryMap,
   busy,
   onChangeDraft,
+  onSelectSkill,
   onRequestDelete,
   onBusyChange,
   onCatalogUpdated,
   onStatus,
 }) => {
+  const selectSkill = onSelectSkill ?? onChangeDraft;
   const skillValidationError = useMemo(() => validateSkillDraft(skillDraft), [skillDraft]);
   const selectedTriggerMeta = useMemo(
     () => SKILL_TRIGGER_META.find((m) => m.value === skillDraft.triggerType) ?? null,
@@ -68,6 +71,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
   );
   const showThresholdField = THRESHOLD_SKILL_TRIGGERS.has(skillDraft.triggerType);
   const showRadiusField = RADIUS_SKILL_SCOPES.has(skillDraft.scopeType);
+  const baselineSkillModifiers = useMemo(() => {
+    if (skillDraft.skillId <= 0) return emptySkill().modifiers ?? [];
+    const saved = skills.find((s) => s.skillId === skillDraft.skillId);
+    return (saved?.modifiers ?? []).map((m) => ({ ...m }));
+  }, [skills, skillDraft.skillId]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -76,7 +84,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           type="button"
           size="sm"
           disabled={busy}
-          onClick={() => onChangeDraft(emptySkill())}
+          onClick={() => selectSkill(emptySkill())}
           className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
         >
           <Plus className="size-3.5 mr-1" /> New Skill
@@ -88,7 +96,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
               type="button"
               disabled={busy}
               onClick={() =>
-                onChangeDraft({
+                selectSkill({
                   ...s,
                   modifiers: s.modifiers ? s.modifiers.map((m) => ({ ...m })) : [],
                 })
@@ -146,11 +154,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           Echelon Rule: Skills are strictly trigger-dependent (max 4/pilot), activate ONLY when the pilot flies their Preferred Unit Class, and are unavailable to Grand Admiral (player Flagship).
         </div>
         <div>
-          <Label className={fieldLabelCls}>Min Rank Order (1..5)</Label>
+          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
           <TacticalNumberInput
             value={skillDraft.minRankOrder}
             min={1}
-            max={5}
+            max={6}
             integer
             fallback={1}
             disabled={busy}
@@ -196,7 +204,14 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
               onChangeDraft({
                 ...skillDraft,
                 scopeType: val,
-                radius: RADIUS_SKILL_SCOPES.has(val) ? skillDraft.radius : 0,
+                radius:
+                  val === 'radius_allies' || val === 'radius_enemies'
+                    ? skillDraft.radius > 0
+                      ? skillDraft.radius
+                      : 180
+                    : RADIUS_SKILL_SCOPES.has(val)
+                    ? skillDraft.radius
+                    : 0,
               })
             }
             options={SKILL_SCOPES.map((x) => ({
@@ -278,8 +293,10 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           </label>
         </div>
         <UnitStatModifiersEditor
+          key={skillDraft.skillId || 'new'}
           context="skill"
           modifiers={skillDraft.modifiers ?? []}
+          baselineModifiers={baselineSkillModifiers}
           registry={unitModifierRegistry}
           usingFallbackRegistry={usingFallbackUnitRegistry}
           durationSec={skillDraft.durationSec}

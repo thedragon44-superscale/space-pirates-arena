@@ -537,6 +537,12 @@ export function getUnitHullOutlineSprite(
   ctx.drawImage(img, 0, 0, dim, dim);
   ctx.globalCompositeOperation = 'source-over';
 
+  if (hullOutlineCache.size >= 96) {
+    const oldestKey = hullOutlineCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      hullOutlineCache.delete(oldestKey);
+    }
+  }
   hullOutlineCache.set(key, canvas);
   return canvas;
 }

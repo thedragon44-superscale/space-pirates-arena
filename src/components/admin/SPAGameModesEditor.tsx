@@ -87,6 +87,7 @@ function cloneMode(m: SPAGameMode): SPAGameMode {
     compatibleMapIds: [...(m.compatibleMapIds ?? [])],
     rules: {
       ...m.rules,
+      baseHealthIsResource: Boolean(m.rules.baseHealthIsResource),
       basePointDefenseEnabled: Boolean(m.rules.basePointDefenseEnabled),
       baseSafeZoneRadius: m.rules.baseSafeZoneRadius ?? 0,
       passiveCapitalPerSec: m.rules.passiveCapitalPerSec ?? 0,
@@ -141,19 +142,27 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetchMaps('arena', false)
-      .then((list) => {
-        if (active) setArenaMaps(list);
-      })
-      .catch(() => {
-        if (active) setArenaMaps([]);
-      });
+    const loadArenaMaps = (forceRefresh: boolean) => {
+      fetchMaps('arena', false, forceRefresh, true)
+        .then((list) => {
+          if (active) setArenaMaps(list);
+        })
+        .catch(() => {
+          if (active) setArenaMaps([]);
+        });
+    };
+    loadArenaMaps(false);
+    const onConfigUpdated = () => loadArenaMaps(true);
+    window.addEventListener('spa:config-updated', onConfigUpdated);
     return () => {
       active = false;
+      window.removeEventListener('spa:config-updated', onConfigUpdated);
     };
   }, []);
 
   const pendingCreatedKeyRef = useRef<string | null>(null);
+  const lastSyncedKeyRef = useRef<string>(gameModes[0]?.modeKey ?? '');
+  const dirtyFieldCountRef = useRef<number>(0);
 
   useEffect(() => {
     if (isCreatingNew) return;
@@ -164,15 +173,29 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         return;
       }
       pendingCreatedKeyRef.current = null;
+      lastSyncedKeyRef.current = pendingFound.modeKey;
       setSelectedKey(pendingFound.modeKey);
       draftStack.reset(cloneMode(pendingFound));
       return;
     }
-    const found = gameModes.find((m) => m.modeKey === selectedKey) ?? gameModes[0] ?? null;
-    if (found) {
-      setSelectedKey(found.modeKey);
-      draftStack.reset(cloneMode(found));
+    const exactMatch = gameModes.find((m) => m.modeKey === selectedKey) ?? null;
+    const keyChanged = selectedKey !== lastSyncedKeyRef.current;
+    if (exactMatch) {
+      // Preserve uncommitted edits when gameModes prop refreshes for the currently selected mode
+      if (!keyChanged && (dirtyFieldCountRef.current > 0 || draftStack.canUndo)) {
+        return;
+      }
+      lastSyncedKeyRef.current = exactMatch.modeKey;
+      draftStack.reset(cloneMode(exactMatch));
+      return;
+    }
+    const fallback = gameModes[0] ?? null;
+    if (fallback) {
+      lastSyncedKeyRef.current = fallback.modeKey;
+      setSelectedKey(fallback.modeKey);
+      draftStack.reset(cloneMode(fallback));
     } else {
+      lastSyncedKeyRef.current = '';
       draftStack.reset(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -230,12 +253,15 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     return count;
   }, [isCreatingNew, savedSelected, draft]);
 
+  dirtyFieldCountRef.current = dirtyFieldCount;
+
   useWorkspaceDirty('game-modes', dirtyFieldCount);
 
   const patchDraft = useCallback(
     (patch: Partial<SPAGameMode>) => {
       draftStack.push((prev) => (prev ? { ...prev, ...patch } : prev));
       setStatusMsg(null);
+      setErrorMsg(null);
     },
     [draftStack]
   );
@@ -244,6 +270,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     (patch: Partial<SPAGameMode['rules']>) => {
       draftStack.push((prev) => (prev ? { ...prev, rules: { ...prev.rules, ...patch } } : prev));
       setStatusMsg(null);
+      setErrorMsg(null);
     },
     [draftStack]
   );
@@ -254,6 +281,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         prev ? { ...prev, winConditions: { ...prev.winConditions, ...patch } } : prev
       );
       setStatusMsg(null);
+      setErrorMsg(null);
     },
     [draftStack]
   );
@@ -263,14 +291,18 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     setStatusMsg(null);
     setErrorMsg(null);
     if (action.kind === 'select') {
+      const target = gameModes.find((m) => m.modeKey === action.modeKey) ?? null;
       setIsCreatingNew(false);
       setSelectedKey(action.modeKey);
+      lastSyncedKeyRef.current = action.modeKey;
+      draftStack.reset(target ? cloneMode(target) : null);
     } else {
       const nextOrder =
         gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
       const fresh = createBlankMode(nextOrder);
       setIsCreatingNew(true);
       setSelectedKey('');
+      lastSyncedKeyRef.current = '';
       draftStack.reset(fresh);
     }
   };
@@ -322,6 +354,21 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     if (isCreatingNew && gameModes.some((m) => m.modeKey === trimmedKey)) {
       setErrorMsg(
         `Mode Key "${trimmedKey}" already exists. Choose a unique key instead of overwriting an existing mode.`
+      );
+      return false;
+    }
+    if (draft.rules.startingResource > draft.rules.maxResourceMeter) {
+      setErrorMsg(
+        `Starting Capital ($${draft.rules.startingResource}) cannot exceed Victory Goal ($${draft.rules.maxResourceMeter}).`
+      );
+      return false;
+    }
+    if (
+      !draft.rules.spawnBase &&
+      (draft.rules.resourceHolder === 'base' || draft.rules.harvesterDeliveryTarget === 'base')
+    ) {
+      setErrorMsg(
+        'Spawn Base is disabled: Resource Holder and Harvester Delivery Target cannot be set to "Base".'
       );
       return false;
     }
@@ -687,6 +734,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
                       [
                         ['spawnBase', 'Spawn Base', undefined],
                         ['spawnFlagship', 'Spawn Flagship', undefined],
+                        ['baseHealthIsResource', 'Base Health = Held Capital', undefined],
                         ['basePointDefenseEnabled', 'Base Point-Defense', 'basePointDefenseEnabled'],
                         ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss', undefined],
                         ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss', undefined],

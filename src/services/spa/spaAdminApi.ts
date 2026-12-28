@@ -194,17 +194,50 @@ export async function adminPatchSPADevTuning(
     let field: string | undefined;
     let message = 'Failed to update Admin Dev Tuning config';
     try {
-      const errBody = (await res.json()) as {
-        error?: string;
-        field?: string;
-        message?: string;
-      };
-      if (errBody.field) field = errBody.field;
-      if (errBody.message) {
-        message = field ? `${field}: ${errBody.message}` : errBody.message;
+      const rawText = (await res.text()).trim();
+      if (rawText) {
+        let parsed: { error?: string; field?: string; message?: string } | null = null;
+        try {
+          const candidate = JSON.parse(rawText);
+          if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+            parsed = candidate as { error?: string; field?: string; message?: string };
+          }
+        } catch {
+          parsed = null;
+        }
+        if (parsed) {
+          if (typeof parsed.field === 'string' && parsed.field) {
+            field = parsed.field;
+          }
+          const detail =
+            (typeof parsed.message === 'string' && parsed.message.trim()) ||
+            (typeof parsed.error === 'string' && parsed.error.trim()) ||
+            '';
+          if (detail) {
+            message = field ? `${field}: ${detail}` : detail;
+          } else {
+            message = `${message} (HTTP ${res.status})`;
+          }
+        } else {
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          const looksLikeHtml =
+            contentType.includes('text/html') ||
+            /^<!doctype\s+html/i.test(rawText) ||
+            /^<html[\s>]/i.test(rawText) ||
+            /<\/html>/i.test(rawText);
+          if (looksLikeHtml) {
+            message = `${message} (HTTP ${res.status})`;
+          } else {
+            const normalized = rawText.replace(/\s+/g, ' ');
+            message =
+              normalized.length > 240 ? `${normalized.slice(0, 237)}...` : normalized;
+          }
+        }
+      } else {
+        message = `${message} (HTTP ${res.status})`;
       }
     } catch {
-      message = await readHttpError(res, message);
+      message = `${message} (HTTP ${res.status})`;
     }
     const err = new Error(message) as SPADevTuningPatchError;
     err.field = field;

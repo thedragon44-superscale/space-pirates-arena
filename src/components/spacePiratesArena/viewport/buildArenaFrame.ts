@@ -200,6 +200,7 @@ export function createArenaFrameBuilder(): ArenaFrameBuilder {
       // Clear transient popups & interpolation history when a new rematch round starts
       if (snap && snap.roundNumber !== lastRound) {
         lastRound = snap.roundNumber;
+        lastSnapTick = -1;
         seenEventIds.clear();
         activePopups = [];
         unitHistory = [];

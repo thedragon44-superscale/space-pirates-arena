@@ -392,7 +392,11 @@ export function peekSPAServerStateImportance(
     const state = SPAServerState.getRootAsSPAServerState(bb, _peekRoot);
     const isFull = state.snapshotKind() === SnapshotKind.Full;
     const hasEnvMutation =
-      !isFull && (state.envObjectsLength() > 0 || state.removedEnvIdsLength() > 0);
+      !isFull &&
+      (state.envObjectsLength() > 0 ||
+        state.removedEnvIdsLength() > 0 ||
+        state.eventsLength() > 0 ||
+        state.commsEventsLength() > 0);
     return { isFull, hasEnvMutation };
   } catch {
     return { isFull: false, hasEnvMutation: false };

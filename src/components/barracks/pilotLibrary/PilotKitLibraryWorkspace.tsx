@@ -8,6 +8,7 @@ import { AlertTriangle, Brain, Check, GitBranch, Palette, X } from 'lucide-react
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { TacticalFrame, TacticalTabBar } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
+import { countEnabledUnopenedPacks } from '../../../config/storeCartStore';
 import { UNIT_ASSET_FILENAMES } from '../../../renderer/spriteRegistry';
 import {
   getCosmeticCatalogVersion,
@@ -190,17 +191,10 @@ export const PilotKitLibraryWorkspace: React.FC<PilotKitLibraryWorkspaceProps> =
     ? slotLabelByPilotId.get(selectedPilot.pilotId) ?? null
     : null;
 
-  const totalPacksOwned = useMemo(() => {
-    if (!inventory) return 0;
-    const enabledSlugs = new Set((inventory.packConfigs ?? []).map((pc) => pc.packSlug));
-    let sum = 0;
-    for (const [slug, count] of Object.entries(inventory.packs ?? {})) {
-      if (enabledSlugs.has(slug) && count > 0) {
-        sum += count;
-      }
-    }
-    return sum;
-  }, [inventory]);
+  const totalPacksOwned = useMemo(
+    () => countEnabledUnopenedPacks(inventory),
+    [inventory]
+  );
 
   const deckTabItems = useMemo(
     () => [

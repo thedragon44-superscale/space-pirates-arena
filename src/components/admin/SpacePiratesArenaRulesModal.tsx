@@ -1,7 +1,7 @@
 // src/components/admin/SpacePiratesArenaRulesModal.tsx
 // Read-only, 100% PostgreSQL-driven Space Pirate's Arena Rules, Economy, Roster & Controls Modal.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Anchor, BookOpen, Keyboard, Navigation, Shield, Swords } from 'lucide-react';
+import { BookOpen, Keyboard, Navigation, Shield } from 'lucide-react';
 import {
   SPAGameMode,
   SPAResource,
@@ -51,46 +51,7 @@ export interface SpacePiratesArenaRulesModalProps {
 
 type RulesTabId = 'rules' | 'fleet' | 'resources' | 'controls';
 
-interface FlagshipNavBinding {
-  key: string;
-  label: string;
-  accentHex: string;
-  description: string;
-  Icon: React.ComponentType<{ className?: string }>;
-}
-
 const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
-
-const FLAGSHIP_NAV_BINDINGS: readonly FlagshipNavBinding[] = [
-  {
-    key: '1',
-    label: 'HOLD',
-    accentHex: '#00e5ff',
-    description: 'Anchor position and orient weapons toward threats in range.',
-    Icon: Anchor,
-  },
-  {
-    key: '2',
-    label: 'ADVANCE',
-    accentHex: '#ff9d00',
-    description: 'Push toward the enemy flagship to optimal engagement range.',
-    Icon: Swords,
-  },
-  {
-    key: '3',
-    label: 'SUPPORT',
-    accentHex: '#10e898',
-    description: 'Escort harvesters (or nearest friendly combat ship) with shield rally aura.',
-    Icon: Shield,
-  },
-  {
-    key: '4',
-    label: 'EVADE',
-    accentHex: '#ff2a85',
-    description: 'Hide behind projectile-blocking cover or evade threats to regenerate shields.',
-    Icon: Navigation,
-  },
-];
 
 export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalProps> = ({
   open,
@@ -150,7 +111,9 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
       flagshipUnit: flagship,
       harvesters: all.filter((u) => !u.isBase && u.isHarvester).sort(sortByWeightCost),
       combatUnits: all.filter((u) => !u.isBase && !u.isHarvester).sort(sortByWeightCost),
-      resources: Object.values(config?.resources || {}).sort((a, b) => a.enumCode - b.enumCode),
+      resources: Object.values(config?.resources || {}).sort(
+        (a, b) => (a.tierRank || 1) - (b.tierRank || 1) || a.enumCode - b.enumCode
+      ),
     };
   }, [config]);
 
@@ -865,12 +828,12 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-2">
                             <Keyboard className="size-4" />
-                            <span>Squad Deployment Hotkeys (1–4 / Shift Toggle)</span>
+                            <span>Squad Deployment Hotkeys (1–4 / Shift or Tab Toggle)</span>
                           </h3>
                           <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
                             <strong className="text-[var(--spa-text-primary)]">1–4</strong> Deploy
-                            · <strong className="text-[var(--spa-text-primary)]">Shift</strong>{' '}
-                            Toggle Bat I / II ·{' '}
+                            · <strong className="text-[var(--spa-text-primary)]">Shift / Tab</strong>{' '}
+                            Toggle Bat I / II (Slots 5–8) ·{' '}
                             <strong className="text-[var(--spa-text-primary)]">WASD + Mouse</strong>{' '}
                             Pilot Flagship ·{' '}
                             <strong className="text-[var(--spa-text-primary)]">LMB</strong> Fire ·{' '}
@@ -883,10 +846,10 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion I · Keys 1–4
+                                Battalion I · Squads 1–4
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-                                Left Column
+                                Left Column · Keys 1–4
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-2">
@@ -912,14 +875,14 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                             </div>
                           </TelemetryWell>
 
-                          {/* Battalion II (Shift Toggle + 1–4) */}
+                          {/* Battalion II (Shift / Tab Toggle → 1–4 for Squads 5–8) */}
                           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
                             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
                               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                                Battalion II · Shift → Keys 1–4
+                                Battalion II · Squads 5–8
                               </span>
                               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-                                Right Column · Black-Bordered
+                                Right Column · Shift / Tab → Keys 1–4
                               </span>
                             </div>
                             <div className="grid grid-cols-2 gap-2">
@@ -951,55 +914,45 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                         </div>
                       </section>
 
-                      {/* Flagship Battle Navigation Hotkeys */}
+                      {/* Manual Flagship Piloting (WASD + Mouse) */}
                       <section className="flex flex-col gap-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
-                            Flagship Navigation Doctrines (1 / 2 / 3 / 4)
+                          <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)] flex items-center gap-2">
+                            <Navigation className="size-4" />
+                            <span>Flagship Piloting (WASD + Mouse)</span>
                           </h3>
                           <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-                            Top-row or Numpad{' '}
-                            <strong className="text-[var(--spa-text-primary)]">1–4</strong> ·
-                            Flagship Battle Only · Countdown &amp; Active Match
+                            Direct ship-relative flight &amp; manual targeting during Active Match
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                          {FLAGSHIP_NAV_BINDINGS.map((opt) => {
-                            const IconComp = opt.Icon;
-                            return (
-                              <TelemetryWell
-                                key={opt.key}
-                                pipColor={opt.accentHex}
-                                contentClassName="p-3 pl-4 flex items-start gap-3 font-sans"
-                              >
-                                <div
-                                  className="size-9 spa-chamfer-sm border flex items-center justify-center shrink-0"
-                                  style={{
-                                    backgroundColor: `${opt.accentHex}1f`,
-                                    borderColor: `${opt.accentHex}70`,
-                                    color: opt.accentHex,
-                                  }}
-                                >
-                                  <IconComp className="size-4" />
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span
-                                      className="font-display text-xs font-bold uppercase tracking-wider"
-                                      style={{ color: opt.accentHex }}
-                                    >
-                                      {opt.label}
-                                    </span>
-                                    <TacticalKeycap hotkey={opt.key} size="sm" tone="amber" />
-                                  </div>
-                                  <p className="text-xs text-[var(--spa-text-secondary)] leading-snug mt-1">
-                                    {opt.description}
-                                  </p>
-                                </div>
-                              </TelemetryWell>
-                            );
-                          })}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
+                            <div className="min-w-0">
+                              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                                Thrusters &amp; Strafing
+                              </div>
+                              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
+                                Thrust forward/reverse along heading and strafe port/starboard.
+                              </p>
+                            </div>
+                            <TacticalKeycap hotkey="WASD" size="md" tone="amber" className="shrink-0" />
+                          </TelemetryWell>
+
+                          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
+                            <div className="min-w-0">
+                              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                                Aim, Primary Fire &amp; Tactical Menu
+                              </div>
+                              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
+                                Aim with cursor, Left-Click to fire primary weapons, Right-Click for menu.
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <TacticalKeycap hotkey="LMB" size="sm" />
+                              <TacticalKeycap hotkey="RMB" size="sm" />
+                            </div>
+                          </TelemetryWell>
                         </div>
                       </section>
 

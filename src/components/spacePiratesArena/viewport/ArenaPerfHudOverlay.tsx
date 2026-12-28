@@ -3,34 +3,58 @@ import React, { useEffect, useState } from 'react';
 import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
 import { liveGraphicsRuntime, useGraphicsConfigStore } from '../../../config/graphicsConfig';
 
+type PerfHudNetMode = 'adaptive' | 'fixed' | 'high_jitter';
+
+const HIGH_JITTER_P95_THRESHOLD_MS = 100;
+
+function readPerfSnapshot(): {
+  fps: number;
+  avgFrameMs: number;
+  activeScale: number;
+  targetScale: number;
+  scaleClamped: boolean;
+  p95GapMs: number;
+  delayMs: number;
+  netMode: PerfHudNetMode;
+} {
+  const eff = useDisplayConfigStore.getState().getEffectiveConfig();
+  const gfxCfg = useGraphicsConfigStore.getState().config;
+  const activeScale = Math.round(eff.values.display.effectiveDpr * 100) / 100;
+  // Compare effective backing DPR against the nominal uncapped target DPR (min(resolutionScale, dprCap))
+  // so HiDPI displays hitting their configured dprCap are not falsely flagged as DRS-clamped.
+  const targetScale =
+    Math.round(
+      Math.min(eff.values.display.resolutionScale, eff.values.display.dprCap) * 100
+    ) / 100;
+  const scaleClamped =
+    eff.sources.effectiveDpr === 'drs_clamp' || activeScale < targetScale - 0.01;
+  const p95GapMs = Math.round(liveGraphicsRuntime.arrivalGapP95Ms);
+  const netMode: PerfHudNetMode = eff.values.netcode.adaptiveRenderDelay
+    ? p95GapMs >= HIGH_JITTER_P95_THRESHOLD_MS
+      ? 'high_jitter'
+      : 'adaptive'
+    : gfxCfg.netSmoothing === 'high_jitter' || eff.values.netcode.renderDelayMs >= 150
+    ? 'high_jitter'
+    : 'fixed';
+
+  return {
+    fps: Math.round(liveGraphicsRuntime.fps),
+    avgFrameMs: Math.round(liveGraphicsRuntime.avgFrameMs * 10) / 10,
+    activeScale,
+    targetScale,
+    scaleClamped,
+    p95GapMs,
+    delayMs: Math.round(liveGraphicsRuntime.effectiveRenderDelayMs),
+    netMode,
+  };
+}
+
 export const ArenaPerfHudOverlay: React.FC = React.memo(() => {
-  const [snap, setSnap] = useState(() => {
-    const eff = useDisplayConfigStore.getState().getEffectiveConfig();
-    return {
-      fps: 0,
-      avgFrameMs: 0,
-      activeScale: liveGraphicsRuntime.activeRenderScale,
-      targetScale: eff.values.display.resolutionScale,
-      p95GapMs: 0,
-      delayMs: liveGraphicsRuntime.effectiveRenderDelayMs,
-      netMode: eff.values.netcode.adaptiveRenderDelay ? 'adaptive' : 'fixed',
-    };
-  });
+  const [snap, setSnap] = useState(readPerfSnapshot);
 
   useEffect(() => {
     const id = window.setInterval(() => {
-      const eff = useDisplayConfigStore.getState().getEffectiveConfig();
-      const targetScale =
-        eff.values.display.resolutionScale || useGraphicsConfigStore.getState().config.renderScale;
-      setSnap({
-        fps: Math.round(liveGraphicsRuntime.fps),
-        avgFrameMs: Math.round(liveGraphicsRuntime.avgFrameMs * 10) / 10,
-        activeScale: Math.round(liveGraphicsRuntime.activeRenderScale * 100) / 100,
-        targetScale,
-        p95GapMs: Math.round(liveGraphicsRuntime.arrivalGapP95Ms),
-        delayMs: Math.round(liveGraphicsRuntime.effectiveRenderDelayMs),
-        netMode: eff.values.netcode.adaptiveRenderDelay ? 'adaptive' : 'fixed',
-      });
+      setSnap(readPerfSnapshot());
     }, 250);
     return () => window.clearInterval(id);
   }, []);
@@ -60,9 +84,7 @@ export const ArenaPerfHudOverlay: React.FC = React.memo(() => {
       </span>
       <span>
         <span className="text-[#9aa3b5]">SCALE </span>
-        <strong
-          className={snap.activeScale < snap.targetScale ? 'text-[#ffb000]' : 'text-[#f4f5f0]'}
-        >
+        <strong className={snap.scaleClamped ? 'text-[#ffb000]' : 'text-[#f4f5f0]'}>
           {snap.activeScale.toFixed(2)}x
         </strong>
       </span>
@@ -73,7 +95,13 @@ export const ArenaPerfHudOverlay: React.FC = React.memo(() => {
       <span>
         <span className="text-[#9aa3b5]">DELAY </span>
         <strong className="text-[#22f59e]">{snap.delayMs}ms</strong>
-        <span className="text-[#5c6475] uppercase ml-1">
+        <span
+          className={
+            snap.netMode === 'high_jitter'
+              ? 'text-[#ffb000] uppercase ml-1'
+              : 'text-[#5c6475] uppercase ml-1'
+          }
+        >
           [{snap.netMode === 'high_jitter' ? 'JITTER' : snap.netMode}]
         </span>
       </span>

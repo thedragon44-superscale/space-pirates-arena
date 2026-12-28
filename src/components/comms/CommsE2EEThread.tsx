@@ -1,10 +1,10 @@
 // src/components/comms/CommsE2EEThread.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Send, Shield, ShieldAlert, X } from 'lucide-react';
+import { RefreshCw, Send, Shield, ShieldAlert, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ChamferButton } from '@/components/ui/tactical';
+import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import {
   type E2EEEncryptedMessage,
   type E2EEPublicKeyView,
@@ -38,6 +38,7 @@ export interface CommsE2EEThreadProps {
   vault: E2EEVaultController;
   peerActiveKey: E2EEPublicKeyView | null;
   peerKeysCacheRef: React.MutableRefObject<Record<number, E2EEPublicKeyView[]>>;
+  isVisible?: boolean;
   onUpdatePeerKeys: (
     peerId: number,
     activeKey: E2EEPublicKeyView | null,
@@ -54,6 +55,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
   vault,
   peerActiveKey,
   peerKeysCacheRef,
+  isVisible = true,
   onUpdatePeerKeys,
   onSwitchToStandard,
   onInboxRefresh,
@@ -75,6 +77,9 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
 
   const peerIdRef = useRef(peerId);
   peerIdRef.current = peerId;
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const onInboxRefreshRef = useRef(onInboxRefresh);
   onInboxRefreshRef.current = onInboxRefresh;
   const onUpdatePeerKeysRef = useRef(onUpdatePeerKeys);
@@ -82,6 +87,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
 
   const e2eeLoadSeqRef = useRef<number>(0);
   const lastSeenE2EEMsgIdRef = useRef<number>(0);
+  const lastMarkedReadIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -108,6 +114,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
       setLoadingE2EE(true);
       setE2eeMessages([]);
       lastSeenE2EEMsgIdRef.current = 0;
+      lastMarkedReadIdRef.current = 0;
 
       try {
         const [peerKeysRes, page] = await Promise.all([
@@ -126,12 +133,14 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
         setHasMoreE2EE(Boolean(page.hasMore));
         setNextBeforeE2EE(page.nextBeforeId ?? null);
         setPeerLastReadId(page.peerLastReadId ?? 0);
+        lastMarkedReadIdRef.current = page.myLastReadId ?? 0;
 
-        // Hard Invariant #2: Monotonic Read Receipts
+        // Hard Invariant #2: Monotonic Read Receipts (visibility-gated)
         if (decrypted.length > 0) {
           const latestId = decrypted[decrypted.length - 1].id;
           lastSeenE2EEMsgIdRef.current = latestId;
-          if (latestId > (page.myLastReadId ?? 0)) {
+          if (isVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
+            lastMarkedReadIdRef.current = latestId;
             void markConversationRead(targetPeerId, latestId)
               .then(() => onInboxRefreshRef.current())
               .catch(() => {});
@@ -155,7 +164,24 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
     void loadE2EEThread(peerId);
   }, [peerId, vault.vaultStatus, vault.localKeysNonce, loadE2EEThread]);
 
-  // Gap backfill on reconnect for active E2EE thread
+  // Mark latest message read when thread transitions from hidden -> visible
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!isVisible || wasVisible || vault.vaultStatus !== 'ready') return;
+    const latestId = lastSeenE2EEMsgIdRef.current;
+    if (latestId > 0 && latestId > lastMarkedReadIdRef.current) {
+      lastMarkedReadIdRef.current = latestId;
+      const sent = sendWsFrame({ type: 'read', peerId, upToMessageId: latestId });
+      if (!sent) {
+        void markConversationRead(peerId, latestId)
+          .then(() => onInboxRefreshRef.current())
+          .catch(() => {});
+      }
+    }
+  }, [isVisible, peerId, vault.vaultStatus, sendWsFrame]);
+
+  // Gap backfill on reconnect for active E2EE thread (refetches peer keys if rotated offline)
   useEffect(() => {
     if (reconnectNonce === 0 || vault.vaultStatus !== 'ready') return;
     const curPeerId = peerIdRef.current;
@@ -164,23 +190,66 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
     void fetchConversationMessages(curPeerId, {
       afterId: lastSeenE2EEMsgIdRef.current,
       limit: 100,
-    }).then(async (page) => {
-      if (peerIdRef.current !== curPeerId) return;
-      const pKeys = peerKeysCacheRef.current[curPeerId] ?? [];
-      const fresh = await Promise.all(page.messages.map((m) => vault.decryptEnvelope(m, pKeys)));
-      if (fresh.length === 0 || peerIdRef.current !== curPeerId) return;
-      lastSeenE2EEMsgIdRef.current = Math.max(
-        lastSeenE2EEMsgIdRef.current,
-        fresh[fresh.length - 1].id
-      );
-      setE2eeMessages((prev) => {
-        const byId = new Map<string | number, DecryptedChatMessage>();
-        for (const m of prev) byId.set(m.id || m.clientMsgId, m);
-        for (const m of fresh) byId.set(m.id || m.clientMsgId, m);
-        return Array.from(byId.values()).sort((a, b) => a.id - b.id);
-      });
-    });
-  }, [reconnectNonce, vault.vaultStatus, vault.decryptEnvelope, peerKeysCacheRef]);
+    })
+      .then(async (page) => {
+        if (peerIdRef.current !== curPeerId || page.messages.length === 0) return;
+        let pKeys = peerKeysCacheRef.current[curPeerId] ?? [];
+        let refetchedKeys = false;
+        const missingPeerKeyVersion = page.messages.some((m) => {
+          if (m.deletedAt) return false;
+          const neededVer = m.senderId === player.id ? m.receiverKeyVersion : m.senderKeyVersion;
+          return !pKeys.some((k) => k.keyVersion === neededVer);
+        });
+        if (missingPeerKeyVersion) {
+          refetchedKeys = true;
+          try {
+            const fetched = await fetchPeerE2EEKeys(curPeerId);
+            if (peerIdRef.current !== curPeerId) return;
+            pKeys = fetched.publicKeys ?? [];
+            onUpdatePeerKeysRef.current(curPeerId, fetched.activeKey ?? null, pKeys);
+          } catch {
+            // Proceed with cached keys
+          }
+        }
+
+        let fresh = await Promise.all(page.messages.map((m) => vault.decryptEnvelope(m, pKeys)));
+        if (peerIdRef.current !== curPeerId) return;
+
+        if (!refetchedKeys && fresh.some((m) => m.decryptionError)) {
+          try {
+            const fetched = await fetchPeerE2EEKeys(curPeerId);
+            if (peerIdRef.current !== curPeerId) return;
+            pKeys = fetched.publicKeys ?? [];
+            onUpdatePeerKeysRef.current(curPeerId, fetched.activeKey ?? null, pKeys);
+            fresh = await Promise.all(page.messages.map((m) => vault.decryptEnvelope(m, pKeys)));
+          } catch {
+            // Keep existing decryption results
+          }
+        }
+        if (fresh.length === 0 || peerIdRef.current !== curPeerId) return;
+        const latestId = Math.max(
+          lastSeenE2EEMsgIdRef.current,
+          fresh[fresh.length - 1].id
+        );
+        lastSeenE2EEMsgIdRef.current = latestId;
+        setE2eeMessages((prev) => {
+          const byId = new Map<string | number, DecryptedChatMessage>();
+          for (const m of prev) byId.set(m.id || m.clientMsgId, m);
+          for (const m of fresh) byId.set(m.id || m.clientMsgId, m);
+          return Array.from(byId.values()).sort((a, b) => a.id - b.id);
+        });
+        if (isVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
+          lastMarkedReadIdRef.current = latestId;
+          const sent = sendWsFrame({ type: 'read', peerId: curPeerId, upToMessageId: latestId });
+          if (!sent) {
+            void markConversationRead(curPeerId, latestId)
+              .then(() => onInboxRefreshRef.current())
+              .catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+  }, [reconnectNonce, player.id, vault.vaultStatus, vault.decryptEnvelope, peerKeysCacheRef, sendWsFrame]);
 
   // Active-thread WS events (background inbox updates stay in E2EECommsView.tsx per Invariant #4)
   useEffect(() => {
@@ -240,7 +309,8 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
             return [...filtered, dec].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
           });
           setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
-          if (env.receiverId === player.id) {
+          if (env.receiverId === player.id && isVisibleRef.current) {
+            lastMarkedReadIdRef.current = Math.max(lastMarkedReadIdRef.current, dec.id);
             sendWsFrame({ type: 'read', peerId: msgPeerId, upToMessageId: dec.id });
           }
         } else {
@@ -469,6 +539,63 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
     }
     return map;
   }, [e2eeMessages]);
+
+  if (vault.vaultStatus === 'loading') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3 overflow-y-auto">
+        <div className="font-mono text-xs text-slate-400">Checking E2EE key vault...</div>
+        <ChamferButton type="button" variant="ghost" size="xs" onClick={onSwitchToStandard}>
+          <Shield className="size-3 text-cyan-400" />
+          <span>Use Standard TLS DM with {peerName} instead</span>
+        </ChamferButton>
+      </div>
+    );
+  }
+
+  if (vault.vaultStatus === 'error') {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3 overflow-y-auto">
+        <TacticalFrame
+          variant="bulkhead"
+          chamfer="lg"
+          accent="amber"
+          className="w-full max-w-md"
+          contentClassName="p-5 gap-4"
+        >
+          <div className="flex items-center gap-2.5 border-b border-[var(--spa-border-dim)] pb-3">
+            <ShieldAlert className="size-5 text-amber-400 shrink-0" />
+            <div>
+              <h2 className="font-display text-sm font-bold uppercase tracking-wider text-slate-100">
+                E2EE Key Vault Unavailable
+              </h2>
+              <p className="text-[11px] font-mono text-slate-400">
+                Could not verify your existing E2EE keys. Retry before creating a new key.
+              </p>
+            </div>
+          </div>
+          {vault.vaultError && (
+            <div className="px-3 py-2 rounded border border-rose-500/50 bg-rose-950/40 font-mono text-xs text-rose-200">
+              {vault.vaultError}
+            </div>
+          )}
+          <ChamferButton
+            type="button"
+            variant="primary"
+            size="md"
+            disabled={vault.vaultBusy}
+            onClick={() => void vault.initVault()}
+          >
+            <RefreshCw className="size-4" />
+            <span>Retry Vault Sync</span>
+          </ChamferButton>
+        </TacticalFrame>
+        <ChamferButton type="button" variant="ghost" size="xs" onClick={onSwitchToStandard}>
+          <Shield className="size-3 text-cyan-400" />
+          <span>Use Standard TLS DM with {peerName} instead</span>
+        </ChamferButton>
+      </div>
+    );
+  }
 
   if (vault.vaultStatus !== 'ready') {
     return (

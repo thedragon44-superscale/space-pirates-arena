@@ -460,6 +460,13 @@ export function getInterpolatedUnits<T extends InterpolatableUnit>(
     }
 
     const slot = borrowInterpSlot(i);
+    // Clear stale keys on pooled objects before copying newUnit so omitted optional properties never bleed across frames
+    const pooled = slot.unit as Record<string, unknown>;
+    for (const k in pooled) {
+      if (!(k in newUnit)) {
+        delete pooled[k];
+      }
+    }
     Object.assign(slot.unit, newUnit);
     slot.pos.x = oldUnit.pos.x + (newUnit.pos.x - oldUnit.pos.x) * alpha;
     slot.pos.y = oldUnit.pos.y + (newUnit.pos.y - oldUnit.pos.y) * alpha;

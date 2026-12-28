@@ -256,6 +256,11 @@ export const ArenaVictoryOverlay: React.FC<ArenaVictoryOverlayProps> = ({
                     );
                   })}
                 </ToggleGroup>
+                {mySeat.loadoutName && (
+                  <span className="text-[10px] font-mono text-[var(--spa-emerald)] uppercase">
+                    ✓ {mySeat.loadoutName}
+                  </span>
+                )}
               </div>
             )}
 

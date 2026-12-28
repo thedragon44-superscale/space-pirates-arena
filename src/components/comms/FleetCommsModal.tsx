@@ -138,6 +138,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
             <E2EECommsView
               player={player}
               drawerMode
+              isVisible={visible}
               exitLabel="Close Comms"
               onExit={closeModal}
               onJoinArenaRoom={onJoinArenaRoom}

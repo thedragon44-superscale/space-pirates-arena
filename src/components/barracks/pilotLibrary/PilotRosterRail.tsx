@@ -1,6 +1,6 @@
 // src/components/barracks/pilotLibrary/PilotRosterRail.tsx
 import React, { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Recycle, Search, Sparkles } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
@@ -55,10 +55,53 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
   const [rankFilter, setRankFilter] = useState<string>('all');
   const [factionFilter, setFactionFilter] = useState<string>('all');
   const [ownedOnly, setOwnedOnly] = useState<boolean>(false);
+  const [evolvableOnly, setEvolvableOnly] = useState<boolean>(false);
+  const [excessDupesOnly, setExcessDupesOnly] = useState<boolean>(false);
   const [brokenCrests, setBrokenCrests] = useState<Record<string, boolean>>({});
 
   const getOwnedCount = (pilotId: number): number | undefined =>
     inventory ? inventory.ownedCounts?.[String(pilotId)] ?? 0 : undefined;
+
+  const { evolvablePilotIds, excessDupePilotIds } = useMemo(() => {
+    const evolvable = new Set<number>();
+    const excess = new Set<number>();
+    if (!inventory) {
+      return { evolvablePilotIds: evolvable, excessDupePilotIds: excess };
+    }
+    const pilotsById = new Map(catalog.pilots.map((p) => [p.pilotId, p]));
+    const savedSlotted = new Set(inventory.slottedPilotIds ?? []);
+    const resT1 = inventory.resources.tier1 ?? 0;
+    const resT2 = inventory.resources.tier2 ?? 0;
+    const resT3 = inventory.resources.tier3 ?? 0;
+
+    for (const p of catalog.pilots) {
+      const owned = inventory.ownedCounts?.[String(p.pilotId)] ?? 0;
+      if (owned > 1) {
+        excess.add(p.pilotId);
+      }
+    }
+
+    for (const edge of catalog.evoEdges) {
+      const target = pilotsById.get(edge.targetPilotId);
+      if (!target || target.rankSlug === 'grand_admiral') continue;
+      const targetRank = ranksBySlug.get(target.rankSlug);
+      if (!targetRank?.canEvolveInto) continue;
+
+      const owned = inventory.ownedCounts?.[String(edge.sourcePilotId)] ?? 0;
+      const isSlotted =
+        savedSlotted.has(edge.sourcePilotId) || slotLabelByPilotId.has(edge.sourcePilotId);
+      const minCopies = isSlotted ? edge.dupeCost + 1 : edge.dupeCost;
+      if (owned < minCopies) continue;
+
+      const needT1 = edge.resourceCosts?.tier1 ?? 0;
+      const needT2 = edge.resourceCosts?.tier2 ?? 0;
+      const needT3 = edge.resourceCosts?.tier3 ?? 0;
+      if (resT1 >= needT1 && resT2 >= needT2 && resT3 >= needT3) {
+        evolvable.add(edge.sourcePilotId);
+      }
+    }
+    return { evolvablePilotIds: evolvable, excessDupePilotIds: excess };
+  }, [catalog.pilots, catalog.evoEdges, inventory, ranksBySlug, slotLabelByPilotId]);
 
   const libraryFactions = useMemo(() => {
     const s = new Set<string>();
@@ -76,6 +119,8 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
         if (factionFilter !== 'all' && p.factionSlug !== factionFilter) return false;
         const owned = inventory ? inventory.ownedCounts?.[String(p.pilotId)] ?? 0 : undefined;
         if (ownedOnly && owned !== undefined && owned < 1) return false;
+        if (evolvableOnly && !evolvablePilotIds.has(p.pilotId)) return false;
+        if (excessDupesOnly && !excessDupePilotIds.has(p.pilotId)) return false;
         if (q) {
           const faction = factionsByKey.get(p.factionSlug);
           const factionName = (faction?.name ?? formatSnakeLabel(p.factionSlug)).toLowerCase();
@@ -111,6 +156,10 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
     rankFilter,
     factionFilter,
     ownedOnly,
+    evolvableOnly,
+    excessDupesOnly,
+    evolvablePilotIds,
+    excessDupePilotIds,
     inventory,
     ranksBySlug,
     factionsByKey,
@@ -247,6 +296,38 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Economy Quick Filter Pills (Evolvable / Excess Dupes) */}
+        {inventory && (
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setEvolvableOnly((prev) => !prev)}
+              className={cn(
+                'inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border text-[9.5px] font-mono uppercase spa-snap cursor-pointer spa-tabular',
+                evolvableOnly
+                  ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+              )}
+            >
+              <Sparkles className="size-2.5 text-[var(--spa-amber-hot)]" />
+              <span>Evolvable ({evolvablePilotIds.size})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExcessDupesOnly((prev) => !prev)}
+              className={cn(
+                'inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm border text-[9.5px] font-mono uppercase spa-snap cursor-pointer spa-tabular',
+                excessDupesOnly
+                  ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+              )}
+            >
+              <Recycle className="size-2.5 text-[var(--spa-cyan)]" />
+              <span>Excess Dupes ({excessDupePilotIds.size})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 3-Column Compact Pilot Thumbnail Grid */}
@@ -263,23 +344,35 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
               !pilot.preferredUnitClass.startsWith('base')
                 ? pilot.preferredUnitClass
                 : fallbackUnitClass;
+            const canEvo = evolvablePilotIds.has(pilot.pilotId);
             return (
-              <PilotThumbnailTile
-                key={pilot.pilotId}
-                pilot={pilot}
-                rank={ranksBySlug.get(pilot.rankSlug)}
-                faction={factionsByKey.get(pilot.factionSlug)}
-                preferredHull={preferredHull}
-                hullCfg={units[preferredHull]}
-                unitStatMax={unitStatMax}
-                ownedCount={getOwnedCount(pilot.pilotId)}
-                slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
-                kitResolved={Boolean(kit)}
-                kitPrimaryHex={kit?.primaryHex}
-                kitDisplayName={kit?.displayName}
-                selected={selectedPilotId === pilot.pilotId}
-                onSelect={onSelectPilot}
-              />
+              <div key={pilot.pilotId} className="relative">
+                <PilotThumbnailTile
+                  pilot={pilot}
+                  rank={ranksBySlug.get(pilot.rankSlug)}
+                  faction={factionsByKey.get(pilot.factionSlug)}
+                  preferredHull={preferredHull}
+                  hullCfg={units[preferredHull]}
+                  unitStatMax={unitStatMax}
+                  ownedCount={getOwnedCount(pilot.pilotId)}
+                  slottedLabel={slotLabelByPilotId.get(pilot.pilotId) ?? null}
+                  kitResolved={Boolean(kit)}
+                  kitPrimaryHex={kit?.primaryHex}
+                  kitDisplayName={kit?.displayName}
+                  selected={selectedPilotId === pilot.pilotId}
+                  onSelect={onSelectPilot}
+                />
+                {canEvo && (
+                  <span
+                    title="Ready to Evolve"
+                    aria-label="Ready to Evolve"
+                    className="pointer-events-none absolute top-[28px] right-[5px] z-30 inline-flex items-center gap-0.5 px-1 py-[1px] bg-[rgba(24,14,4,0.92)] border border-[var(--spa-amber)] font-mono text-[6.5px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)] leading-none shadow-[0_0_6px_rgba(245,158,11,0.55)]"
+                  >
+                    <Sparkles className="size-2 shrink-0" />
+                    <span>EVO</span>
+                  </span>
+                )}
+              </div>
             );
           })}
           {filteredPilots.length === 0 && (

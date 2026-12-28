@@ -171,9 +171,12 @@ let spaCosmeticKitsCache: { apiBase: string; fetchedAt: number; data: SPACosmeti
   null;
 let spaCosmeticKitsInFlight: { apiBase: string; promise: Promise<SPACosmeticKitsResponse> } | null =
   null;
+let spaCosmeticKitsVersion = 0;
 
 export function invalidateSPACosmeticKitsCache(): void {
+  spaCosmeticKitsVersion++;
   spaCosmeticKitsCache = null;
+  spaCosmeticKitsInFlight = null;
 }
 
 export async function fetchSPACosmeticKits(
@@ -192,6 +195,7 @@ export async function fetchSPACosmeticKits(
     return spaCosmeticKitsInFlight.promise;
   }
 
+  const reqVersion = spaCosmeticKitsVersion;
   const promise = (async () => {
     try {
       const res = await fetch(`${apiBase}/api/arena/sp/cosmetics/kits`);
@@ -199,9 +203,11 @@ export async function fetchSPACosmeticKits(
       const data = (await res.json()) as Partial<SPACosmeticKitsResponse>;
       const kits = Array.isArray(data.kits) ? data.kits : [];
       const version = typeof data.version === 'number' ? data.version : 1;
-      hydrateCosmeticKitTable(kits, version);
       const out: SPACosmeticKitsResponse = { version, kits };
-      spaCosmeticKitsCache = { apiBase, fetchedAt: Date.now(), data: out };
+      if (reqVersion === spaCosmeticKitsVersion) {
+        hydrateCosmeticKitTable(kits, version);
+        spaCosmeticKitsCache = { apiBase, fetchedAt: Date.now(), data: out };
+      }
       return out;
     } catch {
       return { version: 0, kits: [] };

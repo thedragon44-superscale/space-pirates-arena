@@ -2,6 +2,7 @@
 // Post-Victory Unlock Celebration Card revealing newly unlocked unit classes & Next Mission CTA.
 import React from 'react';
 import { ArrowRight, Check, Crown, Shield } from 'lucide-react';
+import { useHideGlobalNav } from '../../config/shellStore';
 import {
   CampaignMission,
   CompleteMissionResult,
@@ -31,6 +32,12 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
   onNextMission,
   onReturnToSelect,
 }) => {
+  useHideGlobalNav(true);
+
+  const missionCode = String(mission.missionOrder).padStart(2, '0');
+  const nextMissionCode = nextMission
+    ? String(nextMission.missionOrder).padStart(2, '0')
+    : '';
   const newlyUnlocked = Array.isArray(result?.newlyUnlockedClasses)
     ? result.newlyUnlockedClasses
     : [];
@@ -60,7 +67,7 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
         <div className="text-center border-b border-[var(--spa-border-dim)] pb-5">
           <span className="h-6 px-3 inline-flex items-center gap-1.5 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase tracking-[0.2em]">
             <Check className="size-3" />
-            <span>OP-0{mission.missionOrder} Cleared</span>
+            <span>OP-{missionCode} Cleared</span>
           </span>
           <h2 className="font-display text-3xl sm:text-4xl font-extrabold uppercase tracking-wider text-[var(--spa-text-primary)] mt-2.5">
             {mission.title}
@@ -180,7 +187,7 @@ export const MissionUnlockCard: React.FC<MissionUnlockCardProps> = ({
               onClick={onNextMission}
             >
               <span>
-                Next: OP-0{nextMission.missionOrder} · {nextMission.title}
+                Next: OP-{nextMissionCode} · {nextMission.title}
               </span>
               <ArrowRight className="size-4" />
             </ChamferButton>

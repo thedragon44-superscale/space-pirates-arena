@@ -62,7 +62,9 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [rankFilter, setRankFilter] = useState<string>('all');
-  const [ownedOnly, setOwnedOnly] = useState<boolean>(false);
+  const [ownedOnly, setOwnedOnly] = useState<boolean>(() => Boolean(inventory));
+  const [ownedTouched, setOwnedTouched] = useState<boolean>(false);
+  const [preferredOnly, setPreferredOnly] = useState<boolean>(false);
 
   const isFlagshipTarget = Boolean(target && isFlagshipPilotSlot(target));
   const isCmdShip = Boolean(!isFlagshipTarget && target && units[target.unitClass]?.isCommandShip);
@@ -72,9 +74,16 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   const targetUnitClass = target?.unitClass;
 
   useEffect(() => {
+    if (inventory && !ownedTouched) {
+      setOwnedOnly(true);
+    }
+  }, [inventory, ownedTouched]);
+
+  useEffect(() => {
     if (targetUnitClass === undefined) return;
     setSearch('');
     setRankFilter(isCmdShip ? 'admiral_tier' : 'all');
+    setPreferredOnly(false);
   }, [targetBattalion, targetSquad, targetShip, targetUnitClass, isCmdShip]);
 
   const ranksBySlug = useMemo(
@@ -127,6 +136,9 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
         }
         const owned = getOwnedCount(p.pilotId);
         if (ownedOnly && owned !== undefined && owned < 1) return false;
+        if (preferredOnly && !isFlagshipTarget && target.unitClass) {
+          if (p.preferredUnitClass !== target.unitClass) return false;
+        }
         if (
           q &&
           !p.name.toLowerCase().includes(q) &&
@@ -169,7 +181,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
         if (ra !== rb) return rb - ra;
         return a.pilot.name.localeCompare(b.pilot.name);
       });
-  }, [catalog, target, search, rankFilter, ownedOnly, activePilotSlots, units, ranksBySlug, inventory]);
+  }, [catalog, target, search, rankFilter, ownedOnly, preferredOnly, isFlagshipTarget, activePilotSlots, units, ranksBySlug, inventory]);
 
   if (!target || !catalog) return null;
 
@@ -305,9 +317,28 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
                 ))}
             </div>
           )}
+          {!isFlagshipTarget && targetUnitClass && (
+            <button
+              type="button"
+              onClick={() => setPreferredOnly((prev) => !prev)}
+              className={`px-2 py-1 spa-chamfer-sm border text-[10px] font-mono uppercase cursor-pointer spa-snap ${
+                preferredOnly
+                  ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                  : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+              }`}
+            >
+              Preferred Hull (★)
+            </button>
+          )}
           {inventory && (
             <label className="flex items-center gap-1.5 text-xs font-sans text-[var(--spa-text-secondary)] cursor-pointer">
-              <Switch checked={ownedOnly} onCheckedChange={setOwnedOnly} />
+              <Switch
+                checked={ownedOnly}
+                onCheckedChange={(checked) => {
+                  setOwnedTouched(true);
+                  setOwnedOnly(checked);
+                }}
+              />
               Owned
             </label>
           )}

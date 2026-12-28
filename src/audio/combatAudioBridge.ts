@@ -79,20 +79,21 @@ export class CombatAudioBridge {
     projType: string,
     x: number,
     y: number,
-    dtSec: number
+    dtTicks: number
   ): boolean {
     let bestIdx = -1;
     let bestDistSq = Infinity;
     for (let j = 0; j < this.prevKinProjCount; j++) {
       const prev = this.prevKinProjectiles[j];
       if (prev.matched || prev.seatIndex !== seatIndex || prev.projType !== projType) continue;
-      const predX = prev.x + prev.vx * dtSec;
-      const predY = prev.y + prev.vy * dtSec;
+      // Projectile velocities are in px per 60Hz simulation tick
+      const predX = prev.x + prev.vx * dtTicks;
+      const predY = prev.y + prev.vy * dtTicks;
       const dx = x - predX;
       const dy = y - predY;
       const distSq = dx * dx + dy * dy;
       const speed = Math.hypot(prev.vx, prev.vy);
-      const tol = Math.max(28, speed * dtSec * 0.45 + 18);
+      const tol = Math.max(28, speed * dtTicks * 0.45 + 18);
       if (distSq <= tol * tol && distSq < bestDistSq) {
         bestDistSq = distSq;
         bestIdx = j;
@@ -155,11 +156,11 @@ export class CombatAudioBridge {
     const staleGap = this.lastIngestMs > 0 && nowMs - this.lastIngestMs > 1200;
     const suppressAudio = !this.initialized || resetHistory || roundChanged || staleGap;
 
-    let dtSec = 0.05;
+    let dtTicks = 3;
     if (this.lastTick >= 0 && snap.tick > this.lastTick) {
-      dtSec = Math.max(0.005, Math.min(0.35, (snap.tick - this.lastTick) / 60));
+      dtTicks = Math.max(0.3, Math.min(21, snap.tick - this.lastTick));
     } else if (this.lastIngestMs > 0 && nowMs > this.lastIngestMs) {
-      dtSec = Math.max(0.005, Math.min(0.35, (nowMs - this.lastIngestMs) / 1000));
+      dtTicks = Math.max(0.3, Math.min(21, ((nowMs - this.lastIngestMs) / 1000) * 60));
     }
 
     this.lastRound = snap.roundNumber;
@@ -195,7 +196,7 @@ export class CombatAudioBridge {
               p.projType,
               p.pos.x,
               p.pos.y,
-              dtSec
+              dtTicks
             );
           }
         } else {
@@ -204,7 +205,7 @@ export class CombatAudioBridge {
             p.projType,
             p.pos.x,
             p.pos.y,
-            dtSec
+            dtTicks
           );
         }
       }
@@ -220,6 +221,9 @@ export class CombatAudioBridge {
             break;
           case 'cryo':
             spAudio.playWeaponCryoLaunch(p.pos.x, arenaW);
+            break;
+          case 'rotary':
+            spAudio.playWeaponRotary(p.pos.x, arenaW, isEnemy);
             break;
           case 'ion':
             spAudio.playWeaponLaser(p.pos.x, arenaW, 2, isEnemy);
@@ -320,16 +324,26 @@ export class CombatAudioBridge {
       if (suppressAudio) continue;
 
       const isOwnSeat = mySeatIndex >= 0 && ev.seatIndex === mySeatIndex;
+      const victimSeatIdx = ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
+      const isOwnVictim = mySeatIndex >= 0 && victimSeatIdx === mySeatIndex;
       if (ev.kind === ArenaEventKind.SeatEliminated) {
         spAudio.playShipExplode(ev.pos.x, arenaW, 96, !isOwnSeat, true);
+      } else if (ev.kind === ArenaEventKind.BaseUnderAttack) {
+        if (isOwnVictim) {
+          spAudio.playBaseUnderAttackAlarm(ev.pos.x, arenaW);
+        }
+      } else if (ev.kind === ArenaEventKind.CargoStolen) {
+        if (isOwnSeat) {
+          spAudio.playPayoutWin(Math.max(100, ev.amount || 100), 10, true, ev.pos.x, arenaW);
+        } else if (isOwnVictim) {
+          spAudio.playCargoStolenWarning(ev.pos.x, arenaW);
+        }
       } else if (
-        ev.kind === ArenaEventKind.CargoStolen ||
-        (isOwnSeat &&
-          (ev.kind === ArenaEventKind.CargoDelivered ||
-            ev.kind === ArenaEventKind.ResourceMilestone))
+        isOwnSeat &&
+        (ev.kind === ArenaEventKind.CargoDelivered ||
+          ev.kind === ArenaEventKind.ResourceMilestone)
       ) {
-        const mult = ev.kind === ArenaEventKind.CargoStolen ? 10 : 2;
-        spAudio.playPayoutWin(Math.max(100, ev.amount || 100), mult, isOwnSeat, ev.pos.x, arenaW);
+        spAudio.playPayoutWin(Math.max(100, ev.amount || 100), 2, true, ev.pos.x, arenaW);
       }
     }
 

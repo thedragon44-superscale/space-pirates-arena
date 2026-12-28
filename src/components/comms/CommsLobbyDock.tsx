@@ -53,6 +53,10 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
   const [unreadByDockId, setUnreadByDockId] = useState<Record<string, number>>({});
   const [resolving, setResolving] = useState(false);
 
+  const suppressVisibility = hidden || modalOpen;
+  const suppressVisibilityRef = useRef(suppressVisibility);
+  suppressVisibilityRef.current = suppressVisibility;
+
   const dockedThreadsRef = useRef<DockedThread[]>(dockedThreads);
   dockedThreadsRef.current = dockedThreads;
   const channelsByIdRef = useRef(channelsById);
@@ -121,14 +125,15 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
     void resolveDockedChannels();
   }, [dockIdsKey, reconnectNonce, resolveDockedChannels, dockedThreads.length]);
 
-  // Clear local dock unread counter whenever a window is un-minimized or removed
+  // Clear local dock unread counter whenever a window becomes visible or is removed
   useEffect(() => {
     setUnreadByDockId((prev) => {
       let changed = false;
       const next: Record<string, number> = {};
       for (const dock of dockedThreads) {
         const count = prev[dock.id] ?? 0;
-        if (dock.minimized && count > 0) {
+        const dockVisible = !suppressVisibility && !dock.minimized;
+        if (!dockVisible && count > 0) {
           next[dock.id] = count;
         } else if (count > 0) {
           changed = true;
@@ -139,16 +144,17 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
       }
       return changed ? next : prev;
     });
-  }, [dockedThreads]);
+  }, [dockedThreads, suppressVisibility]);
 
-  // Increment local unread pill badges when incoming WS messages hit a minimized dock window
+  // Increment local unread pill badges when incoming WS messages hit a non-visible dock window
   useEffect(() => {
     return subscribeCommsWsEvents((evt) => {
       if (evt.type === 'channel.message.new' && evt.message) {
         const msg = evt.message as { channelId?: number; senderId?: number };
         if (!msg.channelId || msg.senderId === player.id) return;
         const matching = dockedThreadsRef.current.find((d) => {
-          if (!d.minimized) return false;
+          const isVisible = !suppressVisibilityRef.current && !d.minimized;
+          if (isVisible) return false;
           if (d.target.kind === 'party' || d.target.kind === 'group') {
             return d.target.channelId === msg.channelId;
           }
@@ -169,13 +175,15 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
       } else if (evt.type === 'message.new' && evt.message) {
         const msg = evt.message as { senderId?: number };
         if (!msg.senderId || msg.senderId === player.id) return;
-        const matching = dockedThreadsRef.current.find(
-          (d) =>
-            d.minimized &&
+        const matching = dockedThreadsRef.current.find((d) => {
+          const isVisible = !suppressVisibilityRef.current && !d.minimized;
+          return (
+            !isVisible &&
             d.target.kind === 'dm' &&
             d.target.mode === 'e2ee' &&
             d.target.peerId === msg.senderId
-        );
+          );
+        });
         if (matching) {
           setUnreadByDockId((prev) => ({
             ...prev,
@@ -189,8 +197,6 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
   if (dockedThreads.length === 0) {
     return null;
   }
-
-  const suppressVisibility = hidden || modalOpen;
 
   return (
     <div
@@ -363,6 +369,7 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                   channel={resolvedChannel}
                   hideHeader
                   compactMode
+                  isVisible={!suppressVisibility && !dock.minimized}
                   onJoinArenaRoom={onJoinArenaRoom}
                 />
               ) : (

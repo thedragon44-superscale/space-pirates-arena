@@ -43,6 +43,7 @@ import {
   createGroupChannel,
   createParty,
   declineOrCancelFriendRequest,
+  fetchChannelDetail,
   respondToChannelInvite,
   sendFriendRequest,
   useCommsRealtimeStore,
@@ -384,6 +385,29 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
     }
   };
 
+  const handleAcceptChannelInvite = async (inv: CommsChannelInvite) => {
+    const key = `inv:${inv.id}`;
+    setBusyActionKey(key);
+    setRailError(null);
+    try {
+      const res = await respondToChannelInvite(inv.id, true);
+      const joinedChannel =
+        res.channel ?? (await fetchChannelDetail(inv.channelId).catch(() => null));
+      if (joinedChannel) {
+        if (joinedChannel.kind === 'party') {
+          onPartyCreated(joinedChannel);
+        } else if (joinedChannel.kind === 'group') {
+          onGroupCreated(joinedChannel);
+        }
+      }
+      onRefreshSocial();
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : 'Action failed.');
+    } finally {
+      setBusyActionKey(null);
+    }
+  };
+
   return (
     <aside className="w-[310px] shrink-0 border-r border-[var(--spa-border-dim)] bg-[rgba(5,9,17,0.94)] flex flex-col min-h-0">
       {/* Top Utility Bar */}
@@ -698,11 +722,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                           <button
                             type="button"
                             disabled={busyActionKey === key}
-                            onClick={() =>
-                              void handleInlineFriendReq(key, () =>
-                                respondToChannelInvite(inv.id, true)
-                              )
-                            }
+                            onClick={() => void handleAcceptChannelInvite(inv)}
                             className="p-1 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 hover:bg-amber-500/35 cursor-pointer"
                             title="Join"
                           >

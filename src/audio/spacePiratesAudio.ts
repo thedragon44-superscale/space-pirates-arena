@@ -1316,6 +1316,122 @@ class SpacePiratesAudioEngine {
     osc.stop(now + 0.82);
   }
 
+  public playWeaponRotary(x: number, arenaW: number, isEnemy = false): void {
+    const ctx = this.canPlaySfx(isEnemy ? 'rotary_enemy' : 'rotary_ally', 55);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const jitter = 0.92 + Math.random() * 0.16;
+    const baseFreq = (isEnemy ? 210 : 265) * jitter;
+
+    // Punchy ballistic autocannon thump + crisp metallic transient
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(68, now + 0.048);
+
+    gain.gain.setValueAtTime(isEnemy ? 0.055 : 0.075, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+    osc.connect(gain);
+    this.connectToSfx(ctx, gain, x, arenaW);
+    osc.start(now);
+    osc.stop(now + 0.058);
+
+    if (this.noiseBuffer) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1650 * jitter, now);
+      bp.Q.value = 1.4;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(isEnemy ? 0.032 : 0.048, now);
+      ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+      n.connect(bp);
+      bp.connect(ng);
+      this.connectToSfx(ctx, ng, x, arenaW);
+      n.start(now);
+      n.stop(now + 0.042);
+    }
+  }
+
+  public playBaseUnderAttackAlarm(x: number, arenaW: number): void {
+    const ctx = this.canPlaySfx('base_under_attack', 2400);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [0, 0.15].forEach((offset) => {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(620, t);
+      osc.frequency.linearRampToValueAtTime(460, t + 0.11);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1500, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.085, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.125);
+      osc.connect(lp);
+      lp.connect(gain);
+      this.connectToSfx(ctx, gain, x, arenaW);
+      osc.start(t);
+      osc.stop(t + 0.14);
+    });
+  }
+
+  public playCargoStolenWarning(x: number, arenaW: number): void {
+    const ctx = this.canPlaySfx('cargo_stolen_warn', 700);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [520, 390, 290].forEach((freq, i) => {
+      const t = now + i * 0.065;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.08, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+      osc.connect(gain);
+      this.connectToSfx(ctx, gain, x, arenaW);
+      osc.start(t);
+      osc.stop(t + 0.11);
+    });
+  }
+
+  public playMatchDefeat(): void {
+    const ctx = this.canPlaySfx('match_defeat', 500);
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.duckMusic(0.45, 1.4, 0.8);
+    // Somber descending minor cadence (D4 -> C4 -> Bb3 -> A3)
+    const notes = [293.66, 261.63, 233.08, 220.0];
+    notes.forEach((freq, i) => {
+      const t = now + 0.05 + i * 0.16;
+      const isLast = i === notes.length - 1;
+      const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = isLast ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      if (isLast) {
+        osc.frequency.linearRampToValueAtTime(freq * 0.96, t + 0.7);
+      }
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, t);
+      lp.frequency.exponentialRampToValueAtTime(320, t + (isLast ? 0.72 : 0.24));
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(isLast ? 0.13 : 0.1, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + (isLast ? 0.78 : 0.26));
+      osc.connect(lp);
+      lp.connect(gain);
+      this.connectToSfx(ctx, gain);
+      osc.start(t);
+      osc.stop(t + (isLast ? 0.82 : 0.28));
+    });
+  }
+
   // ============================================================================
   // 4. GLOBAL TACTICAL UI SFX SUITE (DELEGATED DOM + SEMANTIC CUE DISPATCHER)
   // ============================================================================

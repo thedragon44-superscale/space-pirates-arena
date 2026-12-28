@@ -572,8 +572,9 @@ const wsListeners = new Set<WsEventListener>();
 let activeWs: WebSocket | null = null;
 let connectedPlayerId: number | null = null;
 let isOpeningSocket = false;
+let socketGeneration = 0;
 let desiredActivityStatus: '' | 'in_lobby' | 'in_match' = '';
-let lastSentActivityStatus: '' | 'in_lobby' | 'in_match' = '';
+let lastSentActivityStatus: '' | 'in_lobby' | 'in_match' | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
@@ -622,17 +623,22 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
   const openSocket = async (playerId: number) => {
     if (connectedPlayerId !== playerId || isOpeningSocket) return;
     isOpeningSocket = true;
+    const gen = ++socketGeneration;
     try {
       const { ticket } = await mintCommsWSTicket();
-      if (connectedPlayerId !== playerId) return;
+      if (connectedPlayerId !== playerId || socketGeneration !== gen) return;
 
       const ws = new WebSocket(buildCommsWSUrl(ticket));
       activeWs = ws;
       isOpeningSocket = false;
 
       ws.onopen = () => {
-        if (connectedPlayerId !== playerId) {
-          ws.close();
+        if (activeWs !== ws || connectedPlayerId !== playerId || socketGeneration !== gen) {
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
           return;
         }
         const wasReconnect = reconnectAttempt > 0;
@@ -647,14 +653,19 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
           lastSentActivityStatus = desiredActivityStatus;
         }
 
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
         pingTimer = setInterval(() => {
-          if (ws.readyState === WebSocket.OPEN) {
+          if (activeWs === ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'ping' }));
           }
         }, 25_000);
       };
 
       ws.onmessage = (ev) => {
+        if (activeWs !== ws) return;
         let frame: CommsWsEvent;
         try {
           frame = JSON.parse(String(ev.data)) as CommsWsEvent;
@@ -673,7 +684,9 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
           }
         } else if (
           frame.type === 'message.new' ||
+          frame.type === 'message.deleted' ||
           frame.type === 'channel.message.new' ||
+          frame.type === 'channel.message.deleted' ||
           frame.type === 'friend.updated' ||
           frame.type === 'channel.invite' ||
           frame.type === 'channel.updated' ||
@@ -693,12 +706,12 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
       };
 
       ws.onclose = () => {
-        if (activeWs === ws) {
-          activeWs = null;
-        }
+        if (activeWs !== ws) return;
+        activeWs = null;
         clearTimers();
+        lastSentActivityStatus = null;
         set({ wsConnected: false });
-        if (connectedPlayerId !== playerId) return;
+        if (connectedPlayerId !== playerId || socketGeneration !== gen) return;
 
         const base = Math.min(30_000, 1000 * Math.pow(2, reconnectAttempt));
         const jitter = Math.floor(Math.random() * 600);
@@ -706,13 +719,15 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
         reconnectTimer = setTimeout(() => void openSocket(playerId), base + jitter);
       };
     } catch {
+      if (socketGeneration !== gen || connectedPlayerId !== playerId) return;
       isOpeningSocket = false;
-      if (connectedPlayerId !== playerId) return;
       const base = Math.min(30_000, 1000 * Math.pow(2, reconnectAttempt));
       reconnectAttempt += 1;
       reconnectTimer = setTimeout(() => void openSocket(playerId), base);
     } finally {
-      isOpeningSocket = false;
+      if (socketGeneration === gen) {
+        isOpeningSocket = false;
+      }
     }
   };
 
@@ -740,10 +755,11 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
     },
 
     disconnect: () => {
+      socketGeneration += 1;
       connectedPlayerId = null;
       isOpeningSocket = false;
       desiredActivityStatus = '';
-      lastSentActivityStatus = '';
+      lastSentActivityStatus = null;
       reconnectAttempt = 0;
       clearTimers();
       if (badgeRefreshTimer) {
@@ -793,7 +809,11 @@ export const useCommsRealtimeStore = create<CommsRealtimeState>((set, get) => {
         return;
       }
       lastSentActivityStatus = activity;
-      void updateSocialSettings({ activityStatus: activity }).catch(() => {});
+      void updateSocialSettings({ activityStatus: activity }).catch(() => {
+        if (lastSentActivityStatus === activity) {
+          lastSentActivityStatus = null;
+        }
+      });
     },
   };
 });

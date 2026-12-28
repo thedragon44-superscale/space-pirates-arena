@@ -38,6 +38,7 @@ import { FleetCommsModal } from './components/comms/FleetCommsModal';
 import { CommsLobbyDock } from './components/comms/CommsLobbyDock';
 import { StorefrontView } from './components/store/StorefrontView';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
+import { useDisplayConfigStore } from './config/displayConfigResolver';
 import { useShellStore } from './config/shellStore';
 import { useSettingsStore } from './config/settingsStore';
 import { useStoreCartStore } from './config/storeCartStore';
@@ -46,6 +47,7 @@ import { useCommsBadgeStore } from './services/commsService';
 import { useCommsRealtimeStore } from './services/commsSocialService';
 import { clearE2EEMemoryCache } from './services/e2eeClient';
 import {
+  AUTH_EXPIRED_EVENT,
   clearAuthToken,
   fetchCurrentPlayer,
   getAuthToken,
@@ -155,7 +157,10 @@ export default function App() {
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
+  const [authExpiredNotice, setAuthExpiredNotice] = useState<string | null>(null);
   const [menuBgmSyncNonce, setMenuBgmSyncNonce] = useState<number>(0);
+  const hasActiveSessionRef = useRef<boolean>(false);
+  hasActiveSessionRef.current = Boolean(player || readySession);
 
   const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
 
@@ -226,8 +231,10 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      useDisplayConfigStore.getState().setAdminConfig(null);
       void exitFullscreen();
       clearFsError();
+      setAuthExpiredNotice(null);
       setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
@@ -236,6 +243,37 @@ export default function App() {
       setTestMissionId(null);
       setView('login');
     });
+  }, [clearFsError, exitFullscreen]);
+
+  // Handle runtime 401 Unauthorized session expiry cleanly when a session is active
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      if (!hasActiveSessionRef.current || loggingOutRef.current) return;
+      clearAuthToken();
+      clearE2EEMemoryCache();
+      useCommsRealtimeStore.getState().disconnect();
+      useCommsBadgeStore.getState().reset();
+      useStoreCartStore.getState().resetOnLogout();
+      invalidateMapsCache();
+      invalidateSPAConfigCache();
+      invalidateSPALoreAICache();
+      useDisplayConfigStore.getState().setAdminConfig(null);
+      void exitFullscreen();
+      clearFsError();
+      setReadySession(null);
+      setPlayer(null);
+      setArenaOverlay(null);
+      useCommsUiStore.getState().reset();
+      useClientSettingsUiStore.getState().closeSidebar();
+      setTestMissionId(null);
+      setPendingNavConfirm(null);
+      setAuthExpiredNotice('Your commander session expired. Please sign in again.');
+      setView('login');
+    };
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => {
+      window.removeEventListener(AUTH_EXPIRED_EVENT, handleAuthExpired);
+    };
   }, [clearFsError, exitFullscreen]);
 
   // Pre-warm shared PostgreSQL unit templates & connect persistent Fleet Comms WS uplink once per session
@@ -300,6 +338,7 @@ export default function App() {
   }, [view, hideNavCount, arenaOverlay, commsModalOpen]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
+    setAuthExpiredNotice(null);
     setReadySession(null);
     setAuthToken(user.token || null);
     invalidateMapsCache();
@@ -317,6 +356,7 @@ export default function App() {
     const entered = await enterFullscreen();
     if (!entered) return;
     const { player: verified, balanceCents } = readySession;
+    setAuthExpiredNotice(null);
     setReadySession(null);
     setAuthToken(verified.token || null);
     invalidateMapsCache();
@@ -332,6 +372,7 @@ export default function App() {
   const handleLogoutReadySession = useCallback(() => {
     clearAuthToken();
     clearFsError();
+    setAuthExpiredNotice(null);
     setReadySession(null);
     setPlayer(null);
     setView('login');
@@ -350,6 +391,7 @@ export default function App() {
       useCommsBadgeStore.getState().reset();
       useStoreCartStore.getState().resetOnLogout();
       invalidateMapsCache();
+      setAuthExpiredNotice(null);
       setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
@@ -396,6 +438,10 @@ export default function App() {
     return (
       <LoginScreen
         onLoginSuccess={handleLoginSuccess}
+        onSessionReady={(session) => {
+          setAuthExpiredNotice(null);
+          setReadySession(session);
+        }}
         readySession={readySession}
         onEnterCockpit={handleEnterCockpit}
         onLogoutReadySession={handleLogoutReadySession}
@@ -403,6 +449,8 @@ export default function App() {
         exitFullscreen={exitFullscreen}
         fsError={fsError}
         clearFsError={clearFsError}
+        sessionNotice={authExpiredNotice}
+        onDismissSessionNotice={() => setAuthExpiredNotice(null)}
       />
     );
   }
@@ -480,6 +528,7 @@ export default function App() {
       if (arenaOverlay !== null) {
         const shouldRefresh =
           arenaOverlay === 'barracks' ||
+          arenaOverlay === 'store' ||
           arenaOverlay === 'universal-map-builder' ||
           arenaOverlay === 'spa-admin';
         runGuardedNavigation(() => closeArenaOverlay(shouldRefresh), ['arena-docking']);
@@ -586,10 +635,12 @@ export default function App() {
     const clean = roomId.trim();
     if (!clean) return;
     useCommsUiStore.getState().closeModal();
-    setArenaOverlay(null);
-    setArenaOpenBrowserOnMount(false);
-    setPendingJoinRoomId(clean);
-    setView('space-pirates-arena');
+    runGuardedNavigation(() => {
+      setArenaOverlay(null);
+      setArenaOpenBrowserOnMount(false);
+      setPendingJoinRoomId(clean);
+      setView('space-pirates-arena');
+    });
   };
 
   const renderActiveView = (): React.ReactNode => {

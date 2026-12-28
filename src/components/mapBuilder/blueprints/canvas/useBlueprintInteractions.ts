@@ -76,6 +76,45 @@ export function useBlueprintInteractions({
     originX: number;
     originY: number;
   } | null>(null);
+  const windowMouseUpListenerRef = useRef<(() => void) | null>(null);
+  const wheelBurstActiveRef = useRef<boolean>(false);
+  const wheelBurstTargetRef = useRef<number | null>(null);
+  const wheelBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const detachWindowMouseUp = useCallback(() => {
+    if (windowMouseUpListenerRef.current) {
+      window.removeEventListener('mouseup', windowMouseUpListenerRef.current);
+      windowMouseUpListenerRef.current = null;
+    }
+  }, []);
+
+  const handleMouseUp = useCallback(() => {
+    panningRef.current = null;
+    draggingIndexRef.current = null;
+    resizingIndexRef.current = null;
+    dragSnapshottedRef.current = false;
+    testRayDraggingRef.current = false;
+    detachWindowMouseUp();
+  }, [detachWindowMouseUp]);
+
+  const attachWindowMouseUp = useCallback(() => {
+    if (windowMouseUpListenerRef.current) return;
+    const onWindowMouseUp = () => {
+      handleMouseUp();
+    };
+    windowMouseUpListenerRef.current = onWindowMouseUp;
+    window.addEventListener('mouseup', onWindowMouseUp);
+  }, [handleMouseUp]);
+
+  useEffect(() => {
+    return () => {
+      detachWindowMouseUp();
+      if (wheelBurstTimerRef.current) {
+        clearTimeout(wheelBurstTimerRef.current);
+        wheelBurstTimerRef.current = null;
+      }
+    };
+  }, [detachWindowMouseUp]);
 
   const snapCoord = useCallback(
     (v: number): number => (snapGrid > 0 ? Math.round(v / snapGrid) * snapGrid : Math.round(v)),
@@ -98,14 +137,6 @@ export function useBlueprintInteractions({
     [canvasRef, canvasSize, pan, zoom]
   );
 
-  const patchComponent = useCallback(
-    (idx: number, patch: Partial<EnvComponentSpec>) => {
-      if (!blueprint) return;
-      onChangeComponents(blueprint.components.map((c, i) => (i === idx ? { ...c, ...patch } : c)));
-    },
-    [blueprint, onChangeComponents]
-  );
-
   const replaceComponent = useCallback(
     (idx: number, patch: Partial<EnvComponentSpec>) => {
       if (!blueprint) return;
@@ -124,6 +155,7 @@ export function useBlueprintInteractions({
         originX: pan.x,
         originY: pan.y,
       };
+      attachWindowMouseUp();
       return;
     }
 
@@ -133,6 +165,7 @@ export function useBlueprintInteractions({
     if (testShotMode) {
       if (e.button === 0) {
         testRayDraggingRef.current = true;
+        attachWindowMouseUp();
         setTestRay({ start: local, end: local });
       }
       return;
@@ -171,6 +204,7 @@ export function useBlueprintInteractions({
     if (selectedIndex !== null && hitTestResizeHandle(local.x, local.y, blueprint, selectedIndex, zoom)) {
       resizingIndexRef.current = selectedIndex;
       dragSnapshottedRef.current = false;
+      attachWindowMouseUp();
       return;
     }
 
@@ -182,6 +216,7 @@ export function useBlueprintInteractions({
         x: local.x - blueprint.components[hit].dx,
         y: local.y - blueprint.components[hit].dy,
       };
+      attachWindowMouseUp();
       onSelectIndex(hit);
     } else {
       onSelectIndex(null);
@@ -215,12 +250,18 @@ export function useBlueprintInteractions({
       const rawR = Math.hypot(local.x - comp.dx, local.y - comp.dy);
       const snappedR = snapGrid > 0 ? Math.round(rawR / snapGrid) * snapGrid : Math.round(rawR);
       const nextR = Math.max(12, Math.min(320, snappedR));
-      if (nextR !== comp.radius) {
+      const clampedInner = Math.min(comp.inner_radius, Math.max(0, nextR - 4));
+      if (nextR !== comp.radius || clampedInner !== comp.inner_radius) {
         if (!dragSnapshottedRef.current) {
           onCommitHistorySnapshot();
           dragSnapshottedRef.current = true;
         }
-        replaceComponent(idx, { radius: nextR });
+        replaceComponent(
+          idx,
+          clampedInner !== comp.inner_radius
+            ? { radius: nextR, inner_radius: clampedInner }
+            : { radius: nextR }
+        );
       }
       return;
     }
@@ -262,16 +303,7 @@ export function useBlueprintInteractions({
     }
   };
 
-  const handleMouseUp = () => {
-    panningRef.current = null;
-    draggingIndexRef.current = null;
-    resizingIndexRef.current = null;
-    dragSnapshottedRef.current = false;
-    testRayDraggingRef.current = false;
-  };
-
   const handleMouseLeave = () => {
-    handleMouseUp();
     setCursorWorld(null);
     setHoveredResizeHandle(false);
   };
@@ -285,8 +317,27 @@ export function useBlueprintInteractions({
       const cur = blueprint.components[selectedIndex];
       const delta = e.deltaY < 0 ? 4 : -4;
       const nextR = Math.max(12, Math.min(320, Math.round(cur.radius + delta)));
-      if (nextR !== cur.radius) {
-        patchComponent(selectedIndex, { radius: nextR });
+      const clampedInner = Math.min(cur.inner_radius, Math.max(0, nextR - 4));
+      if (nextR !== cur.radius || clampedInner !== cur.inner_radius) {
+        if (!wheelBurstActiveRef.current || wheelBurstTargetRef.current !== selectedIndex) {
+          onCommitHistorySnapshot();
+          wheelBurstActiveRef.current = true;
+          wheelBurstTargetRef.current = selectedIndex;
+        }
+        replaceComponent(
+          selectedIndex,
+          clampedInner !== cur.inner_radius
+            ? { radius: nextR, inner_radius: clampedInner }
+            : { radius: nextR }
+        );
+        if (wheelBurstTimerRef.current) {
+          clearTimeout(wheelBurstTimerRef.current);
+        }
+        wheelBurstTimerRef.current = setTimeout(() => {
+          wheelBurstActiveRef.current = false;
+          wheelBurstTargetRef.current = null;
+          wheelBurstTimerRef.current = null;
+        }, 350);
       }
       return;
     }

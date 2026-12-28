@@ -54,6 +54,7 @@ export interface CommsChannelThreadProps {
   channel: CommsChannelSummary;
   hideHeader?: boolean;
   compactMode?: boolean;
+  isVisible?: boolean;
   onChannelMutated?: () => void;
   onSwitchToE2EE?: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
   onJoinArenaRoom?: (roomId: string) => void;
@@ -65,6 +66,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
   channel,
   hideHeader = false,
   compactMode = false,
+  isVisible = true,
   onChannelMutated,
   onSwitchToE2EE,
   onJoinArenaRoom,
@@ -96,7 +98,11 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
 
   const onChannelMutatedRef = useRef(onChannelMutated);
   onChannelMutatedRef.current = onChannelMutated;
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const lastSeenIdRef = useRef<number>(0);
+  const lastMarkedReadIdRef = useRef<number>(0);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const typingTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -113,6 +119,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     setReplyTo(null);
     setTypingUsers({});
     lastSeenIdRef.current = 0;
+    lastMarkedReadIdRef.current = 0;
 
     fetchChannelMessages(channel.id, { limit: 50 })
       .then((page) => {
@@ -121,10 +128,12 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
         setHasMore(Boolean(page.hasMore));
         setNextBeforeId(page.nextBeforeId ?? null);
         setPeerLastReadId(page.peerLastReadId ?? 0);
+        lastMarkedReadIdRef.current = page.myLastReadId ?? 0;
         if (page.messages.length > 0) {
           const latestId = page.messages[page.messages.length - 1].id;
           lastSeenIdRef.current = latestId;
-          if (latestId > (page.myLastReadId ?? 0)) {
+          if (isVisibleRef.current && latestId > (page.myLastReadId ?? 0)) {
+            lastMarkedReadIdRef.current = latestId;
             void markChannelReadHttp(channel.id, latestId)
               .then(() => onChannelMutatedRef.current?.())
               .catch(() => {});
@@ -144,25 +153,60 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
     };
   }, [channel.id]);
 
+  // Mark latest message read when thread transitions from hidden -> visible
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!isVisible || wasVisible) return;
+    const latestId = lastSeenIdRef.current;
+    if (latestId > 0 && latestId > lastMarkedReadIdRef.current) {
+      lastMarkedReadIdRef.current = latestId;
+      const sent = sendWsFrame({
+        type: 'channel.read',
+        channelId: channel.id,
+        upToMessageId: latestId,
+      });
+      if (!sent) {
+        void markChannelReadHttp(channel.id, latestId)
+          .then(() => onChannelMutatedRef.current?.())
+          .catch(() => {});
+      }
+    }
+  }, [isVisible, channel.id, sendWsFrame]);
+
   // Reconnect gap backfill
   useEffect(() => {
     if (reconnectNonce === 0 || lastSeenIdRef.current <= 0) return;
     void fetchChannelMessages(channel.id, { afterId: lastSeenIdRef.current, limit: 100 })
       .then((page) => {
         if (page.messages.length === 0) return;
-        lastSeenIdRef.current = Math.max(
+        const latestId = Math.max(
           lastSeenIdRef.current,
           page.messages[page.messages.length - 1].id
         );
+        lastSeenIdRef.current = latestId;
         setMessages((prev) => {
           const byKey = new Map<string | number, CommsChannelMessage>();
           for (const m of prev) byKey.set(m.id || m.clientMsgId, m);
           for (const m of page.messages) byKey.set(m.id || m.clientMsgId, m);
           return Array.from(byKey.values()).sort((a, b) => a.id - b.id);
         });
+        if (isVisibleRef.current && latestId > lastMarkedReadIdRef.current) {
+          lastMarkedReadIdRef.current = latestId;
+          const sent = sendWsFrame({
+            type: 'channel.read',
+            channelId: channel.id,
+            upToMessageId: latestId,
+          });
+          if (!sent) {
+            void markChannelReadHttp(channel.id, latestId)
+              .then(() => onChannelMutatedRef.current?.())
+              .catch(() => {});
+          }
+        }
       })
       .catch(() => {});
-  }, [reconnectNonce, channel.id]);
+  }, [reconnectNonce, channel.id, sendWsFrame]);
 
   // Real-time WS event listener
   useEffect(() => {
@@ -198,7 +242,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           return [...filtered, nextMsg].sort((a, b) => (a.id || 9e15) - (b.id || 9e15));
         });
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 30);
-        if (msg.senderId !== playerId) {
+        if (msg.senderId !== playerId && isVisibleRef.current) {
+          lastMarkedReadIdRef.current = Math.max(lastMarkedReadIdRef.current, msg.id);
           sendWsFrame({ type: 'channel.read', channelId: channel.id, upToMessageId: msg.id });
         }
         onChannelMutatedRef.current?.();

@@ -703,6 +703,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                         if (editable) setPickerSeatIndex(idx);
                       }}
                       onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
                         if (editable && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
                           setPickerSeatIndex(idx);
@@ -770,85 +771,59 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                         e.stopPropagation();
                         handleClearSeat(seat, isMe);
                       }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                      }}
                       className={`absolute ${topActionOffsetClass} left-1.5 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
                     >
                       <X className="size-3" />
                     </button>
                   )}
 
-                  {/* Top-Right: Host / You / AI Switch Badge */}
+                  {/* Top-Right: Host / You / AI Switch Badge (native title avoids overlapping nested Tooltip popups) */}
                   {isMe && isHost ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            aria-label="Host (You)"
-                            onClick={(e) => e.stopPropagation()}
-                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]`}
-                          />
-                        }
-                      >
-                        <Star className="size-3" fill="currentColor" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Host (You)
-                      </TooltipContent>
-                    </Tooltip>
+                    <span
+                      aria-label="Host (You)"
+                      title="Host (You)"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]`}
+                    >
+                      <Star className="size-3" fill="currentColor" />
+                    </span>
                   ) : isMe ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            aria-label="You"
-                            onClick={(e) => e.stopPropagation()}
-                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]`}
-                          />
-                        }
-                      >
-                        <User className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        You
-                      </TooltipContent>
-                    </Tooltip>
+                    <span
+                      aria-label="You"
+                      title="You"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]`}
+                    >
+                      <User className="size-3" />
+                    </span>
                   ) : isOtherHuman && seat.seatIndex === hostSeatIndex ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <span
-                            aria-label="Room Host"
-                            onClick={(e) => e.stopPropagation()}
-                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]`}
-                          />
-                        }
-                      >
-                        <Star className="size-3" fill="currentColor" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Room Host
-                      </TooltipContent>
-                    </Tooltip>
+                    <span
+                      aria-label="Room Host"
+                      title="Room Host"
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]`}
+                    >
+                      <Star className="size-3" fill="currentColor" />
+                    </span>
                   ) : canSwitchHostHere ? (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={`Switch Host to ${displayName} in seat S${idx + 1}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleSwitchHostToSeat(seat);
-                            }}
-                            className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
-                          />
-                        }
-                      >
-                        <Star className="size-3" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Switch Host to this Soldier
-                      </TooltipContent>
-                    </Tooltip>
+                    <button
+                      type="button"
+                      aria-label={`Switch Host to ${displayName} in seat S${idx + 1}`}
+                      title="Switch Host to this Soldier"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSwitchHostToSeat(seat);
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                      }}
+                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
+                    >
+                      <Star className="size-3" />
+                    </button>
                   ) : null}
 
                   {/* Bottom-Left Ready Pip */}

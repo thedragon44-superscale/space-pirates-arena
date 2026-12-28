@@ -932,17 +932,20 @@ export class Canvas2DRenderer implements ViewportRenderer {
       }
 
       ctx.save();
-      ctx.fillStyle = `rgba(14, 165, 233, ${0.16 * cl.ratio})`;
+      const tint = cl.color || '#38bdf8';
+      ctx.fillStyle = tint;
+      ctx.globalAlpha = 0.16 * cl.ratio;
       ctx.beginPath();
       ctx.arc(cl.x, cl.y, rad, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = `rgba(56, 189, 248, ${0.2 * cl.ratio})`;
+      ctx.globalAlpha = 0.2 * cl.ratio;
       ctx.beginPath();
       ctx.arc(cl.x, cl.y, rad * 0.55, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.strokeStyle = `rgba(125, 211, 252, ${0.55 * cl.ratio})`;
+      ctx.strokeStyle = cl.accentColor || tint;
+      ctx.globalAlpha = 0.58 * cl.ratio;
       ctx.lineWidth = 2;
       ctx.setLineDash([10, 8]);
       ctx.beginPath();

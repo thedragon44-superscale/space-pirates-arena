@@ -83,9 +83,10 @@ export function screenToWorld(
   viewHeight: number
 ): Vec2 {
   const { scale, offsetX, offsetY } = computeCameraTransform(camera, viewWidth, viewHeight);
+  const invScale = scale > 0 ? 1 / scale : 1;
   return {
-    x: (screenX - offsetX) / scale,
-    y: (screenY - offsetY) / scale,
+    x: (screenX - offsetX) * invScale,
+    y: (screenY - offsetY) * invScale,
   };
 }
 

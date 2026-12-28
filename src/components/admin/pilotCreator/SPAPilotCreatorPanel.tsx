@@ -6,6 +6,7 @@
 //   4. Catalog & Rank Config (DB-driven ranks, symbols, Color Creator palettes, doctrines, skills, perks)
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Check, RefreshCw, Users } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
   AdminConfirmDialog,
@@ -30,6 +31,7 @@ import {
   type CatalogPerk,
   type CatalogSkill,
   type PilotAdminCatalogResponse,
+  type PilotBrainLayer,
   type PilotProfile,
   type PilotRank,
   adminGrantPlayerPilotInventory,
@@ -38,7 +40,11 @@ import {
   deleteAdminPilot,
   deleteAdminSkill,
   fetchAdminPilotCatalog,
+  saveAdminDoctrine,
+  saveAdminPerk,
   saveAdminPilot,
+  saveAdminPilotRank,
+  saveAdminSkill,
 } from '../../../services/pilotAdminService';
 import { defaultSpriteFraming, mergeSpriteFraming } from '../../campaign/factionStyles';
 import type { PilotCreatorSubTab } from '../AdminNavDrawer';
@@ -46,21 +52,47 @@ import { SPAPilotPacksEditor } from '../SPAPilotPacksEditor';
 import {
   MAX_ACTIVE_PILOT_SKILLS,
   MAX_GRAND_ADMIRAL_PERKS,
+  type DoctrineFilterKey,
   type PendingConfirmDelete,
   type PilotInspectorTab,
   type StatusBanner,
+  emptyDoctrine,
+  emptyPerk,
   emptyPilot,
+  emptySkill,
   isDoctrineCompatibleWithMacro,
+  isDoctrineDraftDirty,
   isDoctrineEligibleForRank,
+  isPerkDraftDirty,
   isPerkEligibleForRank,
+  isRankDraftDirty,
+  isSkillDraftDirty,
   isSkillEligibleForRank,
   normalizeComparableField,
+  sanitizeDoctrineForBrainLayer,
+  validateDoctrineDraft,
+  validatePerkDraft,
+  validateRankDraft,
+  validateSkillDraft,
 } from './pilotCreatorUtils';
 import { PilotLibraryRail } from './studio/PilotLibraryRail';
 import { PilotPreviewColumn } from './studio/PilotPreviewColumn';
 import { PilotInspectorPane } from './studio/PilotInspectorPane';
 import { PilotEvoTreeTab } from './PilotEvoTreeTab';
-import { PilotCatalogTab } from './catalog/PilotCatalogTab';
+import { type DoctrineCounts, RanksCatalogEditor } from './catalog/RanksCatalogEditor';
+import { DoctrinesCatalogEditor } from './catalog/DoctrinesCatalogEditor';
+import { SkillsCatalogEditor } from './catalog/SkillsCatalogEditor';
+import { PerksCatalogEditor } from './catalog/PerksCatalogEditor';
+
+type CatalogViewKey = 'ranks' | 'doctrines' | 'skills' | 'perks';
+
+type PendingCatalogNav =
+  | { kind: 'view'; view: CatalogViewKey }
+  | { kind: 'jump-doctrines'; filter: DoctrineFilterKey }
+  | { kind: 'rank'; rank: PilotRank }
+  | { kind: 'doctrine'; doctrine: CatalogDoctrine }
+  | { kind: 'skill'; skill: CatalogSkill }
+  | { kind: 'perk'; perk: CatalogPerk };
 
 export interface SPAPilotCreatorPanelProps {
   activeSubTab: PilotCreatorSubTab;
@@ -89,6 +121,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   );
   const [pendingPilotSwitch, setPendingPilotSwitch] = useState<PilotProfile | null>(null);
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
+
+  // Catalog sub-tab state & unsaved-change protection (Ranks, Doctrines, Skills, Perks)
+  const [catalogView, setCatalogView] = useState<CatalogViewKey>('ranks');
+  const [doctrineFilter, setDoctrineFilter] = useState<DoctrineFilterKey>('all');
+  const [rankDraft, setRankDraft] = useState<PilotRank | null>(null);
+  const [doctrineDraft, setDoctrineDraft] = useState<CatalogDoctrine>(() => emptyDoctrine());
+  const [skillDraft, setSkillDraft] = useState<CatalogSkill>(() => emptySkill());
+  const [perkDraft, setPerkDraft] = useState<CatalogPerk>(() => emptyPerk());
+  const [pendingCatalogNav, setPendingCatalogNav] = useState<PendingCatalogNav | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
 
   useEffect(() => {
     let active = true;
@@ -646,12 +689,315 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     }
   };
 
-  useWorkspaceDirty('pilot-editor', pilotDirtyCount);
-  useNavigationGuard('pilot-editor', () =>
-    pilotDirtyCount > 0
-      ? `You have ${pilotDirtyCount} unsaved edit(s) on pilot "${pilotDraft.name || 'New Pilot'}".`
-      : null
+  useEffect(() => {
+    if (!catalog) return;
+    setRankDraft((prev) => {
+      if (!prev) return catalog.ranks[0] ? { ...catalog.ranks[0] } : null;
+      if (!catalog.ranks.some((r) => r.rankSlug === prev.rankSlug)) {
+        return catalog.ranks[0] ? { ...catalog.ranks[0] } : null;
+      }
+      return prev;
+    });
+  }, [catalog]);
+
+  useEffect(() => {
+    if (!catalog) return;
+    setDoctrineDraft((prev) => {
+      if (prev.doctrineId > 0 && !catalog.doctrines.some((d) => d.doctrineId === prev.doctrineId)) {
+        return emptyDoctrine();
+      }
+      return prev;
+    });
+  }, [catalog]);
+
+  useEffect(() => {
+    if (!catalog) return;
+    setSkillDraft((prev) => {
+      if (prev.skillId > 0 && !catalog.skills.some((s) => s.skillId === prev.skillId)) {
+        return emptySkill();
+      }
+      return prev;
+    });
+  }, [catalog]);
+
+  useEffect(() => {
+    if (!catalog) return;
+    setPerkDraft((prev) => {
+      if (prev.perkId > 0 && !catalog.perks.some((p) => p.perkId === prev.perkId)) {
+        return emptyPerk();
+      }
+      return prev;
+    });
+  }, [catalog]);
+
+  const doctrineCounts = useMemo<DoctrineCounts>(() => {
+    const byLayer: Record<PilotBrainLayer, number> = {
+      macro: 0,
+      formation: 0,
+      targeting: 0,
+      tactical: 0,
+      base_loop: 0,
+    };
+    const list = (catalog?.doctrines ?? []).filter(
+      (d) => !d.isDroneFallback && !d.isEnsignDefault
+    );
+    for (const d of list) {
+      if (d.brainLayer in byLayer) {
+        byLayer[d.brainLayer] = (byLayer[d.brainLayer] ?? 0) + 1;
+      }
+    }
+    return { total: list.length, byLayer };
+  }, [catalog?.doctrines]);
+
+  const rankDraftDirty = useMemo(
+    () => isRankDraftDirty(rankDraft, catalog?.ranks ?? []),
+    [rankDraft, catalog?.ranks]
   );
+  const doctrineDraftDirty = useMemo(
+    () => isDoctrineDraftDirty(doctrineDraft, catalog?.doctrines ?? []),
+    [doctrineDraft, catalog?.doctrines]
+  );
+  const skillDraftDirty = useMemo(
+    () => isSkillDraftDirty(skillDraft, catalog?.skills ?? []),
+    [skillDraft, catalog?.skills]
+  );
+  const perkDraftDirty = useMemo(
+    () => isPerkDraftDirty(perkDraft, catalog?.perks ?? []),
+    [perkDraft, catalog?.perks]
+  );
+
+  const catalogDirtyByView: Record<CatalogViewKey, boolean> = {
+    ranks: rankDraftDirty,
+    doctrines: doctrineDraftDirty,
+    skills: skillDraftDirty,
+    perks: perkDraftDirty,
+  };
+
+  const catalogDirtyCount =
+    (rankDraftDirty ? 1 : 0) +
+    (doctrineDraftDirty ? 1 : 0) +
+    (skillDraftDirty ? 1 : 0) +
+    (perkDraftDirty ? 1 : 0);
+
+  const totalDirtyCount = pilotDirtyCount + catalogDirtyCount;
+
+  const resetCatalogViewDraft = useCallback(
+    (view: CatalogViewKey) => {
+      if (view === 'ranks') {
+        const saved = rankDraft
+          ? catalog?.ranks.find((r) => r.rankSlug === rankDraft.rankSlug) ?? catalog?.ranks[0] ?? null
+          : catalog?.ranks[0] ?? null;
+        setRankDraft(saved ? { ...saved } : null);
+      } else if (view === 'doctrines') {
+        const saved =
+          doctrineDraft.doctrineId > 0
+            ? catalog?.doctrines.find((d) => d.doctrineId === doctrineDraft.doctrineId) ?? null
+            : null;
+        setDoctrineDraft(saved ? { ...saved } : emptyDoctrine(doctrineDraft.brainLayer));
+      } else if (view === 'skills') {
+        const saved =
+          skillDraft.skillId > 0
+            ? catalog?.skills.find((s) => s.skillId === skillDraft.skillId) ?? null
+            : null;
+        setSkillDraft(
+          saved
+            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+            : emptySkill()
+        );
+      } else if (view === 'perks') {
+        const saved =
+          perkDraft.perkId > 0
+            ? catalog?.perks.find((p) => p.perkId === perkDraft.perkId) ?? null
+            : null;
+        setPerkDraft(
+          saved
+            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+            : emptyPerk()
+        );
+      }
+    },
+    [catalog, rankDraft, doctrineDraft, skillDraft, perkDraft]
+  );
+
+  const executeCatalogNav = useCallback((action: PendingCatalogNav) => {
+    if (action.kind === 'view') {
+      setCatalogView(action.view);
+    } else if (action.kind === 'jump-doctrines') {
+      setDoctrineFilter(action.filter);
+      setCatalogView('doctrines');
+    } else if (action.kind === 'rank') {
+      setRankDraft({ ...action.rank });
+    } else if (action.kind === 'doctrine') {
+      setDoctrineDraft({ ...action.doctrine });
+    } else if (action.kind === 'skill') {
+      setSkillDraft({
+        ...action.skill,
+        modifiers: (action.skill.modifiers ?? []).map((m) => ({ ...m })),
+      });
+    } else if (action.kind === 'perk') {
+      setPerkDraft({
+        ...action.perk,
+        modifiers: (action.perk.modifiers ?? []).map((m) => ({ ...m })),
+      });
+    }
+  }, []);
+
+  const requestCatalogViewChange = (nextView: CatalogViewKey) => {
+    if (nextView === catalogView || busy) return;
+    if (catalogDirtyByView[catalogView]) {
+      setPendingCatalogNav({ kind: 'view', view: nextView });
+      return;
+    }
+    setCatalogView(nextView);
+  };
+
+  const requestJumpToDoctrines = (filter: DoctrineFilterKey) => {
+    if (busy) return;
+    if (rankDraftDirty) {
+      setPendingCatalogNav({ kind: 'jump-doctrines', filter });
+      return;
+    }
+    setDoctrineFilter(filter);
+    setCatalogView('doctrines');
+  };
+
+  const requestSelectRank = (nextRank: PilotRank) => {
+    if (busy) return;
+    if (rankDraft && nextRank.rankSlug === rankDraft.rankSlug) return;
+    if (rankDraftDirty) {
+      setPendingCatalogNav({ kind: 'rank', rank: nextRank });
+      return;
+    }
+    setRankDraft({ ...nextRank });
+  };
+
+  const handleDoctrineDraftChange = (next: CatalogDoctrine) => {
+    if (busyRef.current) {
+      setDoctrineDraft(next);
+      return;
+    }
+    const switchingRecord =
+      next.doctrineId !== doctrineDraft.doctrineId ||
+      (doctrineDraft.doctrineId === 0 &&
+        next.doctrineId === 0 &&
+        doctrineDraftDirty &&
+        !isDoctrineDraftDirty(next, catalog?.doctrines ?? []));
+    if (switchingRecord && doctrineDraftDirty) {
+      setPendingCatalogNav({ kind: 'doctrine', doctrine: next });
+      return;
+    }
+    setDoctrineDraft(next);
+  };
+
+  const requestSelectSkill = (next: CatalogSkill) => {
+    if (busy) return;
+    if (next.skillId > 0 && next.skillId === skillDraft.skillId) return;
+    if (skillDraftDirty) {
+      setPendingCatalogNav({ kind: 'skill', skill: next });
+      return;
+    }
+    setSkillDraft({
+      ...next,
+      modifiers: (next.modifiers ?? []).map((m) => ({ ...m })),
+    });
+  };
+
+  const requestSelectPerk = (next: CatalogPerk) => {
+    if (busy) return;
+    if (next.perkId > 0 && next.perkId === perkDraft.perkId) return;
+    if (perkDraftDirty) {
+      setPendingCatalogNav({ kind: 'perk', perk: next });
+      return;
+    }
+    setPerkDraft({
+      ...next,
+      modifiers: (next.modifiers ?? []).map((m) => ({ ...m })),
+    });
+  };
+
+  const activeCatalogValidationError = useMemo(() => {
+    if (catalogView === 'ranks') return rankDraft ? validateRankDraft(rankDraft) : null;
+    if (catalogView === 'doctrines') return validateDoctrineDraft(doctrineDraft, catalog?.doctrines);
+    if (catalogView === 'skills') return validateSkillDraft(skillDraft);
+    return validatePerkDraft(perkDraft);
+  }, [catalogView, rankDraft, doctrineDraft, skillDraft, perkDraft, catalog?.doctrines]);
+
+  const handleSaveActiveCatalogDraft = async (): Promise<boolean> => {
+    if (activeCatalogValidationError) {
+      setStatusMsg({ kind: 'err', text: activeCatalogValidationError });
+      return false;
+    }
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      if (catalogView === 'ranks' && rankDraft) {
+        const res = await saveAdminPilotRank(rankDraft);
+        applyCatalogUpdate(res.catalog);
+        const updated = res.catalog.ranks.find((r) => r.rankSlug === rankDraft.rankSlug);
+        if (updated) setRankDraft({ ...updated });
+        setStatusMsg({ kind: 'ok', text: `Saved rank ${rankDraft.displayName}` });
+        return true;
+      }
+      if (catalogView === 'doctrines') {
+        const payload = sanitizeDoctrineForBrainLayer(doctrineDraft);
+        const res = await saveAdminDoctrine(payload);
+        applyCatalogUpdate(res.catalog);
+        const saved = res.catalog.doctrines.find((d) => d.doctrineId === res.doctrineId);
+        setDoctrineDraft(saved ? { ...saved } : { ...payload, doctrineId: res.doctrineId });
+        setStatusMsg({ kind: 'ok', text: `Saved doctrine #${res.doctrineId}` });
+        return true;
+      }
+      if (catalogView === 'skills') {
+        const res = await saveAdminSkill(skillDraft);
+        applyCatalogUpdate(res.catalog);
+        const saved = res.catalog.skills.find((s) => s.skillId === res.skillId);
+        setSkillDraft(
+          saved
+            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+            : { ...skillDraft, skillId: res.skillId }
+        );
+        setStatusMsg({ kind: 'ok', text: `Saved skill #${res.skillId}` });
+        return true;
+      }
+      if (catalogView === 'perks') {
+        const res = await saveAdminPerk({ ...perkDraft, requiresPreferredClass: true });
+        applyCatalogUpdate(res.catalog);
+        const saved = res.catalog.perks.find((p) => p.perkId === res.perkId);
+        setPerkDraft(
+          saved
+            ? { ...saved, modifiers: (saved.modifiers ?? []).map((m) => ({ ...m })) }
+            : { ...perkDraft, perkId: res.perkId }
+        );
+        setStatusMsg({ kind: 'ok', text: `Saved perk #${res.perkId}` });
+        return true;
+      }
+      return true;
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useWorkspaceDirty('pilot-editor', totalDirtyCount);
+  useNavigationGuard('pilot-editor', () => {
+    const parts: string[] = [];
+    if (pilotDirtyCount > 0) {
+      parts.push(
+        `${pilotDirtyCount} unsaved edit(s) on pilot "${pilotDraft.name || 'New Pilot'}"`
+      );
+    }
+    const dirtyCatalogNames: string[] = [];
+    if (rankDraftDirty) dirtyCatalogNames.push('Ranks');
+    if (doctrineDraftDirty) dirtyCatalogNames.push('Doctrines');
+    if (skillDraftDirty) dirtyCatalogNames.push('Skills');
+    if (perkDraftDirty) dirtyCatalogNames.push('Perks');
+    if (dirtyCatalogNames.length > 0) {
+      parts.push(`unsaved Catalog edits (${dirtyCatalogNames.join(', ')})`);
+    }
+    return parts.length > 0 ? `You have ${parts.join(' and ')}.` : null;
+  });
 
   if (loading && !catalog) {
     return (
@@ -851,17 +1197,106 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
 
       {/* SUB-TAB 4: 100% DATA-DRIVEN RANKS & MASTER CATALOGS */}
       {subTab === 'catalog' && catalog && (
-        <PilotCatalogTab
-          catalog={catalog}
-          unitModifierRegistry={unitModifierRegistry}
-          usingFallbackUnitRegistry={usingFallbackUnitRegistry}
-          unitModifierRegistryMap={unitModifierRegistryMap}
-          busy={busy}
-          onBusyChange={setBusy}
-          onCatalogUpdated={applyCatalogUpdate}
-          onStatus={setStatusMsg}
-          onRequestDelete={setPendingConfirmDelete}
-        />
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+          <div className="shrink-0 flex flex-wrap items-center gap-2">
+            {(['ranks', 'doctrines', 'skills', 'perks'] as const).map((v) => {
+              const isDirty = catalogDirtyByView[v];
+              return (
+                <Button
+                  key={v}
+                  type="button"
+                  size="sm"
+                  variant={catalogView === v ? 'default' : 'outline'}
+                  onClick={() => requestCatalogViewChange(v)}
+                  className={
+                    catalogView === v
+                      ? 'h-8 px-3.5 text-xs font-semibold capitalize bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer'
+                      : 'h-8 px-3.5 text-xs font-medium capitalize border-slate-700 bg-slate-900/80 text-slate-200 cursor-pointer'
+                  }
+                >
+                  <span>{v}</span>
+                  {isDirty && (
+                    <span
+                      className={cn(
+                        'ml-1.5 inline-block size-1.5 rounded-full',
+                        catalogView === v ? 'bg-slate-950' : 'bg-amber-400'
+                      )}
+                      aria-label="Unsaved changes"
+                    />
+                  )}
+                </Button>
+              );
+            })}
+          </div>
+
+          {catalogView === 'ranks' && (
+            <RanksCatalogEditor
+              ranks={catalog.ranks}
+              rankDraft={rankDraft}
+              doctrineCounts={doctrineCounts}
+              busy={busy}
+              onSelectRank={requestSelectRank}
+              onChangeRankDraft={setRankDraft}
+              onJumpToDoctrines={requestJumpToDoctrines}
+              onBusyChange={setBusy}
+              onCatalogUpdated={applyCatalogUpdate}
+              onStatus={setStatusMsg}
+            />
+          )}
+
+          {catalogView === 'doctrines' && (
+            <DoctrinesCatalogEditor
+              ranks={catalog.ranks}
+              doctrines={catalog.doctrines}
+              doctrineFilter={doctrineFilter}
+              doctrineCounts={doctrineCounts}
+              doctrineDraft={doctrineDraft}
+              busy={busy}
+              onChangeFilter={setDoctrineFilter}
+              onChangeDraft={handleDoctrineDraftChange}
+              onRequestDelete={setPendingConfirmDelete}
+              onBusyChange={setBusy}
+              onCatalogUpdated={applyCatalogUpdate}
+              onStatus={setStatusMsg}
+            />
+          )}
+
+          {catalogView === 'skills' && (
+            <SkillsCatalogEditor
+              skills={catalog.skills}
+              skillDraft={skillDraft}
+              unitClasses={catalog.unitClasses}
+              unitModifierRegistry={unitModifierRegistry}
+              usingFallbackUnitRegistry={usingFallbackUnitRegistry}
+              unitModifierRegistryMap={unitModifierRegistryMap}
+              busy={busy}
+              onChangeDraft={setSkillDraft}
+              onSelectSkill={requestSelectSkill}
+              onRequestDelete={setPendingConfirmDelete}
+              onBusyChange={setBusy}
+              onCatalogUpdated={applyCatalogUpdate}
+              onStatus={setStatusMsg}
+            />
+          )}
+
+          {catalogView === 'perks' && (
+            <PerksCatalogEditor
+              perks={catalog.perks}
+              perkDraft={perkDraft}
+              unitClasses={catalog.unitClasses}
+              unitModifierRegistry={unitModifierRegistry}
+              usingFallbackUnitRegistry={usingFallbackUnitRegistry}
+              unitModifierRegistryMap={unitModifierRegistryMap}
+              busy={busy}
+              onChangeDraft={setPerkDraft}
+              onSelectPerk={requestSelectPerk}
+              onRequestDelete={setPendingConfirmDelete}
+              onBusyChange={setBusy}
+              onCatalogUpdated={applyCatalogUpdate}
+              onStatus={setStatusMsg}
+            />
+          )}
+        </div>
       )}
 
       {/* Tier 2 Destructive Confirmation Dialog (Pilot / Doctrine / Skill / Perk) */}
@@ -916,6 +1351,29 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           if (res.ok && next) {
             setPendingPilotSwitch(null);
             resetPilotDraftTo(next, res.kits);
+          }
+        }}
+      />
+      {/* Unsaved Catalog Switch Guard (Ranks / Doctrines / Skills / Perks) */}
+      <UnsavedChangesGuardDialog
+        open={pendingCatalogNav !== null}
+        title="Unsaved Catalog Changes"
+        description={`You have unsaved edits in ${catalogView.toUpperCase()}. Save or discard before switching?`}
+        saving={busy}
+        canSave={!activeCatalogValidationError}
+        onCancel={() => setPendingCatalogNav(null)}
+        onDiscardAndContinue={() => {
+          const next = pendingCatalogNav;
+          setPendingCatalogNav(null);
+          resetCatalogViewDraft(catalogView);
+          if (next) executeCatalogNav(next);
+        }}
+        onSaveAndContinue={async () => {
+          const next = pendingCatalogNav;
+          const ok = await handleSaveActiveCatalogDraft();
+          if (ok && next) {
+            setPendingCatalogNav(null);
+            executeCatalogNav(next);
           }
         }}
       />

@@ -64,7 +64,6 @@ export function useCanvasInteractions({
   getTransform,
   onSelectIdx,
   onPlaceAt,
-  onPatchPlacement,
   onCommitHistorySnapshot,
   onReplacePlacement,
   onRemovePlacement,
@@ -83,6 +82,44 @@ export function useCanvasInteractions({
     originX: number;
     originY: number;
   } | null>(null);
+  const windowMouseUpListenerRef = useRef<(() => void) | null>(null);
+  const wheelBurstActiveRef = useRef<boolean>(false);
+  const wheelBurstTargetRef = useRef<number | null>(null);
+  const wheelBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const detachWindowMouseUp = useCallback(() => {
+    if (windowMouseUpListenerRef.current) {
+      window.removeEventListener('mouseup', windowMouseUpListenerRef.current);
+      windowMouseUpListenerRef.current = null;
+    }
+  }, []);
+
+  const handleMouseUp = useCallback(() => {
+    panningRef.current = null;
+    draggingIdxRef.current = null;
+    scalingIdxRef.current = null;
+    dragSnapshottedRef.current = false;
+    detachWindowMouseUp();
+  }, [detachWindowMouseUp]);
+
+  const attachWindowMouseUp = useCallback(() => {
+    if (windowMouseUpListenerRef.current) return;
+    const onWindowMouseUp = () => {
+      handleMouseUp();
+    };
+    windowMouseUpListenerRef.current = onWindowMouseUp;
+    window.addEventListener('mouseup', onWindowMouseUp);
+  }, [handleMouseUp]);
+
+  useEffect(() => {
+    return () => {
+      detachWindowMouseUp();
+      if (wheelBurstTimerRef.current) {
+        clearTimeout(wheelBurstTimerRef.current);
+        wheelBurstTimerRef.current = null;
+      }
+    };
+  }, [detachWindowMouseUp]);
 
   const snapCoord = useCallback(
     (v: number): number => (snapGrid > 0 ? Math.round(v / snapGrid) * snapGrid : Math.round(v)),
@@ -113,6 +150,7 @@ export function useCanvasInteractions({
         originX: pan.x,
         originY: pan.y,
       };
+      attachWindowMouseUp();
       return;
     }
 
@@ -170,6 +208,7 @@ export function useCanvasInteractions({
     ) {
       scalingIdxRef.current = selectedIdx;
       dragSnapshottedRef.current = false;
+      attachWindowMouseUp();
       return;
     }
 
@@ -190,6 +229,7 @@ export function useCanvasInteractions({
       draggingIdxRef.current = hit;
       dragSnapshottedRef.current = false;
       dragOffsetRef.current = { x: w.x - visualPos.x, y: w.y - visualPos.y };
+      attachWindowMouseUp();
       onSelectIdx(hit);
     } else {
       onSelectIdx(null);
@@ -328,15 +368,7 @@ export function useCanvasInteractions({
     }
   };
 
-  const handleMouseUp = () => {
-    panningRef.current = null;
-    draggingIdxRef.current = null;
-    scalingIdxRef.current = null;
-    dragSnapshottedRef.current = false;
-  };
-
   const handleMouseLeave = () => {
-    handleMouseUp();
     setCursorWorld(null);
     setHoveredScaleHandle(false);
   };
@@ -351,7 +383,20 @@ export function useCanvasInteractions({
       const delta = e.deltaY < 0 ? 0.08 : -0.08;
       const nextScale = Math.max(0.2, Math.min(4.0, Number((cur.scale + delta).toFixed(2))));
       if (nextScale !== cur.scale) {
-        onPatchPlacement(selectedIdx, { scale: nextScale });
+        if (!wheelBurstActiveRef.current || wheelBurstTargetRef.current !== selectedIdx) {
+          onCommitHistorySnapshot();
+          wheelBurstActiveRef.current = true;
+          wheelBurstTargetRef.current = selectedIdx;
+        }
+        onReplacePlacement(selectedIdx, { scale: nextScale });
+        if (wheelBurstTimerRef.current) {
+          clearTimeout(wheelBurstTimerRef.current);
+        }
+        wheelBurstTimerRef.current = setTimeout(() => {
+          wheelBurstActiveRef.current = false;
+          wheelBurstTargetRef.current = null;
+          wheelBurstTimerRef.current = null;
+        }, 350);
       }
       return;
     }

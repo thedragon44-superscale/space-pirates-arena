@@ -55,6 +55,7 @@ export function useArenaMatchControls({
     endMs: 0,
     durationMs: 0,
   });
+  const [deployErrorFlashNonce, setDeployErrorFlashNonce] = useState<number>(0);
   const flagshipInputRef = useRef({
     moveForward: 0,
     moveStrafe: 0,
@@ -66,15 +67,42 @@ export function useArenaMatchControls({
   const lastFlagshipSendMsRef = useRef<number>(0);
   const flagshipTrailingTimerRef = useRef<number | null>(null);
   const deployPulseTimerRef = useRef<number | null>(null);
+  const pendingQueueRef = useRef<
+    Array<{ cost: number; units: number; baseResource: number; baseUnits: number; expiresAt: number }>
+  >([]);
   const [pendingDeploy, setPendingDeploy] = useState<{
     cost: number;
     units: number;
-    baseResource: number;
-    baseUnits: number;
   } | null>(null);
   const pendingDeployRef = useRef<{ cost: number; units: number } | null>(null);
   const lastDeployMsRef = useRef<number>(0);
   const pendingDeployTimerRef = useRef<number | null>(null);
+
+  const syncPendingDeployTotals = useCallback(() => {
+    const now = performance.now();
+    const alive = pendingQueueRef.current.filter((item) => item.expiresAt > now);
+    pendingQueueRef.current = alive;
+    if (alive.length === 0) {
+      pendingDeployRef.current = null;
+      setPendingDeploy(null);
+      return;
+    }
+    let cost = 0;
+    let units = 0;
+    for (const item of alive) {
+      cost += item.cost;
+      units += item.units;
+    }
+    const next = { cost, units };
+    pendingDeployRef.current = next;
+    setPendingDeploy(next);
+  }, []);
+
+  const handleDeployBlocked = useCallback(() => {
+    spAudio.unlock();
+    spAudio.playUiCue('ui.error');
+    setDeployErrorFlashNonce((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -87,29 +115,46 @@ export function useArenaMatchControls({
     };
   }, []);
 
-  // Reconcile optimistic deploy overlay as soon as authoritative server echo updates resources or ship count
+  // Reconcile optimistic deploy queue incrementally as server echoes confirm resources / unit counts
   useEffect(() => {
-    if (!pendingDeploy) return;
-    const confirmed =
-      hud.phase !== MatchPhase.Active ||
-      !mySeat ||
-      mySeat.resourceCurrent < pendingDeploy.baseResource ||
-      mySeat.activeUnitCount > pendingDeploy.baseUnits;
-    if (confirmed) {
+    if (pendingQueueRef.current.length === 0) return;
+    if (hud.phase !== MatchPhase.Active || !mySeat) {
       if (pendingDeployTimerRef.current !== null) {
         window.clearTimeout(pendingDeployTimerRef.current);
         pendingDeployTimerRef.current = null;
       }
+      pendingQueueRef.current = [];
       pendingDeployRef.current = null;
       setPendingDeploy(null);
+      return;
     }
-  }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat]);
+    let changed = false;
+    while (pendingQueueRef.current.length > 0) {
+      const head = pendingQueueRef.current[0];
+      const confirmed =
+        mySeat.resourceCurrent < head.baseResource ||
+        mySeat.activeUnitCount > head.baseUnits;
+      if (!confirmed) break;
+      pendingQueueRef.current.shift();
+      changed = true;
+    }
+    if (changed) {
+      syncPendingDeployTotals();
+    }
+  }, [pendingDeploy, hud.phase, hud.roundNumber, mySeat, syncPendingDeployTotals]);
 
   const handleDeploySquadWithAudio = useCallback(
     (compId: number) => {
       const nowMs = performance.now();
-      lastDeployMsRef.current = nowMs;
       const cooldownTicks = config?.ruleset.deployCooldownTicks ?? 0;
+      if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
+        const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
+        if (nowMs - lastDeployMsRef.current < minIntervalMs) {
+          handleDeployBlocked();
+          return;
+        }
+      }
+      lastDeployMsRef.current = nowMs;
       if (cooldownTicks > 0) {
         const durationMs = (cooldownTicks * 1000) / 60;
         setDeployCooldown({ endMs: nowMs + durationMs, durationMs });
@@ -125,39 +170,31 @@ export function useArenaMatchControls({
         setRecentDeploySlot(null);
       }, 220);
 
-      // Immediate 0ms optimistic deduction preview until authoritative server confirmation arrives (or 400ms safety timeout)
+      // Immediate 0ms optimistic deduction preview until authoritative server confirmation arrives (or 420ms safety timeout)
       if (config && activeLoadout && mySeat && hud.phase === MatchPhase.Active) {
         const sq = activeLoadout.squads.find((s) => s.id === compId);
         if (sq && sq.units.length > 0) {
           const cost = computeSPASquadCost(sq, config.units, config.ruleset.squadCostMultiplier);
           if (cost > 0) {
             pushDeployEcho(sq.name || `Squad ${sq.id}`, cost);
-            const prevSync = pendingDeployRef.current;
-            pendingDeployRef.current = prevSync
-              ? { cost: prevSync.cost + cost, units: prevSync.units + sq.units.length }
-              : { cost, units: sq.units.length };
-            setPendingDeploy((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    cost: prev.cost + cost,
-                    units: prev.units + sq.units.length,
-                  }
-                : {
-                    cost,
-                    units: sq.units.length,
-                    baseResource: mySeat.resourceCurrent,
-                    baseUnits: mySeat.activeUnitCount,
-                  }
-            );
+            const liveSeat = latestStateRef.current?.seats?.[mySeat.seatIndex] ?? mySeat;
+            const prevCost = pendingDeployRef.current?.cost ?? 0;
+            const prevUnits = pendingDeployRef.current?.units ?? 0;
+            pendingQueueRef.current.push({
+              cost,
+              units: sq.units.length,
+              baseResource: Math.max(0, liveSeat.resourceCurrent - prevCost),
+              baseUnits: liveSeat.activeUnitCount + prevUnits,
+              expiresAt: nowMs + 420,
+            });
+            syncPendingDeployTotals();
             if (pendingDeployTimerRef.current !== null) {
               window.clearTimeout(pendingDeployTimerRef.current);
             }
             pendingDeployTimerRef.current = window.setTimeout(() => {
               pendingDeployTimerRef.current = null;
-              pendingDeployRef.current = null;
-              setPendingDeploy(null);
-            }, 400);
+              syncPendingDeployTotals();
+            }, 430);
           }
         }
       }
@@ -166,7 +203,17 @@ export function useArenaMatchControls({
       setSelectedSquadRow((compId - 1) % 4);
       deploySquad(compId);
     },
-    [deploySquad, config, activeLoadout, mySeat, hud.phase, pushDeployEcho]
+    [
+      deploySquad,
+      config,
+      activeLoadout,
+      mySeat,
+      hud.phase,
+      latestStateRef,
+      pushDeployEcho,
+      handleDeployBlocked,
+      syncPendingDeployTotals,
+    ]
   );
 
   const selectedSquadSlot = activeBattalion === 1 ? selectedSquadRow + 1 : selectedSquadRow + 5;
@@ -260,6 +307,7 @@ export function useArenaMatchControls({
     if (cooldownTicks > 0 && lastDeployMsRef.current > 0) {
       const minIntervalMs = (cooldownTicks * 1000) / 60 - 10;
       if (performance.now() - lastDeployMsRef.current < minIntervalMs) {
+        handleDeployBlocked();
         return;
       }
     }
@@ -274,6 +322,7 @@ export function useArenaMatchControls({
       !liveSeat.baseAlive ||
       (deployLocksOnFlagshipLoss && !liveSeat.flagshipAlive)
     ) {
+      handleDeployBlocked();
       return;
     }
     const pendingCost = pendingDeployRef.current?.cost ?? 0;
@@ -284,6 +333,8 @@ export function useArenaMatchControls({
       latestStateRef.current?.maxActiveUnitsPerSeat || hud.maxActiveUnitsPerSeat || 40;
     if (cost > 0 && resCurrent >= cost && shipCount + sq.units.length <= shipCap) {
       handleDeploySquadWithAudio(sq.id);
+    } else {
+      handleDeployBlocked();
     }
   }, [
     status,
@@ -297,6 +348,7 @@ export function useArenaMatchControls({
     latestStateRef,
     deployLocksOnFlagshipLoss,
     handleDeploySquadWithAudio,
+    handleDeployBlocked,
   ]);
 
   const hasLiveFlagship = Boolean(
@@ -503,6 +555,7 @@ export function useArenaMatchControls({
     selectedSquadSlot,
     recentDeploySlot,
     deployCooldown,
+    deployErrorFlashNonce,
     pendingDeployRef,
     lastDeployMsRef,
     deployLocksOnFlagshipLoss,
@@ -514,6 +567,7 @@ export function useArenaMatchControls({
     displayHud,
     selectedSquadPill,
     handleDeploySquadWithAudio,
+    handleDeployBlocked,
     getPopulatedRowsForBattalion,
     handleToggleBattalion,
     handleScrollSquad,

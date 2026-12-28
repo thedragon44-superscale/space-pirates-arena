@@ -264,20 +264,60 @@ export function validateFleetPilots(
     if (!slotErrors.has(key)) slotErrors.set(key, msg);
   };
 
+  if (slots.length > 41) {
+    errors.push(
+      `Fleet cannot exceed 41 pilot slots (40 fleet + 1 flagship; got ${slots.length}).`
+    );
+  }
+
+  const seenPos = new Set<string>();
+  const hasUnitsCatalog = Object.keys(units).length > 0;
+
   for (const slot of slots) {
     const isFlagship = isFlagshipPilotSlot(slot);
     const key = fleetSlotKey(slot.battalionIndex, slot.squadSlot, slot.shipIndex);
     const label = isFlagship
       ? 'Flagship'
       : `B${slot.battalionIndex}-S${slot.squadSlot}-Ship${slot.shipIndex + 1}`;
+
+    if (!isFlagship) {
+      if (slot.battalionIndex < 1 || slot.battalionIndex > 2) {
+        pushErr(
+          key,
+          `${label}: Invalid battalionIndex ${slot.battalionIndex} (must be 1..2, or 0 for Flagship).`
+        );
+        continue;
+      }
+      if (slot.squadSlot < 1 || slot.squadSlot > 4) {
+        pushErr(key, `${label}: Invalid squadSlot ${slot.squadSlot} (must be 1..4).`);
+        continue;
+      }
+      if (slot.shipIndex < 0 || slot.shipIndex > 4) {
+        pushErr(key, `${label}: Invalid shipIndex ${slot.shipIndex} (must be 0..4).`);
+        continue;
+      }
+    }
+
+    if (seenPos.has(key)) {
+      pushErr(key, `Duplicate fleet position ${label}.`);
+      continue;
+    }
+    seenPos.add(key);
+
     assignedPilotIds.add(slot.pilotId);
 
     const pList = pilotSlotKeys.get(slot.pilotId) ?? [];
     pList.push(key);
     pilotSlotKeys.set(slot.pilotId, pList);
 
+    const unitCfg = units[slot.unitClass];
+    if (hasUnitsCatalog && (!unitCfg || !unitCfg.isEnabled)) {
+      pushErr(key, `${label}: Invalid or disabled hull "${slot.unitClass}".`);
+      continue;
+    }
+
     const pilot = pilotsById.get(slot.pilotId);
-    if (!pilot) {
+    if (!pilot || !pilot.isEnabled) {
       pushErr(key, `${label}: Unknown or disabled pilot #${slot.pilotId}.`);
       continue;
     }
@@ -305,7 +345,6 @@ export function validateFleetPilots(
       continue;
     }
 
-    const unitCfg = units[slot.unitClass];
     if (!unitCfg || unitCfg.isBase) {
       pushErr(key, `${label}: Base or Flagship hull "${slot.unitClass}" cannot be slotted in a battalion.`);
       continue;
@@ -642,9 +681,24 @@ export function evaluateSquadSynergy(
 
   const isAdmiralsOwnSquad = Boolean(squadAdmiral);
   const hasCommanderInSquad = Boolean(squadCommander);
-  const fleetPerkLinkActive = Boolean(fleetAdmiral && hasCommanderInSquad);
+  const fleetAdmiralPrefMatched = Boolean(
+    fleetAdmiral &&
+      fleetAdmiral.pilot.preferredUnitClass &&
+      fleetAdmiral.pilot.preferredUnitClass === fleetAdmiral.slot.unitClass
+  );
+  const battalionCaptainPrefMatched = Boolean(
+    battalionCaptain &&
+      battalionCaptain.pilot.preferredUnitClass &&
+      battalionCaptain.pilot.preferredUnitClass === battalionCaptain.slot.unitClass
+  );
+  const fleetPerkLinkActive = Boolean(
+    fleetAdmiral && fleetAdmiralPrefMatched && hasCommanderInSquad
+  );
   const battalionPerkActive = Boolean(
-    battalionCaptain && !isAdmiralsOwnSquad && squadSlots.length > 0
+    battalionCaptain &&
+      battalionCaptainPrefMatched &&
+      !isAdmiralsOwnSquad &&
+      squadSlots.length > 0
   );
 
   // Collect emergent squad perks, active skills & Admiral aux (PreferredUnitClass-gated!)
@@ -669,6 +723,7 @@ export function evaluateSquadSynergy(
         const pk = perksById.get(pkId);
         if (!pk || !pk.isEnabled) continue;
         if (pk.perkCategory === 'fleet_perk' || pk.scopeType === 'fleet') continue;
+        if (isAdmiralsOwnSquad && pk.scopeType === 'battalion') continue;
         if (pk.requiresFullChain && !fullChainOfCommand) continue;
         for (const m of pk.modifiers ?? []) {
           if (m.varKey === 'special.auxCapAdd' && typeof m.value === 'number') {

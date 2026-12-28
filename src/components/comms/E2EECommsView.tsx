@@ -49,6 +49,8 @@ export interface E2EECommsViewProps {
   onExit: () => void;
   /** When mounted inside FleetCommsModal, preserve underlying submode breadcrumb and omit full-page bar. */
   drawerMode?: boolean;
+  /** Whether the comms view is currently visible to the user (gates read receipts). */
+  isVisible?: boolean;
   /** Invoked when a player clicks "Join" on an Arena Lobby Invite card in chat. */
   onJoinArenaRoom?: (roomId: string) => void;
 }
@@ -66,6 +68,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   exitLabel = 'Main Menu',
   onExit,
   drawerMode = false,
+  isVisible = true,
   onJoinArenaRoom,
 }) => {
   useSubmodeTag('Fleet Comms', !drawerMode);
@@ -103,8 +106,10 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   });
   const [pendingInvites, setPendingInvites] = useState<CommsChannelInvite[]>([]);
   const [activeParty, setActiveParty] = useState<CommsChannelSummary | null>(null);
+  const [partySynced, setPartySynced] = useState(false);
   const [standardDMs, setStandardDMs] = useState<CommsChannelSummary[]>([]);
   const [groups, setGroups] = useState<CommsChannelSummary[]>([]);
+  const [groupsSynced, setGroupsSynced] = useState(false);
   const [e2eeInbox, setE2eeInbox] = useState<E2EEInboxConversation[]>([]);
   const [e2eePreviews, setE2eePreviews] = useState<Record<number, string>>({});
   const [peerKeysCache, setPeerKeysCache] = useState<Record<number, E2EEPublicKeyView[]>>({});
@@ -136,11 +141,17 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
           blocked: [],
         })),
         fetchPendingInvites().catch(() => [] as CommsChannelInvite[]),
-        fetchMyParty().catch(() => null),
+        fetchMyParty().then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const, value: null })
+        ),
       ]);
       setFriendsOverview(friendsRes);
       setPendingInvites(invitesRes);
-      setActiveParty(partyRes);
+      if (partyRes.ok) {
+        setActiveParty(partyRes.value);
+        setPartySynced(true);
+      }
 
       if (friendsRes.friends.length > 0) {
         setPeerInfoById((prev) => {
@@ -164,13 +175,19 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
 
   const loadInbox = useCallback(async () => {
     try {
-      const [stdChannels, groupChannels, e2eeConvs] = await Promise.all([
+      const [stdChannels, groupRes, e2eeConvs] = await Promise.all([
         fetchMyChannels('dm').catch(() => [] as CommsChannelSummary[]),
-        fetchMyChannels('group').catch(() => [] as CommsChannelSummary[]),
+        fetchMyChannels('group').then(
+          (value) => ({ ok: true as const, value }),
+          () => ({ ok: false as const, value: [] as CommsChannelSummary[] })
+        ),
         fetchCommsInbox(50).catch(() => [] as E2EEInboxConversation[]),
       ]);
       setStandardDMs(stdChannels);
-      setGroups(groupChannels);
+      if (groupRes.ok) {
+        setGroups(groupRes.value);
+        setGroupsSynced(true);
+      }
       setE2eeInbox(e2eeConvs);
 
       setPeerInfoById((prev) => {
@@ -424,6 +441,22 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     }
   };
 
+  // Clear stale activeTarget if active party disbands/kicks or active group disappears
+  useEffect(() => {
+    if (!activeTarget) return;
+    if (activeTarget.kind === 'party' && partySynced) {
+      if (!activeParty) {
+        setActiveTarget(null);
+      } else if (activeParty.id !== activeTarget.channelId) {
+        setActiveTarget({ kind: 'party', channelId: activeParty.id });
+      }
+    } else if (activeTarget.kind === 'group' && groupsSynced) {
+      if (!groups.some((g) => g.id === activeTarget.channelId)) {
+        setActiveTarget(null);
+      }
+    }
+  }, [activeTarget, activeParty, groups, partySynced, groupsSynced, setActiveTarget]);
+
   // Derived Active Channel & Header Metadata
   const resolvedChannel: CommsChannelSummary | null = useMemo(() => {
     if (!activeTarget) return null;
@@ -644,7 +677,12 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
           e2eePreviews={e2eePreviews}
           groups={groups}
           vaultReady={vault.vaultStatus === 'ready'}
-          onOpenE2EESetup={() => setVaultModalOpen(true)}
+          onOpenE2EESetup={() => {
+            if (vault.vaultStatus === 'error') {
+              void vault.initVault();
+            }
+            setVaultModalOpen(true);
+          }}
           onSelectPeerDM={(peer) => void handleSelectPeerDM(peer)}
           onSelectChannel={handleSelectChannel}
           onRefreshSocial={() => {
@@ -723,6 +761,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                   vault={vault}
                   peerActiveKey={peerActiveKey}
                   peerKeysCacheRef={peerKeysCacheRef}
+                  isVisible={isVisible}
                   onUpdatePeerKeys={handleUpdatePeerKeys}
                   onSwitchToStandard={() => void handleSwitchDmMode('standard')}
                   onInboxRefresh={handleInboxRefreshStable}
@@ -733,6 +772,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
                   playerId={player.id}
                   channel={resolvedChannel}
                   hideHeader
+                  isVisible={isVisible}
                   onChannelMutated={handleChannelMutatedStable}
                   onJoinArenaRoom={onJoinArenaRoom}
                 />

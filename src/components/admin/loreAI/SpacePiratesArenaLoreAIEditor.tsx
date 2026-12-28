@@ -129,6 +129,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [pendingSelectCmdId, setPendingSelectCmdId] = useState<number | null>(null);
+  const [preservedCosmeticKitId, setPreservedCosmeticKitId] = useState<number | null>(null);
+  const [preservedCosmeticKitWireId, setPreservedCosmeticKitWireId] = useState<number>(0);
   const [pilotCatalog, setPilotCatalog] = useState<PilotAdminCatalogResponse | null>(null);
   const [pilotEnlistTarget, setPilotEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
 
@@ -197,6 +199,10 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   const hydrateCommanderDraft = useCallback(
     (cmd: SPAAICommander | null, snap: LoreAISnapshot) => {
       draftStack.reset(buildCommanderDraft(cmd, snap));
+      setPreservedCosmeticKitId(
+        cmd?.cosmeticKitId && cmd.cosmeticKitId > 0 ? cmd.cosmeticKitId : null
+      );
+      setPreservedCosmeticKitWireId(cmd?.cosmeticKitWireId ?? 0);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     []
@@ -653,6 +659,13 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
     setErrorMsg(null);
     setStatusMsg(null);
     try {
+      const kitIdToPreserve =
+        preservedCosmeticKitId ??
+        (selectedCommander?.cosmeticKitId && selectedCommander.cosmeticKitId > 0
+          ? selectedCommander.cosmeticKitId
+          : null);
+      const kitWireIdToPreserve =
+        preservedCosmeticKitWireId || selectedCommander?.cosmeticKitWireId || 0;
       const res = await adminSaveSPAAICommander({
         commanderId: draft.commanderId > 0 ? draft.commanderId : undefined,
         navyId: draft.navyId,
@@ -671,6 +684,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         squads: validSquads,
         deployProfile: draft.deployProfile,
         flagshipNavConfig: draft.flagshipNavConfig,
+        ...(kitIdToPreserve ? { cosmeticKitId: kitIdToPreserve } : {}),
+        ...(kitWireIdToPreserve ? { cosmeticKitWireId: kitWireIdToPreserve } : {}),
         isEnabled: draft.isEnabled,
       });
       setSnapshot(res.snapshot);

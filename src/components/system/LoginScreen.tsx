@@ -44,24 +44,29 @@ export interface ReadySessionInfo {
 
 interface LoginScreenProps {
   onLoginSuccess: (player: PlayerSession) => void;
+  onSessionReady?: (session: ReadySessionInfo) => void;
   readySession?: ReadySessionInfo | null;
   onEnterCockpit?: () => Promise<void> | void;
   onLogoutReadySession?: () => void;
   enterFullscreen: () => Promise<boolean>;
-  exitFullscreen: () => Promise<void>;
+  exitFullscreen?: () => Promise<void>;
   fsError?: string | null;
   clearFsError?: () => void;
+  sessionNotice?: string | null;
+  onDismissSessionNotice?: () => void;
 }
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   onLoginSuccess,
+  onSessionReady,
   readySession = null,
   onEnterCockpit,
   onLogoutReadySession,
   enterFullscreen,
-  exitFullscreen,
   fsError = null,
   clearFsError,
+  sessionNotice = null,
+  onDismissSessionNotice,
 }) => {
   const { apiBaseUrl, isLocked } = useServerConfig();
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -105,6 +110,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
     e.preventDefault();
     setError('');
     clearFsError?.();
+    onDismissSessionNotice?.();
 
     const trimmedUser = username.trim();
     if (trimmedUser.length < 3 || password.length < 4) {
@@ -116,8 +122,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       return;
     }
 
-    // Request fullscreen synchronously inside the submit gesture before awaiting network I/O.
-    const fullscreenPromise = enterFullscreen();
+    // Authenticate BEFORE requesting fullscreen so wrong credentials never flash fullscreen.
     setLoading(true);
     try {
       const data =
@@ -133,16 +138,23 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           token: data.token,
         };
         persistAuthToken(data.token);
-        await fullscreenPromise;
-        onLoginSuccess(playerSession);
+        const entered = await enterFullscreen();
+        if (entered) {
+          onLoginSuccess(playerSession);
+        } else if (onSessionReady) {
+          // Fullscreen was rejected (e.g. gesture expired during fetch): transition to Session Verified gate
+          // so the player can click "Enter Cockpit" once without re-typing credentials.
+          onSessionReady({
+            player: playerSession,
+            balanceCents: data.balanceCents,
+          });
+        } else {
+          onLoginSuccess(playerSession);
+        }
       } else {
-        await fullscreenPromise;
-        await exitFullscreen();
         setError(data.message || 'Authentication failed');
       }
     } catch (err) {
-      await fullscreenPromise;
-      await exitFullscreen();
       const httpStatus = (err as { status?: number } | null)?.status;
       if (typeof httpStatus === 'number' && err instanceof Error && err.message.trim()) {
         setError(err.message);
@@ -343,6 +355,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         if (next === 'login' || next === 'register') {
                           setMode(next);
                           setError('');
+                          onDismissSessionNotice?.();
                         }
                       }}
                       aria-label="Authentication Mode"
@@ -361,6 +374,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         Create Account
                       </ToggleGroupItem>
                     </ToggleGroup>
+
+                    {sessionNotice && !error && (
+                      <TelemetryWell
+                        tone="amber"
+                        contentClassName="px-3 py-1.5 flex items-start gap-2 text-[11px] text-[#ffe1a6] leading-snug"
+                      >
+                        <AlertTriangle className="size-3.5 shrink-0 mt-0.5 text-[var(--spa-amber-hot)]" />
+                        <span role="status" className="line-clamp-2">
+                          {sessionNotice}
+                        </span>
+                      </TelemetryWell>
+                    )}
 
                     {error && (
                       <TelemetryWell

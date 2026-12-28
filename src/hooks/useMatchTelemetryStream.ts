@@ -26,6 +26,7 @@ export interface UseMatchTelemetryStreamParams {
   hud: SPAHudState;
   mySeatIndex: number;
   latestStateRef: MutableRefObject<SPAServerStateSnapshot | null>;
+  subscribeServerEvents?: (listener: (snapshot: SPAServerStateSnapshot) => void) => () => void;
   config: SPAConfigSnapshot | null;
 }
 
@@ -118,6 +119,7 @@ export function useMatchTelemetryStream({
   hud,
   mySeatIndex,
   latestStateRef,
+  subscribeServerEvents,
   config,
 }: UseMatchTelemetryStreamParams): UseMatchTelemetryStreamResult {
   const [events, setEvents] = useState<MatchTelemetryEntry[]>([]);
@@ -136,17 +138,253 @@ export function useMatchTelemetryStream({
     elapsedTicks: hud.elapsedTicks,
     phase: hud.phase,
     mySeatIndex,
+    gameModeKey: hud.gameModeKey,
+    config,
   });
   liveContextRef.current = {
     elapsedTicks: hud.elapsedTicks,
     phase: hud.phase,
     mySeatIndex,
+    gameModeKey: hud.gameModeKey,
+    config,
   };
 
   const nextId = useCallback((prefix: string): string => {
     seqRef.current += 1;
     return `${prefix}-${seqRef.current}`;
   }, []);
+
+  const ingestAuthoritativeEvents = useCallback(
+    (snap: SPAServerStateSnapshot): MatchTelemetryEntry[] => {
+      if (snap.phase !== MatchPhase.Active || !Array.isArray(snap.events) || snap.events.length === 0) {
+        return [];
+      }
+      if (!seededRef.current) return [];
+
+      const ctx = liveContextRef.current;
+      const seatIdxMine = ctx.mySeatIndex;
+      const isObserver = seatIdxMine < 0;
+      const now = performance.now();
+      const ts = formatMatchTimestamp(snap.elapsedTicks || ctx.elapsedTicks);
+      const seatTagFor = (seatIdx: number): number | null =>
+        isObserver && seatIdx >= 0 ? seatIdx : null;
+
+      const seatLookup = new Map<number, SPASeatSnapshot>();
+      for (const s of snap.seats) {
+        seatLookup.set(s.seatIndex, s);
+      }
+
+      const updates: MatchTelemetryEntry[] = [];
+      for (const ev of snap.events) {
+        if (ev.eventId <= 0 || seenEventIdsRef.current.has(ev.eventId)) continue;
+        seenEventIdsRef.current.add(ev.eventId);
+
+        switch (ev.kind) {
+          case ArenaEventKind.BaseUnderAttack: {
+            const victimSeatIdx =
+              ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
+            if (!isObserver && victimSeatIdx !== seatIdxMine) break;
+            const victimSeat = seatLookup.get(victimSeatIdx);
+            const activeMode =
+              ctx.config?.gameModes?.find((m) => m.modeKey === (snap.gameModeKey || ctx.gameModeKey)) ??
+              null;
+            const hasDedicatedBase = Boolean(
+              snap.units?.some(
+                (u) => u.isBase && u.unitType !== 'flagship' && u.seatIndex === victimSeatIdx
+              )
+            );
+            const baseUsesCapitalAsHealth = Boolean(
+              hasDedicatedBase && (activeMode ? activeMode.rules.baseHealthIsResource : true)
+            );
+            const statusText = baseUsesCapitalAsHealth
+              ? `CAP $${formatDollars(victimSeat?.resourceCurrent ?? 0)}`
+              : `SHD ${
+                  victimSeat && victimSeat.baseShieldMax > 0
+                    ? Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Math.round((victimSeat.baseShield / victimSeat.baseShieldMax) * 100)
+                        )
+                      )
+                    : 0
+                }%`;
+            const existing = attackBucketsRef.current.get(victimSeatIdx);
+            if (existing && now - existing.updatedAtMs <= BASE_ATTACK_COALESCE_MS) {
+              existing.updatedAtMs = now;
+              existing.hits += 1;
+              updates.push({
+                id: existing.entryId,
+                timestamp: ts,
+                tag: 'ALERT',
+                tone: 'danger',
+                message: `BASE UNDER ATTACK · ${statusText}`,
+                seatIndex: seatTagFor(victimSeatIdx),
+                repeatCount: existing.hits,
+                createdAtMs: now,
+              });
+            } else {
+              const entryId = nextId('alert');
+              attackBucketsRef.current.set(victimSeatIdx, {
+                entryId,
+                updatedAtMs: now,
+                hits: 1,
+              });
+              updates.push({
+                id: entryId,
+                timestamp: ts,
+                tag: 'ALERT',
+                tone: 'danger',
+                message: `BASE UNDER ATTACK · ${statusText}`,
+                seatIndex: seatTagFor(victimSeatIdx),
+                repeatCount: 1,
+                createdAtMs: now,
+              });
+            }
+            break;
+          }
+
+          case ArenaEventKind.CargoStolen: {
+            const involvesMe =
+              isObserver ||
+              ev.seatIndex === seatIdxMine ||
+              ev.targetSeatIndex === seatIdxMine;
+            if (!involvesMe) break;
+
+            const prevMy = !isObserver ? prevSeatsRef.current.get(seatIdxMine) : undefined;
+            const currMy = !isObserver ? seatLookup.get(seatIdxMine) : undefined;
+            const gainedStolen = Boolean(
+              prevMy && currMy && currMy.totalStolen > prevMy.totalStolen
+            );
+            const isHeist =
+              !isObserver &&
+              (gainedStolen ||
+                (ev.seatIndex === seatIdxMine && ev.targetSeatIndex !== seatIdxMine));
+
+            if (isHeist) {
+              updates.push({
+                id: nextId('heist'),
+                timestamp: ts,
+                tag: 'HEIST',
+                tone: 'emerald',
+                message: `CARGO STOLEN · +$${formatDollars(ev.amount)}`,
+                seatIndex: null,
+                repeatCount: 1,
+                createdAtMs: now,
+              });
+            } else {
+              const attrSeat =
+                ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
+              updates.push({
+                id: nextId('stolen'),
+                timestamp: ts,
+                tag: 'STOLEN',
+                tone: 'amber',
+                message: `CARGO STOLEN · $${formatDollars(ev.amount)}`,
+                seatIndex: seatTagFor(attrSeat),
+                repeatCount: 1,
+                createdAtMs: now,
+              });
+            }
+            break;
+          }
+
+          case ArenaEventKind.CargoDropped: {
+            const attrSeat = ev.seatIndex >= 0 ? ev.seatIndex : ev.targetSeatIndex;
+            if (
+              !isObserver &&
+              ev.seatIndex !== seatIdxMine &&
+              ev.targetSeatIndex !== seatIdxMine
+            ) {
+              break;
+            }
+            updates.push({
+              id: nextId('cargo'),
+              timestamp: ts,
+              tag: 'CARGO',
+              tone: 'amber',
+              message: `CARGO DROPPED · $${formatDollars(ev.amount)}`,
+              seatIndex: seatTagFor(attrSeat),
+              repeatCount: 1,
+              createdAtMs: now,
+            });
+            break;
+          }
+
+          case ArenaEventKind.ResourceMilestone: {
+            const attrSeat = ev.seatIndex >= 0 ? ev.seatIndex : ev.targetSeatIndex;
+            if (!isObserver && attrSeat !== seatIdxMine) break;
+            updates.push({
+              id: nextId('goal'),
+              timestamp: ts,
+              tag: 'GOAL',
+              tone: 'emerald',
+              message: (ev.label?.trim() || 'CAPITAL MILESTONE').toUpperCase(),
+              seatIndex: seatTagFor(attrSeat),
+              repeatCount: 1,
+              createdAtMs: now,
+            });
+            break;
+          }
+
+          case ArenaEventKind.SeatEliminated: {
+            const attrSeat =
+              ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
+            if (
+              !isObserver &&
+              ev.seatIndex !== seatIdxMine &&
+              ev.targetSeatIndex !== seatIdxMine
+            ) {
+              break;
+            }
+            updates.push({
+              id: nextId('elim'),
+              timestamp: ts,
+              tag: 'ELIM',
+              tone: 'danger',
+              message: (ev.label?.trim() || 'SEAT ELIMINATED').toUpperCase(),
+              seatIndex: seatTagFor(attrSeat),
+              repeatCount: 1,
+              createdAtMs: now,
+            });
+            break;
+          }
+
+          default:
+            break;
+        }
+      }
+
+      if (seenEventIdsRef.current.size > MAX_SEEN_EVENT_IDS) {
+        const activeIds = new Set(snap.events.map((e) => e.eventId));
+        for (const id of seenEventIdsRef.current) {
+          if (seenEventIdsRef.current.size <= MAX_SEEN_EVENT_IDS) break;
+          if (!activeIds.has(id)) {
+            seenEventIdsRef.current.delete(id);
+          }
+        }
+      }
+
+      return updates;
+    },
+    [nextId]
+  );
+
+  // Immediately ingest short-lived server ArenaEvents on decode so 250ms TTL events are never missed behind the HUD throttle
+  useEffect(() => {
+    if (!subscribeServerEvents) return;
+    return subscribeServerEvents((snap) => {
+      const immediate = ingestAuthoritativeEvents(snap);
+      if (immediate.length === 0) return;
+      setEvents((prev) => {
+        let next = prev;
+        for (const item of immediate) {
+          next = upsertTop(next, item);
+        }
+        return next;
+      });
+    });
+  }, [subscribeServerEvents, ingestAuthoritativeEvents]);
 
   const resetInternalState = useCallback(() => {
     seededRef.current = false;
@@ -172,7 +410,7 @@ export function useMatchTelemetryStream({
         tag: 'DEPLOY',
         tone: 'cyan',
         message: `${trimmed.toUpperCase()} · -$${formatDollars(cost)}`,
-        seatIndex: ctx.mySeatIndex >= 0 ? null : null,
+        seatIndex: null,
         repeatCount: 1,
         createdAtMs: now,
       };
@@ -249,187 +487,11 @@ export function useMatchTelemetryStream({
     const seatTagFor = (seatIdx: number): number | null =>
       isObserver && seatIdx >= 0 ? seatIdx : null;
 
-    // 1. Authoritative server events (deduplicated by eventId)
+    // 1. Authoritative server events (deduplicated by eventId; fallback if caller omitted subscribeServerEvents)
     if (snap && Array.isArray(snap.events) && snap.events.length > 0) {
-      const seatLookup = new Map<number, SPASeatSnapshot>();
-      for (const s of hud.seats) {
-        seatLookup.set(s.seatIndex, s);
-      }
-
-      for (const ev of snap.events) {
-        if (ev.eventId <= 0 || seenEventIdsRef.current.has(ev.eventId)) continue;
-        seenEventIdsRef.current.add(ev.eventId);
-
-        switch (ev.kind) {
-          case ArenaEventKind.BaseUnderAttack: {
-            const victimSeatIdx =
-              ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
-            if (!isObserver && victimSeatIdx !== mySeatIndex) break;
-            const victimSeat = seatLookup.get(victimSeatIdx);
-            const shPct =
-              victimSeat && victimSeat.baseShieldMax > 0
-                ? Math.max(
-                    0,
-                    Math.min(
-                      100,
-                      Math.round((victimSeat.baseShield / victimSeat.baseShieldMax) * 100)
-                    )
-                  )
-                : 0;
-            const existing = attackBucketsRef.current.get(victimSeatIdx);
-            if (existing && now - existing.updatedAtMs <= BASE_ATTACK_COALESCE_MS) {
-              existing.updatedAtMs = now;
-              existing.hits += 1;
-              updates.push({
-                id: existing.entryId,
-                timestamp: ts,
-                tag: 'ALERT',
-                tone: 'danger',
-                message: `BASE UNDER ATTACK · SHD ${shPct}%`,
-                seatIndex: seatTagFor(victimSeatIdx),
-                repeatCount: existing.hits,
-                createdAtMs: now,
-              });
-            } else {
-              const entryId = nextId('alert');
-              attackBucketsRef.current.set(victimSeatIdx, {
-                entryId,
-                updatedAtMs: now,
-                hits: 1,
-              });
-              updates.push({
-                id: entryId,
-                timestamp: ts,
-                tag: 'ALERT',
-                tone: 'danger',
-                message: `BASE UNDER ATTACK · SHD ${shPct}%`,
-                seatIndex: seatTagFor(victimSeatIdx),
-                repeatCount: 1,
-                createdAtMs: now,
-              });
-            }
-            break;
-          }
-
-          case ArenaEventKind.CargoStolen: {
-            const involvesMe =
-              isObserver ||
-              ev.seatIndex === mySeatIndex ||
-              ev.targetSeatIndex === mySeatIndex;
-            if (!involvesMe) break;
-
-            const prevMy = !isObserver ? prevSeatsRef.current.get(mySeatIndex) : undefined;
-            const currMy = !isObserver ? currSeats.get(mySeatIndex) : undefined;
-            const gainedStolen = Boolean(
-              prevMy && currMy && currMy.totalStolen > prevMy.totalStolen
-            );
-            const isHeist =
-              !isObserver &&
-              (gainedStolen ||
-                (ev.seatIndex === mySeatIndex && ev.targetSeatIndex !== mySeatIndex));
-
-            if (isHeist) {
-              updates.push({
-                id: nextId('heist'),
-                timestamp: ts,
-                tag: 'HEIST',
-                tone: 'emerald',
-                message: `CARGO STOLEN · +$${formatDollars(ev.amount)}`,
-                seatIndex: null,
-                repeatCount: 1,
-                createdAtMs: now,
-              });
-            } else {
-              const attrSeat =
-                ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
-              updates.push({
-                id: nextId('stolen'),
-                timestamp: ts,
-                tag: 'STOLEN',
-                tone: 'amber',
-                message: `CARGO STOLEN · $${formatDollars(ev.amount)}`,
-                seatIndex: seatTagFor(attrSeat),
-                repeatCount: 1,
-                createdAtMs: now,
-              });
-            }
-            break;
-          }
-
-          case ArenaEventKind.CargoDropped: {
-            const attrSeat = ev.seatIndex >= 0 ? ev.seatIndex : ev.targetSeatIndex;
-            if (
-              !isObserver &&
-              ev.seatIndex !== mySeatIndex &&
-              ev.targetSeatIndex !== mySeatIndex
-            ) {
-              break;
-            }
-            updates.push({
-              id: nextId('cargo'),
-              timestamp: ts,
-              tag: 'CARGO',
-              tone: 'amber',
-              message: `CARGO DROPPED · $${formatDollars(ev.amount)}`,
-              seatIndex: seatTagFor(attrSeat),
-              repeatCount: 1,
-              createdAtMs: now,
-            });
-            break;
-          }
-
-          case ArenaEventKind.ResourceMilestone: {
-            const attrSeat = ev.seatIndex >= 0 ? ev.seatIndex : ev.targetSeatIndex;
-            if (!isObserver && attrSeat !== mySeatIndex) break;
-            updates.push({
-              id: nextId('goal'),
-              timestamp: ts,
-              tag: 'GOAL',
-              tone: 'emerald',
-              message: (ev.label?.trim() || 'CAPITAL MILESTONE').toUpperCase(),
-              seatIndex: seatTagFor(attrSeat),
-              repeatCount: 1,
-              createdAtMs: now,
-            });
-            break;
-          }
-
-          case ArenaEventKind.SeatEliminated: {
-            const attrSeat =
-              ev.targetSeatIndex >= 0 ? ev.targetSeatIndex : ev.seatIndex;
-            if (
-              !isObserver &&
-              ev.seatIndex !== mySeatIndex &&
-              ev.targetSeatIndex !== mySeatIndex
-            ) {
-              break;
-            }
-            updates.push({
-              id: nextId('elim'),
-              timestamp: ts,
-              tag: 'ELIM',
-              tone: 'danger',
-              message: (ev.label?.trim() || 'SEAT ELIMINATED').toUpperCase(),
-              seatIndex: seatTagFor(attrSeat),
-              repeatCount: 1,
-              createdAtMs: now,
-            });
-            break;
-          }
-
-          default:
-            break;
-        }
-      }
-
-      if (seenEventIdsRef.current.size > MAX_SEEN_EVENT_IDS) {
-        const activeIds = new Set(snap.events.map((e) => e.eventId));
-        for (const id of seenEventIdsRef.current) {
-          if (seenEventIdsRef.current.size <= MAX_SEEN_EVENT_IDS) break;
-          if (!activeIds.has(id)) {
-            seenEventIdsRef.current.delete(id);
-          }
-        }
+      const authUpdates = ingestAuthoritativeEvents(snap);
+      for (const item of authUpdates) {
+        updates.push(item);
       }
     }
 
@@ -618,6 +680,7 @@ export function useMatchTelemetryStream({
     mySeatIndex,
     latestStateRef,
     config,
+    ingestAuthoritativeEvents,
     nextId,
   ]);
 

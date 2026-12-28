@@ -178,6 +178,7 @@ export interface UseSpacePiratesArenaSocketResult {
   latestStateRef: React.MutableRefObject<SPAServerStateSnapshot | null>;
   consumeLatestSnapshot: () => SPAServerStateSnapshot | null;
   consumeQueuedSnapshots: () => readonly SPAQueuedSnapshot[];
+  subscribeServerEvents: (listener: (snapshot: SPAServerStateSnapshot) => void) => () => void;
   hud: SPAHudState;
   latestCommsEvent: SPACommsEventSnapshot | null;
   mySeat: SPASeatSnapshot | null;
@@ -238,8 +239,31 @@ export function useSpacePiratesArenaSocket(
   const lastWsActivityMsRef = useRef<number>(0);
   const reconnectAttemptRef = useRef<number>(0);
   const seenCommsIdsRef = useRef<Set<number>>(new Set());
+  const eventListenersRef = useRef<Set<(snapshot: SPAServerStateSnapshot) => void>>(new Set());
   const roomIdRef = useRef<string>(roomId);
   roomIdRef.current = roomId;
+
+  const subscribeServerEvents = useCallback(
+    (listener: (snapshot: SPAServerStateSnapshot) => void) => {
+      eventListenersRef.current.add(listener);
+      return () => {
+        eventListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
+
+  const dispatchServerEvents = useCallback((decoded: SPAServerStateSnapshot) => {
+    if (!decoded.events || decoded.events.length === 0) return;
+    if (eventListenersRef.current.size === 0) return;
+    for (const listener of eventListenersRef.current) {
+      try {
+        listener(decoded);
+      } catch {
+        // isolate subscriber errors from 60Hz decode path
+      }
+    }
+  }, []);
 
   const [status, setStatus] = useState<SPAConnectionStatus>(
     roomId ? 'connecting' : 'idle'
@@ -388,6 +412,7 @@ export function useSpacePiratesArenaSocket(
       recordWsDecodedTick(decoded.tick);
       latestStateRef.current = decoded;
       dispatchNewComms(decoded);
+      dispatchServerEvents(decoded);
       out.push({ snapshot: decoded, receivedAtMs: item.receivedAtMs });
       lastDecoded = decoded;
     }
@@ -438,7 +463,7 @@ export function useSpacePiratesArenaSocket(
     }
 
     return out;
-  }, [dispatchNewComms, sendSyncAck, syncHudFromDecoded]);
+  }, [dispatchNewComms, dispatchServerEvents, sendSyncAck, syncHudFromDecoded]);
 
   const consumeLatestSnapshot = useCallback((): SPAServerStateSnapshot | null => {
     consumeQueuedSnapshots();
@@ -531,6 +556,7 @@ export function useSpacePiratesArenaSocket(
             recordWsDecodedTick(decoded.tick);
             latestStateRef.current = decoded;
             dispatchNewComms(decoded);
+            dispatchServerEvents(decoded);
             lastDecoded = decoded;
           }
         }
@@ -604,6 +630,7 @@ export function useSpacePiratesArenaSocket(
                 recordWsDecodedTick(ingested.tick);
                 latestStateRef.current = ingested;
                 dispatchNewComms(ingested);
+                dispatchServerEvents(ingested);
               }
             }
           }
@@ -630,6 +657,7 @@ export function useSpacePiratesArenaSocket(
           sendSyncAck(decoded.tick, false);
           latestStateRef.current = decoded;
           dispatchNewComms(decoded);
+          dispatchServerEvents(decoded);
           syncHudFromDecoded(decoded, false);
         }
       };
@@ -716,7 +744,7 @@ export function useSpacePiratesArenaSocket(
         wsRef.current = null;
       }
     };
-  }, [roomId, matchMode, dispatchNewComms, sendSyncAck, syncHudFromDecoded]);
+  }, [roomId, matchMode, dispatchNewComms, dispatchServerEvents, sendSyncAck, syncHudFromDecoded]);
 
   const sendBinary = useCallback((payload: Uint8Array<ArrayBuffer>) => {
     const ws = wsRef.current;
@@ -880,6 +908,7 @@ export function useSpacePiratesArenaSocket(
     latestStateRef,
     consumeLatestSnapshot,
     consumeQueuedSnapshots,
+    subscribeServerEvents,
     hud,
     latestCommsEvent,
     mySeat,

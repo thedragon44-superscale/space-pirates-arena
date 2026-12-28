@@ -69,7 +69,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   const [drafts, setDrafts] = useState<Record<string, SPAUnitConfig>>({});
   const [sizeModalUnitClass, setSizeModalUnitClass] = useState<string | null>(null);
   const [pendingDeleteUnit, setPendingDeleteUnit] = useState<SPAUnitConfig | null>(null);
-  const [invalidJsonMap, setInvalidJsonMap] = useState<Record<string, boolean>>({});
+  const [invalidJsonMap, setInvalidJsonMap] = useState<Record<string, Record<string, boolean>>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -114,6 +114,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   const inspectorScrollRef = useRef<HTMLDivElement | null>(null);
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
+  const selectedUnitClassRef = useRef(selectedUnitClass);
+  selectedUnitClassRef.current = selectedUnitClass;
 
   const dirtyUnitCount = Object.keys(drafts).length;
   useWorkspaceDirty('units', dirtyUnitCount);
@@ -127,24 +129,51 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     };
   }, [onDirtyCountChange]);
 
-  useEffect(() => {
-    setInvalidJsonMap({});
-  }, [selectedUnitClass]);
-
   const handleJsonValidity = useCallback((fieldId: string, valid: boolean) => {
+    const unitClass = selectedUnitClassRef.current;
+    if (!unitClass) return;
     setInvalidJsonMap((prev) => {
+      const unitErrors = prev[unitClass];
       if (valid) {
-        if (!(fieldId in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[fieldId];
-        return copy;
+        if (!unitErrors || !(fieldId in unitErrors)) return prev;
+        const nextUnitErrors = { ...unitErrors };
+        delete nextUnitErrors[fieldId];
+        const next = { ...prev };
+        if (Object.keys(nextUnitErrors).length === 0) {
+          delete next[unitClass];
+        } else {
+          next[unitClass] = nextUnitErrors;
+        }
+        return next;
       }
-      if (prev[fieldId] === true) return prev;
-      return { ...prev, [fieldId]: true };
+      if (unitErrors?.[fieldId] === true) return prev;
+      return {
+        ...prev,
+        [unitClass]: { ...(unitErrors || {}), [fieldId]: true },
+      };
     });
   }, []);
 
-  const hasInvalidJson = Object.keys(invalidJsonMap).length > 0;
+  const invalidJsonUnitClasses = useMemo(
+    () =>
+      Object.keys(invalidJsonMap).filter(
+        (uc) => Object.keys(invalidJsonMap[uc] || {}).length > 0
+      ),
+    [invalidJsonMap]
+  );
+  const hasAnyInvalidJson = invalidJsonUnitClasses.length > 0;
+  const activeUnitHasInvalidJson = Boolean(
+    selectedUnitClass &&
+      invalidJsonMap[selectedUnitClass] &&
+      Object.keys(invalidJsonMap[selectedUnitClass]).length > 0
+  );
+  const otherUnitsInvalidJsonReason = useMemo(() => {
+    if (!hasAnyInvalidJson || activeUnitHasInvalidJson) return null;
+    const names = invalidJsonUnitClasses
+      .map((uc) => units[uc]?.displayName || formatUnitClassName(uc))
+      .join(', ');
+    return `INVALID JSON ON ${names.toUpperCase()} — FIX TO SAVE ALL`;
+  }, [hasAnyInvalidJson, activeUnitHasInvalidJson, invalidJsonUnitClasses, units]);
 
   const highlightedFieldId = useVariableInfoStore((s) => s.highlightedFieldId);
   const infoModalOpen = useVariableInfoStore((s) => s.open);
@@ -357,6 +386,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       delete copy[unitClass];
       return copy;
     });
+    setInvalidJsonMap((prev) => {
+      if (!(unitClass in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[unitClass];
+      return copy;
+    });
     setStatusMsg('Discarded unsaved edits.');
   }, []);
 
@@ -394,12 +429,18 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const cur = draftsRef.current[u.unitClass] || u;
-      await adminSaveSPAUnit({ ...cur, isEnabled: nextEnabled });
+      const updatedServerUnit: SPAUnitConfig = { ...u, isEnabled: nextEnabled };
+      await adminSaveSPAUnit(updatedServerUnit);
       setDrafts((prev) => {
-        const copy = { ...prev };
-        delete copy[u.unitClass];
-        return copy;
+        const existingDraft = prev[u.unitClass];
+        if (!existingDraft) return prev;
+        const nextDraft: SPAUnitConfig = { ...existingDraft, isEnabled: nextEnabled };
+        if (getDirtyFieldIds(nextDraft, updatedServerUnit).size === 0) {
+          const copy = { ...prev };
+          delete copy[u.unitClass];
+          return copy;
+        }
+        return { ...prev, [u.unitClass]: nextDraft };
       });
       await onConfigChanged();
       setStatusMsg(
@@ -416,7 +457,9 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
 
   const handleSaveUnit = useCallback(
     async (u: SPAUnitConfig) => {
-      if (hasInvalidJson) return;
+      if (invalidJsonMap[u.unitClass] && Object.keys(invalidJsonMap[u.unitClass]).length > 0) {
+        return;
+      }
       const cur = draftsRef.current[u.unitClass] || u;
       setBusyKey(u.unitClass);
       setErrorMsg(null);
@@ -424,6 +467,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       try {
         await adminSaveSPAUnit(cur);
         setDrafts((prev) => {
+          const copy = { ...prev };
+          delete copy[u.unitClass];
+          return copy;
+        });
+        setInvalidJsonMap((prev) => {
+          if (!(u.unitClass in prev)) return prev;
           const copy = { ...prev };
           delete copy[u.unitClass];
           return copy;
@@ -436,29 +485,47 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
         setBusyKey(null);
       }
     },
-    [onConfigChanged, hasInvalidJson]
+    [onConfigChanged, invalidJsonMap]
   );
 
   const handleSaveAllUnits = useCallback(async () => {
-    if (hasInvalidJson) return;
+    if (hasAnyInvalidJson) return;
     const dirtyEntries = Object.values(draftsRef.current);
     if (dirtyEntries.length === 0) return;
     setBusyKey('__all__');
     setErrorMsg(null);
     setStatusMsg(null);
+    let savedCount = 0;
     try {
       for (const cur of dirtyEntries) {
         await adminSaveSPAUnit(cur);
+        savedCount++;
+        setDrafts((prev) => {
+          const copy = { ...prev };
+          delete copy[cur.unitClass];
+          return copy;
+        });
+        setInvalidJsonMap((prev) => {
+          if (!(cur.unitClass in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[cur.unitClass];
+          return copy;
+        });
       }
-      setDrafts({});
       await onConfigChanged();
-      setStatusMsg(`Saved ${dirtyEntries.length} modified hull(s) to PostgreSQL.`);
+      setStatusMsg(`Saved ${savedCount} modified hull(s) to PostgreSQL.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save all units');
+      if (savedCount > 0) {
+        await onConfigChanged().catch(() => {});
+      }
+      const detail = err instanceof Error ? err.message : 'Failed to save all units';
+      setErrorMsg(
+        savedCount > 0 ? `${detail} (${savedCount}/${dirtyEntries.length} saved)` : detail
+      );
     } finally {
       setBusyKey(null);
     }
-  }, [onConfigChanged, hasInvalidJson]);
+  }, [onConfigChanged, hasAnyInvalidJson]);
 
   const handleConfirmDeleteUnit = async () => {
     const u = pendingDeleteUnit;
@@ -470,6 +537,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       await adminDeleteSPAUnit(u.unitClass);
       setPendingDeleteUnit(null);
       setDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[u.unitClass];
+        return copy;
+      });
+      setInvalidJsonMap((prev) => {
+        if (!(u.unitClass in prev)) return prev;
         const copy = { ...prev };
         delete copy[u.unitClass];
         return copy;
@@ -697,7 +770,8 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
             <WorkbenchCommitBar
               dirtyCount={activeDirtyFields.size}
               saving={activeIsBusy}
-              hasInvalidJson={hasInvalidJson}
+              hasInvalidJson={hasAnyInvalidJson}
+              invalidReason={otherUnitsInvalidJsonReason}
               statusMessage={statusMsg}
               errorMessage={errorMsg}
               onDismissToast={() => {

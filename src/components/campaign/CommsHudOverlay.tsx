@@ -128,7 +128,7 @@ export const CommsHudOverlay: React.FC<CommsHudOverlayProps> = ({
     <div
       aria-live="polite"
       tabIndex={-1}
-      className="pointer-events-none fixed left-1/2 -translate-x-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] lg:w-[min(28rem,calc(100vw-36rem))] min-w-[260px] select-none"
+      className="pointer-events-none absolute left-1/2 -translate-x-1/2 z-30 w-[min(28rem,calc(100%-2rem))] min-w-[260px] select-none"
       style={{ top: Math.max(8, topOffsetPx) }}
     >
       <TacticalFrame

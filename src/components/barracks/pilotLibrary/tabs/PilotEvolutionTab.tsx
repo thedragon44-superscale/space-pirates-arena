@@ -47,12 +47,14 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
   onBanner,
 }) => {
   const [dismantleInput, setDismantleInput] = useState<string>('1');
+  const [confirmingEvo, setConfirmingEvo] = useState<boolean>(false);
   const [busy, setBusy] = useState<boolean>(false);
   const busyRef = useRef<boolean>(false);
   const [lastPulledIds, setLastPulledIds] = useState<number[]>([]);
 
   useEffect(() => {
     setDismantleInput('1');
+    setConfirmingEvo(false);
   }, [selectedPilot.pilotId]);
 
   const getOwnedCount = (pilotId: number): number | undefined =>
@@ -170,6 +172,12 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
 
   const canEvolve = Boolean(inventory && outgoingEdge && evoTarget) && evoBlockerReason === null;
 
+  useEffect(() => {
+    if (!canEvolve && confirmingEvo) {
+      setConfirmingEvo(false);
+    }
+  }, [canEvolve, confirmingEvo]);
+
   const dismantleYield = inventory ? inventory.dismantleYields?.[selectedPilot.rankSlug] : undefined;
 
   const clampDismantleQty = (raw: string): number => {
@@ -213,6 +221,7 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
     onBanner(null);
     try {
       const res = await evolvePilot(selectedPilot.pilotId);
+      setConfirmingEvo(false);
       onInventoryUpdated(res.inventory);
       const tgtName = pilotsById.get(res.targetPilotId)?.name ?? `#${res.targetPilotId}`;
       onBanner({
@@ -375,17 +384,52 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
               </div>
 
               {outgoingEdge && evoTarget && (
-                <ChamferButton
-                  type="button"
-                  size="sm"
-                  variant="primary"
-                  disabled={busy || !canEvolve}
-                  onClick={() => void handleEvolve()}
-                  className="w-full"
-                >
-                  <Sparkles className="size-3.5" />
-                  <span>Evolve &amp; Mint {evoTargetRank?.abbreviation ?? 'Promoted'}</span>
-                </ChamferButton>
+                confirmingEvo && canEvolve ? (
+                  <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--spa-border-amber)]/40">
+                    <div className="text-[10px] text-[var(--spa-amber-hot)] leading-snug">
+                      Confirm permanent burn of <strong>{outgoingEdge.dupeCost}x</strong>{' '}
+                      {selectedPilot.name}
+                      {needT1 > 0 || needT2 > 0 || needT3 > 0
+                        ? ` + T1:${needT1} T2:${needT2} T3:${needT3}`
+                        : ''}{' '}
+                      to mint <strong>{evoTarget.name}</strong>?
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <ChamferButton
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={busy || !canEvolve}
+                        onClick={() => void handleEvolve()}
+                        className="flex-1"
+                      >
+                        <Sparkles className="size-3.5" />
+                        <span>{busy ? 'Evolving...' : 'Confirm Evolution'}</span>
+                      </ChamferButton>
+                      <ChamferButton
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={busy}
+                        onClick={() => setConfirmingEvo(false)}
+                      >
+                        <span>Cancel</span>
+                      </ChamferButton>
+                    </div>
+                  </div>
+                ) : (
+                  <ChamferButton
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    disabled={busy || !canEvolve}
+                    onClick={() => setConfirmingEvo(true)}
+                    className="w-full"
+                  >
+                    <Sparkles className="size-3.5" />
+                    <span>Evolve &amp; Mint {evoTargetRank?.abbreviation ?? 'Promoted'}</span>
+                  </ChamferButton>
+                )
               )}
             </TelemetryWell>
 
@@ -432,6 +476,16 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
                   onBlur={() => setDismantleInput(String(clampDismantleQty(dismantleInput)))}
                   className="h-8 w-20 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                 />
+                <ChamferButton
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  disabled={busy || excessCount < 1 || !dismantleYield}
+                  onClick={() => setDismantleInput(String(excessCount))}
+                  title={`Fill max excess duplicates (${excessCount})`}
+                >
+                  <span>Max</span>
+                </ChamferButton>
                 <ChamferButton
                   type="button"
                   size="sm"

@@ -38,6 +38,7 @@ export function getAimDotCursor(squadSlot: number, battalion: 1 | 2): string {
 export interface ArenaReticleOverlayProps {
   pillRef: React.RefObject<HTMLDivElement | null>;
   deployControlsEnabled: boolean;
+  manualControlEnabled?: boolean;
   selectedSquadSlot: number;
   selectedSquadName: string;
   selectedSquadCost: number;
@@ -45,11 +46,15 @@ export interface ArenaReticleOverlayProps {
   selectedSquadCapBlocked: boolean;
   selectedSquadLocked: boolean;
   activeBattalion: 1 | 2;
+  deployCooldownProgress?: number;
+  incomingFunds?: number;
+  deployErrorFlashNonce?: number;
 }
 
 export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
   pillRef,
   deployControlsEnabled,
+  manualControlEnabled = false,
   selectedSquadSlot,
   selectedSquadName,
   selectedSquadCost,
@@ -57,14 +62,26 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
   selectedSquadCapBlocked,
   selectedSquadLocked,
   activeBattalion,
+  deployCooldownProgress = 0,
+  incomingFunds = 0,
+  deployErrorFlashNonce = 0,
 }) => {
   const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
+  const [errorFlashing, setErrorFlashing] = React.useState(false);
+
+  React.useEffect(() => {
+    if (deployErrorFlashNonce <= 0) return;
+    setErrorFlashing(true);
+    const id = window.setTimeout(() => setErrorFlashing(false), 240);
+    return () => window.clearTimeout(id);
+  }, [deployErrorFlashNonce]);
 
   const squadColorSpec =
     SQUAD_COLORS[selectedSquadSlot] || SQUAD_COLORS[activeBattalion === 2 ? 5 : 1];
   const squadHex = squadColorSpec.hex;
   const showReticlePill = deployControlsEnabled && Boolean(selectedSquadName);
+  const hasIncomingCoverage = !selectedSquadAffordable && !selectedSquadCapBlocked && !selectedSquadLocked && incomingFunds > 0 && selectedSquadCost > 0;
 
   return (
     <>
@@ -73,52 +90,81 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
         <div
           ref={pillRef}
           aria-hidden="true"
-          className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 inline-flex items-center gap-1.5 rounded-none px-2 py-0.5 leading-none whitespace-nowrap will-change-transform"
+          className="pointer-events-none absolute top-0 left-0 z-10 opacity-0 inline-flex flex-col rounded-none leading-none whitespace-nowrap will-change-transform overflow-hidden"
           style={{
-            backgroundColor: selectedSquadAffordable ? '#06070a' : '#08090e',
+            backgroundColor: errorFlashing
+              ? '#2a0812'
+              : selectedSquadAffordable
+              ? '#06070a'
+              : '#08090e',
             borderWidth: 2,
             borderStyle: 'solid',
-            borderColor:
-              activeBattalion === 2
-                ? '#06070a'
-                : selectedSquadAffordable
-                ? squadHex
-                : '#2b3040',
-            boxShadow:
-              activeBattalion === 2
-                ? `inset 0 0 0 1px ${selectedSquadAffordable ? squadHex : '#2b3040'}, 2px 2px 0px #000000`
-                : '2px 2px 0px #000000',
+            borderColor: errorFlashing
+              ? '#ff3b5c'
+              : activeBattalion === 2
+              ? '#06070a'
+              : selectedSquadAffordable
+              ? squadHex
+              : '#2b3040',
+            boxShadow: errorFlashing
+              ? '0 0 8px rgba(255,59,92,0.55), 2px 2px 0px #000000'
+              : activeBattalion === 2
+              ? `inset 0 0 0 1px ${selectedSquadAffordable ? squadHex : '#2b3040'}, 2px 2px 0px #000000`
+              : '2px 2px 0px #000000',
           }}
         >
-          <span
-            className="size-2 rounded-none shrink-0"
-            style={{ backgroundColor: squadHex, opacity: selectedSquadAffordable ? 1 : 0.5 }}
-          />
-          <span
-            className={`font-mono text-[10px] font-bold uppercase tracking-wide max-w-[132px] truncate ${
-              selectedSquadAffordable ? 'text-[#f4f5f0]' : 'text-[#9aa3b5]'
-            }`}
-          >
-            {selectedSquadName}
-          </span>
-          {selectedSquadCost > 0 && (
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5">
             <span
-              className={`font-mono text-[10px] font-bold spa-tabular shrink-0 ${
-                selectedSquadAffordable ? 'text-[#ffb000]' : 'text-[#5c6475]'
+              className="size-2 rounded-none shrink-0"
+              style={{ backgroundColor: squadHex, opacity: selectedSquadAffordable ? 1 : 0.5 }}
+            />
+            <span
+              className={`font-mono text-[10px] font-bold uppercase tracking-wide max-w-[132px] truncate ${
+                selectedSquadAffordable ? 'text-[#f4f5f0]' : 'text-[#9aa3b5]'
               }`}
             >
-              ${selectedSquadCost}
+              {selectedSquadName}
             </span>
+            {selectedSquadCost > 0 && (
+              <span
+                className={`font-mono text-[10px] font-bold spa-tabular shrink-0 ${
+                  selectedSquadAffordable
+                    ? 'text-[#ffb000]'
+                    : hasIncomingCoverage
+                    ? 'text-[#22f59e]'
+                    : 'text-[#5c6475]'
+                }`}
+              >
+                ${selectedSquadCost}
+              </span>
+            )}
+            {selectedSquadLocked ? (
+              <span className="px-1 py-0.5 bg-[#ff3b5c] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
+                [LOCK]
+              </span>
+            ) : selectedSquadCapBlocked ? (
+              <span className="px-1 py-0.5 bg-[#ffb000] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
+                [CAP]
+              </span>
+            ) : null}
+          </div>
+          {deployCooldownProgress > 0.01 && (
+            <div className="h-[2px] w-full bg-[#1a1f2c]">
+              <div
+                className="h-full bg-[#00e5ff]"
+                style={{ width: `${Math.round(deployCooldownProgress * 100)}%` }}
+              />
+            </div>
           )}
-          {selectedSquadLocked ? (
-            <span className="px-1 py-0.5 bg-[#ff3b5c] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
-              [LOCK]
-            </span>
-          ) : selectedSquadCapBlocked ? (
-            <span className="px-1 py-0.5 bg-[#ffb000] text-[#06070a] font-mono text-[8px] font-extrabold leading-none shrink-0">
-              [CAP]
-            </span>
-          ) : null}
+        </div>
+      )}
+
+      {/* Prominent On-Canvas Alert when Flagship Destruction Locks Squad Deployments */}
+      {selectedSquadLocked && (
+        <div className="pointer-events-none absolute bottom-12 inset-x-0 z-10 flex justify-center px-3">
+          <div className="bg-[#08090e]/95 spa-hazard-hatch-danger border-2 border-[#ff3b5c] px-3 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#ff3b5c]">
+            FLAGSHIP DESTROYED — SQUAD DEPLOYMENTS LOCKED
+          </div>
         </div>
       )}
 
@@ -127,11 +173,15 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
         <div className="pointer-events-none absolute bottom-2.5 inset-x-0 z-10 flex justify-center px-3">
           <div className="inline-flex items-center gap-2 bg-[#0c0e14] border-2 border-[#2b3040] px-2.5 py-1 shadow-[3px_3px_0px_#000000] font-mono text-[10px] text-[#9aa3b5] uppercase tracking-wide">
             <span className="truncate">
-              <strong className="text-[#00e5ff]">[WASD]</strong> PILOT ·{' '}
-              <strong className="text-[#00e5ff]">[LMB]</strong> FIRE ·{' '}
+              {manualControlEnabled && (
+                <>
+                  <strong className="text-[#00e5ff]">[WASD]</strong> PILOT ·{' '}
+                  <strong className="text-[#00e5ff]">[LMB]</strong> FIRE ·{' '}
+                </>
+              )}
               <strong className="text-[#00e5ff]">[SCROLL]</strong> SQUAD ·{' '}
-              <strong className="text-[#00e5ff]">[RMB]</strong> DEPLOY ·{' '}
-              <strong className="text-[#00e5ff]">[SHIFT]</strong> BAT I/II
+              <strong className="text-[#00e5ff]">[RMB / 1-8]</strong> DEPLOY ·{' '}
+              <strong className="text-[#00e5ff]">[SHIFT / TAB]</strong> BAT I/II
             </span>
             <button
               type="button"

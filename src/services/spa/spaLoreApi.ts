@@ -108,6 +108,8 @@ export interface SPAAICommander {
   squads: SPASquadComp[];
   deployProfile: AIDeployProfile;
   flagshipNavConfig?: AIFlagshipNavConfig;
+  cosmeticKitId?: number | null;
+  cosmeticKitWireId?: number;
   isEnabled: boolean;
   createdAt?: string;
   updatedAt?: string;

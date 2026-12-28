@@ -10,6 +10,7 @@ import {
   CheckCircle2,
   Coins,
   CreditCard,
+  Eye,
   Minus,
   Package,
   PackageOpen,
@@ -42,7 +43,7 @@ import {
   TelemetryWell,
 } from '@/components/ui/tactical';
 import { useSubmodeTag } from '../../config/shellStore';
-import { useStoreCartStore } from '../../config/storeCartStore';
+import { countEnabledUnopenedPacks, useStoreCartStore } from '../../config/storeCartStore';
 import {
   type PilotPackConfig,
   type PlayerPilotCatalogResponse,
@@ -57,6 +58,7 @@ import {
   type StoreListing,
   type StoreOrder,
   computeClientTotals,
+  createSpaceBucksStripeSession,
   fetchMyStoreOrders,
   fetchSpaceBucksBundles,
   fetchStoreCatalog,
@@ -65,6 +67,12 @@ import {
 } from '../../services/storeService';
 import type { PlayerSession } from '../../services/walletService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
+import {
+  formatDoctrineChoiceCompact,
+  formatPerkStatSummary,
+} from '../../utils/pilotFleetValidation';
+import { formatUnitClassName } from '../../utils/unitFormatting';
+import { buildUnitModifierRegistryMap } from '../../utils/unitStatModifiers';
 import { PilotCcgCard } from '../common/PilotCcgCard';
 import { RankSymbolIcon } from '../common/RankSymbolIcon';
 import { cn } from '@/lib/utils';
@@ -129,13 +137,28 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [bundles, setBundles] = useState<SpaceBucksBundle[]>([]);
   const [bundlesLoading, setBundlesLoading] = useState(false);
+  const [bundlesError, setBundlesError] = useState<string | null>(null);
+  const [purchasingBundleSlug, setPurchasingBundleSlug] = useState<string | null>(null);
+  const [topupError, setTopupError] = useState<string | null>(null);
+  const [topupNotice, setTopupNotice] = useState<{
+    bundleName: string;
+    topupOrderId: number;
+    usdCents: number;
+    spaceBucksCents: number;
+    checkoutUrl?: string;
+  } | null>(null);
+
+  // Pre-purchase listing inspection modal
+  const [inspectListing, setInspectListing] = useState<StoreListing | null>(null);
 
   // Relocated Unopened Packs Bay & Pack Reveal Stage state
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
   const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
   const [packsLoading, setPacksLoading] = useState(false);
+  const [packsError, setPacksError] = useState<string | null>(null);
   const [openingPackSlug, setOpeningPackSlug] = useState<string | null>(null);
   const [packReveal, setPackReveal] = useState<{
     packName: string;
@@ -146,6 +169,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
   const loadPackBay = useCallback(async () => {
     setPacksLoading(true);
+    setPacksError(null);
     try {
       const [cat, inv] = await Promise.all([
         fetchPlayerPilotCatalog(),
@@ -153,10 +177,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       ]);
       setPilotCatalog(cat);
       setInventory(inv);
-      const total = Object.values(inv.packs ?? {}).reduce((s, n) => s + (n > 0 ? n : 0), 0);
-      useStoreCartStore.getState().setUnopenedPacksCount(total);
-    } catch {
-      // Non-fatal
+      useStoreCartStore.getState().setUnopenedPacksCount(countEnabledUnopenedPacks(inv));
+    } catch (err) {
+      setPacksError(err instanceof Error ? err.message : 'Failed to load requisition pack inventory.');
     } finally {
       setPacksLoading(false);
     }
@@ -167,7 +190,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   }, [loadPackBay]);
 
   const totalUnopenedPacks = useMemo(
-    () => Object.values(inventory?.packs ?? {}).reduce((s, n) => s + (n > 0 ? n : 0), 0),
+    () => countEnabledUnopenedPacks(inventory),
     [inventory]
   );
 
@@ -202,6 +225,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     [pilotCatalog]
   );
 
+  const unitModifierRegistryMap = useMemo(
+    () => buildUnitModifierRegistryMap(pilotCatalog?.unitModifierRegistry),
+    [pilotCatalog?.unitModifierRegistry]
+  );
+
   const handleOpenPack = async (pc: PilotPackConfig) => {
     if (openingPackSlug) return;
     setOpeningPackSlug(pc.packSlug);
@@ -209,11 +237,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     try {
       const res = await openPilotPack(pc.packSlug);
       setInventory(res.inventory);
-      const nextTotal = Object.values(res.inventory.packs ?? {}).reduce(
-        (s, n) => s + (n > 0 ? n : 0),
-        0
-      );
-      useStoreCartStore.getState().setUnopenedPacksCount(nextTotal);
+      useStoreCartStore.getState().setUnopenedPacksCount(countEnabledUnopenedPacks(res.inventory));
       setPackReveal({
         packName: pc.displayName,
         pulledIds: res.pulledPilotIds,
@@ -300,29 +324,89 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   };
 
   // Load Space Bucks bundles & latest ledger whenever Wallet modal opens
-  useEffect(() => {
-    if (!walletModalOpen) return;
-    void refreshWallet();
+  const loadBundles = useCallback(() => {
     setBundlesLoading(true);
+    setBundlesError(null);
     fetchSpaceBucksBundles()
       .then((res) => setBundles(res.bundles ?? []))
-      .catch(() => setBundles([]))
+      .catch((e) => {
+        setBundles([]);
+        setBundlesError(e instanceof Error ? e.message : 'Failed to load Space Bucks bundles.');
+      })
       .finally(() => setBundlesLoading(false));
-  }, [walletModalOpen, refreshWallet]);
+  }, []);
+
+  useEffect(() => {
+    if (!walletModalOpen) return;
+    setTopupError(null);
+    setTopupNotice(null);
+    void refreshWallet();
+    loadBundles();
+  }, [walletModalOpen, refreshWallet, loadBundles]);
+
+  const handlePurchaseBundle = async (bundle: SpaceBucksBundle) => {
+    if (!stripeEnabled || purchasingBundleSlug) return;
+    setPurchasingBundleSlug(bundle.slug);
+    setTopupError(null);
+    setTopupNotice(null);
+    try {
+      const session = await createSpaceBucksStripeSession(bundle.slug);
+      const extended = session as typeof session & { checkoutUrl?: string; url?: string };
+      const checkoutUrl = extended.checkoutUrl || extended.url;
+      setTopupNotice({
+        bundleName: bundle.displayName,
+        topupOrderId: session.topupOrderId,
+        usdCents: session.usdCents,
+        spaceBucksCents: session.spaceBucksCents,
+        checkoutUrl,
+      });
+      if (checkoutUrl) {
+        const win = window.open(checkoutUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          window.location.assign(checkoutUrl);
+        }
+      }
+    } catch (err) {
+      setTopupError(err instanceof Error ? err.message : 'Failed to initiate Stripe top-up.');
+    } finally {
+      setPurchasingBundleSlug(null);
+    }
+  };
 
   // Load Order History when Orders modal opens
-  useEffect(() => {
-    if (!ordersOpen) return;
+  const loadOrders = useCallback(() => {
     setOrdersLoading(true);
+    setOrdersError(null);
     fetchMyStoreOrders(40)
       .then((list) => setOrders(list))
-      .catch(() => setOrders([]))
+      .catch((e) => {
+        setOrders([]);
+        setOrdersError(e instanceof Error ? e.message : 'Failed to load order history.');
+      })
       .finally(() => setOrdersLoading(false));
-  }, [ordersOpen]);
+  }, []);
+
+  useEffect(() => {
+    if (!ordersOpen) return;
+    loadOrders();
+  }, [ordersOpen, loadOrders]);
+
+  const cartQtyByListingId = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const entry of cartItems) {
+      m.set(entry.listingId, entry.quantity);
+    }
+    return m;
+  }, [cartItems]);
 
   const cartCount = useMemo(
     () => cartItems.reduce((sum, it) => sum + it.quantity, 0),
     [cartItems]
+  );
+
+  const lastOrderHasPack = useMemo(
+    () => Boolean(lastOrder?.items?.some((it) => it.itemType === 'pilot_pack')),
+    [lastOrder]
   );
 
   const totals = useMemo(
@@ -363,6 +447,7 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     const isPack = listing.itemType === 'pilot_pack';
     const packCfg = listing.packConfig;
     const pilot = listing.pilot;
+    const inCartQty = cartQtyByListingId.get(listing.id) ?? 0;
 
     return (
       <TacticalFrame
@@ -377,9 +462,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         )}
       >
         {/* Artwork / Portrait Preview */}
-        <div
+        <button
+          type="button"
+          onClick={() => setInspectListing(listing)}
+          title={`Inspect ${listing.title}`}
           className={cn(
-            'relative overflow-hidden spa-surface-well spa-chamfer-sm border border-[var(--spa-border-dim)] flex items-center justify-center shrink-0',
+            'relative overflow-hidden spa-surface-well spa-chamfer-sm border border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)] flex items-center justify-center shrink-0 cursor-pointer spa-snap',
             isHero ? 'w-full md:w-52 h-40' : 'w-full h-36'
           )}
         >
@@ -421,7 +509,17 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               Owned: {listing.ownedCount}
             </Badge>
           )}
-        </div>
+
+          {/* Bottom-left In Cart badge */}
+          {inCartQty > 0 && (
+            <Badge
+              variant="outline"
+              className="absolute bottom-2 left-2 text-[9px] font-mono border-[var(--spa-amber)] bg-slate-950/90 text-[var(--spa-amber-hot)] spa-tabular"
+            >
+              In Cart ({inCartQty})
+            </Badge>
+          )}
+        </button>
 
         {/* Details & Actions */}
         <div className="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
@@ -487,6 +585,16 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 pt-1">
+            <ChamferButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setInspectListing(listing)}
+              title={`Inspect ${listing.title}`}
+              aria-label={`Inspect ${listing.title}`}
+            >
+              <Eye className="size-3.5" />
+            </ChamferButton>
             <ChamferButton
               type="button"
               variant="telemetry"
@@ -584,8 +692,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
         right={
           <>
             {filterTab !== 'unopened_packs' && (
-              <div className="hidden md:flex items-center gap-1.5">
-                <div className="relative w-44 lg:w-56">
+              <div className="flex items-center gap-1.5">
+                <div className="relative w-32 sm:w-44 lg:w-56">
                   <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
                     value={searchInput}
@@ -766,7 +874,25 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             )}
 
             {/* Owned & Configured Requisition Pack Cards */}
-            {packsLoading && !inventory ? (
+            {packsError ? (
+              <TacticalFrame variant="telemetry" chamfer="md" accent="amber" contentClassName="p-6 flex flex-col items-center gap-2.5 text-center">
+                <AlertTriangle className="size-7 text-[var(--spa-danger)]" />
+                <div className="font-display text-sm uppercase tracking-wider text-[var(--spa-text-primary)]">
+                  Unable to Load Requisition Packs
+                </div>
+                <p className="text-xs font-mono text-[var(--spa-danger)]">{packsError}</p>
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="sm"
+                  disabled={packsLoading}
+                  onClick={() => void loadPackBay()}
+                >
+                  <RefreshCw className={cn('size-3.5', packsLoading && 'animate-spin')} />
+                  <span>Retry</span>
+                </ChamferButton>
+              </TacticalFrame>
+            ) : packsLoading && !inventory ? (
               <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)]">
                 Loading Requisition Pack Vault...
               </div>
@@ -993,38 +1119,59 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         {formatSpaceBucks(balanceCents)}
                       </div>
                       <div className="text-slate-400">
-                        Purchased Pilots and Requisition Packs are now in your Barracks inventory.
+                        {lastOrderHasPack
+                          ? 'Purchased items are now in your inventory — open your Requisition Packs or visit Fleet Barracks.'
+                          : 'Purchased Pilots are now unlocked in your Fleet Barracks roster.'}
                       </div>
                     </div>
                   </div>
                 </TelemetryWell>
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  <ChamferButton
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      setFilterTab('unopened_packs');
-                      void loadPackBay();
-                    }}
-                  >
-                    <PackageOpen className="size-3.5" />
-                    <span>Open Unopened Packs</span>
-                  </ChamferButton>
-                  {onOpenBarracks && (
-                    <ChamferButton
-                      type="button"
-                      variant="telemetry"
-                      size="sm"
-                      onClick={() => {
-                        setDrawerOpen(false);
-                        onOpenBarracks();
-                      }}
-                    >
-                      Open Fleet Barracks
-                    </ChamferButton>
+                  {lastOrderHasPack ? (
+                    <>
+                      <ChamferButton
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          setFilterTab('unopened_packs');
+                          void loadPackBay();
+                        }}
+                      >
+                        <PackageOpen className="size-3.5" />
+                        <span>Open Unopened Packs</span>
+                      </ChamferButton>
+                      {onOpenBarracks && (
+                        <ChamferButton
+                          type="button"
+                          variant="telemetry"
+                          size="sm"
+                          onClick={() => {
+                            setDrawerOpen(false);
+                            onOpenBarracks();
+                          }}
+                        >
+                          View in Barracks
+                        </ChamferButton>
+                      )}
+                    </>
+                  ) : (
+                    onOpenBarracks && (
+                      <ChamferButton
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setDrawerOpen(false);
+                          onOpenBarracks();
+                        }}
+                      >
+                        <UserCheck className="size-3.5" />
+                        <span>View in Barracks</span>
+                      </ChamferButton>
+                    )
                   )}
                   <ChamferButton
                     type="button"
@@ -1103,6 +1250,12 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       <Input
                         value={promoInput}
                         onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleApplyPromo();
+                          }
+                        }}
                         placeholder="Promo code..."
                         className="h-8 pl-8 text-xs font-mono uppercase bg-[rgba(7,11,20,0.9)] border-[var(--spa-border-dim)]"
                       />
@@ -1247,43 +1400,101 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                 </Badge>
               </div>
 
-              {bundlesLoading ? (
+              {bundlesError ? (
+                <div className="spa-surface-well spa-chamfer-sm p-3 border border-[var(--spa-border-danger)] flex items-center justify-between gap-2 text-xs font-mono text-[var(--spa-danger)]">
+                  <span className="truncate">{bundlesError}</span>
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    disabled={bundlesLoading}
+                    onClick={loadBundles}
+                  >
+                    <RefreshCw className={cn('size-3', bundlesLoading && 'animate-spin')} />
+                    <span>Retry</span>
+                  </ChamferButton>
+                </div>
+              ) : bundlesLoading ? (
                 <div className="text-xs font-mono text-slate-400 py-3">Loading bundles...</div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {bundles.map((b) => (
-                    <div
-                      key={b.slug}
-                      className="spa-surface-well spa-chamfer-sm p-3 border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-[var(--spa-amber-hot)] font-mono">
-                          {formatSpaceBucks(b.spaceBucksCents + b.bonusCents)}
-                        </div>
-                        <div className="text-[11px] text-slate-200 truncate">{b.displayName}</div>
-                        {b.bonusCents > 0 && (
-                          <div className="text-[10px] font-mono text-emerald-300">
-                            Includes +{formatSpaceBucks(b.bonusCents)} bonus
-                          </div>
-                        )}
-                      </div>
-                      <ChamferButton
-                        type="button"
-                        variant={stripeEnabled ? 'primary' : 'ghost'}
-                        size="sm"
-                        disabled={!stripeEnabled}
-                        title={
-                          stripeEnabled
-                            ? `Purchase ${b.displayName} for ${formatUsdCents(b.usdCents)}`
-                            : 'Configure STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET on server to enable real-money top-ups'
-                        }
+                  {bundles.map((b) => {
+                    const isBuying = purchasingBundleSlug === b.slug;
+                    return (
+                      <div
+                        key={b.slug}
+                        className="spa-surface-well spa-chamfer-sm p-3 border border-[var(--spa-border-dim)] flex items-center justify-between gap-2"
                       >
-                        <CreditCard className="size-3" />
-                        <span>{formatUsdCents(b.usdCents)}</span>
-                      </ChamferButton>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--spa-amber-hot)] font-mono">
+                            {formatSpaceBucks(b.spaceBucksCents + b.bonusCents)}
+                          </div>
+                          <div className="text-[11px] text-slate-200 truncate">{b.displayName}</div>
+                          {b.bonusCents > 0 && (
+                            <div className="text-[10px] font-mono text-emerald-300">
+                              Includes +{formatSpaceBucks(b.bonusCents)} bonus
+                            </div>
+                          )}
+                        </div>
+                        <ChamferButton
+                          type="button"
+                          variant={stripeEnabled ? 'primary' : 'ghost'}
+                          size="sm"
+                          disabled={!stripeEnabled || Boolean(purchasingBundleSlug)}
+                          onClick={() => void handlePurchaseBundle(b)}
+                          title={
+                            stripeEnabled
+                              ? `Purchase ${b.displayName} for ${formatUsdCents(b.usdCents)}`
+                              : 'Configure STRIPE_SECRET_KEY & STRIPE_WEBHOOK_SECRET on server to enable real-money top-ups'
+                          }
+                        >
+                          <CreditCard className="size-3" />
+                          <span>{isBuying ? 'Starting...' : formatUsdCents(b.usdCents)}</span>
+                        </ChamferButton>
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
+              {topupError && (
+                <div className="text-xs font-mono text-rose-300 bg-rose-950/40 border border-rose-500/40 px-2.5 py-1.5 rounded flex items-center gap-1.5">
+                  <AlertTriangle className="size-3.5 shrink-0" />
+                  <span>{topupError}</span>
+                </div>
+              )}
+              {topupNotice && (
+                <TelemetryWell tone="emerald" compact>
+                  <div className="flex flex-col gap-1 text-[11px] font-mono">
+                    <div className="text-emerald-200 font-bold">
+                      Top-Up Order #{topupNotice.topupOrderId} Initiated ({topupNotice.bundleName})
+                    </div>
+                    <div className="text-slate-300">
+                      {formatUsdCents(topupNotice.usdCents)} → {formatSpaceBucks(topupNotice.spaceBucksCents)}.
+                      {topupNotice.checkoutUrl
+                        ? ' Complete payment in the opened Stripe checkout window, then refresh your balance.'
+                        : ' Stripe PaymentIntent created — balance updates automatically upon payment settlement.'}
+                    </div>
+                    <div className="flex items-center gap-2 pt-0.5">
+                      {topupNotice.checkoutUrl && (
+                        <a
+                          href={topupNotice.checkoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[var(--spa-cyan)] underline hover:brightness-110"
+                        >
+                          Open Stripe Checkout
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void refreshWallet()}
+                        className="text-[var(--spa-amber-hot)] underline hover:brightness-110 cursor-pointer"
+                      >
+                        Refresh Balance
+                      </button>
+                    </div>
+                  </div>
+                </TelemetryWell>
               )}
               {!stripeEnabled && (
                 <p className="text-[10px] font-mono text-slate-400 leading-relaxed">
@@ -1348,7 +1559,22 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
             </DialogHeader>
 
             <ScrollArea className="max-h-80 pr-2">
-              {ordersLoading ? (
+              {ordersError ? (
+                <div className="py-6 flex flex-col items-center gap-2 text-center font-mono text-xs text-[var(--spa-danger)]">
+                  <AlertTriangle className="size-5" />
+                  <span>{ordersError}</span>
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="xs"
+                    disabled={ordersLoading}
+                    onClick={loadOrders}
+                  >
+                    <RefreshCw className={cn('size-3', ordersLoading && 'animate-spin')} />
+                    <span>Retry</span>
+                  </ChamferButton>
+                </div>
+              ) : ordersLoading ? (
                 <div className="py-6 text-center font-mono text-xs text-slate-400">
                   Loading orders...
                 </div>
@@ -1395,6 +1621,277 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
               )}
             </ScrollArea>
           </TacticalFrame>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pre-Purchase Listing Inspection Modal */}
+      <Dialog
+        open={Boolean(inspectListing)}
+        onOpenChange={(open) => {
+          if (!open) setInspectListing(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl border-0 bg-transparent p-0 shadow-none">
+          {inspectListing && (() => {
+            const isPack = inspectListing.itemType === 'pilot_pack';
+            const packCfg = inspectListing.packConfig;
+            const listedPilot =
+              (inspectListing.pilotId ? pilotsById.get(inspectListing.pilotId) : undefined) ??
+              inspectListing.pilot ??
+              null;
+            const outOfStock =
+              inspectListing.stockQuantity !== null &&
+              inspectListing.stockQuantity !== undefined &&
+              inspectListing.stockQuantity <= 0;
+            const pilotDoctrines = listedPilot
+              ? (listedPilot.doctrineIds ?? [])
+                  .map((id) => doctrinesById.get(id))
+                  .filter((d): d is NonNullable<typeof d> => Boolean(d))
+              : [];
+            const pilotSkills = listedPilot
+              ? (listedPilot.skillIds ?? [])
+                  .map((id) => skillsById.get(id))
+                  .filter((s): s is NonNullable<typeof s> => Boolean(s))
+              : [];
+            const pilotPerks = listedPilot
+              ? (listedPilot.perkIds ?? [])
+                  .map((id) => perksById.get(id))
+                  .filter((p): p is NonNullable<typeof p> => Boolean(p))
+              : [];
+            const guaranteedPilots = isPack
+              ? (packCfg?.guaranteedPilotIds ?? [])
+                  .map((id) => pilotsById.get(id))
+                  .filter((p): p is PilotProfile => Boolean(p))
+              : [];
+            const rankWeightEntries = isPack
+              ? Object.entries(packCfg?.rankWeights ?? {}).filter(([, w]) => w > 0)
+              : [];
+            const totalWeight = rankWeightEntries.reduce((acc, [, w]) => acc + w, 0);
+
+            return (
+              <TacticalFrame
+                variant="bulkhead"
+                chamfer="lg"
+                accent={isPack ? 'cyan' : 'amber'}
+                contentClassName="p-5 gap-4 max-h-[85vh] flex flex-col"
+              >
+                <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+                  <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-cyan)] flex items-center gap-1.5">
+                    <Eye className="size-3.5" />
+                    <span>{isPack ? 'Requisition Pack Drop Manifest' : 'Pilot Dossier & Kit Preview'}</span>
+                  </DialogDescription>
+                  <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)] flex items-center justify-between gap-2">
+                    <span className="truncate">{inspectListing.title}</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.14)] border border-[var(--spa-border-amber)] font-mono text-xs font-bold text-[var(--spa-amber-hot)] shrink-0">
+                      <Coins className="size-3" />
+                      <span>{formatSpaceBucks(inspectListing.priceCents)}</span>
+                    </span>
+                  </DialogTitle>
+                </DialogHeader>
+
+                <ScrollArea className="flex-1 min-h-0 pr-2">
+                  {!isPack && listedPilot ? (
+                    <div className="flex flex-col sm:flex-row gap-4 items-start">
+                      <div className="w-44 sm:w-48 shrink-0 mx-auto sm:mx-0">
+                        <PilotCcgCard
+                          pilot={listedPilot}
+                          rank={ranksBySlug.get(listedPilot.rankSlug)}
+                          faction={factionsByKey.get(listedPilot.factionSlug)}
+                          doctrinesById={doctrinesById}
+                          skillsById={skillsById}
+                          perksById={perksById}
+                          unitModifierRegistryMap={unitModifierRegistryMap}
+                          ownedCount={inspectListing.ownedCount}
+                          compact
+                        />
+                      </div>
+                      <div className="flex-1 min-w-0 flex flex-col gap-2.5 font-mono text-xs">
+                        {inspectListing.description && (
+                          <p className="text-[var(--spa-text-secondary)] font-sans text-xs leading-relaxed">
+                            {inspectListing.description}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                            Preferred Hull:{' '}
+                            {listedPilot.preferredUnitClass
+                              ? formatUnitClassName(listedPilot.preferredUnitClass)
+                              : 'Universal'}
+                          </Badge>
+                          <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                            Rank: {ranksBySlug.get(listedPilot.rankSlug)?.displayName ?? listedPilot.rankSlug}
+                          </Badge>
+                        </div>
+
+                        {pilotDoctrines.length > 0 && (
+                          <TelemetryWell tone="default" compact label="Doctrines">
+                            <div className="flex flex-wrap gap-1">
+                              {pilotDoctrines.map((d) => (
+                                <span
+                                  key={d.doctrineId}
+                                  className="px-1.5 py-0.5 spa-surface-bulkhead border border-[var(--spa-border-dim)] text-[10px] text-slate-200"
+                                >
+                                  {d.displayName || formatDoctrineChoiceCompact(d)}
+                                </span>
+                              ))}
+                            </div>
+                          </TelemetryWell>
+                        )}
+
+                        {pilotSkills.length > 0 && (
+                          <TelemetryWell tone="cyan" compact label="Active Skills">
+                            <div className="flex flex-col gap-1">
+                              {pilotSkills.map((sk) => (
+                                <div key={sk.skillId} className="text-[10.5px]">
+                                  <span className="text-[var(--spa-cyan)] font-semibold">{sk.displayName}</span>
+                                  <span className="text-[var(--spa-text-muted)]"> ({Math.round(sk.cooldownSec)}s CD)</span>
+                                  {sk.description && (
+                                    <div className="text-[10px] text-slate-300 font-sans">{sk.description}</div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </TelemetryWell>
+                        )}
+
+                        {pilotPerks.length > 0 && (
+                          <TelemetryWell tone="amber" compact label="Passive Perks">
+                            <div className="flex flex-col gap-1">
+                              {pilotPerks.map((pk) => (
+                                <div key={pk.perkId} className="text-[10.5px]">
+                                  <span className="text-[var(--spa-amber-hot)] font-semibold">{pk.displayName}</span>
+                                  <span className="text-slate-300">
+                                    {' '}
+                                    — {formatPerkStatSummary(pk, unitModifierRegistryMap)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </TelemetryWell>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3 font-mono text-xs">
+                      {inspectListing.description && (
+                        <p className="text-[var(--spa-text-secondary)] font-sans text-xs leading-relaxed">
+                          {inspectListing.description}
+                        </p>
+                      )}
+                      {packCfg && (
+                        <>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] uppercase">
+                              Mode: {packCfg.packMode.replace('_', ' ')}
+                            </Badge>
+                            {packCfg.cardsPerPack > 0 && (
+                              <Badge variant="outline" className="rounded-none text-[10px] border-slate-700 text-slate-200">
+                                {packCfg.cardsPerPack} Random Pull{packCfg.cardsPerPack === 1 ? '' : 's'}
+                              </Badge>
+                            )}
+                            {packCfg.guaranteedRankSlug && packCfg.guaranteedRankCount > 0 && (
+                              <Badge variant="outline" className="rounded-none text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
+                                ★ {packCfg.guaranteedRankCount}x{' '}
+                                {ranksBySlug.get(packCfg.guaranteedRankSlug)?.displayName ??
+                                  packCfg.guaranteedRankSlug}
+                                {packCfg.guaranteedRankExact ? '' : '+'}
+                              </Badge>
+                            )}
+                            <Badge variant="outline" className="rounded-none text-[10px] border-emerald-500/40 text-emerald-300 spa-tabular">
+                              Bonus Materials: +T1:{packCfg.tier1Grant} · T2:{packCfg.tier2Grant} · T3:{packCfg.tier3Grant}
+                            </Badge>
+                          </div>
+
+                          {rankWeightEntries.length > 0 && totalWeight > 0 && (
+                            <TelemetryWell tone="cyan" compact label="Random Drop Pool Odds">
+                              <div className="flex flex-wrap gap-2">
+                                {rankWeightEntries.map(([slug, weight]) => {
+                                  const pct = ((weight / totalWeight) * 100).toFixed(1);
+                                  const rk = ranksBySlug.get(slug);
+                                  return (
+                                    <div
+                                      key={slug}
+                                      className="inline-flex items-center gap-1.5 px-2 py-1 spa-surface-bulkhead border border-[var(--spa-border-dim)] text-[11px] spa-tabular"
+                                    >
+                                      <RankSymbolIcon
+                                        symbolKey={rk?.symbolKey}
+                                        rankSlug={slug}
+                                        primaryColor={rk?.accentColor || undefined}
+                                        size={12}
+                                      />
+                                      <span className="text-slate-200">{rk?.displayName ?? slug}</span>
+                                      <span className="text-[var(--spa-cyan)] font-bold">{pct}%</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </TelemetryWell>
+                          )}
+
+                          {guaranteedPilots.length > 0 && (
+                            <TelemetryWell tone="amber" compact label={`Guaranteed Pilots (${guaranteedPilots.length})`}>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-1">
+                                {guaranteedPilots.map((gp) => (
+                                  <PilotCcgCard
+                                    key={gp.pilotId}
+                                    pilot={gp}
+                                    rank={ranksBySlug.get(gp.rankSlug)}
+                                    faction={factionsByKey.get(gp.factionSlug)}
+                                    doctrinesById={doctrinesById}
+                                    skillsById={skillsById}
+                                    perksById={perksById}
+                                    unitModifierRegistryMap={unitModifierRegistryMap}
+                                    ownedCount={inventory?.ownedCounts?.[String(gp.pilotId)]}
+                                    compact
+                                  />
+                                ))}
+                              </div>
+                            </TelemetryWell>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </ScrollArea>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--spa-border-dim)]">
+                  <ChamferButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setInspectListing(null)}
+                  >
+                    Close
+                  </ChamferButton>
+                  <ChamferButton
+                    type="button"
+                    variant="telemetry"
+                    size="sm"
+                    disabled={outOfStock}
+                    onClick={() => {
+                      addItem(inspectListing, 1);
+                      setInspectListing(null);
+                    }}
+                  >
+                    <ShoppingCart className="size-3.5" />
+                    <span>{outOfStock ? 'Sold Out' : 'Add to Cart'}</span>
+                  </ChamferButton>
+                  <ChamferButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={outOfStock}
+                    onClick={() => {
+                      buyNow(inspectListing);
+                      setInspectListing(null);
+                    }}
+                  >
+                    <span>Buy Now</span>
+                  </ChamferButton>
+                </div>
+              </TacticalFrame>
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>

@@ -183,6 +183,27 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
       : outgoingEdge.dupeCost
     : 0;
 
+  const evoBlockReasons: string[] = [];
+  if (outgoingEdge && evoTarget) {
+    if (!evoTargetRank?.canEvolveInto || evoTarget.rankSlug === 'grand_admiral') {
+      evoBlockReasons.push('Target rank cannot be obtained via evolution');
+    }
+    if (ownedCount < minCopiesToEvolve) {
+      evoBlockReasons.push(
+        `Need ${minCopiesToEvolve} copies (own ${ownedCount}${isSlotted ? ', keeping 1 slotted copy' : ''})`
+      );
+    }
+    if (inventory.resources.tier1 < needT1) {
+      evoBlockReasons.push(`Need ${needT1 - inventory.resources.tier1} more T1`);
+    }
+    if (inventory.resources.tier2 < needT2) {
+      evoBlockReasons.push(`Need ${needT2 - inventory.resources.tier2} more T2`);
+    }
+    if (inventory.resources.tier3 < needT3) {
+      evoBlockReasons.push(`Need ${needT3 - inventory.resources.tier3} more T3`);
+    }
+  }
+
   const canEvolve =
     Boolean(pilot && outgoingEdge && evoTarget && evoTargetRank?.canEvolveInto) &&
     evoTarget?.rankSlug !== 'grand_admiral' &&
@@ -642,6 +663,11 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                           <Sparkles className="size-3.5" />
                           <span>Evolve &amp; Mint {evoTargetRank?.abbreviation ?? 'Promoted'}</span>
                         </ChamferButton>
+                        {!canEvolve && evoBlockReasons.length > 0 && (
+                          <div className="text-[10px] font-mono text-[var(--spa-amber-hot)]">
+                            Blocked: {evoBlockReasons.join(' · ')}
+                          </div>
+                        )}
                       </>
                     ) : (
                       <div className="text-[11px] text-[var(--spa-text-secondary)]">
@@ -673,19 +699,41 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                         min={1}
                         max={Math.max(1, excessCount)}
                         disabled={excessCount < 1}
-                        value={dismantleQty}
-                        onChange={(e) =>
-                          setDismantleQty(
-                            Math.max(1, Math.min(Math.max(1, excessCount), parseInt(e.target.value || '1', 10) || 1))
-                          )
-                        }
+                        value={dismantleQty === 0 ? '' : dismantleQty}
+                        onChange={(e) => {
+                          const raw = e.target.value.trim();
+                          if (raw === '') {
+                            setDismantleQty(0);
+                            return;
+                          }
+                          const parsed = parseInt(raw, 10);
+                          if (!Number.isNaN(parsed)) {
+                            setDismantleQty(Math.max(0, Math.min(Math.max(1, excessCount), parsed)));
+                          }
+                        }}
+                        onBlur={() => {
+                          setDismantleQty((q) =>
+                            Math.max(1, Math.min(Math.max(1, excessCount), q || 1))
+                          );
+                        }}
                         className="h-8 w-20 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)]"
                       />
+                      {excessCount > 1 && (
+                        <ChamferButton
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => setDismantleQty(excessCount)}
+                        >
+                          Max
+                        </ChamferButton>
+                      )}
                       <ChamferButton
                         type="button"
                         size="sm"
                         variant="telemetry"
-                        disabled={busy || excessCount < 1}
+                        disabled={busy || excessCount < 1 || dismantleQty < 1}
                         onClick={() => void handleDismantle()}
                         className="flex-1"
                       >

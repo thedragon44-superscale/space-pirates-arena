@@ -126,6 +126,7 @@ export interface DrsRuntimeState {
   active: boolean;
   currentScale: number | null;
   forceCap1x: boolean;
+  reason?: 'drs' | 'auto_tune';
 }
 
 export interface DeviceDisplayInfo {
@@ -646,24 +647,34 @@ export function resolveEffectiveDisplayConfig(
     effectiveDprSource = dprCapRes.source;
   }
 
-  // DRS runtime clamp (highest precedence when active)
-  if (drsActive && drsState?.forceCap1x && effectiveDpr > 1.0) {
-    effectiveDpr = 1.0;
-    effectiveDprSource = 'drs_clamp';
-  }
+  // DRS / Auto-Tune runtime override (highest precedence when active)
   if (
-    drsActive &&
-    typeof drsState?.currentScale === 'number' &&
+    drsState?.active &&
+    drsState.reason === 'auto_tune' &&
+    typeof drsState.currentScale === 'number' &&
     Number.isFinite(drsState.currentScale)
   ) {
-    const drsClamped = clampNumber(
-      drsState.currentScale,
-      drsEffective.minScale,
-      Math.min(drsEffective.maxScale, dprCapRes.value)
-    );
-    if (Math.abs(drsClamped - effectiveDpr) > 0.005) {
-      effectiveDpr = drsClamped;
+    effectiveDpr = clampNumber(drsState.currentScale, 0.5, 2.0);
+    effectiveDprSource = 'drs_clamp';
+  } else {
+    if (drsActive && drsState?.forceCap1x && effectiveDpr > 1.0) {
+      effectiveDpr = 1.0;
       effectiveDprSource = 'drs_clamp';
+    }
+    if (
+      drsActive &&
+      typeof drsState?.currentScale === 'number' &&
+      Number.isFinite(drsState.currentScale)
+    ) {
+      const drsClamped = clampNumber(
+        drsState.currentScale,
+        drsEffective.minScale,
+        Math.min(drsEffective.maxScale, dprCapRes.value)
+      );
+      if (Math.abs(drsClamped - effectiveDpr) > 0.005) {
+        effectiveDpr = drsClamped;
+        effectiveDprSource = 'drs_clamp';
+      }
     }
   }
 
@@ -825,7 +836,10 @@ interface DisplayConfigStoreState {
     key: K,
     value: PlayerDisplaySettings[K]
   ) => void;
-  applyPlayerPreset: (preset: SelectablePlayerDisplayPreset) => void;
+  applyPlayerPreset: (
+    preset: SelectablePlayerDisplayPreset,
+    extra?: Partial<Omit<PlayerDisplaySettings, 'preset'>>
+  ) => void;
   resetToAdminDefault: () => void;
   setDrsState: (patch: Partial<DrsRuntimeState>) => void;
   setDeviceInfo: (info: DeviceDisplayInfo) => void;
@@ -870,13 +884,14 @@ export const useDisplayConfigStore = create<DisplayConfigStoreState>((set, get) 
     set({ userSettings: next });
   },
 
-  applyPlayerPreset: (preset) => {
+  applyPlayerPreset: (preset, extra) => {
     const profile = PLAYER_DISPLAY_PRESETS[preset];
     if (!profile) return;
     const prev = get().userSettings;
     const next: PlayerDisplaySettings = sanitizePlayerDisplaySettings({
       ...prev,
       ...profile,
+      ...extra,
       preset,
     });
     savePlayerDisplaySettings(next);
@@ -891,6 +906,7 @@ export const useDisplayConfigStore = create<DisplayConfigStoreState>((set, get) 
         active: false,
         currentScale: null,
         forceCap1x: false,
+        reason: undefined,
       },
     });
   },
@@ -901,11 +917,18 @@ export const useDisplayConfigStore = create<DisplayConfigStoreState>((set, get) 
       active: patch.active ?? cur.active,
       currentScale: patch.currentScale !== undefined ? patch.currentScale : cur.currentScale,
       forceCap1x: patch.forceCap1x ?? cur.forceCap1x,
+      reason:
+        'reason' in patch
+          ? patch.reason
+          : patch.currentScale === null
+          ? undefined
+          : cur.reason,
     };
     if (
       next.active === cur.active &&
       next.currentScale === cur.currentScale &&
-      next.forceCap1x === cur.forceCap1x
+      next.forceCap1x === cur.forceCap1x &&
+      next.reason === cur.reason
     ) {
       return;
     }

@@ -48,6 +48,7 @@ export interface SquadDockRowProps {
   maxDps: number;
   pilotDock?: FleetDockPilotContext;
   pilotLookups: PilotLookups | null;
+  allFleetSlots?: PlayerFleetPilotSlot[];
   overrideCosmeticKitWireId?: number;
   readOnly: boolean;
   bindings?: FleetDockSquadBindings;
@@ -62,6 +63,12 @@ export interface SquadDockRowProps {
   onClearSquad: (squadId: number) => void;
   onUndockUnit: (squadId: number, slotIdx: number) => void;
   onDropSwapSlot: (squadId: number, fromIdx: number, toIdx: number) => void;
+  onDropCrossSquadSlot?: (
+    fromSquadId: number,
+    fromIdx: number,
+    toSquadId: number,
+    toIdx: number
+  ) => void;
 }
 
 export const SquadDockRow: React.FC<SquadDockRowProps> = ({
@@ -76,6 +83,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   maxDps,
   pilotDock,
   pilotLookups,
+  allFleetSlots,
   overrideCosmeticKitWireId,
   readOnly,
   bindings,
@@ -90,6 +98,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   onClearSquad,
   onUndockUnit,
   onDropSwapSlot,
+  onDropCrossSquadSlot,
 }) => {
   const sqStyle = SQUAD_COLORS[sqId];
   const squadUnits = sq?.units || [];
@@ -189,7 +198,8 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
     sqPilotSlots,
     pilotDock.catalog,
     squadUnits.length,
-    units
+    units,
+    allFleetSlots
   );
 
   return (
@@ -342,10 +352,12 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
             const isDraggable = !readOnly && Boolean(unitClass);
             const isDraggingSelf =
               dragState?.squadId === sqId && dragState?.fromIdx === slotIdx;
-            const isDropTarget =
+            const canAcceptDrop =
               dragState !== null &&
-              dragState.squadId === sqId &&
-              dragState.fromIdx !== slotIdx &&
+              !(dragState.squadId === sqId && dragState.fromIdx === slotIdx) &&
+              (dragState.squadId === sqId || Boolean(onDropCrossSquadSlot));
+            const isDropTarget =
+              canAcceptDrop &&
               dragOverSlot?.squadId === sqId &&
               dragOverSlot?.slotIdx === slotIdx;
 
@@ -411,7 +423,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                   }
                 }}
                 onDragOver={(e) => {
-                  if (!dragState || dragState.squadId !== sqId) return;
+                  if (!canAcceptDrop) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
                   if (dragOverSlot?.squadId !== sqId || dragOverSlot?.slotIdx !== slotIdx) {
@@ -424,12 +436,16 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                   }
                 }}
                 onDrop={(e) => {
-                  if (!dragState || dragState.squadId !== sqId) return;
+                  if (!dragState || !canAcceptDrop) return;
                   e.preventDefault();
-                  const fromIdx = dragState.fromIdx;
+                  const { squadId: fromSquadId, fromIdx } = dragState;
                   onSetDragState(null);
                   onSetDragOverSlot(null);
-                  onDropSwapSlot(sqId, fromIdx, slotIdx);
+                  if (fromSquadId === sqId) {
+                    onDropSwapSlot(sqId, fromIdx, slotIdx);
+                  } else {
+                    onDropCrossSquadSlot?.(fromSquadId, fromIdx, sqId, slotIdx);
+                  }
                 }}
                 onDragEnd={() => {
                   onSetDragState(null);

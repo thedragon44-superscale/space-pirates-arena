@@ -14,9 +14,31 @@ import {
   syncStoreCart,
   validateStorePromo,
 } from '../services/storeService';
-import { fetchPlayerPilotInventory } from '../services/pilotFleetService';
+import {
+  type PlayerPilotInventory,
+  fetchPlayerPilotInventory,
+} from '../services/pilotFleetService';
 
 const GUEST_CART_STORAGE_KEY = 'spa_guest_store_cart_v1';
+
+/** Counts unopened packs strictly for enabled slugs present in packConfigs (avoids retired/disabled ghost pips). */
+export function countEnabledUnopenedPacks(
+  inv: Pick<PlayerPilotInventory, 'packs' | 'packConfigs'> | null | undefined
+): number {
+  if (!inv) return 0;
+  const enabledSlugs = new Set(
+    (inv.packConfigs ?? [])
+      .filter((pc) => pc.isEnabled !== false)
+      .map((pc) => pc.packSlug)
+  );
+  let total = 0;
+  for (const [slug, count] of Object.entries(inv.packs ?? {})) {
+    if (enabledSlugs.has(slug) && count > 0) {
+      total += count;
+    }
+  }
+  return total;
+}
 
 export interface LocalCartEntry {
   listingId: number;
@@ -149,7 +171,12 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
   checkoutError: null,
   lastOrder: null,
 
-  setDrawerOpen: (open) => set({ drawerOpen: open, checkoutError: open ? null : get().checkoutError }),
+  setDrawerOpen: (open) =>
+    set((state) => ({
+      drawerOpen: open,
+      checkoutError: open ? null : state.checkoutError,
+      lastOrder: open ? state.lastOrder : null,
+    })),
   setWalletModalOpen: (open) => set({ walletModalOpen: open }),
   setBalanceCents: (cents) => set({ balanceCents: Math.max(0, Math.trunc(cents)) }),
   setUnopenedPacksCount: (count) => set({ unopenedPacksCount: Math.max(0, Math.trunc(count)) }),
@@ -157,8 +184,7 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
   refreshUnopenedPacks: async () => {
     try {
       const inv = await fetchPlayerPilotInventory();
-      const total = Object.values(inv.packs ?? {}).reduce((sum, n) => sum + (n > 0 ? n : 0), 0);
-      set({ unopenedPacksCount: total });
+      set({ unopenedPacksCount: countEnabledUnopenedPacks(inv) });
     } catch {
       // Non-fatal
     }
@@ -240,16 +266,18 @@ export const useStoreCartStore = create<StoreCartState>((set, get) => ({
 
   addItem: (listing, quantity = 1) => {
     const qty = Math.max(1, Math.min(99, Math.trunc(quantity)));
+    const maxStock = listing.stockQuantity != null ? listing.stockQuantity : 99;
+    if (maxStock <= 0) return;
     const cur = get().items;
     const idx = cur.findIndex((x) => x.listingId === listing.id);
     let next: LocalCartEntry[];
     if (idx >= 0) {
       const existing = cur[idx];
-      const maxStock = listing.stockQuantity != null ? listing.stockQuantity : 99;
       const clamped = Math.min(99, maxStock, existing.quantity + qty);
       next = cur.map((x, i) => (i === idx ? { ...x, listing, quantity: Math.max(1, clamped) } : x));
     } else {
-      next = [...cur, { listingId: listing.id, quantity: qty, listing }];
+      const clamped = Math.max(1, Math.min(99, maxStock, qty));
+      next = [...cur, { listingId: listing.id, quantity: clamped, listing }];
     }
     set({ items: next, checkoutError: null, lastOrder: null });
     scheduleServerCartSync(next, get().authenticated);

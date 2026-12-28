@@ -106,16 +106,27 @@ export interface AdminRotatePasswordPayload {
 const AUTH_TOKEN_STORAGE_KEY = 'spacetactics_auth_token';
 const LEGACY_USER_STORAGE_KEY = 'spacetactics_user';
 
+export const AUTH_EXPIRED_EVENT = 'spa:auth-expired';
+
+const AUTH_EXPIRED_DEBOUNCE_MS = 2500;
+
 let activeAuthToken: string | null = null;
+let lastAuthExpiredDispatchMs = 0;
 
 export function setAuthToken(token: string | null | undefined): void {
   activeAuthToken = token && token.trim() ? token.trim() : null;
+  if (activeAuthToken) {
+    lastAuthExpiredDispatchMs = 0;
+  }
 }
 
 // Store ONLY the server-signed Bearer token in localStorage — never store or trust client-side role.
 export function persistAuthToken(token: string | null | undefined): void {
   const cleaned = token && token.trim() ? token.trim() : null;
   activeAuthToken = cleaned;
+  if (cleaned) {
+    lastAuthExpiredDispatchMs = 0;
+  }
   try {
     localStorage.removeItem(LEGACY_USER_STORAGE_KEY);
     if (cleaned) {
@@ -126,6 +137,97 @@ export function persistAuthToken(token: string | null | undefined): void {
   } catch {
     // ignore storage errors
   }
+}
+
+/**
+ * Emits a debounced global `spa:auth-expired` event whenever an authenticated API request
+ * receives HTTP 401 Unauthorized while a session token is currently active.
+ */
+export function notifyUnauthorizedResponse(
+  res: Response | { status?: number } | null | undefined,
+  reason?: string
+): void {
+  if (!res || res.status !== 401) return;
+  if (!getAuthToken()) return;
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastAuthExpiredDispatchMs < AUTH_EXPIRED_DEBOUNCE_MS) return;
+  lastAuthExpiredDispatchMs = now;
+  window.dispatchEvent(
+    new CustomEvent(AUTH_EXPIRED_EVENT, {
+      detail: { reason: reason || 'Session expired' },
+    })
+  );
+}
+
+function requestHasBearerAuth(input: RequestInfo | URL, init?: RequestInit): boolean {
+  const checkHeaders = (headers?: HeadersInit): boolean => {
+    if (!headers) return false;
+    if (headers instanceof Headers) {
+      const val = headers.get('Authorization');
+      return Boolean(val && /^Bearer\s+\S+/i.test(val));
+    }
+    if (Array.isArray(headers)) {
+      return headers.some(
+        ([k, v]) => k.toLowerCase() === 'authorization' && /^Bearer\s+\S+/i.test(v)
+      );
+    }
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === 'authorization' && typeof v === 'string' && /^Bearer\s+\S+/i.test(v)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  if (checkHeaders(init?.headers)) return true;
+  if (typeof Request !== 'undefined' && input instanceof Request) {
+    return checkHeaders(input.headers);
+  }
+  return false;
+}
+
+function isAuthenticatedApiRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  if (!requestHasBearerAuth(input, init)) return false;
+  const rawUrl =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+      ? input.href
+      : typeof Request !== 'undefined' && input instanceof Request
+      ? input.url
+      : '';
+  if (!rawUrl) return false;
+  const baseUrl = getApiBaseUrl().replace(/\/$/, '');
+  let path = '';
+  if (baseUrl && rawUrl.startsWith(baseUrl)) {
+    path = rawUrl.slice(baseUrl.length);
+  } else if (rawUrl.startsWith('/api/')) {
+    path = rawUrl;
+  } else {
+    return false;
+  }
+  if (path.startsWith('/api/login') || path.startsWith('/api/register')) return false;
+  return true;
+}
+
+// Install a lightweight, idempotent fetch observer so any authenticated service receiving 401
+// triggers runtime session expiration cleanly without modifying responses.
+const AUTH_FETCH_OBSERVER_KEY = '__spaAuthFetchObserverInstalled';
+if (
+  typeof window !== 'undefined' &&
+  typeof window.fetch === 'function' &&
+  !(window as unknown as Record<string, unknown>)[AUTH_FETCH_OBSERVER_KEY]
+) {
+  (window as unknown as Record<string, unknown>)[AUTH_FETCH_OBSERVER_KEY] = true;
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const res = await originalFetch(input, init);
+    if (res.status === 401 && isAuthenticatedApiRequest(input, init)) {
+      notifyUnauthorizedResponse(res);
+    }
+    return res;
+  };
 }
 
 export function clearAuthToken(): void {
@@ -241,6 +343,7 @@ export async function fetchCurrentPlayer(): Promise<PlayerProfile> {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     const err = new Error(text.trim() || `Failed to verify session (HTTP ${res.status})`) as Error & {
       status?: number;
@@ -256,6 +359,7 @@ export async function adminListPlayers(): Promise<PlayerProfile[]> {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to list players (HTTP ${res.status})`);
   }
@@ -273,6 +377,7 @@ export async function adminUpdatePlayer(
     body: JSON.stringify({ playerId, ...updates }),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to update account (HTTP ${res.status})`);
   }
@@ -292,6 +397,7 @@ export async function adminCreatePlayer(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to mint account (HTTP ${res.status})`);
   }
@@ -319,6 +425,7 @@ export async function adminRotatePlayerPassword(
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to rotate password (HTTP ${res.status})`);
   }
@@ -346,6 +453,7 @@ export async function adminFetchPasswordSchema(): Promise<{
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to load password schema (HTTP ${res.status})`);
   }
@@ -361,6 +469,7 @@ export async function adminSavePasswordSchema(
     body: JSON.stringify(schema),
   });
   if (!res.ok) {
+    notifyUnauthorizedResponse(res);
     const text = await res.text().catch(() => '');
     throw new Error(text.trim() || `Failed to save password schema (HTTP ${res.status})`);
   }

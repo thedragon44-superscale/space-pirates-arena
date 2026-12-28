@@ -540,6 +540,9 @@ export function validateSkillDraft(s: CatalogSkill): string | null {
   if (!Number.isFinite(s.radius) || s.radius < 0) {
     return 'Radius (px) must be ≥ 0.';
   }
+  if ((s.scopeType === 'radius_allies' || s.scopeType === 'radius_enemies') && s.radius <= 0) {
+    return 'Effect Radius (px) must be > 0 for AoE radius scopes.';
+  }
   if (!Number.isFinite(s.thresholdPct) || s.thresholdPct < 0 || s.thresholdPct > 1) {
     return 'Threshold % must be between 0.0 and 1.0.';
   }
@@ -700,4 +703,114 @@ export function normalizeComparableField<K extends keyof PilotProfile>(
     return p[key] ?? '';
   }
   return p[key];
+}
+
+function normalizeModifiersForCompare(
+  mods?: Array<{ varKey: string; op: string; value?: number; boolValue?: boolean; stringValue?: string }>
+) {
+  return (mods ?? []).map((m) => ({
+    varKey: m.varKey,
+    op: m.op,
+    value: m.value ?? 0,
+    boolValue: Boolean(m.boolValue),
+    stringValue: m.stringValue ?? '',
+  }));
+}
+
+export function isRankDraftDirty(draft: PilotRank | null, ranks: PilotRank[]): boolean {
+  if (!draft) return false;
+  const saved = ranks.find((r) => r.rankSlug === draft.rankSlug);
+  if (!saved) return false;
+  const sortedDraftLayers = [...(draft.allowedDoctrineLayers ?? [])].sort();
+  const sortedSavedLayers = [...(saved.allowedDoctrineLayers ?? [])].sort();
+  return (
+    draft.displayName !== saved.displayName ||
+    (draft.symbolKey ?? '') !== (saved.symbolKey ?? '') ||
+    (draft.accentColor ?? '') !== (saved.accentColor ?? '') ||
+    (draft.accentColorSecondary ?? '') !== (saved.accentColorSecondary ?? '') ||
+    (draft.commandScope ?? 'self') !== (saved.commandScope ?? 'self') ||
+    draft.maxPerSquad !== saved.maxPerSquad ||
+    (draft.maxPerBattalion ?? null) !== (saved.maxPerBattalion ?? null) ||
+    (draft.maxPerFleet ?? null) !== (saved.maxPerFleet ?? null) ||
+    Boolean(draft.canPilotCommandShip) !== Boolean(saved.canPilotCommandShip) ||
+    Boolean(draft.isAdmiralTier) !== Boolean(saved.isAdmiralTier) ||
+    Boolean(draft.isFlagshipOnly) !== Boolean(saved.isFlagshipOnly) ||
+    Boolean(draft.canEvolveInto) !== Boolean(saved.canEvolveInto) ||
+    JSON.stringify(sortedDraftLayers) !== JSON.stringify(sortedSavedLayers)
+  );
+}
+
+export function isDoctrineDraftDirty(
+  draft: CatalogDoctrine,
+  doctrines: CatalogDoctrine[]
+): boolean {
+  const baseline =
+    draft.doctrineId > 0
+      ? doctrines.find((d) => d.doctrineId === draft.doctrineId) ?? null
+      : emptyDoctrine(draft.brainLayer);
+  if (!baseline) return false;
+  return (
+    draft.slug !== baseline.slug ||
+    draft.displayName !== baseline.displayName ||
+    (draft.description ?? '') !== (baseline.description ?? '') ||
+    draft.brainLayer !== baseline.brainLayer ||
+    draft.minRankOrder !== baseline.minRankOrder ||
+    draft.aggression !== baseline.aggression ||
+    draft.caution !== baseline.caution ||
+    draft.cohesionWeight !== baseline.cohesionWeight ||
+    draft.disengageHpPct !== baseline.disengageHpPct ||
+    draft.engagementRangeMult !== baseline.engagementRangeMult ||
+    draft.flankAngleDeg !== baseline.flankAngleDeg ||
+    draft.spacingPx !== baseline.spacingPx ||
+    draft.targetPriority !== baseline.targetPriority ||
+    draft.tacticalManeuver !== baseline.tacticalManeuver ||
+    draft.macroObjective !== baseline.macroObjective ||
+    (draft.macroResourceTier ?? null) !== (baseline.macroResourceTier ?? null) ||
+    draft.formationShape !== baseline.formationShape ||
+    draft.formationPlacement !== baseline.formationPlacement ||
+    Boolean(draft.isEnabled) !== Boolean(baseline.isEnabled)
+  );
+}
+
+export function isSkillDraftDirty(draft: CatalogSkill, skills: CatalogSkill[]): boolean {
+  const baseline =
+    draft.skillId > 0
+      ? skills.find((s) => s.skillId === draft.skillId) ?? null
+      : emptySkill();
+  if (!baseline) return false;
+  return (
+    draft.slug !== baseline.slug ||
+    draft.displayName !== baseline.displayName ||
+    (draft.description ?? '') !== (baseline.description ?? '') ||
+    draft.minRankOrder !== baseline.minRankOrder ||
+    draft.triggerType !== baseline.triggerType ||
+    draft.scopeType !== baseline.scopeType ||
+    draft.thresholdPct !== baseline.thresholdPct ||
+    draft.radius !== baseline.radius ||
+    draft.durationSec !== baseline.durationSec ||
+    draft.cooldownSec !== baseline.cooldownSec ||
+    Boolean(draft.isEnabled) !== Boolean(baseline.isEnabled) ||
+    JSON.stringify(normalizeModifiersForCompare(draft.modifiers)) !==
+      JSON.stringify(normalizeModifiersForCompare(baseline.modifiers))
+  );
+}
+
+export function isPerkDraftDirty(draft: CatalogPerk, perks: CatalogPerk[]): boolean {
+  const baseline =
+    draft.perkId > 0
+      ? perks.find((p) => p.perkId === draft.perkId) ?? null
+      : emptyPerk();
+  if (!baseline) return false;
+  return (
+    draft.slug !== baseline.slug ||
+    draft.displayName !== baseline.displayName ||
+    (draft.description ?? '') !== (baseline.description ?? '') ||
+    draft.minRankOrder !== baseline.minRankOrder ||
+    draft.perkCategory !== baseline.perkCategory ||
+    draft.scopeType !== baseline.scopeType ||
+    Boolean(draft.requiresFullChain) !== Boolean(baseline.requiresFullChain) ||
+    Boolean(draft.isEnabled) !== Boolean(baseline.isEnabled) ||
+    JSON.stringify(normalizeModifiersForCompare(draft.modifiers)) !==
+      JSON.stringify(normalizeModifiersForCompare(baseline.modifiers))
+  );
 }

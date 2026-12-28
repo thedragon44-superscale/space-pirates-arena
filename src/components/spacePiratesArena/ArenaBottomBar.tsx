@@ -27,6 +27,7 @@ import {
   EliminationReason,
   MatchPhase,
   SPASeatSnapshot,
+  SPAServerStateSnapshot,
   SeatKind,
   SkirmishMode,
 } from '../../parsers/spacePiratesArenaCodec';
@@ -41,6 +42,7 @@ export interface ArenaBottomBarProps {
   hud: SPAHudState;
   myPlayerId: number;
   mySeat: SPASeatSnapshot | null;
+  latestStateRef?: React.MutableRefObject<SPAServerStateSnapshot | null>;
   config: SPAConfigSnapshot | null;
   activeLoadout: SPAPlayerLoadout | null;
   missionLabel?: string;
@@ -94,6 +96,7 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
     hud,
     myPlayerId,
     mySeat,
+    latestStateRef,
     config,
     activeLoadout,
     missionLabel,
@@ -134,6 +137,10 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
     const modeSpawnsFlagship = activeGameMode
       ? activeGameMode.rules.spawnFlagship
       : hud.skirmishMode === SkirmishMode.FlagshipBattle;
+    const modeSpawnsBase = activeGameMode
+      ? activeGameMode.rules.spawnBase
+      : hud.skirmishMode !== SkirmishMode.FlagshipBattle;
+    const isDualAssetMode = modeSpawnsBase && modeSpawnsFlagship;
 
     const activeSeats = hud.seats.filter(
       (seat) => seat && seat.kind !== SeatKind.Closed && (seat.occupied || seat.eliminated)
@@ -310,18 +317,20 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
               </button>
             )}
 
-            <button
-              type="button"
-              aria-label="Open Tactical Command Menu (Esc)"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenMenu();
-              }}
-              className="h-7 px-2 ml-auto rounded-none spa-btn-deck bg-[#08090e] border-[#f4f5f0] text-[#f4f5f0] hover:border-[#00e5ff] hover:text-[#00e5ff] inline-flex items-center justify-center gap-1 font-mono text-[9px] font-extrabold uppercase cursor-pointer"
-            >
-              <Menu className="size-3 shrink-0" />
-              <span>[ESC MENU]</span>
-            </button>
+            {hud.phase !== MatchPhase.Finished && (
+              <button
+                type="button"
+                aria-label="Open Tactical Command Menu (Esc)"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenMenu();
+                }}
+                className="h-7 px-2 ml-auto rounded-none spa-btn-deck bg-[#08090e] border-[#f4f5f0] text-[#f4f5f0] hover:border-[#00e5ff] hover:text-[#00e5ff] inline-flex items-center justify-center gap-1 font-mono text-[9px] font-extrabold uppercase cursor-pointer"
+              >
+                <Menu className="size-3 shrink-0" />
+                <span>[ESC MENU]</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -451,11 +460,13 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
                   </div>
                 )}
 
-                {/* Shield Health & Hull Health (8px Segmented Toonami Bars) */}
+                {/* Shield Health & Hull Health (8px Segmented Toonami Bars; dual Base + Flagship in Base Defense) */}
                 <div className="flex flex-col gap-1">
                   <div>
                     <div className="flex items-center justify-between font-mono text-[10px] leading-none mb-0.5 spa-tabular">
-                      <span className="text-[#00e5ff] font-bold">SHIELD</span>
+                      <span className="text-[#00e5ff] font-bold">
+                        {isDualAssetMode ? 'FLAGSHIP SHIELD' : 'SHIELD'}
+                      </span>
                       <span className="text-[#f4f5f0] font-bold">{myBaseShPct}%</span>
                     </div>
                     <div
@@ -486,6 +497,58 @@ export const ArenaMatchSidebar: React.FC<ArenaMatchSidebarProps> = React.memo(
                       />
                     </div>
                   </div>
+
+                  {isDualAssetMode && (() => {
+                    const liveBaseUnit = latestStateRef?.current?.units?.find(
+                      (u) =>
+                        u.isBase &&
+                        u.unitType !== 'flagship' &&
+                        u.seatIndex === resolvedMySeat.seatIndex
+                    );
+                    const usesCapital = activeGameMode ? activeGameMode.rules.baseHealthIsResource : true;
+                    const basePct = !resolvedMySeat.baseAlive
+                      ? 0
+                      : usesCapital && resolvedMySeat.resourceMax > 0
+                      ? Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            Math.round(
+                              (resolvedMySeat.resourceCurrent / resolvedMySeat.resourceMax) * 100
+                            )
+                          )
+                        )
+                      : liveBaseUnit && liveBaseUnit.hullBase > 0
+                      ? Math.max(
+                          0,
+                          Math.min(
+                            100,
+                            Math.round((liveBaseUnit.unifiedHull / liveBaseUnit.hullBase) * 100)
+                          )
+                        )
+                      : resolvedMySeat.baseAlive
+                      ? 100
+                      : 0;
+                    return (
+                      <div>
+                        <div className="flex items-center justify-between font-mono text-[10px] leading-none mb-0.5 spa-tabular">
+                          <span className="text-[#ffb000] font-bold">
+                            {usesCapital ? 'BASE VAULT' : 'BASE HULL'}
+                          </span>
+                          <span className="text-[#f4f5f0] font-bold">{basePct}%</span>
+                        </div>
+                        <div
+                          className="h-1.5 bg-[#06070a] border border-[#2b3040] overflow-hidden"
+                          style={{ backgroundImage: SEGMENTED_METER_BG }}
+                        >
+                          <div
+                            className="h-full bg-[#ffb000]"
+                            style={{ width: `${basePct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Fleet Telemetry Row */}

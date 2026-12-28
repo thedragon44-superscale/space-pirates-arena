@@ -243,6 +243,35 @@ export const liveGraphicsRuntime: LiveGraphicsRuntime = {
 
 export type AutoTuneState = 'idle' | 'running' | 'done' | 'unavailable';
 
+export interface AdminGraphicsDefaultHints {
+  resolutionScale?: number;
+  targetFpsCap?: number;
+  autoResolutionScale?: boolean;
+  adaptiveRenderDelay?: boolean;
+  renderDelayMs?: number;
+  particleDensity?: number;
+}
+
+function resolveNearestParticleBudget(density: number): ParticleBudget {
+  let best: ParticleBudget = 0.6;
+  let bestDist = Infinity;
+  for (let i = 0; i < PARTICLE_BUDGET_OPTIONS.length; i++) {
+    const opt = PARTICLE_BUDGET_OPTIONS[i];
+    const d = Math.abs(opt - density);
+    if (d < bestDist) {
+      bestDist = d;
+      best = opt;
+    }
+  }
+  return best;
+}
+
+function resolveAdminFrameCap(targetFpsCap: number): FrameCap {
+  if (targetFpsCap === 0) return 'vsync';
+  if (targetFpsCap <= 30) return 30;
+  return 60;
+}
+
 interface GraphicsConfigStoreState {
   config: GraphicsConfig;
   detectedPreset: HardwarePreset | null;
@@ -253,6 +282,7 @@ interface GraphicsConfigStoreState {
   autoTuneMessage: string | null;
 
   applyPreset: (preset: Exclude<QualityPreset, 'custom'>) => void;
+  resetToAdminDefaults: (hints?: AdminGraphicsDefaultHints) => void;
   setKnob: <K extends keyof Omit<GraphicsConfig, 'preset'>>(
     key: K,
     value: GraphicsConfig[K]
@@ -285,6 +315,50 @@ export const useGraphicsConfigStore = create<GraphicsConfigStoreState>((set, get
     liveGraphicsRuntime.activeRenderScale = next.renderScale;
     saveGraphicsConfig(next);
     set({ config: next });
+  },
+
+  resetToAdminDefaults: (hints) => {
+    const prev = get().config;
+    const hw = get().detectedPreset ?? 'medium';
+    const profile = PRESET_PROFILES[hw];
+    const next: GraphicsConfig = {
+      ...profile,
+      preset: 'auto',
+      showPerfHud: prev.showPerfHud,
+    };
+    if (hints) {
+      if (typeof hints.resolutionScale === 'number' && Number.isFinite(hints.resolutionScale)) {
+        next.renderScale = resolveNearestRenderScale(hints.resolutionScale);
+      }
+      if (typeof hints.targetFpsCap === 'number' && Number.isFinite(hints.targetFpsCap)) {
+        next.frameCap = resolveAdminFrameCap(hints.targetFpsCap);
+      }
+      if (typeof hints.autoResolutionScale === 'boolean') {
+        next.dynamicResolution = hints.autoResolutionScale;
+      }
+      if (typeof hints.particleDensity === 'number' && Number.isFinite(hints.particleDensity)) {
+        next.particleBudget = resolveNearestParticleBudget(hints.particleDensity);
+      }
+      if (typeof hints.adaptiveRenderDelay === 'boolean') {
+        if (hints.adaptiveRenderDelay) {
+          next.netSmoothing = 'adaptive';
+        } else {
+          const delay = hints.renderDelayMs ?? next.renderDelayMs;
+          next.netSmoothing =
+            delay <= 85 ? 'tight' : delay >= 145 ? 'high_jitter' : 'balanced';
+        }
+      }
+      if (typeof hints.renderDelayMs === 'number' && Number.isFinite(hints.renderDelayMs)) {
+        next.renderDelayMs = Math.round(hints.renderDelayMs);
+      }
+    }
+    liveGraphicsRuntime.activeRenderScale = next.renderScale;
+    saveGraphicsConfig(next);
+    set({
+      config: next,
+      autoTuneState: 'idle',
+      autoTuneMessage: null,
+    });
   },
 
   setKnob: (key, value) => {

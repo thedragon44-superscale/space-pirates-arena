@@ -1,6 +1,7 @@
 // src/components/campaign/CampaignFleetDocker.tsx
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Save } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Save } from 'lucide-react';
+import { useNavigationGuard } from '../../config/shellStore';
 import {
   type PlayerCampaignLoadout,
   savePlayerCampaignLoadout,
@@ -24,7 +25,15 @@ import {
   isFlagshipPilotSlot,
   validateFleetPilots,
 } from '../../utils/pilotFleetValidation';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import {
   FleetDockCard,
   type FleetDockPilotContext,
@@ -59,6 +68,8 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
   );
   const [dockerFlagshipPilotId, setDockerFlagshipPilotId] = useState<number>(0);
   const [dockerName, setDockerName] = useState<string>('Campaign Fleet 01');
+  const [dockerDirty, setDockerDirty] = useState<boolean>(false);
+  const [pendingSlotSwitch, setPendingSlotSwitch] = useState<number | null>(null);
   const [dockerSaving, setDockerSaving] = useState<boolean>(false);
   const [dockerToast, setDockerToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
     null
@@ -66,26 +77,47 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
   const [pilotInventory, setPilotInventory] = useState<PlayerPilotInventory | null>(null);
   const [enlistTarget, setEnlistTarget] = useState<PilotEnlistmentTarget | null>(null);
+  const lastLoadedSlotKeyRef = useRef<string>('');
+
+  useNavigationGuard('campaign-fleet-docker', () =>
+    dockerDirty
+      ? `You have unsaved Campaign Fleet Docker edits in Slot 0${selectedCampaignSlot}.`
+      : null
+  );
 
   useEffect(() => {
+    let active = true;
     void fetchSPACosmeticsCatalog();
     void fetchSPACosmeticKits();
     Promise.all([
       fetchPlayerPilotCatalog().catch(() => null),
       fetchPlayerPilotInventory().catch(() => null),
     ]).then(([cat, inv]) => {
+      if (!active) return;
       if (cat) setPilotCatalog(cat);
       if (inv) setPilotInventory(inv);
     });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
+    const slotKey = `${activeCampaignId ?? 0}:${selectedCampaignSlot}`;
+    const slotChanged = lastLoadedSlotKeyRef.current !== slotKey;
+    if (!slotChanged && dockerDirty) {
+      return;
+    }
+    lastLoadedSlotKeyRef.current = slotKey;
     const saved = activeCampaignLoadouts.find((l) => l.slotIndex === selectedCampaignSlot);
     setDockerSquads(buildSquadsMap(saved?.squads));
     setDockerFlagshipPilotId(saved?.flagshipPilotId ?? 0);
     setDockerName(saved?.name || `Campaign Fleet 0${selectedCampaignSlot}`);
-    setDockerToast(null);
-  }, [activeCampaignId, selectedCampaignSlot, activeCampaignLoadouts]);
+    setDockerDirty(false);
+    if (slotChanged) {
+      setDockerToast(null);
+    }
+  }, [activeCampaignId, selectedCampaignSlot, activeCampaignLoadouts, dockerDirty]);
 
   const dockerPilotSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
     const out: PlayerFleetPilotSlot[] = [];
@@ -134,6 +166,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
   }, [dockerPilotSlots, pilotCatalog, config.units]);
 
   const handleSetDockerPilot = useCallback((sqId: number, shipIndex: number, pilotId: number) => {
+    setDockerDirty(true);
     setDockerSquads((prev) => {
       const sq = prev[sqId];
       if (!sq || shipIndex < 0 || shipIndex >= sq.units.length) return prev;
@@ -150,6 +183,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         if (!sq) return prev;
         const nextSq = updater(sq);
         if (nextSq === sq) return prev;
+        setDockerDirty(true);
         const nextPids = Array.from(
           { length: nextSq.units.length },
           (_, i) => nextSq.pilotIds?.[i] ?? 0
@@ -175,7 +209,10 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
           shipIndex: 0,
           unitClass: 'flagship',
         }),
-      onClearFlagshipPilot: () => setDockerFlagshipPilotId(0),
+      onClearFlagshipPilot: () => {
+        setDockerFlagshipPilotId(0);
+        setDockerDirty(true);
+      },
       onOpenPilotEnlistment: (target) => setEnlistTarget(target),
       onClearPilot: (sqId, shipIndex) => handleSetDockerPilot(sqId, shipIndex, 0),
     };
@@ -201,6 +238,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         flagshipPilotId: dockerFlagshipPilotId,
         squads,
       });
+      setDockerDirty(false);
       onLoadoutSaved(res.loadout);
       setDockerToast({
         kind: 'ok',
@@ -214,6 +252,15 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
     } finally {
       setDockerSaving(false);
     }
+  };
+
+  const handleRequestSlotSwitch = (slot: number) => {
+    if (slot === selectedCampaignSlot) return;
+    if (dockerDirty) {
+      setPendingSlotSwitch(slot);
+      return;
+    }
+    onSelectCampaignSlot(slot);
   };
 
   return (
@@ -236,7 +283,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
                 type="button"
                 variant={active ? 'primary' : 'telemetry'}
                 size="xs"
-                onClick={() => onSelectCampaignSlot(slot)}
+                onClick={() => handleRequestSlotSwitch(slot)}
               >
                 <span>
                   Slot 0{slot}
@@ -248,13 +295,21 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
           <input
             type="text"
             value={dockerName}
-            onChange={(e) => setDockerName(e.target.value)}
+            onChange={(e) => {
+              setDockerName(e.target.value);
+              setDockerDirty(true);
+            }}
             placeholder={`Campaign Fleet 0${selectedCampaignSlot}`}
             className="spa-input-deck h-8 px-2.5 font-mono text-xs w-52"
           />
         </div>
 
         <div className="flex items-center gap-2">
+          {dockerDirty && (
+            <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold uppercase">
+              Unsaved
+            </span>
+          )}
           <span className="text-[10px] font-mono text-[var(--spa-emerald)] uppercase">
             {campaignUnlockedUnits.length} Unlocked Hulls
           </span>
@@ -307,6 +362,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         onAssign={(t, pilotId) => {
           if (isFlagshipPilotSlot(t)) {
             setDockerFlagshipPilotId(pilotId);
+            setDockerDirty(true);
           } else {
             handleSetDockerPilot(t.squadId, t.shipIndex, pilotId);
           }
@@ -315,12 +371,72 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         onRevertToDrone={(t) => {
           if (isFlagshipPilotSlot(t)) {
             setDockerFlagshipPilotId(0);
+            setDockerDirty(true);
           } else {
             handleSetDockerPilot(t.squadId, t.shipIndex, 0);
           }
         }}
         onClose={() => setEnlistTarget(null)}
       />
+
+      <Dialog
+        open={pendingSlotSwitch !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingSlotSwitch(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
+          <TacticalFrame
+            variant="bulkhead"
+            chamfer="lg"
+            accent="amber"
+            contentClassName="p-6 gap-4"
+          >
+            <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
+              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
+                <AlertTriangle className="size-3.5" />
+                <span>Unsaved Slot Edits</span>
+              </DialogDescription>
+              <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                Switch to Slot 0{pendingSlotSwitch ?? selectedCampaignSlot}?
+              </DialogTitle>
+            </DialogHeader>
+
+            <TelemetryWell tone="amber" compact>
+              <div className="text-[11px] text-[#ffe1a6]">
+                Slot 0{selectedCampaignSlot} has unsaved fleet or pilot changes. Switching slots
+                now will discard those edits.
+              </div>
+            </TelemetryWell>
+
+            <DialogFooter className="gap-2">
+              <ChamferButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPendingSlotSwitch(null)}
+              >
+                Stay &amp; Keep Editing
+              </ChamferButton>
+              <ChamferButton
+                type="button"
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  const target = pendingSlotSwitch;
+                  setPendingSlotSwitch(null);
+                  setDockerDirty(false);
+                  if (target !== null) {
+                    onSelectCampaignSlot(target);
+                  }
+                }}
+              >
+                Discard &amp; Switch
+              </ChamferButton>
+            </DialogFooter>
+          </TacticalFrame>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

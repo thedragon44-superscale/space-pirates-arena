@@ -26,6 +26,9 @@ import {
   fetchSPALoreAI,
 } from '../../services/spaService';
 import { PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
+import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
+import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
+import { useCommsUiStore } from '../../stores/useCommsUiStore';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
 import { MapPickerModal } from '../common/MapPickerModal';
 import { Crown } from 'lucide-react';
@@ -103,6 +106,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const autoSeatedRoomRef = useRef<string>('');
   const autoMappedRoomRef = useRef<string>('');
+  const invitedRoomIdRef = useRef<string | null>(initialJoinRoomId);
+  if (initialJoinRoomId) {
+    invitedRoomIdRef.current = initialJoinRoomId;
+  }
   const intentionalCloseRef = useRef<boolean>(false);
   const prevPhaseRef = useRef<MatchPhase>(MatchPhase.Lobby);
   const prevCountdownSecRef = useRef<number>(0);
@@ -111,6 +118,9 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
   const seatColors = useMemo(() => getSeatPaletteColors(seatColorPalette), [seatColorPalette]);
+  const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
+  const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
+  const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
 
   // Bootstrap Arena config, player Arena loadouts, Arena maps, Lore AI Commanders, and an initial PvE room.
   // Decouple room creation from the metadata fetches so the WebSocket handshake overlaps with config/maps/loadouts.
@@ -120,12 +130,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     setError(null);
     setLoadoutsReady(false);
 
-    if (initialJoinRoomId && !isRetry) {
-      autoSeatedRoomRef.current = initialJoinRoomId;
-      autoMappedRoomRef.current = initialJoinRoomId;
-      setRoomId(initialJoinRoomId);
+    const targetInviteRoomId = initialJoinRoomId || invitedRoomIdRef.current;
+    if (targetInviteRoomId) {
+      autoSeatedRoomRef.current = targetInviteRoomId;
+      autoMappedRoomRef.current = targetInviteRoomId;
+      setRoomId(targetInviteRoomId);
       setMatchMode('pvp');
-      onConsumedInitialJoinRoom?.();
+      if (initialJoinRoomId) {
+        onConsumedInitialJoinRoom?.();
+      }
     } else {
       createSPARoom('pve')
         .then((room) => {
@@ -182,6 +195,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     latestStateRef,
     consumeLatestSnapshot,
     consumeQueuedSnapshots,
+    subscribeServerEvents,
     hud,
     latestCommsEvent,
     mySeat,
@@ -381,12 +395,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       const track = activeMatchBgmRef.current;
       matchBgmOwnedRef.current = track !== BGM_TRACK_NONE;
       spAudio.startBGM(track);
+    } else if (hud.phase === MatchPhase.Countdown && prev !== MatchPhase.Countdown) {
+      setMatchMenuOpen(false);
+      setConfirmExitMenu(false);
     } else if (hud.phase === MatchPhase.Finished && prev !== MatchPhase.Finished) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
       setConfirmExitMenu(false);
       const iWon = !!(mySeat && hud.winnerSeatIndex === mySeat.seatIndex);
-      spAudio.playBossJackpot(iWon);
+      if (iWon) {
+        spAudio.playBossJackpot(true);
+      } else {
+        spAudio.playMatchDefeat();
+      }
     } else if (hud.phase === MatchPhase.Lobby && prev !== MatchPhase.Lobby) {
       stopOwnedMatchBgm();
       setMatchMenuOpen(false);
@@ -525,17 +546,26 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     hud,
     mySeatIndex: mySeat?.seatIndex ?? -1,
     latestStateRef,
+    subscribeServerEvents,
     config,
   });
 
   const isOverlayOpenForPilot =
-    matchMenuOpen || rulesModalOpen || mapPickerOpen || bgmPickerOpen || externalOverlayOpen;
+    matchMenuOpen ||
+    rulesModalOpen ||
+    mapPickerOpen ||
+    bgmPickerOpen ||
+    externalOverlayOpen ||
+    clientSettingsOpen ||
+    diagnosticsOpen ||
+    commsModalOpen;
 
   const {
     activeBattalion,
     selectedSquadSlot,
     recentDeploySlot,
     deployCooldown,
+    deployErrorFlashNonce,
     pendingDeployRef,
     lastDeployMsRef,
     deployControlsEnabled,
@@ -544,6 +574,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     displayHud,
     selectedSquadPill,
     handleDeploySquadWithAudio,
+    handleDeployBlocked,
     handleToggleBattalion,
     handleScrollSquad,
     handleRightClickDeploy,
@@ -770,7 +801,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           open={bgmPickerOpen}
           currentTrack={hud.bgmTrack || config.ruleset.bgmTrack || BGM_TRACK_DEFAULT}
           defaultTrack={config.ruleset.bgmTrack || BGM_TRACK_DEFAULT}
-          canEdit={isHost}
+          canEdit={
+            isHost ||
+            (hud.hostPlayerId <= 0 &&
+              !hud.seats.some((s) => s.occupied && s.kind === SeatKind.Human))
+          }
           onSelectTrack={setBgmTrack}
           onClose={handleCloseBgmPicker}
         />
@@ -818,11 +853,18 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
             onScrollSquad={handleScrollSquad}
             onToggleBattalion={handleToggleBattalion}
             onRightClickDeploy={handleRightClickDeploy}
+            deployCooldownProgress={
+              deployCooldown.durationMs > 0
+                ? Math.max(0, Math.min(1, (deployCooldown.endMs - performance.now()) / deployCooldown.durationMs))
+                : 0
+            }
+            incomingFunds={displayMySeat?.inTransitCargo ?? 0}
+            deployErrorFlashNonce={deployErrorFlashNonce}
           />
         </div>
 
         {/* Playable Arena Overlay */}
-        <div className="pointer-events-none absolute inset-0 z-20">
+        <div className="pointer-events-none absolute inset-0 z-30">
           {/* Non-blocking Live Combat Comms-HUD (top-center) */}
           {hud.phase === MatchPhase.Active && (
             <CommsHudOverlay incomingEvent={latestCommsEvent} topOffsetPx={12} />
@@ -916,11 +958,19 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         activeBattalion={activeBattalion}
         onToggleBattalion={handleToggleBattalion}
         isPaused={matchMenuOpen}
-        isModalOpen={mapPickerOpen || bgmPickerOpen || externalOverlayOpen}
+        isModalOpen={
+          rulesModalOpen ||
+          mapPickerOpen ||
+          bgmPickerOpen ||
+          externalOverlayOpen ||
+          diagnosticsOpen ||
+          commsModalOpen
+        }
         isLobbyOpen={false}
         manualFlagshipEnabled={manualFlagshipEnabled}
         onFlagshipMoveChange={handleFlagshipMoveChange}
         onDeploySquad={handleDeploySquadWithAudio}
+        onDeployBlocked={handleDeployBlocked}
         onToggleMenu={handleToggleMatchMenu}
         escapeManagedByDialog
       />
@@ -931,6 +981,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         hud={displayHud}
         myPlayerId={player.id}
         mySeat={displayMySeat}
+        latestStateRef={latestStateRef}
         config={config}
         activeLoadout={activeLoadout}
         activeBattalion={activeBattalion}

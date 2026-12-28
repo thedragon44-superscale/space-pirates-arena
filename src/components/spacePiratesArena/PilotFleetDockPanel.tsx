@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/PilotFleetDockPanel.tsx
 // 40-Pilot Fleet Docking Roster (Battalion I & Battalion II × 4 Squads × 5 Ships)
 // Real-time DB-driven rank cap & Command Ship validation + pre-match 5-layer synergy preview.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
@@ -91,7 +91,10 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
   const [pilotSearch, setPilotSearch] = useState('');
   const [rankFilter, setRankFilter] = useState<string>('all');
 
+  const loadSeqRef = useRef<number>(0);
+
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setStatusMsg(null);
     try {
@@ -100,25 +103,34 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
         fetchMyFleetPilots(),
         fetchPlayerPilotInventory().catch(() => null),
       ]);
+      if (loadSeqRef.current !== seq) return;
       setCatalog(cat);
       setSlots(mine.slots ?? []);
       if (inv) setInventory(inv);
       setDirty(false);
       onSavedCountChange?.((mine.slots ?? []).length);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setStatusMsg({
         kind: 'err',
         text: err instanceof Error ? err.message : 'Failed to load pilot roster',
       });
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [onSavedCountChange]);
 
   useEffect(() => {
     if (open) {
       void loadAll();
+    } else {
+      loadSeqRef.current += 1;
     }
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [open, loadAll]);
 
   // Synchronize stored pilot slots' unitClass with current chassis docked in squadsById,
@@ -880,14 +892,21 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
               <div className="font-mono">
                 <DialogTitle className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
                   <Shield className="size-3.5" />
-                  Assign Pilot → B{pickingTarget.battalionIndex}-S{pickingTarget.squadSlot}-Ship
-                  {pickingTarget.shipIndex + 1} ({formatUnitClassName(pickingTarget.unitClass)})
+                  {isFlagshipPilotSlot(pickingTarget)
+                    ? 'Assign Grand Admiral → Fleet Flagship Bay'
+                    : `Assign Pilot → B${pickingTarget.battalionIndex}-S${pickingTarget.squadSlot}-Ship${
+                        pickingTarget.shipIndex + 1
+                      } (${formatUnitClassName(pickingTarget.unitClass)})`}
                 </DialogTitle>
-                {units[pickingTarget.unitClass]?.isCommandShip && (
+                {isFlagshipPilotSlot(pickingTarget) ? (
+                  <DialogDescription className="text-[10px] text-[var(--spa-amber-hot)] mt-0.5">
+                    Flagship Bay: Strictly locked to SS-Tier Grand Admiral pilots.
+                  </DialogDescription>
+                ) : units[pickingTarget.unitClass]?.isCommandShip ? (
                   <DialogDescription className="text-[10px] text-[var(--spa-amber-hot)] mt-0.5">
                     Command Ship Bay: Strictly locked to Admiral-tier pilots.
                   </DialogDescription>
-                )}
+                ) : null}
               </div>
               <ChamferButton
                 type="button"
@@ -907,23 +926,27 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 placeholder="Search pilot name, rank, or preferred hull..."
                 className="h-8 rounded-none text-xs font-mono bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] flex-1"
               />
-              <TacticalSelect
-                ariaLabel="Filter pilots by rank"
-                value={rankFilter}
-                onValueChange={setRankFilter}
-                options={[
-                  { value: 'all', label: 'All Ranks' },
-                  ...(catalog.ranks.some((r) => r.canPilotCommandShip)
-                    ? [{ value: 'admiral_tier', label: 'Admiral Tier', colorDot: '#ffb700' }]
-                    : []),
-                  ...catalog.ranks.map((r) => ({
-                    value: r.rankSlug,
-                    label: r.displayName,
-                    colorDot: r.accentColor || undefined,
-                  })),
-                ]}
-                className="w-44"
-              />
+              {!isFlagshipPilotSlot(pickingTarget) && (
+                <TacticalSelect
+                  ariaLabel="Filter pilots by rank"
+                  value={rankFilter}
+                  onValueChange={setRankFilter}
+                  options={[
+                    { value: 'all', label: 'All Ranks' },
+                    ...(catalog.ranks.some((r) => r.canPilotCommandShip)
+                      ? [{ value: 'admiral_tier', label: 'Admiral Tier', colorDot: '#ffb700' }]
+                      : []),
+                    ...catalog.ranks
+                      .filter((r) => !isRankFlagshipOnly(r))
+                      .map((r) => ({
+                        value: r.rankSlug,
+                        label: r.displayName,
+                        colorDot: r.accentColor || undefined,
+                      })),
+                  ]}
+                  className="w-44"
+                />
+              )}
             </div>
 
             <ScrollArea className="flex-1 min-h-0 pr-1">

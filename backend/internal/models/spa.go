@@ -944,7 +944,7 @@ func DefaultSPAGameModes() []SPAGameMode {
 				EnableBankruptcyElimination:      true,
 			},
 			ShowcaseScene: "battle",
-			ShowcaseUnits: []string{"viper_interceptor", "assault_gunship", "lancer_corvette", "cryo_frigate", "battalion_command_ship"},
+			ShowcaseUnits: []string{"viper_interceptor", "assault_gunship", "lancer_corvette", "cryo_flak", "battalion_command_ship"},
 		},
 	}
 }

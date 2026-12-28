@@ -1,6 +1,6 @@
 // src/components/campaign/CampaignLiveMatch.tsx
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Zap } from 'lucide-react';
 import {
   BGM_TRACK_DEFAULT,
   BGM_TRACK_NONE,
@@ -31,6 +31,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
@@ -46,6 +47,7 @@ export interface CampaignLiveMatchProps {
   config: SPAConfigSnapshot;
   activeLoadout: SPAPlayerLoadout | null;
   onVictory: (result: CompleteMissionResult | null) => void;
+  onInstantRetry?: () => Promise<void> | void;
   onRefitAndRetry: () => void;
   onReturnToSelect: () => void;
 }
@@ -57,15 +59,20 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   config,
   activeLoadout,
   onVictory,
+  onInstantRetry,
   onRefitAndRetry,
   onReturnToSelect,
 }) => {
   const [defeatOverlayOpen, setDefeatOverlayOpen] = useState<boolean>(false);
+  const [recordingResult, setRecordingResult] = useState<boolean>(false);
+  const [retrying, setRetrying] = useState<boolean>(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
   const [recentDeploySlot, setRecentDeploySlot] = useState<number | null>(null);
+  const missionCode = String(mission.missionOrder).padStart(2, '0');
 
   const flagshipInputRef = useRef({
     moveForward: 0,
@@ -87,8 +94,12 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const victoryPollTimerRef = useRef<number | null>(null);
   const victoryPollSeqRef = useRef<number>(0);
 
+  const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const sfxVolume = useSettingsStore((s) => s.sfxVolume);
+  const musicVolume = useSettingsStore((s) => s.musicVolume);
   const matchDialogueEnabled = useSettingsStore((s) => s.matchDialogueEnabled);
   const matchHudSide = useSettingsStore((s) => s.matchHudSide);
+  const showMatchControlsRibbon = useSettingsStore((s) => s.showMatchControlsRibbon);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
   const {
@@ -232,7 +243,11 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         : hud.skirmishMode === SkirmishMode.FlagshipBattle
     ) || Boolean(mySeat?.flagshipAlive);
   const isOverlayOpenForPilot =
-    pauseMenuOpen || rulesModalOpen || defeatOverlayOpen || Boolean(roomClosedReason);
+    pauseMenuOpen ||
+    rulesModalOpen ||
+    defeatOverlayOpen ||
+    recordingResult ||
+    Boolean(roomClosedReason);
   const deployControlsEnabled =
     status === 'connected' &&
     !isOverlayOpenForPilot &&
@@ -437,6 +452,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
 
       if (humanWon) {
         // Poll authoritative completion/unlock result recorded by backend
+        setRecordingResult(true);
         cancelVictoryPoll();
         const pollSeq = victoryPollSeqRef.current;
         const pollRoomId = roomId;
@@ -496,8 +512,27 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   }, [roomClosedReason, stopOwnedCampaignBgm]);
 
   const handleTogglePauseMenu = useCallback(() => {
+    if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
     setPauseMenuOpen((prev) => !prev);
-  }, []);
+  }, [recordingResult, defeatOverlayOpen, roomClosedReason]);
+
+  const canInstantRetry = Boolean(activeLoadout && onInstantRetry);
+
+  const handleInstantRetryClick = useCallback(async () => {
+    if (!onInstantRetry || !activeLoadout || retrying) return;
+    setRetrying(true);
+    setRetryError(null);
+    cancelVictoryPoll();
+    stopOwnedCampaignBgm();
+    narrativeAudio.stop();
+    leaveSeat();
+    try {
+      await onInstantRetry();
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : 'Failed to restart mission');
+      setRetrying(false);
+    }
+  }, [onInstantRetry, activeLoadout, retrying, cancelVictoryPoll, stopOwnedCampaignBgm, leaveSeat]);
 
   // Critical cleanup on unmount: clear all timers, stop BGM & narrative audio
   useEffect(() => {
@@ -637,7 +672,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
                 contentClassName="px-10 py-6 text-center"
               >
                 <div className="text-xs font-mono uppercase tracking-[0.22em] text-[var(--spa-emerald)]">
-                  Mission 0{mission.missionOrder} · {mission.title}
+                  Mission {missionCode} · {mission.title}
                 </div>
                 <div className="font-display text-5xl font-extrabold text-[var(--spa-text-primary)] mt-1 spa-tabular">
                   {hud.phase === MatchPhase.Countdown ? countdownSec : 'SYNCING'}
@@ -686,6 +721,30 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
             </div>
           )}
 
+          {/* Recording Mission Victory Poll Overlay */}
+          {recordingResult && !defeatOverlayOpen && (
+            <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.82)] flex items-center justify-center p-4 z-40">
+              <TacticalFrame
+                variant="bulkhead"
+                chamfer="lg"
+                accent="emerald"
+                microgrid
+                className="w-full max-w-sm shadow-[0_24px_64px_rgba(0,0,0,0.88)]"
+                contentClassName="px-8 py-6 text-center gap-2"
+              >
+                <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-[var(--spa-emerald)]">
+                  OP-{missionCode} · Sector Secured
+                </div>
+                <div className="font-display text-2xl font-extrabold uppercase tracking-wider text-[var(--spa-text-primary)]">
+                  Recording Mission Victory...
+                </div>
+                <div className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
+                  Syncing campaign unlocks &amp; battle telemetry
+                </div>
+              </TacticalFrame>
+            </div>
+          )}
+
           {/* Defeat Overlay */}
           {defeatOverlayOpen && (
             <div className="pointer-events-auto absolute inset-0 bg-[rgba(3,5,10,0.86)] flex items-center justify-center p-4 z-40">
@@ -697,19 +756,37 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
                 contentClassName="p-6 text-center gap-4"
               >
                 <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-[#ff8aa0]">
-                  Mission 0{mission.missionOrder} Failed
+                  Mission {missionCode} Failed
                 </div>
                 <h3 className="font-display text-3xl font-extrabold uppercase text-[var(--spa-text-primary)]">
                   Fleet Defeated
                 </h3>
                 <p className="text-xs text-[var(--spa-text-secondary)]">
-                  Adjust your curated 4×5 squad formations or re-engage immediately.
+                  Re-engage immediately with your current fleet or refit your 4×5 squad formations.
                 </p>
+                {retryError && (
+                  <TelemetryWell tone="danger" compact contentClassName="px-3 py-1.5 text-[11px] text-[#ffb4c2]">
+                    {retryError}
+                  </TelemetryWell>
+                )}
                 <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+                  {canInstantRetry && (
+                    <ChamferButton
+                      type="button"
+                      variant="primary"
+                      size="md"
+                      disabled={retrying}
+                      onClick={() => void handleInstantRetryClick()}
+                    >
+                      <Zap className="size-3.5" />
+                      <span>{retrying ? 'Restarting...' : 'Instant Retry'}</span>
+                    </ChamferButton>
+                  )}
                   <ChamferButton
                     type="button"
-                    variant="primary"
+                    variant={canInstantRetry ? 'telemetry' : 'primary'}
                     size="md"
+                    disabled={retrying}
                     onClick={() => {
                       leaveSeat();
                       setDefeatOverlayOpen(false);
@@ -723,6 +800,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
                     type="button"
                     variant="ghost"
                     size="md"
+                    disabled={retrying}
                     onClick={() => {
                       leaveSeat();
                       setDefeatOverlayOpen(false);
@@ -739,58 +817,201 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
 
           {/* In-Mission Pause Menu (<Dialog>) */}
           <Dialog
-            open={pauseMenuOpen && !defeatOverlayOpen && !rulesModalOpen}
-            onOpenChange={setPauseMenuOpen}
+            open={pauseMenuOpen && !defeatOverlayOpen && !rulesModalOpen && !recordingResult}
+            onOpenChange={(nextOpen) => {
+              if (recordingResult) return;
+              setPauseMenuOpen(nextOpen);
+            }}
           >
-            <DialogContent className="sm:max-w-sm border-0 bg-transparent p-0 shadow-none">
+            <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
               <TacticalFrame
                 variant="bulkhead"
                 chamfer="lg"
                 accent="cyan"
-                contentClassName="p-6 gap-3.5"
+                contentClassName="p-6 gap-4"
               >
                 <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
                   <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.18em] text-[var(--spa-cyan)]">
-                    Mission 0{mission.missionOrder}
+                    Mission {missionCode}
                   </DialogDescription>
                   <DialogTitle className="font-display text-xl font-bold uppercase text-[var(--spa-text-primary)]">
                     {mission.title}
                   </DialogTitle>
                 </DialogHeader>
 
-                <TelemetryWell contentClassName="flex items-center justify-between px-3 py-2.5 text-xs">
-                  <Label
-                    htmlFor="campaign-pause-dialogue"
-                    className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
-                  >
-                    Match Dialogue
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
-                      {matchDialogueEnabled ? 'On' : 'Off'}
-                    </span>
-                    <Switch
-                      id="campaign-pause-dialogue"
-                      checked={matchDialogueEnabled}
-                      onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
+                {/* Audio & HUD Quick Controls (matching ArenaTacticalMenuDialog) */}
+                <TelemetryWell contentClassName="p-3.5 flex flex-col gap-3 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <Label
+                      htmlFor="campaign-pause-dialogue"
+                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
+                    >
+                      Match Dialogue
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
+                        {matchDialogueEnabled ? 'On' : 'Off'}
+                      </span>
+                      <Switch
+                        id="campaign-pause-dialogue"
+                        checked={matchDialogueEnabled}
+                        onCheckedChange={(checked) => setSetting('matchDialogueEnabled', checked)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <Label
+                      htmlFor="campaign-pause-audio"
+                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
+                    >
+                      Master Audio
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[10px] uppercase ${
+                          audioMuted ? 'text-[#ff9bb0]' : 'text-[var(--spa-emerald)]'
+                        }`}
+                      >
+                        {audioMuted ? 'Muted' : 'Active'}
+                      </span>
+                      <Switch
+                        id="campaign-pause-audio"
+                        checked={!audioMuted}
+                        onCheckedChange={(checked) => setSetting('audioMuted', !checked)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-1 border-t border-[var(--spa-border-dim)]">
+                    <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
+                      SFX
+                    </Label>
+                    <Slider
+                      aria-label="SFX Volume"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(sfxVolume * 100)}
+                      onValueChange={(val) => {
+                        const pct = Array.isArray(val) ? val[0] : val;
+                        setSetting('sfxVolume', Math.max(0, Math.min(1, pct / 100)));
+                      }}
+                      className="flex-1"
                     />
+                    <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
+                      {Math.round(sfxVolume * 100)}%
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <Label className="text-[10px] uppercase text-[var(--spa-text-muted)] w-9 shrink-0">
+                      BGM
+                    </Label>
+                    <Slider
+                      aria-label="BGM Volume"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(musicVolume * 100)}
+                      onValueChange={(val) => {
+                        const pct = Array.isArray(val) ? val[0] : val;
+                        setSetting('musicVolume', Math.max(0, Math.min(1, pct / 100)));
+                      }}
+                      className="flex-1"
+                    />
+                    <span className="w-9 text-right text-[10px] text-[var(--spa-text-primary)] spa-tabular shrink-0">
+                      {Math.round(musicVolume * 100)}%
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-2 border-t border-[var(--spa-border-dim)]">
+                    <Label className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider">
+                      HUD Dock
+                    </Label>
+                    <div className="inline-flex border-2 border-[#2b3040] bg-[#06070a]">
+                      <button
+                        type="button"
+                        onClick={() => setSetting('matchHudSide', 'left')}
+                        className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
+                          matchHudSide === 'left'
+                            ? 'bg-[#00e5ff] text-[#06070a]'
+                            : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
+                        }`}
+                      >
+                        LEFT
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSetting('matchHudSide', 'right')}
+                        className={`px-2.5 py-1 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer ${
+                          matchHudSide === 'right'
+                            ? 'bg-[#00e5ff] text-[#06070a]'
+                            : 'text-[#9aa3b5] hover:text-[#f4f5f0]'
+                        }`}
+                      >
+                        RIGHT
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <Label
+                      htmlFor="campaign-pause-controls-ribbon"
+                      className="text-[var(--spa-text-secondary)] uppercase text-[10px] tracking-wider cursor-pointer"
+                    >
+                      Controls Ribbon
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] uppercase text-[var(--spa-text-muted)]">
+                        {showMatchControlsRibbon ? 'On' : 'Off'}
+                      </span>
+                      <Switch
+                        id="campaign-pause-controls-ribbon"
+                        checked={showMatchControlsRibbon}
+                        onCheckedChange={(checked) =>
+                          setSetting('showMatchControlsRibbon', checked)
+                        }
+                      />
+                    </div>
                   </div>
                 </TelemetryWell>
+
+                {retryError && (
+                  <TelemetryWell tone="danger" compact contentClassName="px-3 py-1.5 text-[11px] text-[#ffb4c2]">
+                    {retryError}
+                  </TelemetryWell>
+                )}
 
                 <div className="flex flex-col gap-2">
                   <ChamferButton
                     type="button"
                     variant="primary"
                     size="md"
+                    disabled={retrying}
                     onClick={() => setPauseMenuOpen(false)}
                     className="w-full"
                   >
                     Resume Combat
                   </ChamferButton>
+                  {canInstantRetry && (
+                    <ChamferButton
+                      type="button"
+                      variant="telemetry"
+                      size="sm"
+                      disabled={retrying}
+                      onClick={() => void handleInstantRetryClick()}
+                      className="w-full"
+                    >
+                      <Zap className="size-3.5 text-[var(--spa-emerald)]" />
+                      <span>{retrying ? 'Restarting Mission...' : 'Instant Retry'}</span>
+                    </ChamferButton>
+                  )}
                   <ChamferButton
                     type="button"
                     variant="telemetry"
                     size="sm"
+                    disabled={retrying}
                     onClick={() => {
                       stopOwnedCampaignBgm();
                       narrativeAudio.stop();
@@ -806,6 +1027,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
                     type="button"
                     variant="ghost"
                     size="sm"
+                    disabled={retrying}
                     onClick={() => {
                       stopOwnedCampaignBgm();
                       narrativeAudio.stop();
@@ -836,7 +1058,9 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         activeBattalion={activeBattalion}
         onToggleBattalion={handleToggleBattalion}
         isPaused={pauseMenuOpen}
-        isModalOpen={rulesModalOpen || defeatOverlayOpen || Boolean(roomClosedReason)}
+        isModalOpen={
+          rulesModalOpen || defeatOverlayOpen || recordingResult || Boolean(roomClosedReason)
+        }
         isLobbyOpen={false}
         manualFlagshipEnabled={manualFlagshipEnabled}
         onFlagshipMoveChange={handleFlagshipMoveChange}
@@ -856,14 +1080,17 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         activeBattalion={activeBattalion}
         selectedSquadSlot={selectedSquadSlot}
         onToggleBattalion={handleToggleBattalion}
-        missionLabel={`M0${mission.missionOrder} · ${mission.title}`}
+        missionLabel={`M${missionCode} · ${mission.title}`}
         onDeploySquad={handleDeploySquadWithAudio}
         recentDeploySlot={recentDeploySlot}
         dockSide={matchHudSide}
         telemetryEvents={telemetryEvents}
         onOpenRules={() => setRulesModalOpen(true)}
         canAccessDiagnostics={isDevTesterOrAdminRole(player.role)}
-        onOpenMenu={() => setPauseMenuOpen((prev) => !prev)}
+        onOpenMenu={() => {
+          if (recordingResult || defeatOverlayOpen || Boolean(roomClosedReason)) return;
+          setPauseMenuOpen((prev) => !prev);
+        }}
       />
 
       <SpacePiratesArenaRulesModal

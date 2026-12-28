@@ -47,24 +47,37 @@ const GHOST_DECAY_PER_SEC = 1.35;
 const GHOST_PRUNE_INTERVAL_MS = 2000;
 const GHOST_STALE_MS = 3000;
 
-const ghostHpMap = new Map<string, GhostHpState>();
-let lastGhostUpdateMs = 0;
-let lastGhostPruneMs = 0;
+export interface TacticalOverlayState {
+  ghostHpMap: Map<string, GhostHpState>;
+  lastGhostUpdateMs: number;
+  lastGhostPruneMs: number;
+}
 
-export function resetTacticalOverlayState(): void {
-  ghostHpMap.clear();
-  lastGhostUpdateMs = 0;
-  lastGhostPruneMs = 0;
+export function createTacticalOverlayState(): TacticalOverlayState {
+  return {
+    ghostHpMap: new Map<string, GhostHpState>(),
+    lastGhostUpdateMs: 0,
+    lastGhostPruneMs: 0,
+  };
+}
+
+const defaultOverlayState: TacticalOverlayState = createTacticalOverlayState();
+
+export function resetTacticalOverlayState(state: TacticalOverlayState = defaultOverlayState): void {
+  state.ghostHpMap.clear();
+  state.lastGhostUpdateMs = 0;
+  state.lastGhostPruneMs = 0;
 }
 
 function sampleGhostHpRatio(
+  state: TacticalOverlayState,
   unitId: string,
   ratio: number,
   now: number,
   dtSec: number
 ): number {
   const clamped = ratio < 0 ? 0 : ratio > 1 ? 1 : ratio;
-  let st = ghostHpMap.get(unitId);
+  let st = state.ghostHpMap.get(unitId);
   if (!st) {
     st = {
       ghostRatio: clamped,
@@ -72,7 +85,7 @@ function sampleGhostHpRatio(
       holdUntil: 0,
       lastSeen: now,
     };
-    ghostHpMap.set(unitId, st);
+    state.ghostHpMap.set(unitId, st);
     return clamped;
   }
 
@@ -100,12 +113,12 @@ function sampleGhostHpRatio(
   return st.ghostRatio;
 }
 
-function pruneStaleGhostHp(now: number): void {
-  if (now - lastGhostPruneMs < GHOST_PRUNE_INTERVAL_MS) return;
-  lastGhostPruneMs = now;
-  for (const [id, st] of ghostHpMap) {
+function pruneStaleGhostHp(state: TacticalOverlayState, now: number): void {
+  if (now - state.lastGhostPruneMs < GHOST_PRUNE_INTERVAL_MS) return;
+  state.lastGhostPruneMs = now;
+  for (const [id, st] of state.ghostHpMap) {
     if (now - st.lastSeen > GHOST_STALE_MS) {
-      ghostHpMap.delete(id);
+      state.ghostHpMap.delete(id);
     }
   }
 }
@@ -154,12 +167,13 @@ export function renderTacticalOverlay2D(
   scale: number,
   offsetX: number,
   offsetY: number,
-  bounds: WorldBounds
+  bounds: WorldBounds,
+  state: TacticalOverlayState = defaultOverlayState
 ): void {
   const zoomStrokeMult = 1 / Math.sqrt(Math.max(0.25, scale));
-  const rawDtMs = lastGhostUpdateMs > 0 ? frame.now - lastGhostUpdateMs : 16.67;
+  const rawDtMs = state.lastGhostUpdateMs > 0 ? frame.now - state.lastGhostUpdateMs : 16.67;
   const dtSec = rawDtMs > 0 && rawDtMs < 500 ? rawDtMs * 0.001 : 0.01667;
-  lastGhostUpdateMs = frame.now;
+  state.lastGhostUpdateMs = frame.now;
 
   ctx.setTransform(overlayDpr, 0, 0, overlayDpr, 0, 0);
   ctx.clearRect(0, 0, viewWidth, viewHeight);
@@ -458,7 +472,7 @@ export function renderTacticalOverlay2D(
     }
 
     if (u.bars && u.bars.length > 0) {
-      drawUnitBars2D(ctx, u.id, u.x, u.y, u.bars, frame.now, dtSec, zoomStrokeMult);
+      drawUnitBars2D(ctx, state, u.id, u.x, u.y, u.bars, frame.now, dtSec, zoomStrokeMult);
     }
 
     if (u.labels && u.labels.length > 0) {
@@ -508,7 +522,7 @@ export function renderTacticalOverlay2D(
     drawFloatingTexts2D(ctx, frame.floatingTexts, zoomStrokeMult);
   }
 
-  pruneStaleGhostHp(frame.now);
+  pruneStaleGhostHp(state, frame.now);
 
   if (frame.clipToWorldBounds && frame.worldWidth > 0 && frame.worldHeight > 0) {
     ctx.restore();
@@ -531,6 +545,7 @@ export function renderTacticalOverlay2D(
 
 function drawUnitBars2D(
   ctx: CanvasRenderingContext2D,
+  state: TacticalOverlayState,
   unitId: string,
   ux: number,
   uy: number,
@@ -549,7 +564,7 @@ function drawUnitBars2D(
     const bx = Math.round(ux - w * 0.5);
     const by = Math.round(uy + bar.yOffset);
     const ratio = bar.ratio < 0 ? 0 : bar.ratio > 1 ? 1 : bar.ratio;
-    const ghostRatio = b === 0 ? sampleGhostHpRatio(unitId, ratio, now, dtSec) : ratio;
+    const ghostRatio = b === 0 ? sampleGhostHpRatio(state, unitId, ratio, now, dtSec) : ratio;
     const chamfer = Math.min(h * 0.42, 3);
 
     ctx.save();

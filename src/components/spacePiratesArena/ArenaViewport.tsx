@@ -15,7 +15,7 @@ import {
   recordArenaViewportMount,
   recordArenaViewportRender,
 } from '../../services/diagnosticsCollector';
-import { createViewportRenderer } from '../../renderer/createRenderer';
+import { initViewportRendererWithFallback } from '../../renderer/createRenderer';
 import type { ViewportRenderer } from '../../renderer/viewportRenderer';
 import { ArenaPerfHudOverlay } from './viewport/ArenaPerfHudOverlay';
 import { ArenaReticleOverlay, getAimDotCursor } from './viewport/ArenaReticleOverlay';
@@ -58,6 +58,12 @@ export interface ArenaViewportProps {
   onScrollSquad?: (delta: 1 | -1) => void;
   onToggleBattalion?: () => void;
   onRightClickDeploy?: () => void;
+  /** Optional deploy cooldown progress (0..1 remaining) mirrored on the cursor reticle */
+  deployCooldownProgress?: number;
+  /** Optional incoming harvester cargo ($) mirrored on the cursor reticle */
+  incomingFunds?: number;
+  /** Incrementing nonce to trigger a brief red blocked-deploy flash on the cursor reticle */
+  deployErrorFlashNonce?: number;
 }
 
 export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
@@ -80,6 +86,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   onScrollSquad,
   onToggleBattalion,
   onRightClickDeploy,
+  deployCooldownProgress = 0,
+  incomingFunds = 0,
+  deployErrorFlashNonce = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -92,6 +101,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
   }
 
   const rendererMode = useSettingsStore((s) => s.rendererMode);
+  const matchHudSide = useSettingsStore((s) => s.matchHudSide);
   const resolutionScale = useSettingsStore((s) => s.resolutionScale);
   const gfxRenderScale = useGraphicsConfigStore((s) => s.config.renderScale);
   const displayUserSettings = useDisplayConfigStore((s) => s.userSettings);
@@ -167,8 +177,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
 
     frameBuilder.onRendererMount();
 
-    const renderer: ViewportRenderer = createViewportRenderer();
-    renderer.init(canvas, { backgroundColor: '#050811' });
+    const renderer: ViewportRenderer = initViewportRendererWithFallback(canvas, {
+      backgroundColor: '#050811',
+    });
     rendererRef.current = renderer;
     const detectedScale: RenderScale = useGraphicsConfigStore.getState().config.renderScale;
     const framePacing = createFramePacingController(detectedScale);
@@ -182,8 +193,10 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         canvasRectRef.current = null;
         return;
       }
+      const clampedW = Math.max(320, Math.floor(r.width));
+      const clampedH = Math.max(240, Math.floor(r.height));
       canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
-      renderer.resize(Math.max(320, Math.floor(r.width)), Math.max(240, Math.floor(r.height)));
+      renderer.resize(clampedW, clampedH);
     };
     syncSize();
     const resizeObserver = new ResizeObserver(syncSize);
@@ -259,6 +272,23 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
     };
   }, [latestStateRef, consumeLatestSnapshot, consumeQueuedSnapshots, rendererMode]);
 
+  // Re-sync cached canvasRectRef whenever HUD side flips (flex-row <-> flex-row-reverse shifts left offset without resizing width/height)
+  useEffect(() => {
+    const refreshRect = () => {
+      const container = containerRef.current;
+      if (!container) return;
+      const r = container.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) {
+        canvasRectRef.current = null;
+        return;
+      }
+      canvasRectRef.current = { left: r.left, top: r.top, width: r.width, height: r.height };
+    };
+    refreshRect();
+    const raf = requestAnimationFrame(refreshRect);
+    return () => cancelAnimationFrame(raf);
+  }, [matchHudSide]);
+
   // Apply resolutionScale / dprCap / adminConfig changes via lightweight resize instead of tearing down WebGL2 context
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -307,6 +337,7 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
       <ArenaReticleOverlay
         pillRef={pillRef}
         deployControlsEnabled={deployControlsEnabled}
+        manualControlEnabled={manualControlEnabled}
         selectedSquadSlot={selectedSquadSlot}
         selectedSquadName={selectedSquadName}
         selectedSquadCost={selectedSquadCost}
@@ -314,6 +345,9 @@ export const ArenaViewport: React.FC<ArenaViewportProps> = React.memo(({
         selectedSquadCapBlocked={selectedSquadCapBlocked}
         selectedSquadLocked={selectedSquadLocked}
         activeBattalion={activeBattalion}
+        deployCooldownProgress={deployCooldownProgress}
+        incomingFunds={incomingFunds}
+        deployErrorFlashNonce={deployErrorFlashNonce}
       />
     </div>
   );

@@ -28,6 +28,36 @@ let loadedApiBaseUrl: string | null = null;
 // Direct ref-style accessor for 60fps canvas render loops without React re-renders
 export const liveTemplatesRef: { current: TemplateMap } = { current: {} };
 
+/**
+ * Legacy client-only / SPA-extended fields retained on normalized templates for caller
+ * compatibility, but NOT persisted by `POST /api/templates` (`unit_templates` table).
+ * Arena-authoritative values for these fields live in `spa_unit_configs.extended_stats`.
+ */
+export const NON_PERSISTED_TEMPLATE_FIELDS: ReadonlySet<keyof UnitConfigConfigPayload> = new Set<
+  keyof UnitConfigConfigPayload
+>([
+  'asymmetricVulnerabilityEnabled',
+  'rearHullBoostScalingEnabled',
+  'subsystemVulnerabilityMask',
+  'aftQuadrantPropulsionPenalty',
+  'frontQuadrantWeaponInterlock',
+  'isStationaryAfterDeployment',
+  'isStationaryLandmarkBound',
+  'repairResourceRequirementMask',
+]);
+
+function stripNonPersistedTemplateFields(
+  payload: UnitConfigConfigPayload
+): Partial<UnitConfigConfigPayload> {
+  const out: Partial<UnitConfigConfigPayload> = {};
+  (Object.keys(payload) as Array<keyof UnitConfigConfigPayload>).forEach((key) => {
+    if (!NON_PERSISTED_TEMPLATE_FIELDS.has(key)) {
+      (out as Record<string, unknown>)[key] = payload[key];
+    }
+  });
+  return out;
+}
+
 function emitChange() {
   liveTemplatesRef.current = snapshot.templates;
   listeners.forEach((l) => l());
@@ -60,9 +90,6 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     armorMitigation: pick('armorMitigation', 'armor_mitigation', 0),
     armorHardnessRating: pick('armorHardnessRating', 'armor_hardness_rating', 1),
     ablativePlatingDurability: pick('ablativePlatingDurability', 'ablative_plating_durability', 0),
-    asymmetricVulnerabilityEnabled: !!pick('asymmetricVulnerabilityEnabled', 'asymmetric_vulnerability_enabled', false),
-    rearHullBoostScalingEnabled: !!pick('rearHullBoostScalingEnabled', 'rear_hull_boost_scaling_enabled', false),
-    subsystemVulnerabilityMask: pick('subsystemVulnerabilityMask', 'subsystem_vulnerability_mask', {}),
 
     speed: pick('speed', 'speed', 5),
     strafingSpeed: pick('strafingSpeed', 'strafing_speed', 2),
@@ -74,7 +101,6 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     accelerationCurve: pick('accelerationCurve', 'acceleration_curve', 1),
     brakingThrustPower: pick('brakingThrustPower', 'braking_thrust_power', 2.0),
     inertialDamping: pick('inertialDamping', 'inertial_damping', 1.0),
-    aftQuadrantPropulsionPenalty: !!pick('aftQuadrantPropulsionPenalty', 'aft_quadrant_propulsion_penalty', false),
 
     dps: pick('dps', 'dps', 10),
     maxCooldown: pick('maxCooldown', 'max_cooldown', 30),
@@ -89,7 +115,6 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     weaponDispersionBloom: pick('weaponDispersionBloom', 'weapon_dispersion_bloom', 0),
     projectileTrackingCapability: pick('projectileTrackingCapability', 'projectile_tracking_capability', 0),
     shieldPenetrationFactor: pick('shieldPenetrationFactor', 'shield_penetration_factor', 0),
-    frontQuadrantWeaponInterlock: !!pick('frontQuadrantWeaponInterlock', 'front_quadrant_weapon_interlock', false),
     sustainedFireLimitSeconds: pick('sustainedFireLimitSeconds', 'sustained_fire_limit_seconds', 10),
     barrelCoolingDurationSeconds: pick('barrelCoolingDurationSeconds', 'barrel_cooling_duration_seconds', 3),
     burstSalvoCooldown: pick('burstSalvoCooldown', 'burst_salvo_cooldown', 0),
@@ -113,8 +138,6 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     requiresReconTelemetry: !!pick('requiresReconTelemetry', 'requires_recon_telemetry', false),
     requiresAnchorDrone: !!pick('requiresAnchorDrone', 'requires_anchor_drone', false),
     requiresReconAnchor: !!pick('requiresReconAnchor', 'requires_recon_anchor', false),
-    isStationaryAfterDeployment: !!pick('isStationaryAfterDeployment', 'is_stationary_after_deployment', false),
-    isStationaryLandmarkBound: !!pick('isStationaryLandmarkBound', 'is_stationary_landmark_bound', false),
     portDockingBayStatus: !!pick('portDockingBayStatus', 'port_docking_bay_status', false),
     starboardDeploymentBayStatus: !!pick('starboardDeploymentBayStatus', 'starboard_deployment_bay_status', false),
     salvageableUponDestruction: !!pick('salvageableUponDestruction', 'salvageable_upon_destruction', true),
@@ -123,8 +146,17 @@ function normalizeTemplate(t: any): UnitConfigConfigPayload {
     gravitonVortexDuration: pick('gravitonVortexDuration', 'graviton_vortex_duration', 0),
     warpCanisterCapacity: pick('warpCanisterCapacity', 'warp_canister_capacity', 0),
     emergencyWarpEvacuationTarget: !!pick('emergencyWarpEvacuationTarget', 'emergency_warp_evacuation_target', false),
-    repairResourceRequirementMask: pick('repairResourceRequirementMask', 'repair_resource_requirement_mask', {}),
     wreckageProfile: pick('wreckageProfile', 'wreckage_profile', {}),
+
+    // Non-persisted compatibility defaults (not stored in unit_templates; see NON_PERSISTED_TEMPLATE_FIELDS)
+    asymmetricVulnerabilityEnabled: !!pick('asymmetricVulnerabilityEnabled', 'asymmetric_vulnerability_enabled', false),
+    rearHullBoostScalingEnabled: !!pick('rearHullBoostScalingEnabled', 'rear_hull_boost_scaling_enabled', false),
+    subsystemVulnerabilityMask: pick('subsystemVulnerabilityMask', 'subsystem_vulnerability_mask', {}),
+    aftQuadrantPropulsionPenalty: !!pick('aftQuadrantPropulsionPenalty', 'aft_quadrant_propulsion_penalty', false),
+    frontQuadrantWeaponInterlock: !!pick('frontQuadrantWeaponInterlock', 'front_quadrant_weapon_interlock', false),
+    isStationaryAfterDeployment: !!pick('isStationaryAfterDeployment', 'is_stationary_after_deployment', false),
+    isStationaryLandmarkBound: !!pick('isStationaryLandmarkBound', 'is_stationary_landmark_bound', false),
+    repairResourceRequirementMask: pick('repairResourceRequirementMask', 'repair_resource_requirement_mask', {}),
   };
 }
 
@@ -219,18 +251,23 @@ export async function saveUnitTemplateToDB(unitId: string): Promise<boolean> {
   if (!current) return false;
 
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/templates?type=${unitId}`, {
-      method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(current),
-    });
+    const persistedPayload = stripNonPersistedTemplateFields(current);
+    const res = await fetch(
+      `${getApiBaseUrl()}/api/templates?type=${encodeURIComponent(unitId)}`,
+      {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(persistedPayload),
+      }
+    );
     if (!res.ok) return false;
 
+    const prevBaseline = snapshot.originalTemplates[unitId] || {};
     snapshot = {
       ...snapshot,
       originalTemplates: {
         ...snapshot.originalTemplates,
-        [unitId]: JSON.parse(JSON.stringify(current)),
+        [unitId]: JSON.parse(JSON.stringify({ ...prevBaseline, ...persistedPayload })),
       },
     };
     emitChange();
@@ -248,6 +285,7 @@ export function getModifiedFields(unitId: string): Set<keyof UnitConfigConfigPay
   if (!current || !baseline) return modified;
 
   (Object.keys(current) as Array<keyof UnitConfigConfigPayload>).forEach((key) => {
+    if (NON_PERSISTED_TEMPLATE_FIELDS.has(key)) return;
     const a = current[key];
     const b = baseline[key];
     if (a === b) return;

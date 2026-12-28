@@ -4,9 +4,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Anchor, X } from 'lucide-react';
 import {
+  ALL_SQUAD_IDS,
   BATTALION_1_SQUAD_IDS,
   BATTALION_2_SQUAD_IDS,
 } from '../../../utils/groupingColors';
+import type { PlayerFleetPilotSlot } from '../../../services/pilotFleetService';
 import {
   type SPASquadComp,
   type SPAUnitConfig,
@@ -196,6 +198,38 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         : 0;
     }, [pilotDock, pilotLookups]);
 
+    const allFleetSlots = useMemo<PlayerFleetPilotSlot[]>(() => {
+      const out: PlayerFleetPilotSlot[] = [];
+      if (pilotDock?.flagshipPilotId && pilotDock.flagshipPilotId > 0) {
+        out.push({
+          battalionIndex: 0,
+          squadSlot: 0,
+          shipIndex: 0,
+          unitClass: 'flagship',
+          pilotId: pilotDock.flagshipPilotId,
+        });
+      }
+      for (const id of ALL_SQUAD_IDS) {
+        const sq = squadsById[id];
+        if (!sq) continue;
+        const bIdx = id <= 4 ? 1 : 2;
+        const qSlot = id <= 4 ? id : id - 4;
+        sq.units.forEach((cls, sIdx) => {
+          const pid = sq.pilotIds?.[sIdx] ?? 0;
+          if (pid > 0) {
+            out.push({
+              battalionIndex: bIdx,
+              squadSlot: qSlot,
+              shipIndex: sIdx,
+              unitClass: cls,
+              pilotId: pid,
+            });
+          }
+        });
+      }
+      return out;
+    }, [squadsById, pilotDock?.flagshipPilotId]);
+
     const handleUndockSquadUnit = (squadId: number, slotIdx: number) => {
       if (readOnly || !onUpdateSquad) return;
       onUpdateSquad(squadId, (sq) => {
@@ -275,6 +309,79 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           units: nextUnits,
           pilotIds: normPilots,
           leaderSlot: Math.max(0, Math.min(nextLeader, len - 1)),
+        };
+      });
+    };
+
+    const handleDropCrossSquadSlot = (
+      fromSquadId: number,
+      fromIdx: number,
+      toSquadId: number,
+      toIdx: number
+    ) => {
+      if (readOnly || !onUpdateSquad || fromSquadId === toSquadId) return;
+      const srcSq = squadsById[fromSquadId];
+      const dstSq = squadsById[toSquadId];
+      if (!srcSq || !dstSq) return;
+      if (fromIdx < 0 || fromIdx >= srcSq.units.length) return;
+
+      const srcUnit = srcSq.units[fromIdx];
+      const srcPilot = srcSq.pilotIds?.[fromIdx] ?? 0;
+
+      if (toIdx >= 0 && toIdx < dstSq.units.length) {
+        // Swap occupied bays (ship + pilot) cleanly between the two squads
+        const dstUnit = dstSq.units[toIdx];
+        const dstPilot = dstSq.pilotIds?.[toIdx] ?? 0;
+
+        onUpdateSquad(fromSquadId, (sq) => {
+          if (fromIdx < 0 || fromIdx >= sq.units.length) return sq;
+          const nextUnits = [...sq.units];
+          const normPilots = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+          nextUnits[fromIdx] = dstUnit;
+          normPilots[fromIdx] = dstPilot;
+          return { ...sq, units: nextUnits, pilotIds: normPilots };
+        });
+
+        onUpdateSquad(toSquadId, (sq) => {
+          if (toIdx < 0 || toIdx >= sq.units.length) return sq;
+          const nextUnits = [...sq.units];
+          const normPilots = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+          nextUnits[toIdx] = srcUnit;
+          normPilots[toIdx] = srcPilot;
+          return { ...sq, units: nextUnits, pilotIds: normPilots };
+        });
+        return;
+      }
+
+      // Move bay (ship + pilot) into an empty slot in destination squad
+      if (dstSq.units.length >= 5) return;
+
+      onUpdateSquad(fromSquadId, (sq) => {
+        if (fromIdx < 0 || fromIdx >= sq.units.length) return sq;
+        const nextUnits = sq.units.filter((_, i) => i !== fromIdx);
+        const normPilots = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+        const nextPilots = normPilots.filter((_, i) => i !== fromIdx);
+        const nextLeader =
+          sq.leaderSlot === fromIdx
+            ? 0
+            : sq.leaderSlot > fromIdx
+            ? sq.leaderSlot - 1
+            : sq.leaderSlot;
+        return {
+          ...sq,
+          units: nextUnits,
+          pilotIds: nextPilots,
+          leaderSlot: Math.max(0, Math.min(nextLeader, Math.max(0, nextUnits.length - 1))),
+        };
+      });
+
+      onUpdateSquad(toSquadId, (sq) => {
+        if (sq.units.length >= 5) return sq;
+        const normPilots = Array.from({ length: sq.units.length }, (_, i) => sq.pilotIds?.[i] ?? 0);
+        return {
+          ...sq,
+          units: [...sq.units, srcUnit],
+          pilotIds: [...normPilots, srcPilot],
         };
       });
     };
@@ -444,6 +551,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                   maxDps={battalionTelemetry.maxDps}
                   pilotDock={pilotDock}
                   pilotLookups={pilotLookups}
+                  allFleetSlots={allFleetSlots}
                   overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
                   readOnly={readOnly}
                   bindings={getSquadFieldBindings?.({ squadId: sqId, isFirstVisible })}
@@ -458,6 +566,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                   onClearSquad={handleClearSquad}
                   onUndockUnit={handleUndockSquadUnit}
                   onDropSwapSlot={handleDropSwapSlot}
+                  onDropCrossSquadSlot={handleDropCrossSquadSlot}
                 />
               );
             })}

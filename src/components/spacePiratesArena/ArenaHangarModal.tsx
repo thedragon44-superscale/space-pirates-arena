@@ -127,7 +127,13 @@ export const ArenaHangarWorkspace: React.FC<ArenaHangarWorkspaceProps> = ({
     };
   }, [active, loadCosmetics]);
 
+  const preserveSelectionOnNextSyncRef = useRef<boolean>(false);
+
   useEffect(() => {
+    if (preserveSelectionOnNextSyncRef.current) {
+      preserveSelectionOnNextSyncRef.current = false;
+      return;
+    }
     syncSelectedFromLoadouts(loadoutsByUnit, selectedUnitType, applyToAllHulls);
   }, [selectedUnitType, applyToAllHulls, loadoutsByUnit, syncSelectedFromLoadouts]);
 
@@ -192,10 +198,11 @@ export const ArenaHangarWorkspace: React.FC<ArenaHangarWorkspaceProps> = ({
       for (const item of unownedSelected) {
         await grantSPACosmetic(item.wireId);
       }
+      preserveSelectionOnNextSyncRef.current = true;
       await loadCosmetics();
       setStatusMsg({
         kind: 'ok',
-        text: `Unlocked ${unownedSelected.map((u) => u.displayName).join(', ')}.`,
+        text: `Unlocked ${unownedSelected.map((u) => u.displayName).join(', ')} — ready to Equip.`,
       });
     } catch (err) {
       setStatusMsg({

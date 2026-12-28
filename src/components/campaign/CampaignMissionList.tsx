@@ -38,6 +38,8 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
           m.missionOrder === 1 ||
           !prevMission ||
           completedMissionIds.has(prevMission.id);
+        const missionCode = String(m.missionOrder).padStart(2, '0');
+        const prevMissionCode = String(Math.max(0, m.missionOrder - 1)).padStart(2, '0');
         const mapMeta = arenaMaps.find((mp) => mp.id === m.mapId) || null;
         const enemyCmd =
           loreAI?.commanders.find((c) => c.commanderId === m.enemyCommanderId) || null;
@@ -66,7 +68,7 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
               <div className="flex-1 min-w-0">
                 <div className="flex flex-wrap items-center gap-2 mb-1.5">
                   <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-display text-[10px] font-bold uppercase tracking-[0.12em]">
-                    OP-0{m.missionOrder}
+                    OP-{missionCode}
                   </span>
                   {completed && (
                     <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase">
@@ -77,7 +79,7 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
                   {!unlocked && (
                     <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)] font-mono text-[10px]">
                       <Lock className="size-2.5" />
-                      <span>Locked · Clear OP-0{m.missionOrder - 1}</span>
+                      <span>Locked · Clear OP-{prevMissionCode}</span>
                     </span>
                   )}
                   {mapMeta && (

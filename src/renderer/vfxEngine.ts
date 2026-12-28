@@ -298,6 +298,20 @@ export class VfxEngine {
     );
   }
 
+  /** Single unified non-compounded particle density scalar (never multiplies both stores). */
+  private resolveParticleScalar(): number {
+    const eff = useDisplayConfigStore.getState().getEffectiveConfig();
+    const displayDensity = eff.values.renderPasses.particleDensity;
+    if (eff.sources.particleDensity === 'user_override') {
+      return Math.max(0, Math.min(1.5, displayDensity));
+    }
+    const gfxCfg = useGraphicsConfigStore.getState().config;
+    if (gfxCfg.preset !== 'auto') {
+      return Math.max(0, Math.min(1.5, gfxCfg.particleBudget));
+    }
+    return Math.max(0, Math.min(1.5, displayDensity));
+  }
+
   /** Off-match Studio/Inspect preview of a kit's signature death FX (deathFxStyle 0..5). */
   public previewSignatureDeath(opts: SignatureDeathPreviewOptions): void {
     const size = Math.max(24, opts.size ?? 60);
@@ -309,10 +323,7 @@ export class VfxEngine {
         : kit
         ? kit.fx.deathFxStyle
         : 0;
-    const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
-    const effectiveDensity =
-      useDisplayConfigStore.getState().getEffectiveConfig().values.renderPasses.particleDensity;
-    const density = Math.max(0.75, Math.min(2, effectiveDensity * particleBudget));
+    const density = Math.max(0.75, Math.min(1.5, this.resolveParticleScalar()));
     this.emitSignatureDeath(
       opts.x,
       opts.y,
@@ -321,7 +332,7 @@ export class VfxEngine {
       size,
       'cyan',
       'amber',
-      Math.max(0.75, density),
+      density,
       kitId,
       deathStyle,
       size >= 72
@@ -902,14 +913,11 @@ export class VfxEngine {
     }
     this.shakeFalloffDist = worldWidth && worldWidth > 0 ? Math.max(1450, worldWidth * 0.85) : 1450;
 
-    const particleBudget = useGraphicsConfigStore.getState().config.particleBudget;
-    const effectiveDensity =
-      useDisplayConfigStore.getState().getEffectiveConfig().values.renderPasses.particleDensity;
+    const density = this.resolveParticleScalar();
     this.activeParticleLimit = Math.max(
       64,
-      Math.min(MAX_PARTICLES, Math.floor(MAX_PARTICLES * particleBudget))
+      Math.min(MAX_PARTICLES, Math.floor(MAX_PARTICLES * Math.min(1, density)))
     );
-    const density = Math.max(0, Math.min(2, effectiveDensity * particleBudget));
     const dt = this.lastNow > 0 ? Math.min(Math.max((now - this.lastNow) / 1000, 0), 0.05) : 1 / 60;
     this.lastNow = now;
     this.frameSeq++;

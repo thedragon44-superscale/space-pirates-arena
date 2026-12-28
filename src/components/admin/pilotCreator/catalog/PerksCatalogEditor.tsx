@@ -40,6 +40,7 @@ export interface PerksCatalogEditorProps {
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
   busy: boolean;
   onChangeDraft: (next: CatalogPerk) => void;
+  onSelectPerk?: (next: CatalogPerk) => void;
   onRequestDelete: (target: PendingConfirmDelete) => void;
   onBusyChange: (busy: boolean) => void;
   onCatalogUpdated: (next: PilotAdminCatalogResponse) => void;
@@ -55,12 +56,19 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
   unitModifierRegistryMap,
   busy,
   onChangeDraft,
+  onSelectPerk,
   onRequestDelete,
   onBusyChange,
   onCatalogUpdated,
   onStatus,
 }) => {
+  const selectPerk = onSelectPerk ?? onChangeDraft;
   const perkValidationError = useMemo(() => validatePerkDraft(perkDraft), [perkDraft]);
+  const baselinePerkModifiers = useMemo(() => {
+    if (perkDraft.perkId <= 0) return emptyPerk().modifiers ?? [];
+    const saved = perks.find((p) => p.perkId === perkDraft.perkId);
+    return (saved?.modifiers ?? []).map((m) => ({ ...m }));
+  }, [perks, perkDraft.perkId]);
 
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -69,7 +77,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           type="button"
           size="sm"
           disabled={busy}
-          onClick={() => onChangeDraft(emptyPerk())}
+          onClick={() => selectPerk(emptyPerk())}
           className="h-8 text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer shrink-0"
         >
           <Plus className="size-3.5 mr-1" /> New Perk
@@ -81,7 +89,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
               type="button"
               disabled={busy}
               onClick={() =>
-                onChangeDraft({
+                selectPerk({
                   ...p,
                   modifiers: p.modifiers ? p.modifiers.map((m) => ({ ...m })) : [],
                 })
@@ -216,8 +224,10 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           </label>
         </div>
         <UnitStatModifiersEditor
+          key={perkDraft.perkId || 'new'}
           context="perk"
           modifiers={perkDraft.modifiers ?? []}
+          baselineModifiers={baselinePerkModifiers}
           registry={unitModifierRegistry}
           usingFallbackRegistry={usingFallbackUnitRegistry}
           unitClasses={unitClasses}

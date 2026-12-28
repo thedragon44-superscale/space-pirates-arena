@@ -1,6 +1,6 @@
 // src/components/mapBuilder/UniversalMapBuilder.tsx
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Orbit } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Orbit } from 'lucide-react';
 import { useShellStore, useSubmodeTag } from '../../config/shellStore';
 import { fetchMaps } from '../../services/mapService';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
@@ -24,33 +24,51 @@ export type MapBuilderTab = 'blueprints' | 'composer';
 export interface UniversalMapBuilderProps {
   player: PlayerSession;
   initialTab?: MapBuilderTab;
-  onExit: () => void;
+  onExit?: () => void;
   onMapsChanged?: () => void;
 }
 
 export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
   player,
   initialTab = 'composer',
+  onExit,
   onMapsChanged,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
   const [activeTab, setActiveTab] = useState<MapBuilderTab>(initialTab);
   const [mapCount, setMapCount] = useState<number>(0);
   const [blueprintRevision, setBlueprintRevision] = useState<number>(0);
-  const [pendingTabSwitch, setPendingTabSwitch] = useState<{
-    nextTab: MapBuilderTab;
-    warning: string;
-  } | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<
+    | { kind: 'tab'; nextTab: MapBuilderTab; warning: string }
+    | { kind: 'exit'; warning: string }
+    | null
+  >(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+    setPendingNavigation(null);
+  }, [initialTab]);
 
   const handleTabChange = (nextTab: MapBuilderTab) => {
     if (nextTab === activeTab) return;
     const guardId = activeTab === 'blueprints' ? 'blueprint-studio' : 'map-composer';
     const warning = useShellStore.getState().navigationGuards[guardId]?.()?.trim();
     if (warning) {
-      setPendingTabSwitch({ nextTab, warning });
+      setPendingNavigation({ kind: 'tab', nextTab, warning });
       return;
     }
     setActiveTab(nextTab);
+  };
+
+  const handleExit = () => {
+    if (!onExit) return;
+    const guardId = activeTab === 'blueprints' ? 'blueprint-studio' : 'map-composer';
+    const warning = useShellStore.getState().navigationGuards[guardId]?.()?.trim();
+    if (warning) {
+      setPendingNavigation({ kind: 'exit', warning });
+      return;
+    }
+    onExit();
   };
 
   useSubmodeTag(activeTab === 'blueprints' ? 'Blueprints' : 'Composer');
@@ -79,6 +97,12 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
           accent="cyan"
           left={
             <>
+              {onExit && (
+                <ChamferButton type="button" variant="ghost" size="xs" onClick={handleExit}>
+                  <ArrowLeft className="size-3.5" />
+                  <span>Exit</span>
+                </ChamferButton>
+              )}
               <Orbit className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
               <span className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)] hidden md:inline truncate">
                 Universal Map Builder
@@ -138,9 +162,9 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
       </div>
 
       <Dialog
-        open={Boolean(pendingTabSwitch)}
+        open={Boolean(pendingNavigation)}
         onOpenChange={(open) => {
-          if (!open) setPendingTabSwitch(null);
+          if (!open) setPendingNavigation(null);
         }}
       >
         <DialogContent className="sm:max-w-md border-[var(--spa-border-amber)]">
@@ -150,7 +174,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
               <span>Unsaved Studio Changes</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-[var(--spa-text-secondary)] pt-1">
-              {pendingTabSwitch?.warning}
+              {pendingNavigation?.warning}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2 pt-2">
@@ -158,7 +182,7 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
               type="button"
               variant="telemetry"
               size="sm"
-              onClick={() => setPendingTabSwitch(null)}
+              onClick={() => setPendingNavigation(null)}
             >
               Stay &amp; Keep Editing
             </ChamferButton>
@@ -167,12 +191,16 @@ export const UniversalMapBuilder: React.FC<UniversalMapBuilderProps> = ({
               variant="danger"
               size="sm"
               onClick={() => {
-                const target = pendingTabSwitch?.nextTab;
-                setPendingTabSwitch(null);
-                if (target) setActiveTab(target);
+                const pending = pendingNavigation;
+                setPendingNavigation(null);
+                if (pending?.kind === 'tab') {
+                  setActiveTab(pending.nextTab);
+                } else if (pending?.kind === 'exit') {
+                  onExit?.();
+                }
               }}
             >
-              Discard &amp; Switch Tab
+              {pendingNavigation?.kind === 'exit' ? 'Discard & Exit' : 'Discard & Switch Tab'}
             </ChamferButton>
           </DialogFooter>
         </DialogContent>

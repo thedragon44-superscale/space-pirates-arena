@@ -732,6 +732,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 onConflictChange={setLoadoutConflict}
                 externalStatus={dockStatusMsg}
                 onOpenBarracks={onOpenBarracks}
+                pilotCatalog={pilotCatalog}
               />
             </div>
           </div>
@@ -755,17 +756,19 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               </strong>
             </TelemetryWell>
 
-            <TelemetryWell
-              compact
-              contentClassName="flex items-center gap-1.5 px-2.5 py-1"
-            >
-              <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--spa-text-muted)]">
-                Victory Goal
-              </span>
-              <strong className="text-[var(--spa-emerald)]">
-                ${effectiveMaxResource.toLocaleString()}
-              </strong>
-            </TelemetryWell>
+            {(activeGameMode ? activeGameMode.winConditions.enableCapitalVictory : true) && (
+              <TelemetryWell
+                compact
+                contentClassName="flex items-center gap-1.5 px-2.5 py-1"
+              >
+                <span className="text-[9px] uppercase tracking-[0.12em] text-[var(--spa-text-muted)]">
+                  Victory Goal
+                </span>
+                <strong className="text-[var(--spa-emerald)]">
+                  ${effectiveMaxResource.toLocaleString()}
+                </strong>
+              </TelemetryWell>
+            )}
 
             <TelemetryWell
               compact

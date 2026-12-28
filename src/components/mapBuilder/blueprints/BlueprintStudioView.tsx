@@ -4,6 +4,8 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard } from '../../../config/shellStore';
 import { SPAResource, fetchSPAConfig } from '../../../services/spaService';
 import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
+import { useCommsUiStore } from '../../../stores/useCommsUiStore';
+import { useClientSettingsUiStore } from '../../common/ClientSettingsSidebar';
 import {
   EnvBlueprint,
   EnvComponentKind,
@@ -90,6 +92,8 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   onBlueprintsChanged,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
+  const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
+  const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
   const boundsRef = useRef<HTMLDivElement | null>(null);
   const mountedRef = useRef<boolean>(true);
   const librarySeqRef = useRef<number>(0);
@@ -654,7 +658,12 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         }}
         onFocusMoonsModal={() => bringToFront('moons')}
         onSave={handleSave}
-        hotkeysDisabled={libraryModalOpen || pendingDeleteBlueprint !== null}
+        hotkeysDisabled={
+          libraryModalOpen ||
+          pendingDeleteBlueprint !== null ||
+          commsModalOpen ||
+          clientSettingsOpen
+        }
       >
         {/* Draggable Map Object Properties Modal */}
         {activeDraft && (
