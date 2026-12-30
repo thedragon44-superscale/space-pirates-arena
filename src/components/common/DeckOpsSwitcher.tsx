@@ -6,6 +6,7 @@ import {
   Clapperboard,
   Crosshair,
   FolderKanban,
+  HelpCircle,
   Shield,
   SlidersHorizontal,
   UserCog,
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/tooltip';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import { useMediaLibraryStore } from '../../stores/useMediaLibraryStore';
+import { useVariableInfoStore } from './VariableInfoModal';
 import {
   isDevTesterOrAdminRole,
   isHouseAdminRole,
@@ -56,6 +58,8 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
   const diagnosticsOpen = useDiagnosticsModalStore((s) => s.open);
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
   const mediaLibraryOpen = useMediaLibraryStore((s) => s.isOpen);
+  const variableInfoOpen = useVariableInfoStore((s) => s.open);
+  const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
 
   const canAccessDev = isDevTesterOrAdminRole(player.role);
   const canAccessHouseAdmin = isHouseAdminRole(player.role);
@@ -66,7 +70,8 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
     return null;
   }
 
-  const hasActiveEngineeringView = activeSuite !== null || diagnosticsOpen || mediaLibraryOpen;
+  const hasActiveEngineeringView =
+    activeSuite !== null || diagnosticsOpen || mediaLibraryOpen || variableInfoOpen;
 
   const handleSelect = (suite: DeckOpsSuiteId) => {
     setOpen(false);
@@ -244,6 +249,42 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   )}
                 >
                   {mediaLibraryOpen ? 'OPEN' : 'MEDIA'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  openConfigHelp('all');
+                }}
+                className={cn(
+                  'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+                  variableInfoOpen
+                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                    : 'spa-surface-well border-transparent hover:border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)]'
+                )}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <HelpCircle className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+                  <span className="flex flex-col min-w-0">
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                      Variable &amp; Config Reference
+                    </span>
+                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                      Unit, Ruleset &amp; Mode Variable Sheet
+                    </span>
+                  </span>
+                </span>
+                <span
+                  className={cn(
+                    'px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase border shrink-0',
+                    variableInfoOpen
+                      ? 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                      : 'border-[var(--spa-border-dim)] text-[var(--spa-cyan)]'
+                  )}
+                >
+                  {variableInfoOpen ? 'OPEN' : 'DOCS'}
                 </span>
               </button>
             </>

@@ -18,6 +18,7 @@ import { MainMenu } from './components/system/MainMenu';
 import { PlayModeModal } from './components/system/PlayModeModal';
 import { DeveloperSettingsDashboard } from './components/system/developerSettings';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
+import { SpacePiratesArenaRulesModal } from './components/spacePiratesArena/rulesModal';
 import { BarracksView } from './components/barracks/BarracksView';
 import { CampaignModeView } from './components/campaign/CampaignModeView';
 import { E2EECommsView } from './components/comms/E2EECommsView';
@@ -48,7 +49,12 @@ import {
 } from './services/walletService';
 import { getApiBaseUrl, subscribeServerConfig } from './config';
 import { invalidateMapsCache } from './services/mapService';
-import { invalidateSPAConfigCache, invalidateSPALoreAICache } from './services/spaService';
+import {
+  type SPAConfigSnapshot,
+  fetchSPAConfig,
+  invalidateSPAConfigCache,
+  invalidateSPALoreAICache,
+} from './services/spaService';
 import { BGM_TRACK_NONE } from './audio/bgmCatalog';
 import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
@@ -92,6 +98,8 @@ export default function App() {
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
   const [playModalOpen, setPlayModalOpen] = useState<boolean>(false);
+  const [fieldManualOpen, setFieldManualOpen] = useState<boolean>(false);
+  const [fieldManualConfig, setFieldManualConfig] = useState<SPAConfigSnapshot | null>(null);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
   const [authExpiredNotice, setAuthExpiredNotice] = useState<string | null>(null);
   const [menuBgmSyncNonce, setMenuBgmSyncNonce] = useState<number>(0);
@@ -176,6 +184,8 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       setPlayModalOpen(false);
+      setFieldManualOpen(false);
+      setFieldManualConfig(null);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -203,6 +213,8 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       setPlayModalOpen(false);
+      setFieldManualOpen(false);
+      setFieldManualConfig(null);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -273,12 +285,29 @@ export default function App() {
     if (hideNavCount > 0 && playModalOpen) {
       setPlayModalOpen(false);
     }
+    if (hideNavCount > 0 && fieldManualOpen) {
+      setFieldManualOpen(false);
+    }
     if (prev === 0 && hideNavCount > 0) {
       if (view === 'space-pirates-arena' && arenaOverlay !== null) {
         setArenaOverlay(null);
       }
     }
-  }, [view, hideNavCount, arenaOverlay, commsModalOpen, playModalOpen]);
+  }, [view, hideNavCount, arenaOverlay, commsModalOpen, playModalOpen, fieldManualOpen]);
+
+  // Hydrate live PostgreSQL config whenever the global Field Manual opens (uses cached SPA config; auto-refreshes after admin saves)
+  useEffect(() => {
+    if (!fieldManualOpen || !signedInPlayerId) return;
+    let active = true;
+    void fetchSPAConfig()
+      .then((cfg) => {
+        if (active) setFieldManualConfig(cfg);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [fieldManualOpen, signedInPlayerId]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthExpiredNotice(null);
@@ -339,6 +368,8 @@ export default function App() {
       setPlayer(null);
       setArenaOverlay(null);
       setPlayModalOpen(false);
+      setFieldManualOpen(false);
+      setFieldManualConfig(null);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -892,6 +923,7 @@ export default function App() {
           player={player}
           activeMode={activeNavMode}
           commsDrawerOpen={commsModalOpen}
+          fieldManualOpen={fieldManualOpen}
           submodeTag={effectiveSubmodeTag}
           activeDeckOpsSuite={activeDeckOpsSuite}
           onNavigateHome={handleGlobalHome}
@@ -903,6 +935,10 @@ export default function App() {
           onSelectFleet={handleGlobalFleet}
           onSelectArmory={handleGlobalArmory}
           onToggleComms={handleToggleComms}
+          onOpenFieldManual={() => {
+            useCommsUiStore.getState().closeModal();
+            setFieldManualOpen(true);
+          }}
           onOpenClientSettings={() => useClientSettingsUiStore.getState().openSidebar()}
           onSelectDeckOpsSuite={handleSelectDeckOpsSuite}
           onLogout={handleGlobalLogout}
@@ -954,6 +990,22 @@ export default function App() {
         player={player}
         hidden={!showGlobalNav}
         onJoinArenaRoom={handleJoinArenaRoomFromComms}
+      />
+
+      {/* Shell-level global Arena Field Manual Modal */}
+      <SpacePiratesArenaRulesModal
+        open={fieldManualOpen}
+        onClose={() => setFieldManualOpen(false)}
+        config={
+          fieldManualConfig
+            ? {
+                ruleset: fieldManualConfig.ruleset,
+                units: fieldManualConfig.units,
+                resources: fieldManualConfig.resources,
+              }
+            : null
+        }
+        availableModes={fieldManualConfig?.gameModes}
       />
 
       {/* Shell-level global Variable & Config Reference Modal */}

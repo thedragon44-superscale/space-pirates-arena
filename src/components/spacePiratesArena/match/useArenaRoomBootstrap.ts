@@ -381,15 +381,6 @@ export function useArenaRoomBootstrap({
     return loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) || null;
   }, [selectedLoadoutSlot, loadouts]);
 
-  const rulesPreviewConfig = useMemo(() => {
-    if (!config) return null;
-    return {
-      ruleset: config.ruleset,
-      units: config.units,
-      resources: config.resources,
-    };
-  }, [config]);
-
   return {
     config,
     setConfig,
@@ -410,7 +401,6 @@ export function useArenaRoomBootstrap({
     selectedMap,
     activeGameMode,
     activeLoadout,
-    rulesPreviewConfig,
   };
 }
 

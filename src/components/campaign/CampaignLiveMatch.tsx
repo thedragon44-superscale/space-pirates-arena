@@ -23,7 +23,6 @@ import {
 } from '../../services/spaService';
 import { type PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { SpacePiratesArenaRulesModal } from '../spacePiratesArena/rulesModal';
 import {
   ArenaHotkeys,
   ArenaMatchHud,
@@ -61,7 +60,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
   const [recordingResult, setRecordingResult] = useState<boolean>(false);
   const [retrying, setRetrying] = useState<boolean>(false);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [pauseMenuOpen, setPauseMenuOpen] = useState<boolean>(false);
   const [activeBattalion, setActiveBattalion] = useState<1 | 2>(1);
   const [selectedSquadRow, setSelectedSquadRow] = useState<number>(0);
@@ -309,7 +307,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
     ) || Boolean(mySeat?.flagshipAlive);
   const isOverlayOpenForPilot =
     pauseMenuOpen ||
-    rulesModalOpen ||
     defeatOverlayOpen ||
     recordingResult ||
     Boolean(roomClosedReason);
@@ -972,7 +969,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
           open={
             pauseMenuOpen &&
             !defeatOverlayOpen &&
-            !rulesModalOpen &&
             !recordingResult &&
             !roomClosedReason
           }
@@ -1025,7 +1021,7 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         onToggleBattalion={handleToggleBattalion}
         isPaused={pauseMenuOpen}
         isModalOpen={
-          rulesModalOpen || defeatOverlayOpen || recordingResult || Boolean(roomClosedReason)
+          defeatOverlayOpen || recordingResult || Boolean(roomClosedReason)
         }
         isLobbyOpen={false}
         manualFlagshipEnabled={manualFlagshipEnabled}
@@ -1034,12 +1030,6 @@ export const CampaignLiveMatch: React.FC<CampaignLiveMatchProps> = ({
         onDeployBlocked={handleDeployBlocked}
         onToggleMenu={handleTogglePauseMenu}
         escapeManagedByDialog
-      />
-
-      <SpacePiratesArenaRulesModal
-        open={rulesModalOpen}
-        onClose={() => setRulesModalOpen(false)}
-        config={{ ruleset: config.ruleset, units: config.units, resources: config.resources }}
       />
     </div>
   );

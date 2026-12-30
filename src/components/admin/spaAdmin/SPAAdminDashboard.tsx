@@ -1,9 +1,8 @@
 // src/components/admin/spaAdmin/SPAAdminDashboard.tsx
 // Full-width Space Pirate's Arena Database-Driven Admin Workbench Shell Orchestrator.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
-  BookOpen,
   ChevronRight,
   Menu,
   RefreshCw,
@@ -52,7 +51,6 @@ import {
 } from './AdminNavDrawer';
 import { EngineeringBayBackdrop, EngineeringSuitePills } from '../ui';
 import { SPAGameModesEditor } from '../gameModes';
-import { SpacePiratesArenaRulesModal } from '../../spacePiratesArena/rulesModal';
 import { SPALoginSpreadPanel } from '../panels/SPALoginSpreadPanel';
 import { SPAPilotCreatorPanel } from '../pilotCreator';
 import { SPAStorefrontAdminPanel } from '../panels/SPAStorefrontAdminPanel';
@@ -99,7 +97,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const loreLoadedRef = useRef<boolean>(false);
 
   const [navDrawerOpen, setNavDrawerOpen] = useState<boolean>(false);
-  const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -193,7 +190,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       : null;
   });
 
-  const anyModalOpen = rulesPreviewOpen || navDrawerOpen || rulesetModalOpen;
+  const anyModalOpen = navDrawerOpen || rulesetModalOpen;
 
   // Ctrl+K / Cmd+K opens the Admin Config Search Engine from any tab
   useHotkeys(
@@ -232,19 +229,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   useEffect(() => {
     void refreshConfig();
   }, [refreshConfig]);
-
-  const previewConfig = useMemo(() => {
-    if (!spaAdminConfig) return null;
-    const enabledUnits: SPAAdminConfigResponse['units'] = {};
-    for (const [k, u] of Object.entries(spaAdminConfig.units)) {
-      if (u.isEnabled) enabledUnits[k] = u;
-    }
-    return {
-      ruleset: spaAdminConfig.ruleset,
-      units: enabledUnits,
-      resources: spaAdminConfig.resources,
-    };
-  }, [spaAdminConfig]);
 
   if (!isAdmin) {
     return (
@@ -356,18 +340,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 </TooltipContent>
               </Tooltip>
 
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                disabled={!previewConfig}
-                onClick={() => setRulesPreviewOpen(true)}
-                className="h-7"
-              >
-                <BookOpen className="size-3 text-[var(--spa-cyan)]" />
-                <span className="hidden xl:inline">Field Manual</span>
-              </ChamferButton>
-
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -430,8 +402,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           onSelectRoute={updateNavRoute}
           activeRulesetName={spaAdminConfig?.ruleset.name}
           onOpenSearch={() => openSearch('all')}
-          onOpenFieldManual={() => setRulesPreviewOpen(true)}
-          canOpenFieldManual={Boolean(previewConfig)}
         />
 
         {/* Viewport-Locked Engineering Bay Split: Docked 52px/260px Rail + Active Workspace */}
@@ -459,7 +429,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     units={spaAdminConfig.units}
                     resources={spaAdminConfig.resources}
                     defaultArenaMapId={spaAdminConfig.ruleset.defaultArenaMapId}
-                    dialogOpen={rulesPreviewOpen || navDrawerOpen}
+                    dialogOpen={navDrawerOpen}
                     onDirtyCountChange={setDirtyUnitCount}
                     onConfigChanged={refreshConfig}
                     onOpenGameModes={openGameModes}
@@ -471,7 +441,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 spaAdminConfig={spaAdminConfig}
                 arenaMaps={arenaMaps}
                 error={error}
-                externalModalOpen={rulesPreviewOpen || navDrawerOpen}
+                externalModalOpen={navDrawerOpen}
                 onRefreshConfig={refreshConfig}
                 onOpenGameModes={openGameModes}
                 onDirtyStateChange={setRulesetDirtyInfo}
@@ -569,13 +539,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             )}
           </div>
         </div>
-
-        <SpacePiratesArenaRulesModal
-          open={rulesPreviewOpen}
-          onClose={() => setRulesPreviewOpen(false)}
-          config={previewConfig}
-          availableModes={spaAdminConfig?.gameModes}
-        />
       </div>
     </TooltipProvider>
   );

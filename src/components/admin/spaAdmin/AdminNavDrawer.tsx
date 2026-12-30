@@ -3,7 +3,6 @@
 // Consolidates top-level sections and nested sub-tabs into a single collapsible submenu tree.
 import React, { useEffect, useState } from 'react';
 import {
-  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -240,8 +239,6 @@ export interface AdminNavDrawerProps {
   onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
   activeRulesetName?: string;
   onOpenSearch?: () => void;
-  onOpenFieldManual?: () => void;
-  canOpenFieldManual?: boolean;
 }
 
 type ExpandableGroupKey = 'rulesets' | 'lore-ai' | 'lore-pilots';
@@ -264,8 +261,6 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
   onSelectRoute,
   activeRulesetName,
   onOpenSearch,
-  onOpenFieldManual,
-  canOpenFieldManual = false,
 }) => {
   const [expanded, setExpanded] = useState<Record<ExpandableGroupKey, boolean>>({
     rulesets: true,
@@ -620,42 +615,24 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
         </ScrollArea>
 
         {/* Drawer Footer Utilities */}
-        {(onOpenSearch || onOpenFieldManual) && (
+        {onOpenSearch && (
           <div className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[#070b14]/90 flex flex-col gap-1.5">
-            {onOpenSearch && (
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                onClick={() => {
-                  onOpenChange(false);
-                  onOpenSearch();
-                }}
-                className="w-full h-7 justify-between"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <Search className="size-3 text-[var(--spa-amber-hot)]" />
-                  <span>Search All Config</span>
-                </span>
-                <TacticalKeycap hotkey="Ctrl+K" size="xs" />
-              </ChamferButton>
-            )}
-            {onOpenFieldManual && (
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                disabled={!canOpenFieldManual}
-                onClick={() => {
-                  onOpenChange(false);
-                  onOpenFieldManual();
-                }}
-                className="w-full h-7 justify-start"
-              >
-                <BookOpen className="size-3 text-[var(--spa-cyan)]" />
-                <span>Field Manual Preview</span>
-              </ChamferButton>
-            )}
+            <ChamferButton
+              type="button"
+              variant="telemetry"
+              size="xs"
+              onClick={() => {
+                onOpenChange(false);
+                onOpenSearch();
+              }}
+              className="w-full h-7 justify-between"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Search className="size-3 text-[var(--spa-amber-hot)]" />
+                <span>Search All Config</span>
+              </span>
+              <TacticalKeycap hotkey="Ctrl+K" size="xs" />
+            </ChamferButton>
           </div>
         )}
       </aside>

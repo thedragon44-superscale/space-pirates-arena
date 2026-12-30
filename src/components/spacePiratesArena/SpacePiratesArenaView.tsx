@@ -15,7 +15,6 @@ import {
 } from '../../services/spaService';
 import { type PlayerSession, isHouseAdminRole } from '../../services/walletService';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
-import { SpacePiratesArenaRulesModal } from './rulesModal';
 import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import { MapPickerModal } from '../common/MapPickerModal';
 import { ArenaBgmPickerModal } from './ArenaBgmPickerModal';
@@ -77,7 +76,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   );
   const [mapPickerOpen, setMapPickerOpen] = useState<boolean>(false);
   const [bgmPickerOpen, setBgmPickerOpen] = useState<boolean>(false);
-  const [rulesModalOpen, setRulesModalOpen] = useState<boolean>(false);
   const [matchMenuOpen, setMatchMenuOpen] = useState<boolean>(false);
 
   const autoSeatedRoomRef = useRef<string>('');
@@ -153,7 +151,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     selectedMap,
     activeGameMode,
     activeLoadout,
-    rulesPreviewConfig,
   } = useArenaRoomBootstrap({
     playerId: player.id,
     playerRole: player.role,
@@ -261,7 +258,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
 
   const isOverlayOpenForPilot =
     matchMenuOpen ||
-    rulesModalOpen ||
     mapPickerOpen ||
     bgmPickerOpen ||
     externalOverlayOpen ||
@@ -270,7 +266,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     commsModalOpen;
 
   const isHotkeysModalOpen =
-    rulesModalOpen ||
     mapPickerOpen ||
     bgmPickerOpen ||
     externalOverlayOpen ||
@@ -437,8 +432,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const handleOpenMapPicker = useCallback(() => setMapPickerOpen(true), []);
   const handleOpenBgmPicker = useCallback(() => setBgmPickerOpen(true), []);
   const handleCloseBgmPicker = useCallback(() => setBgmPickerOpen(false), []);
-  const handleOpenRules = useCallback(() => setRulesModalOpen(true), []);
-  const handleCloseRules = useCallback(() => setRulesModalOpen(false), []);
 
   const handleStartMatch = useCallback(() => {
     spAudio.unlock();
@@ -559,7 +552,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSetLobbyDuelLoadout={setLobbyDuelLoadout}
           onOpenMapPicker={handleOpenMapPicker}
           onOpenBgmPicker={handleOpenBgmPicker}
-          onOpenRules={handleOpenRules}
           onOpenBarracks={onOpenBarracks}
           onOpenAdmin={onOpenAdmin}
           onOpenPractice={() => {
@@ -605,15 +597,6 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onSelectTrack={setBgmTrack}
           onClose={handleCloseBgmPicker}
         />
-
-        {rulesModalOpen && (
-          <SpacePiratesArenaRulesModal
-            open={rulesModalOpen}
-            onClose={handleCloseRules}
-            config={rulesPreviewConfig}
-            activeMode={activeGameMode}
-          />
-        )}
       </>
     );
   }

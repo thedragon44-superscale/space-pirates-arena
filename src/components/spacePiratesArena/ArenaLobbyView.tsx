@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  BookOpen,
   CheckCircle2,
   Crosshair,
   Lock,
@@ -107,7 +106,6 @@ export interface ArenaLobbyViewProps {
   onSetLobbyDuelLoadout?: (slots: PracticeSlotSpecInput[], seatIndex?: number) => void;
   onOpenMapPicker?: () => void;
   onOpenBgmPicker?: () => void;
-  onOpenRules?: () => void;
   onOpenBarracks?: () => void;
   onOpenAdmin?: () => void;
   onOpenPractice?: () => void;
@@ -149,7 +147,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   onSetLobbyDuelLoadout,
   onOpenMapPicker,
   onOpenBgmPicker,
-  onOpenRules,
   onOpenBarracks,
   onOpenPractice,
   onCreateRoom,
@@ -623,19 +620,6 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                 >
                   <Users className="size-3.5 text-[var(--spa-emerald)]" />
                   <span>Rooms</span>
-                </ChamferButton>
-              )}
-
-              {onOpenRules && (
-                <ChamferButton
-                  type="button"
-                  variant="telemetry"
-                  size="xs"
-                  onClick={onOpenRules}
-                  className="h-7"
-                >
-                  <BookOpen className="size-3.5 text-[var(--spa-cyan)]" />
-                  <span className="hidden sm:inline">Field Manual</span>
                 </ChamferButton>
               )}
 

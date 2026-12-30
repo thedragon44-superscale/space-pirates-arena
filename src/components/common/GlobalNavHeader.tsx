@@ -4,10 +4,10 @@
 // plus the role/build-flag gated Deck Ops Engineering Bay switcher.
 import React, { useMemo } from 'react';
 import {
+  BookOpen,
   Check,
   Crosshair,
   Crown,
-  HelpCircle,
   Lock,
   LogOut,
   Music,
@@ -50,7 +50,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { DeckOpsSwitcher, type DeckOpsSuiteId } from './DeckOpsSwitcher';
-import { useVariableInfoStore } from './VariableInfoModal';
 
 export type GlobalNavMode = 'play' | 'fleet' | 'armory' | null;
 
@@ -58,6 +57,7 @@ export interface GlobalNavHeaderProps {
   player: PlayerSession;
   activeMode: GlobalNavMode;
   commsDrawerOpen: boolean;
+  fieldManualOpen?: boolean;
   submodeTag: string | null;
   activeDeckOpsSuite: DeckOpsSuiteId | null;
   onNavigateHome: () => void;
@@ -66,6 +66,7 @@ export interface GlobalNavHeaderProps {
   onSelectFleet: () => void;
   onSelectArmory: () => void;
   onToggleComms: () => void;
+  onOpenFieldManual: () => void;
   onOpenClientSettings: () => void;
   onSelectDeckOpsSuite: (suite: DeckOpsSuiteId) => void;
   onLogout: () => void;
@@ -75,6 +76,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   player,
   activeMode,
   commsDrawerOpen,
+  fieldManualOpen = false,
   submodeTag,
   activeDeckOpsSuite,
   onNavigateHome,
@@ -83,11 +85,11 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   onSelectFleet,
   onSelectArmory,
   onToggleComms,
+  onOpenFieldManual,
   onOpenClientSettings,
   onSelectDeckOpsSuite,
   onLogout,
 }) => {
-  const openConfigHelp = useVariableInfoStore((s) => s.openSearch);
   const menuBgmTrack = useSettingsStore((s) => s.menuBgmTrack) || BGM_TRACK_NONE;
   const setSetting = useSettingsStore((s) => s.setSetting);
   const cartCount = useStoreCartStore((s) => s.items.reduce((sum, x) => sum + x.quantity, 0));
@@ -448,22 +450,28 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             </PopoverContent>
           </Popover>
 
-          {/* Config Reference (?) */}
+          {/* Arena Field Manual */}
           <Tooltip>
             <TooltipTrigger
               render={
                 <button
                   type="button"
-                  aria-label="Variable & Config Reference"
-                  onClick={() => openConfigHelp('all')}
-                  className="size-8 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
+                  aria-label="Arena Field Manual"
+                  aria-pressed={fieldManualOpen}
+                  onClick={onOpenFieldManual}
+                  className={cn(
+                    'size-8 spa-icon-bezel-btn cursor-pointer shrink-0',
+                    fieldManualOpen
+                      ? 'spa-icon-bezel-active-cyan text-[var(--spa-cyan)]'
+                      : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)]'
+                  )}
                 />
               }
             >
-              <HelpCircle className="size-3.5" />
+              <BookOpen className="size-3.5" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
-              Variable &amp; Config Reference
+              Field Manual — Rules, Economy &amp; Roster
             </TooltipContent>
           </Tooltip>
 
