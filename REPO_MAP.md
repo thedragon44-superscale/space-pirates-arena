@@ -14,7 +14,7 @@
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `062_unified_fleet_commanders.sql` (next migration: `063_...`)
+- **Migrations:** `migrations/001_*.sql` → `063_reconcile_fleet_commander_schema.sql` (next migration: `064_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `spa_cosmetics_handlers.go`, `diagnostics_handlers.go`, `http_helpers.go`, `http_opt.go`, `rate_limit.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_friends_handlers.go`, `comms_channels_handlers.go`
