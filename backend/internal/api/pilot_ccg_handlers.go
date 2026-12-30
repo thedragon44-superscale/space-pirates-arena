@@ -27,8 +27,7 @@ func GetPlayerPilotInventoryHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(inv)
+	writeJSON(w, inv)
 }
 
 // OpenPilotPackHandler serves POST /api/arena/sp/pilots/packs/open.
@@ -59,8 +58,7 @@ func OpenPilotPackHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(res)
+	writeJSON(w, res)
 }
 
 // DismantlePilotDuplicatesHandler serves POST /api/arena/sp/pilots/dismantle.
@@ -92,8 +90,7 @@ func DismantlePilotDuplicatesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(res)
+	writeJSON(w, res)
 }
 
 // EvolvePilotHandler serves POST /api/arena/sp/pilots/evolve.
@@ -124,6 +121,5 @@ func EvolvePilotHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(res)
+	writeJSON(w, res)
 }

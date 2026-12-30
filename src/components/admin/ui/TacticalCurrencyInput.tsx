@@ -2,7 +2,7 @@
 // Integer-cents currency input for Space Bucks (BIGINT cents law — zero float multiplication).
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
-import type { DeckControlSize } from './DeckButton';
+import type { DeckControlSize } from '@/components/shared/deckUi';
 
 /**
  * Parses a decimal dollar string directly into exact integer cents using string splitting

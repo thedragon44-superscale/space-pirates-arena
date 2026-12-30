@@ -1,8 +1,9 @@
 // src/services/campaignService.ts
 // Player-runtime Campaign & Dual-Mode Narrative API client (no admin CRUD endpoints).
 import { getApiBaseUrl } from '../config';
+import { fetchWithTimeout, readHttpError } from './httpClient';
 import type { CraftingResourceBundle } from './pilotFleetService';
-import { SPAPlayerLoadout, SPASquadComp, fetchWithTimeout, readHttpError } from './spaService';
+import type { SPAPlayerLoadout, SPASquadComp } from './spaService';
 import { getAuthHeaders } from './walletService';
 
 export const SEMANTIC_TRIGGER_META = [

@@ -204,7 +204,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
         admiralCountByBattalion: { 1: 0, 2: 0 },
         admiralFleetCount: 0,
         captainCountByBattalion: { 1: 0, 2: 0 },
-        grandAdmiralCount: 0,
+        fleetCommanderCount: 0,
         assignedPilotIds: new Set<number>(),
       };
     }
@@ -266,7 +266,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
       const savedFleetCount = (res.slots ?? []).filter((s) => !isFlagshipPilotSlot(s)).length;
       setStatusMsg({
         kind: 'ok',
-        text: `Saved ${savedFleetCount}/40 fleet pilots${savedFlagship ? ' + Grand Admiral Flagship' : ''} cleanly.`,
+        text: `Saved ${savedFleetCount}/40 fleet pilots${savedFlagship ? ' + Fleet Commander Flagship' : ''} cleanly.`,
       });
     } catch (err) {
       setStatusMsg({
@@ -284,10 +284,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
     const q = pilotSearch.trim().toLowerCase();
     return catalog.pilots
       .filter((p) => {
-        const rk = catalog.ranks.find((r) => r.rankSlug === p.rankSlug);
-        const isGadm = isRankFlagshipOnly(rk);
-        if (pickingFlagship && !isGadm) return false;
-        if (!pickingFlagship && isGadm) return false;
+        if (pickingFlagship && !p.isFleetCommander) return false;
         if (rankFilter === 'admiral_tier') {
           if (!ranksBySlug.get(p.rankSlug)?.canPilotCommandShip) return false;
         } else if (rankFilter !== 'all' && p.rankSlug !== rankFilter) {
@@ -366,7 +363,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 Fleet: {fleetOnlySlottedCount}/40
               </Badge>
               <Badge variant="outline" className="rounded-none font-mono text-[10px] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
-                Flagship GADM: {validation.grandAdmiralCount}/1
+                Flagship FC: {validation.fleetCommanderCount}/1
               </Badge>
               <Badge variant="outline" className="rounded-none font-mono text-[10px] border-purple-500/50 text-purple-300">
                 ADM: {validation.admiralFleetCount}/1 · CAPT B1:{validation.captainCountByBattalion[1] ?? 0}/1 B2:{validation.captainCountByBattalion[2] ?? 0}/1
@@ -421,7 +418,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
           </div>
         </DialogHeader>
 
-        {/* Dedicated Player Flagship Pilot Bay (Grand Admiral Only · 40 Fleet + 1 Flagship) */}
+        {/* Dedicated Player Flagship Pilot Bay (Fleet Commander Only · 40 Fleet + 1 Flagship) */}
         {(() => {
           const flagKey = fleetSlotKey(0, 0, 0);
           const flagPilot = flagshipSlot ? pilotsById.get(flagshipSlot.pilotId) : undefined;
@@ -458,11 +455,11 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-display text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--spa-amber-hot)]">
-                      Flagship Pilot Bay (Grand Admiral Only)
+                      Flagship Pilot Bay (Fleet Commander)
                     </span>
                     {flagPilot && (
                       <Badge variant="outline" className="rounded-none text-[9px] px-1 py-0 border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
-                        {flagRank?.abbreviation ?? flagPilot.rankSlug} · {(flagPilot.perkIds ?? []).length}/3 Perks
+                        {flagRank?.abbreviation ?? flagPilot.rankSlug} · Fleet Commander
                       </Badge>
                     )}
                     {flagshipCosmeticOverrideWireId > 0 && (
@@ -477,10 +474,10 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                       <span className="text-rose-200 font-semibold">{flagErr}</span>
                     ) : flagPilot ? (
                       <span>
-                        <strong className="text-white">{flagPilot.name}</strong> — Flagship-only perks (no AI doctrines; zero CoC impact).
+                        <strong className="text-white">{flagPilot.name}</strong> — Flagship moveset overrides &amp; fleet cosmetic override (zero CoC impact).
                       </span>
                     ) : (
-                      <span>Unassigned — slot a Grand Admiral for up to 3 Flagship perks &amp; fleet-wide cosmetic override.</span>
+                      <span>Unassigned — slot a Fleet Commander for Flagship moveset overrides &amp; fleet-wide cosmetic override.</span>
                     )}
                   </div>
                 </div>
@@ -504,7 +501,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                   className="h-7 rounded-none px-2 text-[10px] font-mono border-[var(--spa-border-amber)] bg-[var(--spa-surface-bulkhead)] hover:border-[var(--spa-amber-hot)] cursor-pointer"
                 >
                   <Crown className="size-3 mr-1" />
-                  {flagPilot ? 'Swap Grand Admiral' : 'Assign Grand Admiral'}
+                  {flagPilot ? 'Swap Fleet Commander' : 'Assign Fleet Commander'}
                 </Button>
                 {flagPilot && (
                   <Button
@@ -513,7 +510,7 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                     variant="ghost"
                     onClick={() => handleClearSlot(0, 0, 0)}
                     className="h-7 w-7 p-0 rounded-none text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer"
-                    title="Unassign Grand Admiral"
+                    title="Unassign Fleet Commander"
                   >
                     <X className="size-3.5" />
                   </Button>
@@ -893,14 +890,14 @@ export const PilotFleetDockPanel: React.FC<PilotFleetDockPanelProps> = ({
                 <DialogTitle className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
                   <Shield className="size-3.5" />
                   {isFlagshipPilotSlot(pickingTarget)
-                    ? 'Assign Grand Admiral → Fleet Flagship Bay'
+                    ? 'Assign Fleet Commander → Fleet Flagship Bay'
                     : `Assign Pilot → B${pickingTarget.battalionIndex}-S${pickingTarget.squadSlot}-Ship${
                         pickingTarget.shipIndex + 1
                       } (${formatUnitClassName(pickingTarget.unitClass)})`}
                 </DialogTitle>
                 {isFlagshipPilotSlot(pickingTarget) ? (
                   <DialogDescription className="text-[10px] text-[var(--spa-amber-hot)] mt-0.5">
-                    Flagship Bay: Strictly locked to SS-Tier Grand Admiral pilots.
+                    Flagship Bay: Strictly locked to Fleet Commander pilots.
                   </DialogDescription>
                 ) : units[pickingTarget.unitClass]?.isCommandShip ? (
                   <DialogDescription className="text-[10px] text-[var(--spa-amber-hot)] mt-0.5">

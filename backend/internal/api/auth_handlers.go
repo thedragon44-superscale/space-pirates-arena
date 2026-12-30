@@ -294,8 +294,7 @@ func GetMeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(profile)
+	writeJSON(w, profile)
 }
 
 // AdminListPlayersHandler serves GET /api/admin/players for the super_admin Accounts Dashboard.
@@ -329,8 +328,7 @@ func AdminListPlayersHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(players)
+	writeJSON(w, players)
 }
 
 // AdminUpdatePlayerHandler serves POST /api/admin/players/update (super_admin only).
@@ -474,8 +472,7 @@ func AdminCreatePlayerHandler(w http.ResponseWriter, r *http.Request) {
 	if generated {
 		resp["generatedPassword"] = plaintext
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, resp)
 }
 
 // AdminRotatePasswordHandler serves POST /api/admin/players/password (super_admin only).
@@ -552,8 +549,7 @@ func AdminRotatePasswordHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, resp)
 }
 
 // AdminPasswordSchemaHandler serves GET / POST /api/admin/password-schema (super_admin only).

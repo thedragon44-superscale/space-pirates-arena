@@ -2,7 +2,7 @@
 import React from 'react';
 import { Search, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
-import { DeckButton } from '../../../admin/ui';
+import { DeckButton } from '@/components/shared/deckUi';
 
 export interface SettingsFilterBarProps {
   filterQuery: string;

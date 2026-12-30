@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { isInteractiveControlTarget } from '@/components/mapBuilder/shared/editorHotkeys';
 import { TacticalFrame } from '@/components/ui/tactical';
-import { DeckButton } from './DeckButton';
+import { DeckButton } from '@/components/shared/deckUi';
 
 export interface WorkbenchCommitBarProps {
   dirtyCount: number;

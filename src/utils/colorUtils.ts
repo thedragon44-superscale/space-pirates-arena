@@ -39,9 +39,46 @@ export const ARENA_BACKDROP_OKLCH: OklchColor = {
   alpha: 1,
 };
 
-function clamp(v: number, min: number, max: number): number {
+export function clamp(v: number, min: number, max: number): number {
   if (!Number.isFinite(v)) return min;
   return v < min ? min : v > max ? max : v;
+}
+
+/** Parse a 3-, 6-, or 8-digit hex string into RGB byte triple `[r, g, b]`, or `null` if invalid. */
+export function parseHexRgb(raw?: string | null): [number, number, number] | null {
+  const s = (raw || '').trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(s)) {
+    return [
+      parseInt(s[0] + s[0], 16),
+      parseInt(s[1] + s[1], 16),
+      parseInt(s[2] + s[2], 16),
+    ];
+  }
+  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) {
+    return [
+      parseInt(s.slice(0, 2), 16),
+      parseInt(s.slice(2, 4), 16),
+      parseInt(s.slice(4, 6), 16),
+    ];
+  }
+  return null;
+}
+
+/** Convert a hex color to an `rgba(...)` string, falling back to slate `#94a3b8` on invalid input. */
+export function hexToRgba(hex: string | null | undefined, alpha: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return `rgba(148, 163, 184, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}
+
+/** Darken a hex color by multiplying RGB channels by `factor` (default 0.62). */
+export function darkenHex(hex: string, factor = 0.62): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return '#475569';
+  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
+  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
+  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
 export function normalizeHue(h: number): number {

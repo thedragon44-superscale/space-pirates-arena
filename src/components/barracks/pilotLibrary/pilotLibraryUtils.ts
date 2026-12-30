@@ -35,39 +35,7 @@ export const RARITY_BADGE_STYLE: Record<string, string> = {
     'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)]',
 };
 
-export function parseHexRgb(raw?: string | null): [number, number, number] | null {
-  const s = (raw || '').trim().replace(/^#/, '');
-  if (/^[0-9a-fA-F]{3}$/.test(s)) {
-    return [
-      parseInt(s[0] + s[0], 16),
-      parseInt(s[1] + s[1], 16),
-      parseInt(s[2] + s[2], 16),
-    ];
-  }
-  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) {
-    return [
-      parseInt(s.slice(0, 2), 16),
-      parseInt(s.slice(2, 4), 16),
-      parseInt(s.slice(4, 6), 16),
-    ];
-  }
-  return null;
-}
-
-export function hexToRgba(hex: string, alpha: number): string {
-  const rgb = parseHexRgb(hex);
-  if (!rgb) return `rgba(148, 163, 184, ${alpha})`;
-  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
-}
-
-export function darkenHex(hex: string, factor = 0.62): string {
-  const rgb = parseHexRgb(hex);
-  if (!rgb) return '#475569';
-  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
-  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
-  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
+export { darkenHex, hexToRgba, parseHexRgb } from '@/utils/colorUtils';
 
 export function formatSnakeLabel(val?: string | null): string {
   if (!val) return '';

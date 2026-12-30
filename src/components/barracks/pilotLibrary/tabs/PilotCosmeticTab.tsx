@@ -16,7 +16,7 @@ import {
   PATTERN_TYPES,
   SHIELD_PATTERNS,
   TRAIL_STYLES,
-} from '../../../admin/pilotCosmeticKitStudioPresets';
+} from '@/constants/cosmeticKitPresets';
 import {
   RARITY_BADGE_STYLE,
   findPresetLabel,

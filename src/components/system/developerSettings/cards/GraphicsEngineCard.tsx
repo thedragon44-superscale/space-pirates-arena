@@ -11,7 +11,7 @@ import {
   UnitSpriteShowcase,
 } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { TacticalSliderField } from '../../../admin/ui';
+import { TacticalSliderField } from '@/components/shared/deckUi';
 import { GRAPHICS_UNITS, VIDEO_PRESET_ORDER } from '../constants';
 import { getGraphicsVisibility } from '../searchUtils';
 import { ToggleSwitchRow } from '../shared/ToggleSwitchRow';

@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { DeckButton, TacticalSliderField } from '../admin/ui';
+import { DeckButton, TacticalSliderField } from '@/components/shared/deckUi';
 
 const ALLOWED_FPS_CAPS = [0, 30, 45, 60, 120] as const;
 const ALLOWED_TEX_DIMS = [256, 512, 1024, 2048, 4096] as const;

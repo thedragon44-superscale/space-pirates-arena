@@ -17,7 +17,6 @@ func buildTestCatalogAndUnitsForFleetValidation() (models.PilotCatalogSnapshot, 
 		{RankSlug: "commander", DisplayName: "Commander", Abbreviation: "CDR", RankOrder: 3, BrainLayer: "targeting", ChainTierGroup: "commander", MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
 		{RankSlug: "captain", DisplayName: "Captain", Abbreviation: "CAPT", RankOrder: 4, BrainLayer: "tactical", ChainTierGroup: "captain", MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
 		{RankSlug: "admiral", DisplayName: "Admiral", Abbreviation: "ADM", RankOrder: 5, BrainLayer: "macro", ChainTierGroup: "admiral", MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i2, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: true},
-		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", Abbreviation: "GADM", RankOrder: 6, BrainLayer: "macro", ChainTierGroup: "admiral", MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i1, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: false},
 	}
 	for _, r := range ranks {
 		cat.RanksBySlug[r.RankSlug] = r
@@ -39,12 +38,11 @@ func buildTestCatalogAndUnitsForFleetValidation() (models.PilotCatalogSnapshot, 
 			nextID++
 		}
 	}
-	addPilots("grand_admiral", 2) // IDs 1..2
-	addPilots("admiral", 3)       // IDs 3..5
-	addPilots("captain", 10)      // IDs 6..15
-	addPilots("commander", 10)    // IDs 16..25
-	addPilots("lieutenant", 10)   // IDs 26..35
-	addPilots("ensign", 20)       // IDs 36..55
+	addPilots("admiral", 5)     // IDs 1..5
+	addPilots("captain", 10)    // IDs 6..15
+	addPilots("commander", 10)  // IDs 16..25
+	addPilots("lieutenant", 10) // IDs 26..35
+	addPilots("ensign", 20)     // IDs 36..55
 
 	units := map[string]models.SPAUnitConfig{
 		"viper_interceptor":      {UnitClass: "viper_interceptor", IsEnabled: true},
@@ -63,7 +61,7 @@ func TestValidatePlayerFleetPilots40SlotsAndConstraints(t *testing.T) {
 	cat, units := buildTestCatalogAndUnitsForFleetValidation()
 
 	// Build a valid full 40-pilot fleet:
-	//   Battalion 1 Squad 1: Grand Admiral (1) in Command Ship + Capt(6), Cdr(16), Lt(26), Ens(36)
+	//   Battalion 1 Squad 1: Admiral (1) in Command Ship + Capt(6), Cdr(16), Lt(26), Ens(36)
 	//   Battalion 2 Squad 1: Admiral (3) in Command Ship + Capt(10), Cdr(20), Lt(30), Ens(44)
 	//   Remaining 6 squads: Capt + Cdr + Lt + 2 Ensigns each => total 40 unique pilots!
 	var valid40 []models.PlayerFleetPilotSlot
@@ -71,7 +69,7 @@ func TestValidatePlayerFleetPilots40SlotsAndConstraints(t *testing.T) {
 	for b := int16(1); b <= 2; b++ {
 		for q := int16(1); q <= 4; q++ {
 			if q == 1 {
-				admID := 1 // Grand Admiral in Battalion 1
+				admID := 1 // Admiral in Battalion 1
 				if b == 2 {
 					admID = 3 // Admiral in Battalion 2
 				}
@@ -132,22 +130,31 @@ func TestValidatePlayerFleetPilots40SlotsAndConstraints(t *testing.T) {
 		t.Fatalf("expected officer squad cap error, got: %v", err)
 	}
 
-	// 4. Two Admiral-tier pilots in same battalion (Grand Admiral + Admiral) MUST fail
+	// 4. Two Admiral-tier pilots in same battalion MUST fail
 	twoAdmBatt := []models.PlayerFleetPilotSlot{
-		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 1}, // Grand Admiral
+		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 1}, // Admiral
 		{BattalionIndex: 1, SquadSlot: 2, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 3}, // Admiral
 	}
-	if err := ValidatePlayerFleetPilots(twoAdmBatt, cat, units); err == nil || !strings.Contains(err.Error(), "Admiral-tier battalion cap") {
-		t.Fatalf("expected Admiral-tier battalion cap error, got: %v", err)
+	if err := ValidatePlayerFleetPilots(twoAdmBatt, cat, units); err == nil || !strings.Contains(err.Error(), "battalion cap") {
+		t.Fatalf("expected Admiral battalion cap error, got: %v", err)
 	}
 
-	// 5. Two Grand Admirals across Battalion 1 and Battalion 2 MUST fail
-	twoGAdm := []models.PlayerFleetPilotSlot{
+	// 5. Two Admirals across Battalion 1 and Battalion 2 MUST fail when Admiral MaxPerFleet = 1
+	catOneAdm := cat
+	catOneAdm.RanksBySlug = make(map[string]models.PilotRank, len(cat.RanksBySlug))
+	for k, v := range cat.RanksBySlug {
+		catOneAdm.RanksBySlug[k] = v
+	}
+	admRank := catOneAdm.RanksBySlug["admiral"]
+	maxOne := int16(1)
+	admRank.MaxPerFleet = &maxOne
+	catOneAdm.RanksBySlug["admiral"] = admRank
+	twoAdmFleet := []models.PlayerFleetPilotSlot{
 		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 1},
 		{BattalionIndex: 2, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 2},
 	}
-	if err := ValidatePlayerFleetPilots(twoGAdm, cat, units); err == nil || !strings.Contains(err.Error(), "fleet cap exceeded") {
-		t.Fatalf("expected Grand Admiral fleet cap error, got: %v", err)
+	if err := ValidatePlayerFleetPilots(twoAdmFleet, catOneAdm, units); err == nil || !strings.Contains(err.Error(), "fleet cap exceeded") {
+		t.Fatalf("expected Admiral fleet cap error, got: %v", err)
 	}
 
 	// 6. Rank-agnostic Fleet Commander (Captain ID 15) CAN slot into Flagship sentinel (0,0,0)

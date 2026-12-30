@@ -168,11 +168,9 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
           unit={`${selectedPilot.doctrineIds?.length ?? 0}`}
           contentClassName="flex flex-col gap-1.5 px-2.5 py-2"
         >
-          {selectedRank?.isFlagshipOnly ||
-          selectedRank?.commandScope === 'flagship' ||
-          selectedPilot.rankSlug === 'grand_admiral' ? (
+          {selectedRank?.isFlagshipOnly || selectedRank?.commandScope === 'flagship' ? (
             <div className="text-[11px] text-[var(--spa-text-muted)]">
-              Player-controlled Flagship — no AI doctrines (equips up to 3 Flagship perks).
+              Player-controlled Flagship — no AI doctrines.
             </div>
           ) : (selectedPilot.doctrineIds ?? []).length === 0 ? (
             <div className="text-[11px] text-[var(--spa-text-muted)]">

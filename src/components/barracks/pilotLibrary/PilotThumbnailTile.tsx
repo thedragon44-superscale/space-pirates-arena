@@ -12,7 +12,7 @@ import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
   mergeSpriteFraming,
-} from '../../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import { computeUnitDps } from '../../common/FleetDockCard';
 import { getPilotRankTheme } from '../../common/PilotCcgCard';
 import { RankSymbolIcon } from '../../common/RankSymbolIcon';

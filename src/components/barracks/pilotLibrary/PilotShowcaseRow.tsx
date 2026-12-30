@@ -15,8 +15,8 @@ import type { LoreNation, SPACosmeticKit, SPAUnitConfig } from '../../../service
 import { formatUnitClassName } from '../../../utils/unitFormatting';
 import type { buildUnitModifierRegistryMap } from '../../../utils/unitStatModifiers';
 import { PilotCcgCard } from '../../common/PilotCcgCard';
-import { UnitWebGLInspect } from '../../UnitWebGLInspect';
-import { PilotCollectorCard } from '../PilotCollectorCard';
+import { UnitWebGLInspect } from '@/components/common/unitInspect';
+import { PilotCollectorCard } from '@/components/common/pilotCards';
 import type { CardViewMode } from './pilotLibraryUtils';
 
 export interface PilotShowcaseRowProps {

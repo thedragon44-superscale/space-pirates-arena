@@ -1,6 +1,7 @@
 // src/services/campaignAdminService.ts
 // Admin-only Campaign Builder CRUD API client. Tree-shaken out of player builds via __ENABLE_ADMIN_TOOLS__.
 import { getApiBaseUrl } from '../config';
+import { readHttpError as readAdminErr } from './httpClient';
 import {
   Campaign,
   CampaignMission,
@@ -24,15 +25,6 @@ export interface CampaignAdminSnapshot {
 export interface StudioMediaListing {
   portraits: string[];
   audioFiles: string[];
-}
-
-async function readAdminErr(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text();
-    return text.trim() || `${fallback} (HTTP ${res.status})`;
-  } catch {
-    return `${fallback} (HTTP ${res.status})`;
-  }
 }
 
 function normalizeAdminSnapshot(data: CampaignAdminSnapshot | null | undefined): CampaignAdminSnapshot {

@@ -27,8 +27,12 @@ import { SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
-import { EngineeringBayBackdrop, EngineeringSuitePills } from '../EngineeringSuiteBar';
-import { AdminConfirmDialog, DeckButton } from '../ui';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  EngineeringBayBackdrop,
+  EngineeringSuitePills,
+} from '../ui';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
 import { MissionAssemblerPanel } from './MissionAssemblerPanel';

@@ -9,7 +9,7 @@ import {
   type TacticalSelectProps,
 } from '@/components/ui/tactical';
 
-import type { DeckControlSize } from './DeckButton';
+import type { DeckControlSize } from '@/components/shared/deckUi';
 
 export type { TacticalSelectAccent, TacticalSelectOption };
 

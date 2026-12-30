@@ -6,8 +6,12 @@ import { SEAT_PALETTE_LABELS, useSettingsStore } from '../../../config/settingsS
 import { useSubmodeTag } from '../../../config/shellStore';
 import type { PlayerSession } from '../../../services/walletService';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
-import { EngineeringBayBackdrop, EngineeringSuitePills } from '../../admin/EngineeringSuiteBar';
-import { AdminConfirmDialog, DeckButton } from '../../admin/ui';
+import {
+  AdminConfirmDialog,
+  DeckButton,
+  EngineeringBayBackdrop,
+  EngineeringSuitePills,
+} from '@/components/shared/deckUi';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';

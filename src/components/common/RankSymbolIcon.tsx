@@ -27,7 +27,7 @@ export const RANK_SYMBOL_OPTIONS: readonly RankSymbolOption[] = [
   {
     key: 'rank_star_5_ornate',
     label: 'Ornamented 5-Star',
-    description: 'Grand Admiral — 5-pointed star in metallic wreath',
+    description: 'Fleet Commander — 5-pointed star in metallic wreath',
   },
 ];
 
@@ -57,8 +57,6 @@ export function resolveRankSymbolKey(
       return 'rank_bar_h3';
     case 'admiral':
       return 'rank_star_5';
-    case 'grand_admiral':
-      return 'rank_star_5_ornate';
     default:
       return '';
   }

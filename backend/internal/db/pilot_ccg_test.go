@@ -8,7 +8,7 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-func TestComputeEvolutionPreservesLowerRankCopiesAndBlocksGrandAdmiral(t *testing.T) {
+func TestComputeEvolutionPreservesLowerRankCopiesAndBlocksNonEvolvableRank(t *testing.T) {
 	edge := models.PilotEvoEdge{
 		EvoID:         1,
 		SourcePilotID: 101, // Ensign
@@ -95,7 +95,6 @@ func makeTestPackCatalog() models.PilotCatalogSnapshot {
 		{RankSlug: "commander", DisplayName: "Commander", RankOrder: 3},
 		{RankSlug: "captain", DisplayName: "Captain", RankOrder: 4},
 		{RankSlug: "admiral", DisplayName: "Admiral", RankOrder: 5},
-		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", RankOrder: 6},
 	}
 	cat.RanksOrdered = ranks
 	for _, r := range ranks {
@@ -107,7 +106,7 @@ func makeTestPackCatalog() models.PilotCatalogSnapshot {
 		{PilotID: 3, Slug: "cdr_1", Name: "Cdr One", RankSlug: "commander", IsEnabled: true},
 		{PilotID: 4, Slug: "capt_1", Name: "Capt One", RankSlug: "captain", IsEnabled: true},
 		{PilotID: 5, Slug: "adm_1", Name: "Adm One", RankSlug: "admiral", IsEnabled: true},
-		{PilotID: 6, Slug: "gadm_1", Name: "GAdm One", RankSlug: "grand_admiral", IsEnabled: true},
+		{PilotID: 6, Slug: "fc_1", Name: "Fleet Cmdr One", RankSlug: "admiral", IsFleetCommander: true, IsEnabled: true},
 		{PilotID: 7, Slug: "disabled_1", Name: "Disabled", RankSlug: "ensign", IsEnabled: false},
 	}
 	for _, p := range pilots {
@@ -183,8 +182,8 @@ func TestResolvePackPullsCuratedAndHybridAndGuaranteedRank(t *testing.T) {
 	if err != nil {
 		t.Fatalf("exact rank guarantee failed: %v", err)
 	}
-	if gotExact[0] != 5 {
-		t.Fatalf("expected exact Admiral (id 5) in slot 0, got %v", gotExact)
+	if gotExact[0] != 5 && gotExact[0] != 6 {
+		t.Fatalf("expected exact Admiral (id 5 or 6) in slot 0, got %v", gotExact)
 	}
 
 	// 4. Hybrid pack = curated roster + random draws

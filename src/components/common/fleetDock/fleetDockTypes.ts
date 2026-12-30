@@ -65,9 +65,9 @@ export interface FleetDockPilotContext {
   slotErrors: Map<string, string>;
   /** Optional admin-configured generic Drone pilot slug for unpiloted bays. */
   dronePilotSlug?: string | null;
-  /** Optional Grand Admiral pilot ID assigned to the player-controlled Flagship bay (0,0,0). */
+  /** Optional Fleet Commander pilot ID assigned to the player-controlled Flagship bay (0,0,0). */
   flagshipPilotId?: number;
-  /** When true, displays the dedicated Grand Admiral (Flagship Pilot) bay above the squad rows. */
+  /** When true, displays the dedicated Fleet Commander (Flagship Pilot) bay above the squad rows. */
   showFlagshipBay?: boolean;
   onOpenFlagshipEnlistment?: () => void;
   onClearFlagshipPilot?: () => void;
@@ -103,7 +103,7 @@ export interface FleetDockCardProps {
     squadId: number;
     isFirstVisible: boolean;
   }) => FleetDockSquadBindings | undefined;
-  /** Constrain card to parent height, pin header & Grand Admiral bay at top, and scroll squad rows internally. */
+  /** Constrain card to parent height, pin header & Fleet Commander bay at top, and scroll squad rows internally. */
   scrollableSquads?: boolean;
   className?: string;
 }

@@ -34,8 +34,8 @@ export interface DoctrineCounts {
 }
 
 function describeRankEchelonRole(r: PilotRank): string {
-  if (r.isFlagshipOnly || r.commandScope === 'flagship' || r.rankSlug === 'grand_admiral') {
-    return 'Dedicated Flagship Slot · Up to 3 Flagship Perks · Fleet Cosmetic Override · No AI Doctrines';
+  if (r.isFlagshipOnly || r.commandScope === 'flagship') {
+    return 'Dedicated Flagship Slot · Fleet Cosmetic Override · No AI Doctrines';
   }
   switch (r.commandScope) {
     case 'fleet':
@@ -411,7 +411,6 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
               <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                 <Switch
                   checked={rankDraft.canEvolveInto}
-                  disabled={rankDraft.rankSlug === 'grand_admiral'}
                   onCheckedChange={(v) => onChangeRankDraft({ ...rankDraft, canEvolveInto: v })}
                 />
                 Can Evolve Into

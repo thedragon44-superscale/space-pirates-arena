@@ -519,7 +519,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           </TelemetryWell>
         )}
 
-        {/* Dedicated Grand Admiral (Player-Controlled Flagship Pilot) Bay — pinned above squads */}
+        {/* Dedicated Fleet Commander (Player-Controlled Flagship Pilot) Bay — pinned above squads */}
         {pilotDock?.showFlagshipBay && pilotLookups && (
           <div className="relative z-10 shrink-0">
             <FlagshipPilotBay

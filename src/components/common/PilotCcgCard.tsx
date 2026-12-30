@@ -32,7 +32,7 @@ import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
   mergeSpriteFraming,
-} from '../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import { RankSymbolIcon } from './RankSymbolIcon';
 import {
   CollectorCardBackdropLayer,
@@ -42,12 +42,13 @@ import {
   CollectorCardSponsorRibbon,
   buildPortraitRimFilter,
   resolveCollectorCardStyle,
-} from '../barracks/PilotCollectorCard';
+} from './pilotCards';
 import {
   type SPACosmeticKit,
   resolveCosmeticKit,
   subscribeCosmeticKits,
 } from '../../renderer/webgl2/cosmeticKitLut';
+import { darkenHex, hexToRgba } from '@/utils/colorUtils';
 
 export interface PilotRankVisualTheme {
   primary: string;
@@ -62,7 +63,6 @@ export interface PilotRankVisualTheme {
 }
 
 const RANK_FALLBACK_PALETTE: Record<string, { primary: string; secondary: string; glow: boolean }> = {
-  grand_admiral: { primary: '#f43f5e', secondary: '#fbbf24', glow: true },
   admiral: { primary: '#f59e0b', secondary: '#b45309', glow: true },
   captain: { primary: '#a855f7', secondary: '#7e22ce', glow: false },
   commander: { primary: '#38bdf8', secondary: '#0284c7', glow: false },
@@ -78,53 +78,9 @@ const FACTION_FALLBACK_PALETTE: Record<string, string> = {
   independent: '#94a3b8',
 };
 
-function parseHexRgb(raw?: string | null): [number, number, number] | null {
-  const s = (raw || '').trim().replace(/^#/, '');
-  if (/^[0-9a-fA-F]{3}$/.test(s)) {
-    return [
-      parseInt(s[0] + s[0], 16),
-      parseInt(s[1] + s[1], 16),
-      parseInt(s[2] + s[2], 16),
-    ];
-  }
-  if (/^[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(s)) {
-    return [
-      parseInt(s.slice(0, 2), 16),
-      parseInt(s.slice(2, 4), 16),
-      parseInt(s.slice(4, 6), 16),
-    ];
-  }
-  return null;
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  const rgb = parseHexRgb(hex);
-  if (!rgb) return `rgba(148, 163, 184, ${alpha})`;
-  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
-}
-
-function darkenHex(hex: string, factor = 0.62): string {
-  const rgb = parseHexRgb(hex);
-  if (!rgb) return '#475569';
-  const r = Math.max(0, Math.min(255, Math.round(rgb[0] * factor)));
-  const g = Math.max(0, Math.min(255, Math.round(rgb[1] * factor)));
-  const b = Math.max(0, Math.min(255, Math.round(rgb[2] * factor)));
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-}
-
 export function getPilotRankTheme(rankSlug: string): PilotRankVisualTheme {
   const pal = RANK_FALLBACK_PALETTE[rankSlug] ?? RANK_FALLBACK_PALETTE.ensign;
   switch (rankSlug) {
-    case 'grand_admiral':
-      return {
-        ...pal,
-        border: 'border-rose-400/80',
-        bg: 'bg-gradient-to-b from-rose-950/55 via-slate-950/95 to-amber-950/35',
-        badge: 'border-rose-400/70 bg-rose-500/20 text-rose-200',
-        accentBar: 'bg-gradient-to-r from-rose-500 via-amber-400 to-rose-500',
-        titleColor: 'text-rose-100',
-        rarityLabel: 'SS · APEX',
-      };
     case 'admiral':
       return {
         ...pal,
@@ -485,6 +441,12 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
       parts.push('UNARMED');
     } else if (effProj) {
       parts.push(effProj);
+    }
+    if (ov?.weaponDeliveryType && ov.weaponDeliveryType !== 'single') {
+      parts.push(ov.weaponDeliveryType.replace(/_/g, ' ').toUpperCase());
+    }
+    if (ov?.weaponPayloadType) {
+      parts.push(ov.weaponPayloadType.replace(/_/g, ' ').toUpperCase());
     }
     if (dps !== null && (ov?.damagePerShot != null || ov?.maxCooldown != null || ov?.burstCount != null)) {
       parts.push(`${dps} DPS`);

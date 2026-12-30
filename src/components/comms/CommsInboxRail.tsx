@@ -5,10 +5,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Bell,
   Check,
-  ChevronDown,
-  ChevronRight,
   Copy,
   Hash,
   Lock,
@@ -21,18 +18,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import { ChamferButton } from '@/components/ui/tactical';
 import {
   type E2EEInboxConversation,
   type E2EEUserDirectoryEntry,
@@ -58,6 +47,10 @@ import {
 import { CommsActiveStrip } from './CommsActiveStrip';
 import { CommsFriendsPanel } from './CommsFriendsPanel';
 import { CommsPresencePopover, PresenceDot } from './CommsPresenceControls';
+import {
+  CommsCreateChannelDialogs,
+  CommsInboxRequestsDrawer,
+} from './inboxRail';
 import { cn } from '@/lib/utils';
 
 export interface CommsInboxRailProps {
@@ -793,125 +786,28 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
           </div>
 
           {/* Collapsible Requests Drawer (Friend Requests + Party/Group Invites) */}
-          {totalRequests > 0 && (
-            <div className="shrink-0 spa-comms-rail-divider spa-comms-signal-emerald bg-[var(--spa-bg-obsidian)]">
-              <button
-                type="button"
-                onClick={() => setRequestsExpanded((v) => !v)}
-                className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-[var(--spa-emerald-dim)] spa-snap"
-              >
-                <span className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider font-semibold text-[var(--spa-emerald)]">
-                  <Bell className="size-3 shrink-0" />
-                  <span>Requests &amp; Invites</span>
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-emerald)] text-[#05070d] text-[9px] leading-none">
-                    {totalRequests}
-                  </span>
-                  {requestsExpanded ? (
-                    <ChevronDown className="size-3.5 text-[var(--spa-emerald)]" />
-                  ) : (
-                    <ChevronRight className="size-3.5 text-[var(--spa-emerald)]" />
-                  )}
-                </span>
-              </button>
-
-              {requestsExpanded && (
-                <div className="px-2 pb-2 flex flex-col gap-1 max-h-52 overflow-y-auto">
-                  {friendsOverview.incomingRequests.map((req) => {
-                    const key = `fr:${req.playerId}`;
-                    return (
-                      <div
-                        key={key}
-                        className="px-2 py-1.5 spa-surface-well border border-[var(--spa-border-emerald)] flex items-center justify-between gap-1.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
-                            {req.username}
-                          </div>
-                          <div className="text-[9px] font-mono uppercase text-[var(--spa-emerald)]">
-                            Friend request
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={busyActionKey === key}
-                            onClick={() =>
-                              void handleInlineFriendReq(key, () =>
-                                acceptFriendRequest(req.playerId)
-                              )
-                            }
-                            className="p-1 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] hover:bg-[rgba(34,245,158,0.24)] spa-snap cursor-pointer"
-                            title="Accept"
-                          >
-                            <Check className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyActionKey === key}
-                            onClick={() =>
-                              void handleInlineFriendReq(key, () =>
-                                declineOrCancelFriendRequest(req.playerId)
-                              )
-                            }
-                            className="p-1 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
-                            title="Decline"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {pendingInvites.map((inv) => {
-                    const key = `inv:${inv.id}`;
-                    return (
-                      <div
-                        key={key}
-                        className="px-2 py-1.5 spa-surface-well border border-[var(--spa-border-amber)] flex items-center justify-between gap-1.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-[var(--spa-text-primary)] truncate">
-                            {inv.channelName}
-                          </div>
-                          <div className="text-[9px] font-mono text-[var(--spa-amber-hot)] truncate">
-                            {inv.channelKind === 'party' ? 'Party' : 'Group'} · from{' '}
-                            {inv.inviterUsername}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={busyActionKey === key}
-                            onClick={() => void handleAcceptChannelInvite(inv)}
-                            className="p-1 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] hover:bg-[rgba(255,176,0,0.24)] spa-snap cursor-pointer"
-                            title="Join"
-                          >
-                            <Check className="size-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyActionKey === key}
-                            onClick={() =>
-                              void handleInlineFriendReq(key, () =>
-                                respondToChannelInvite(inv.id, false)
-                              )
-                            }
-                            className="p-1 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
-                            title="Decline"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
+          <CommsInboxRequestsDrawer
+            totalRequests={totalRequests}
+            expanded={requestsExpanded}
+            onToggleExpanded={() => setRequestsExpanded((v) => !v)}
+            friendsOverview={friendsOverview}
+            pendingInvites={pendingInvites}
+            busyActionKey={busyActionKey}
+            onAcceptFriendRequest={(playerId) =>
+              void handleInlineFriendReq(`fr:${playerId}`, () => acceptFriendRequest(playerId))
+            }
+            onDeclineFriendRequest={(playerId) =>
+              void handleInlineFriendReq(`fr:${playerId}`, () =>
+                declineOrCancelFriendRequest(playerId)
+              )
+            }
+            onAcceptChannelInvite={(inv) => void handleAcceptChannelInvite(inv)}
+            onDeclineChannelInvite={(inv) =>
+              void handleInlineFriendReq(`inv:${inv.id}`, () =>
+                respondToChannelInvite(inv.id, false)
+              )
+            }
+          />
 
           {/* Unified Chronological Thread List + Inline Directory Search */}
           <ScrollArea className="flex-1 min-h-0">
@@ -1184,159 +1080,30 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
         </div>
       )}
 
-      {/* Create Group Dialog */}
-      <Dialog open={createGroupOpen} onOpenChange={setCreateGroupOpen}>
-        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-          <TacticalFrame
-            variant="bulkhead"
-            chamfer="lg"
-            accent="cyan"
-            contentClassName="p-5 gap-4"
-          >
-            <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                Squadron Group Channel
-              </DialogDescription>
-              <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
-                Create Group Chat
-              </DialogTitle>
-            </DialogHeader>
-
-            <form onSubmit={(e) => void handleCreateGroup(e)} className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Group Name
-                </Label>
-                <Input
-                  value={groupName}
-                  maxLength={80}
-                  onChange={(e) => setGroupName(e.target.value)}
-                  placeholder="Corsair Vanguard, Fleet Command..."
-                  className="h-9 text-xs font-mono spa-input-deck"
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Add Friends ({selectedMemberIds.length} selected)
-                </Label>
-                {friendsOverview.friends.length === 0 ? (
-                  <div className="text-[11px] font-mono text-slate-500 py-2">
-                    No friends added yet — you can invite commanders later from the Inspector.
-                  </div>
-                ) : (
-                  <div className="max-h-40 overflow-y-auto flex flex-col gap-1 pr-1">
-                    {friendsOverview.friends.map((f) => {
-                      const picked = selectedMemberIds.includes(f.playerId);
-                      return (
-                        <button
-                          key={f.playerId}
-                          type="button"
-                          onClick={() =>
-                            setSelectedMemberIds((prev) =>
-                              picked
-                                ? prev.filter((id) => id !== f.playerId)
-                                : [...prev, f.playerId]
-                            )
-                          }
-                          className={cn(
-                            'flex items-center justify-between px-2.5 py-1.5 spa-chamfer-sm border text-xs font-mono cursor-pointer',
-                            picked
-                              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-100'
-                              : 'bg-slate-950/80 border-slate-800 text-slate-300'
-                          )}
-                        >
-                          <span className="truncate">{f.username}</span>
-                          {picked && <Check className="size-3.5 text-cyan-300 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <ChamferButton
-                type="submit"
-                variant="primary"
-                size="md"
-                disabled={!groupName.trim() || submittingCreate}
-              >
-                <Plus className="size-4" />
-                <span>{submittingCreate ? 'Creating...' : 'Create Group'}</span>
-              </ChamferButton>
-            </form>
-          </TacticalFrame>
-        </DialogContent>
-      </Dialog>
-
-      {/* Start Battle Party Dialog */}
-      <Dialog open={createPartyOpen} onOpenChange={setCreatePartyOpen}>
-        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-          <TacticalFrame
-            variant="bulkhead"
-            chamfer="lg"
-            accent="amber"
-            contentClassName="p-5 gap-4"
-          >
-            <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-amber-300">
-                Squad Telemetry
-              </DialogDescription>
-              <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-slate-100">
-                Form a Battle Party
-              </DialogTitle>
-            </DialogHeader>
-
-            <form onSubmit={(e) => void handleCreateParty(e)} className="flex flex-col gap-3">
-              <div className="flex flex-col gap-1">
-                <Label className="text-[10px] font-mono uppercase text-slate-400">
-                  Party Name
-                </Label>
-                <Input
-                  value={partyName}
-                  maxLength={60}
-                  onChange={(e) => setPartyName(e.target.value)}
-                  placeholder="Strike Squad"
-                  className="h-9 text-xs font-mono spa-input-deck"
-                />
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono uppercase text-slate-400">
-                  Max Squad Size
-                </span>
-                <div className="flex items-center gap-1">
-                  {[2, 4, 6, 8].map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      onClick={() => setPartyMaxMembers(sz)}
-                      className={cn(
-                        'px-2.5 py-1 spa-chamfer-sm border font-mono text-[11px] cursor-pointer',
-                        partyMaxMembers === sz
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
-                      )}
-                    >
-                      {sz}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <ChamferButton
-                type="submit"
-                variant="primary"
-                size="md"
-                disabled={submittingCreate}
-              >
-                <Users className="size-4" />
-                <span>{submittingCreate ? 'Forming Party...' : 'Create Party'}</span>
-              </ChamferButton>
-            </form>
-          </TacticalFrame>
-        </DialogContent>
-      </Dialog>
+      <CommsCreateChannelDialogs
+        createGroupOpen={createGroupOpen}
+        onCreateGroupOpenChange={setCreateGroupOpen}
+        groupName={groupName}
+        onGroupNameChange={setGroupName}
+        friendsOverview={friendsOverview}
+        selectedMemberIds={selectedMemberIds}
+        onToggleMemberId={(playerId) =>
+          setSelectedMemberIds((prev) =>
+            prev.includes(playerId)
+              ? prev.filter((id) => id !== playerId)
+              : [...prev, playerId]
+          )
+        }
+        onSubmitCreateGroup={(e) => void handleCreateGroup(e)}
+        createPartyOpen={createPartyOpen}
+        onCreatePartyOpenChange={setCreatePartyOpen}
+        partyName={partyName}
+        onPartyNameChange={setPartyName}
+        partyMaxMembers={partyMaxMembers}
+        onPartyMaxMembersChange={setPartyMaxMembers}
+        onSubmitCreateParty={(e) => void handleCreateParty(e)}
+        submittingCreate={submittingCreate}
+      />
     </aside>
   );
 };

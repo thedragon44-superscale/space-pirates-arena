@@ -11,8 +11,8 @@ import type {
   PilotRank,
 } from '../../../../services/pilotAdminService';
 import type { buildUnitModifierRegistryMap } from '../../../../utils/unitStatModifiers';
-import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
-import { PilotCollectorCard } from '../../../barracks/PilotCollectorCard';
+import type { defaultSpriteFraming } from '@/utils/factionStyles';
+import { PilotCollectorCard } from '@/components/common/pilotCards';
 import { PilotCcgCard } from '../../../common/PilotCcgCard';
 import { ColorSwatchPicker } from '../../../common/color/ColorSwatchPicker';
 

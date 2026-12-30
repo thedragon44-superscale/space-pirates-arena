@@ -1,5 +1,5 @@
 // src/components/common/PilotCardThumbnail.tsx
-// Compact metallic-frame Pilot Card Thumbnail shared by Fleet Docker's Flagship Grand Admiral Bay
+// Compact metallic-frame Pilot Card Thumbnail shared by Fleet Docker's Flagship Fleet Commander Bay
 // and ArenaSeatRosterCard's player seat portrait. Matches PilotThumbnailTile / PilotBayCard visual language.
 import React, { useEffect, useMemo, useState } from 'react';
 import type { PilotProfile, PilotRank } from '../../services/pilotAdminService';
@@ -9,7 +9,7 @@ import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
   mergeSpriteFraming,
-} from '../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import { getPilotRankTheme } from './PilotCcgCard';
 import { RankSymbolIcon } from './RankSymbolIcon';
 import {

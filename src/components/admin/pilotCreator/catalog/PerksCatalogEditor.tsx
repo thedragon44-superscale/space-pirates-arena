@@ -16,7 +16,7 @@ import {
   type resolveUnitModifierRegistry,
   formatPerkModifierSummary,
 } from '../../../../utils/unitStatModifiers';
-import { UnitStatModifiersEditor } from '../../UnitStatModifiersEditor';
+import { UnitStatModifiersEditor } from '../UnitStatModifiersEditor';
 import {
   PERK_CATEGORIES,
   PERK_SCOPES,
@@ -173,7 +173,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
           />
         </div>
         <div className="sm:col-span-2 rounded-md border border-purple-500/35 bg-purple-950/25 px-3 py-2 text-[11px] font-mono text-purple-200 leading-snug">
-          Echelon Rule: All Perks are passive, require the emitting/owning pilot to fly their Preferred Unit Class (Grand Admiral perks apply strictly to Flagship, max 3), and NEVER affect unpiloted drones.
+          Echelon Rule: All Perks are passive, require the emitting/owning pilot to fly their Preferred Unit Class (Fleet Commanders use Flagship Moveset overrides instead of perks), and NEVER affect unpiloted drones.
         </div>
         <div>
           <Label className={fieldLabelCls}>Scope Type</Label>

@@ -430,7 +430,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
         errors: [] as string[],
         slotErrors: new Map<string, string>(),
         admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
-        grandAdmiralCount: 0,
+        fleetCommanderCount: 0,
         assignedPilotIds: new Set<number>(),
       };
     }
@@ -680,7 +680,7 @@ export const CuratedLoadoutOverlay: React.FC<CuratedLoadoutOverlayProps> = ({
                         variant="outline"
                         className="font-mono text-[9px] border-amber-500/40 text-amber-200"
                       >
-                        GADM {pilotValidation.grandAdmiralCount}/1
+                        FC {pilotValidation.fleetCommanderCount}/1
                       </Badge>
                       <ToggleGroup
                         multiple={false}

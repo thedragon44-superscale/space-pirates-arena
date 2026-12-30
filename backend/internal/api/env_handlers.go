@@ -52,8 +52,7 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Vary", "Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 
 	case "POST":
 		claims, ok := requireAuthClaims(w, r)
@@ -151,8 +150,7 @@ func EnvBlueprintsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]bool{"success": true})
+		writeJSON(w, map[string]bool{"success": true})
 
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -184,8 +182,7 @@ func EnvPlacementsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Vary", "Authorization")
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 
 	case "POST":
 		claims, ok := requireAuthClaims(w, r)
@@ -357,8 +354,7 @@ func UniversalMapsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]bool{"success": true})
+		writeJSON(w, map[string]bool{"success": true})
 
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -400,8 +396,7 @@ func UniversalMapDetailHandler(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 	}
 	w.Header().Set("Vary", "Authorization")
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(detail)
+	writeJSON(w, detail)
 }
 
 // PublishMapHandler serves POST /api/admin/maps/publish for house_admin/super_admin
@@ -511,8 +506,7 @@ func MapEnvSpawnPoolHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(list)
+		writeJSON(w, list)
 
 	case "POST":
 		var req models.MapEnvSpawnPoolEntry
@@ -549,8 +543,7 @@ func MapEnvSpawnPoolHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]bool{"success": true})
+		writeJSON(w, map[string]bool{"success": true})
 
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -587,6 +580,5 @@ func UpdateMapFloatingSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]bool{"success": true})
+	writeJSON(w, map[string]bool{"success": true})
 }

@@ -1,9 +1,6 @@
 // src/components/admin/ui/index.ts
 // Barrel exports for the Toonami Broadcast Deck Admin UI Kit.
-export * from './DeckButton';
-export * from './TacticalField';
-export * from './TacticalNumberInput';
-export * from './TacticalSliderField';
+export * from '@/components/shared/deckUi';
 export * from './TacticalCurrencyInput';
 export * from './TacticalSelect';
 export * from './TacticalCombobox';
@@ -18,7 +15,6 @@ export * from './ValidatedJsonDrawer';
 export * from './StageCueBuilder';
 export * from './MissionOverridesBuilder';
 export * from './InlineConfirmArm';
-export * from './AdminConfirmDialog';
 export * from './WorkbenchCommitBar';
 
 // Re-export shared Phase 1 primitives so admin panels share a single canonical source

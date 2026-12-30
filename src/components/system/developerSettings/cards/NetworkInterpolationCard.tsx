@@ -3,7 +3,7 @@ import React from 'react';
 import { useDisplayConfigStore } from '../../../../config/displayConfigResolver';
 import { useSettingsStore } from '../../../../config/settingsStore';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { TacticalSliderField } from '../../../admin/ui';
+import { TacticalSliderField } from '@/components/shared/deckUi';
 import { getNetworkVisibility } from '../searchUtils';
 import { ToggleSwitchRow } from '../shared/ToggleSwitchRow';
 import { WipBadge } from '../shared/WipBadge';

@@ -5,7 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import type { DeckControlSize } from './DeckButton';
+import type { DeckControlSize } from '@/components/shared/deckUi';
 
 export interface TacticalDateTimePickerProps {
   /** ISO-8601 UTC string (e.g., "2026-12-31T23:59:00.000Z") or empty string for No Expiry */

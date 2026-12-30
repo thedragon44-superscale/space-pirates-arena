@@ -1,5 +1,6 @@
 // src/services/mapService.ts
 import { getApiBaseUrl } from '../config';
+import { readHttpError as readErr } from './httpClient';
 import type { EnvBlueprint, MapEnvPlacement } from './envService';
 import { getAuthHeaders, getAuthToken } from './walletService';
 
@@ -61,15 +62,6 @@ export interface SaveUniversalMapPayload {
   floatSpawnIntervalSec?: number;
   placements: MapEnvPlacement[];
   seatAnchors?: MapSeatAnchor[];
-}
-
-async function readErr(res: Response, fallback: string): Promise<string> {
-  try {
-    const text = await res.text();
-    return text.trim() || `${fallback} (HTTP ${res.status})`;
-  } catch {
-    return `${fallback} (HTTP ${res.status})`;
-  }
 }
 
 const MAPS_CACHE_TTL_MS = 5 * 60 * 1000;

@@ -17,7 +17,7 @@ import type {
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
-import { getFactionTheme } from '../../campaign/factionStyles';
+import { getFactionTheme } from '@/utils/factionStyles';
 import { FloatingWindow } from '../../common/FloatingWindow';
 import { DeckButton, TacticalAudioStrip } from '../ui';
 

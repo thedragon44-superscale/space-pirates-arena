@@ -22,7 +22,7 @@ import {
 import { ConfirmDeleteDialog } from '../shared/ConfirmDeleteDialog';
 import { type CanvasToolMode } from '../shared/editorHotkeys';
 import { useUndoStack } from '../shared/useUndoStack';
-import { BlueprintCanvas } from './BlueprintCanvas';
+import { BlueprintCanvas } from './canvas';
 import { BlueprintLibraryModal } from './BlueprintLibraryModal';
 import { ComponentsModal } from './ComponentsModal';
 import { MapObjectPropertiesModal } from './MapObjectPropertiesModal';

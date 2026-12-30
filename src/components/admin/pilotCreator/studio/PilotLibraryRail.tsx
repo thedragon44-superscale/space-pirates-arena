@@ -111,7 +111,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
     }
 
     const evolvableRanks = catalog.ranks
-      .filter((r) => r.rankSlug !== 'grand_admiral' && (r.rankOrder === 1 || r.canEvolveInto))
+      .filter((r) => !r.isFlagshipOnly && (r.rankOrder === 1 || r.canEvolveInto))
       .sort((a, b) => a.rankOrder - b.rankOrder)
       .slice(0, 5);
 

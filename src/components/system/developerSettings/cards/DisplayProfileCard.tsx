@@ -13,7 +13,7 @@ import {
 } from '../../../../config/settingsStore';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { TacticalSliderField } from '../../../admin/ui';
+import { TacticalSliderField } from '@/components/shared/deckUi';
 import {
   PLAYER_DISPLAY_PRESET_ORDER,
   PLAYER_FPS_CAP_OPTIONS,

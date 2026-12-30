@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"space-pirates-arena-server/internal/game/envphysics"
+	"space-pirates-arena-server/internal/mathutil"
 )
 
 // ApplyDamage routes incoming damage to either a single unified pool (Corner Base) or directional quadrants (ships).
@@ -387,11 +388,5 @@ func rotateTowards(current, target, maxStep float64) float64 {
 }
 
 func clampFloat(v, lo, hi float64) float64 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
+	return mathutil.ClampFloat(v, lo, hi)
 }

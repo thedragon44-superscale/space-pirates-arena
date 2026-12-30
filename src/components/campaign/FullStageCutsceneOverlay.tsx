@@ -54,7 +54,7 @@ import {
   resolveBackdropStyle,
   resolveExpressionFraming,
   resolvePortraitPath,
-} from './factionStyles';
+} from '@/utils/factionStyles';
 
 export interface CutsceneStageCanvasProps {
   cutscene: Cutscene;

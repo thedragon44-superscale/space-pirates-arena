@@ -3,8 +3,7 @@
 // paired with a collapsible ValidatedJsonDrawer for raw inspection.
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { TacticalField } from './TacticalField';
-import { TacticalNumberInput } from './TacticalNumberInput';
+import { TacticalField, TacticalNumberInput } from '@/components/shared/deckUi';
 import { TacticalSwitchRow } from './TacticalSwitch';
 import { ValidatedJsonDrawer } from './ValidatedJsonDrawer';
 

@@ -24,7 +24,6 @@ func buildTestPilotCatalog() models.PilotCatalogSnapshot {
 		{RankSlug: "commander", DisplayName: "Commander", Abbreviation: "CDR", RankOrder: 3, BrainLayer: "targeting", ChainTierGroup: "commander", CommandScope: "squad", AllowedDoctrineLayers: []string{"macro", "formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
 		{RankSlug: "captain", DisplayName: "Captain", Abbreviation: "CAPT", RankOrder: 4, BrainLayer: "tactical", ChainTierGroup: "captain", CommandScope: "battalion", AllowedDoctrineLayers: []string{"formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i2, CanEvolveInto: true},
 		{RankSlug: "admiral", DisplayName: "Admiral", Abbreviation: "ADM", RankOrder: 5, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "fleet", AllowedDoctrineLayers: []string{"macro", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i1, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: true},
-		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", Abbreviation: "GADM", RankOrder: 6, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "flagship", AllowedDoctrineLayers: []string{}, MaxPerSquad: 1, MaxPerFleet: &i1, CanPilotCommandShip: false, IsAdmiralTier: false, IsFlagshipOnly: true, CanEvolveInto: false},
 	}
 	for _, r := range ranks {
 		cat.RanksBySlug[r.RankSlug] = r
@@ -358,7 +357,6 @@ func TestFlatBuffersZeroRankTells(t *testing.T) {
 	}
 
 	forbiddenRankTokens := [][]byte{
-		[]byte("grand_admiral"),
 		[]byte("admiral"),
 		[]byte("captain"),
 		[]byte("commander"),
@@ -1157,12 +1155,12 @@ func TestUnifiedPilotBrainCombatHardening(t *testing.T) {
 		TacticalManeuver: "screen_intercept", IsEnabled: true,
 	}
 	cat.DoctrinesByID[402] = models.CatalogDoctrine{
-		DoctrineID: 402, Slug: "gadm_map_control_test", BrainLayer: "macro", MinRankOrder: 6,
+		DoctrineID: 402, Slug: "adm_map_control_test", BrainLayer: "macro", MinRankOrder: 5,
 		Aggression: 0.70, Caution: 0.45, CohesionWeight: 0.85,
 		MacroObjective: "map_control", IsEnabled: true,
 	}
 	cat.PilotsByID[401] = models.PilotProfile{PilotID: 401, Slug: "p_capt_screen", RankSlug: "captain", DoctrineIDs: []int{401}, IsEnabled: true}
-	cat.PilotsByID[402] = models.PilotProfile{PilotID: 402, Slug: "p_gadm_map", RankSlug: "grand_admiral", DoctrineIDs: []int{402}, IsEnabled: true}
+	cat.PilotsByID[402] = models.PilotProfile{PilotID: 402, Slug: "p_adm_map", RankSlug: "admiral", DoctrineIDs: []int{402}, IsEnabled: true}
 
 	world := NewWorldState(2400, 2400, 0, nil)
 	tuning := models.DefaultSPATuningConfig()

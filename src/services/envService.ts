@@ -1,5 +1,6 @@
 // src/services/envService.ts
 import { getApiBaseUrl } from '../config';
+import { readHttpError as readErr } from './httpClient';
 import { invalidateMapsCache } from './mapService';
 import { getAuthHeaders } from './walletService';
 
@@ -321,15 +322,6 @@ export function createBlankBlueprint(objectType: EnvObjectType): EnvBlueprint {
   };
   bp.boundingRadius = computeEnvBoundingRadius(bp);
   return bp;
-}
-
-async function readErr(res: Response, fallback: string): Promise<string> {
-  try {
-    const t = await res.text();
-    return t.trim() || `${fallback} (HTTP ${res.status})`;
-  } catch {
-    return `${fallback} (HTTP ${res.status})`;
-  }
 }
 
 export async function fetchEnvBlueprints(includePrivate = false): Promise<EnvBlueprint[]> {

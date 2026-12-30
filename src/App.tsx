@@ -4,20 +4,6 @@
 // compile-time __ENABLE_ADMIN_TOOLS__ so player builds tree-shake and exclude them completely.
 // Arena, Campaign, Developer Tools, and Universal Map Builder are available in all builds.
 import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
-import {
-  ChamferButton,
-  TacticalFrame,
-  TelemetryWell,
-} from '@/components/ui/tactical';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import type { DeckOpsSuiteId } from './components/common/DeckOpsSwitcher';
 import {
   ClientSettingsSidebar,
@@ -30,14 +16,14 @@ import { VariableInfoModal } from './components/common/VariableInfoModal';
 import { LoginScreen, type ReadySessionInfo } from './components/system/LoginScreen';
 import { MainMenu } from './components/system/MainMenu';
 import { PlayModeModal } from './components/system/PlayModeModal';
-import { DeveloperSettingsDashboard } from './components/system/DeveloperSettingsDashboard';
+import { DeveloperSettingsDashboard } from './components/system/developerSettings';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
 import { BarracksView } from './components/barracks/BarracksView';
 import { CampaignModeView } from './components/campaign/CampaignModeView';
 import { E2EECommsView } from './components/comms/E2EECommsView';
 import { FleetCommsModal } from './components/comms/FleetCommsModal';
 import { CommsLobbyDock } from './components/comms/CommsLobbyDock';
-import { StorefrontView } from './components/store/StorefrontView';
+import { StorefrontView } from './components/store/storefront';
 import type { MapBuilderTab } from './components/mapBuilder/UniversalMapBuilder';
 import { useDisplayConfigStore } from './config/displayConfigResolver';
 import { useShellStore } from './config/shellStore';
@@ -68,81 +54,20 @@ import { installGlobalUiAudio } from './audio/globalUiAudio';
 import { spAudio } from './audio/spacePiratesAudio';
 import { useFullscreenGate } from './hooks/useFullscreenGate';
 
-export type { MapBuilderTab };
+import {
+  type AppView,
+  type ArenaOverlay,
+  LazyAccountsAdminDashboard,
+  LazyCampaignBuilderStudio,
+  LazySPAAdminDashboard,
+  LazyUnifiedMediaLibraryWindow,
+  LazyUniversalMapBuilder,
+  type PendingNavConfirm,
+  StudioFallback,
+} from './app/lazyStudios';
+import { UnsavedNavDialog } from './app/UnsavedNavDialog';
 
-export type AppView =
-  | 'login'
-  | 'main-menu'
-  | 'barracks'
-  | 'campaign-mode'
-  | 'store'
-  | 'comms'
-  | 'space-pirates-arena'
-  | 'spa-admin'
-  | 'campaign-builder'
-  | 'accounts-admin'
-  | 'developer-settings'
-  | 'universal-map-builder';
-
-type ArenaOverlay =
-  | null
-  | 'barracks'
-  | 'store'
-  | 'universal-map-builder'
-  | 'spa-admin'
-  | 'campaign-builder'
-  | 'accounts-admin'
-  | 'developer-settings';
-
-// Compile-time guarded lazy studio tools — eliminated from player release builds
-const LazySPAAdminDashboard = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/admin/SPAAdminDashboard').then((m) => ({
-        default: m.SPAAdminDashboard,
-      }))
-    )
-  : null;
-
-const LazyCampaignBuilderStudio = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/admin/campaign/CampaignBuilderStudio').then((m) => ({
-        default: m.CampaignBuilderStudio,
-      }))
-    )
-  : null;
-
-const LazyAccountsAdminDashboard = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/admin/AccountsAdminDashboard').then((m) => ({
-        default: m.AccountsAdminDashboard,
-      }))
-    )
-  : null;
-
-const LazyUnifiedMediaLibraryWindow = __ENABLE_ADMIN_TOOLS__
-  ? React.lazy(() =>
-      import('./components/common/UnifiedMediaLibraryWindow').then((m) => ({
-        default: m.UnifiedMediaLibraryWindow,
-      }))
-    )
-  : null;
-
-const LazyUniversalMapBuilder = React.lazy(() =>
-  import('./components/mapBuilder/UniversalMapBuilder').then((m) => ({
-    default: m.UniversalMapBuilder,
-  }))
-);
-
-const StudioFallback = (
-  <div className="h-full w-full spa-backdrop-combat-flash text-[var(--spa-amber-hot)] font-mono text-xs uppercase tracking-[0.18em] flex items-center justify-center">
-    Loading Studio Workbench...
-  </div>
-);
-
-interface PendingNavConfirm {
-  warnings: string[];
-  onConfirm: () => void;
-}
+export type { AppView, MapBuilderTab };
 
 export default function App() {
   const shellContainerRef = useRef<HTMLDivElement | null>(null);
@@ -1063,65 +988,15 @@ export default function App() {
         )}
 
       {/* Unsaved-Changes Navigation Guard Confirmation Dialog */}
-      <Dialog
-        open={pendingNavConfirm !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingNavConfirm(null);
+      <UnsavedNavDialog
+        pending={pendingNavConfirm}
+        onDismiss={() => setPendingNavConfirm(null)}
+        onConfirmDiscard={() => {
+          const action = pendingNavConfirm?.onConfirm;
+          setPendingNavConfirm(null);
+          action?.();
         }}
-      >
-        <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-          <TacticalFrame
-            variant="bulkhead"
-            chamfer="lg"
-            accent="amber"
-            contentClassName="p-6 gap-4"
-          >
-            <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-3 pr-8">
-              <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.16em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
-                <AlertTriangle className="size-3.5" />
-                <span>Unsaved Edits Detected</span>
-              </DialogDescription>
-              <DialogTitle className="font-display text-lg font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                Discard Unsaved Changes?
-              </DialogTitle>
-            </DialogHeader>
-
-            <div className="flex flex-col gap-2 text-xs text-[var(--spa-text-secondary)]">
-              {pendingNavConfirm?.warnings.map((msg, i) => (
-                <TelemetryWell key={i} tone="amber" compact>
-                  <div className="text-[11px] text-[#ffe1a6]">{msg}</div>
-                </TelemetryWell>
-              ))}
-              <p className="text-[var(--spa-text-muted)] leading-relaxed">
-                Leaving this screen now will discard your unsaved edits.
-              </p>
-            </div>
-
-            <DialogFooter className="gap-2">
-              <ChamferButton
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setPendingNavConfirm(null)}
-              >
-                Stay &amp; Keep Editing
-              </ChamferButton>
-              <ChamferButton
-                type="button"
-                variant="danger"
-                size="sm"
-                onClick={() => {
-                  const action = pendingNavConfirm?.onConfirm;
-                  setPendingNavConfirm(null);
-                  action?.();
-                }}
-              >
-                Discard &amp; Leave
-              </ChamferButton>
-            </DialogFooter>
-          </TacticalFrame>
-        </DialogContent>
-      </Dialog>
+      />
 
       {/* Steam-style Fullscreen Enforcement Gate (blocks windowed UI without unmounting WebGL2/WebSocket) */}
       <FullscreenGateOverlay

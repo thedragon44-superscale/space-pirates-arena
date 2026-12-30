@@ -17,7 +17,6 @@ func buildEchelonValidationFixtures() (models.PilotCatalogSnapshot, map[string]m
 		{RankSlug: "commander", DisplayName: "Commander", RankOrder: 3, BrainLayer: "targeting", ChainTierGroup: "commander", CommandScope: "squad", AllowedDoctrineLayers: []string{"macro", "formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i4, MaxPerFleet: &i8, CanEvolveInto: true},
 		{RankSlug: "captain", DisplayName: "Captain", RankOrder: 4, BrainLayer: "tactical", ChainTierGroup: "captain", CommandScope: "battalion", AllowedDoctrineLayers: []string{"formation", "targeting", "tactical", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i2, CanEvolveInto: true},
 		{RankSlug: "admiral", DisplayName: "Admiral", RankOrder: 5, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "fleet", AllowedDoctrineLayers: []string{"macro", "base_loop"}, MaxPerSquad: 1, MaxPerBattalion: &i1, MaxPerFleet: &i1, CanPilotCommandShip: true, IsAdmiralTier: true, CanEvolveInto: true},
-		{RankSlug: "grand_admiral", DisplayName: "Grand Admiral", RankOrder: 6, BrainLayer: "macro", ChainTierGroup: "admiral", CommandScope: "flagship", AllowedDoctrineLayers: []string{}, MaxPerSquad: 1, MaxPerFleet: &i1, CanPilotCommandShip: false, IsAdmiralTier: false, IsFlagshipOnly: true, CanEvolveInto: false},
 	}
 	for _, r := range ranks {
 		cat.RanksBySlug[r.RankSlug] = r
@@ -63,7 +62,7 @@ func buildEchelonValidationFixtures() (models.PilotCatalogSnapshot, map[string]m
 func TestValidatePlayerFleetPilots_EchelonCapsAndFlagshipIsolation(t *testing.T) {
 	cat, units := buildEchelonValidationFixtures()
 
-	// 1. Valid 41-slot roster pattern: 1 Grand Admiral in Flagship (0,0,0), 1 Admiral in Bn1 Command Ship,
+	// 1. Valid 41-slot roster pattern: 1 Fleet Commander in Flagship (0,0,0), 1 Admiral in Bn1 Command Ship,
 	//    2 Captains (1 per battalion), 2 Commanders (1 per squad), 5 Lieutenants in one squad (unlimited),
 	//    5 Ensigns in one squad (unlimited).
 	valid := []models.PlayerFleetPilotSlot{

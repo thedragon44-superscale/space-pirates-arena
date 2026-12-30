@@ -22,8 +22,8 @@ import type { PilotProfile, PilotRank } from '../../../services/pilotAdminServic
 import { LoreNation } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
-import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
-import { resolvePortraitPath } from '../../campaign/factionStyles';
+import { CommsHudOverlay } from '@/components/common/CommsHudOverlay';
+import { resolvePortraitPath } from '@/utils/factionStyles';
 import {
   DeckButton,
   InlineConfirmArm,

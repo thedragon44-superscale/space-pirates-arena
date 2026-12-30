@@ -27,9 +27,9 @@ import {
   formatPerkModifierSummary,
   formatSkillModifierSummary,
 } from '../../../../utils/unitStatModifiers';
-import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
+import type { defaultSpriteFraming } from '@/utils/factionStyles';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
-import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
+import { PilotCosmeticKitStudio } from '../../cosmeticKitStudio';
 import { summarizeFleetCommanderConfig } from './FleetCommanderStudioWindow';
 import {
   MAX_ACTIVE_PILOT_SKILLS,

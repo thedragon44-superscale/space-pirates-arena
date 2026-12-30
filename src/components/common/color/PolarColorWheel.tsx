@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   MAX_CHROMA,
+  clamp,
   formatColor,
   getHarmonyAngles,
   getMaxSrgbChroma,
@@ -22,10 +23,6 @@ export interface PolarColorWheelProps {
   onChange: (next: OklchColor) => void;
   harmony?: HarmonyMode;
   showAlpha?: boolean;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
 }
 
 function polarToCanvasPos(c: number, h: number): { x: number; y: number } {

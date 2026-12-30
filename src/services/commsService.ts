@@ -2,6 +2,7 @@
 // E2EE Direct Messaging HTTP & WebSocket Ticket Client + Unread Badge Zustand Store.
 import { create } from 'zustand';
 import { getApiBaseUrl, getWsBaseUrl } from '../config';
+import { readHttpError as readErr } from './httpClient';
 import { getAuthHeaders } from './walletService';
 
 export interface E2EEKeyBundle {
@@ -115,11 +116,6 @@ export interface CommsBadgeSummary {
   pendingFriendRequests: number;
   pendingChannelInvites: number;
   totalUnread: number;
-}
-
-async function readErr(res: Response, fallback: string): Promise<string> {
-  const txt = (await res.text()).trim();
-  return txt || `${fallback} (HTTP ${res.status})`;
 }
 
 export async function fetchMyE2EEKeys(): Promise<E2EEMyKeysResponse> {

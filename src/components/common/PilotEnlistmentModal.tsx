@@ -221,7 +221,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
               )}
               {titleOverride ??
                 (isFlagshipTarget
-                  ? 'Grand Admiral Enlistment — Flagship Pilot Bay'
+                  ? 'Fleet Commander Enlistment — Flagship Pilot Bay'
                   : `Pilot Enlistment — B${target.battalionIndex}·S${target.squadSlot}·Bay #${target.shipIndex + 1} (${formatUnitClassName(target.unitClass)})`)}
             </DialogTitle>
             {subtitleOverride ? (
@@ -230,7 +230,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
               </DialogDescription>
             ) : isFlagshipTarget ? (
               <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
-                Flagship Pilot Bay: Assign a Grand Admiral for Flagship perks, fleet cosmetic override, and Arena seat portrait.
+                Flagship Pilot Bay: Assign a Fleet Commander for Flagship moveset overrides, fleet cosmetic override, and Arena seat portrait.
               </DialogDescription>
             ) : isCmdShip ? (
               <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
@@ -255,7 +255,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
                 }}
               >
                 {isFlagshipTarget ? <X className="size-3.5" /> : <Bot className="size-3.5" />}
-                <span>{isFlagshipTarget ? 'Unassign Grand Admiral' : 'Revert to Drone'}</span>
+                <span>{isFlagshipTarget ? 'Unassign Fleet Commander' : 'Revert to Drone'}</span>
               </ChamferButton>
             )}
             <ChamferButton

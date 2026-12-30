@@ -23,16 +23,16 @@ import {
 } from '../../services/spaService';
 import { type PlayerSession, isDevTesterOrAdminRole } from '../../services/walletService';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { SpacePiratesArenaRulesModal } from '../admin/SpacePiratesArenaRulesModal';
-import { ArenaMatchHud } from '../spacePiratesArena/ArenaMatchHud';
-import { ArenaHotkeys } from '../spacePiratesArena/ArenaHotkeys';
-import { ArenaViewport } from '../spacePiratesArena/ArenaViewport';
+import { SpacePiratesArenaRulesModal } from '../spacePiratesArena/rulesModal';
 import {
+  ArenaHotkeys,
+  ArenaMatchHud,
+  ArenaViewport,
   areRadialSquadSlotsEqual,
   buildRadialSquadSlots,
   type RadialSquadSlotViewModel,
-} from '../spacePiratesArena/viewport/ArenaRadialDeployWheel';
-import { CommsHudOverlay } from './CommsHudOverlay';
+} from '../spacePiratesArena/runtime';
+import { CommsHudOverlay } from '@/components/common/CommsHudOverlay';
 
 export interface CampaignLiveMatchProps {
   player: PlayerSession;

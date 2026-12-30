@@ -54,7 +54,7 @@ func buildEchelonOverhaulCatalog() models.PilotCatalogSnapshot {
 		TacticalManeuver: "brawl_dive", IsEnabled: true,
 	})
 
-	// Perks: Admiral fleet_perk (+25% shield), Captain battalion perk (+15% speed), Grand Admiral 3 perks
+	// Perks: Admiral fleet_perk (+25% shield), Captain battalion perk (+15% speed), unused self perks
 	cat.PerksByID[601] = models.CatalogPerk{
 		PerkID: 601, Slug: "adm_fleet_shields", MinRankOrder: 5, PerkCategory: "fleet_perk",
 		ScopeType: "fleet", Modifiers: []models.UnitStatModifier{{VarKey: "shieldBase", Op: models.ModOpPercent, Value: 0.25}},
@@ -66,22 +66,22 @@ func buildEchelonOverhaulCatalog() models.PilotCatalogSnapshot {
 		IsEnabled: true,
 	}
 	cat.PerksByID[603] = models.CatalogPerk{
-		PerkID: 603, Slug: "gadm_hull_1", MinRankOrder: 6, PerkCategory: "personal_passive",
+		PerkID: 603, Slug: "fc_hull_1", MinRankOrder: 5, PerkCategory: "personal_passive",
 		ScopeType: "self", Modifiers: []models.UnitStatModifier{{VarKey: "hullBase", Op: models.ModOpPercent, Value: 0.10}},
 		IsEnabled: true,
 	}
 	cat.PerksByID[604] = models.CatalogPerk{
-		PerkID: 604, Slug: "gadm_shield_2", MinRankOrder: 6, PerkCategory: "personal_passive",
+		PerkID: 604, Slug: "fc_shield_2", MinRankOrder: 5, PerkCategory: "personal_passive",
 		ScopeType: "self", Modifiers: []models.UnitStatModifier{{VarKey: "shieldBase", Op: models.ModOpPercent, Value: 0.20}},
 		IsEnabled: true,
 	}
 	cat.PerksByID[605] = models.CatalogPerk{
-		PerkID: 605, Slug: "gadm_speed_3", MinRankOrder: 6, PerkCategory: "personal_passive",
+		PerkID: 605, Slug: "fc_speed_3", MinRankOrder: 5, PerkCategory: "personal_passive",
 		ScopeType: "self", Modifiers: []models.UnitStatModifier{{VarKey: "speed", Op: models.ModOpPercent, Value: 0.25}},
 		IsEnabled: true,
 	}
 	cat.PerksByID[606] = models.CatalogPerk{
-		PerkID: 606, Slug: "gadm_excess_4", MinRankOrder: 6, PerkCategory: "personal_passive",
+		PerkID: 606, Slug: "fc_excess_4", MinRankOrder: 5, PerkCategory: "personal_passive",
 		ScopeType: "self", Modifiers: []models.UnitStatModifier{{VarKey: "damagePerShot", Op: models.ModOpPercent, Value: 0.50}},
 		IsEnabled: true,
 	}
@@ -114,6 +114,8 @@ func buildEchelonOverhaulCatalog() models.PilotCatalogSnapshot {
 	fcSpeed := 2.65
 	fcDamage := 145.0
 	fcProj := "railgun"
+	fcDelivery := "hitscan_lance"
+	fcPayload := "overpen_pierce"
 	fcPen := 0.35
 	fcBurst := 3
 	cat.PilotsByID[707] = models.PilotProfile{
@@ -121,11 +123,14 @@ func buildEchelonOverhaulCatalog() models.PilotCatalogSnapshot {
 		IsFleetCommander: true,
 		FleetCommanderConfig: &models.FleetCommanderConfig{
 			FlagshipOverrides: &models.FlagshipUnitOverrides{
-				Speed:             &fcSpeed,
-				DamagePerShot:     &fcDamage,
-				ProjType:          &fcProj,
-				ShieldPenetration: &fcPen,
-				BurstCount:        &fcBurst,
+				Speed:              &fcSpeed,
+				DamagePerShot:      &fcDamage,
+				WeaponDeliveryType: &fcDelivery,
+				ProjType:           &fcProj,
+				WeaponPayloadType:  &fcPayload,
+				PayloadConfig:      map[string]interface{}{"pierceCount": 2, "armorHardnessBypass": 0.6},
+				ShieldPenetration:  &fcPen,
+				BurstCount:         &fcBurst,
 			},
 		},
 		CosmeticKitID: 901, CosmeticKitWireID: 11, IsEnabled: true,
@@ -309,7 +314,7 @@ func TestEchelonCommand_RandomLieutenantFallbackAndBaseLoopPriority(t *testing.T
 	}
 }
 
-func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
+func TestFleetCommanderFlagshipMovesetZeroCoCAndCosmeticCascade(t *testing.T) {
 	cat := buildEchelonOverhaulCatalog()
 
 	// 1. Unified Fleet Commander Flagship hydration applies Flagship Moveset overrides
@@ -325,7 +330,7 @@ func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 	flagship.ProjType = "laser"
 	CaptureChassisBase(flagship)
 
-	HydrateFlagshipGrandAdmiral(flagship, &cat)
+	HydrateFlagshipFleetCommander(flagship, &cat)
 	if math.Abs(flagship.HullBase-1000.0) > 0.01 || math.Abs(flagship.ShieldBase-500.0) > 0.01 {
 		t.Fatalf("expected Flagship vitals strictly unchanged (1000/500), got %.2f/%.2f",
 			flagship.HullBase, flagship.ShieldBase)
@@ -337,6 +342,12 @@ func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 	if math.Abs(flagship.ExtendedStats.ShieldPenetrationFactor-0.35) > 0.001 || flagship.CompiledPayload.SalvoCount != 3 {
 		t.Fatalf("expected ShieldPenetration=0.35 & SalvoCount=3, got %.3f / %d",
 			flagship.ExtendedStats.ShieldPenetrationFactor, flagship.CompiledPayload.SalvoCount)
+	}
+	if flagship.CompiledPayload.DeliveryKind != models.DeliveryHitscanLance ||
+		flagship.CompiledPayload.Kind != models.PayloadOverpenPierce ||
+		flagship.CompiledPayload.PierceCount != 2 {
+		t.Fatalf("expected compiled delivery=HitscanLance, payload=OverpenPierce, pierceCount=2, got delivery=%d payload=%d pierce=%d",
+			flagship.CompiledPayload.DeliveryKind, flagship.CompiledPayload.Kind, flagship.CompiledPayload.PierceCount)
 	}
 
 	// 2. Fleet Commander on Flagship + Captain MUST NOT trigger FullChainOfCommand (only AI Admiral + Captain counts)

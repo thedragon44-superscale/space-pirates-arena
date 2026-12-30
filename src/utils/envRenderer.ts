@@ -2,6 +2,7 @@
 // Shared 2D Canvas renderer for all 9 universal celestial archetypes across
 // Space Pirates, Unit Testing Sandbox, 20v20 TDM, and Universal Map Builder.
 import type { EnvBlueprint, EnvComponentKind as EnvComponentKindStr, EnvObjectType as EnvObjectTypeStr } from '../services/envService';
+import { parseHexRgb as parseHexRgbNullable } from './colorUtils';
 
 export const ENV_OBJECT_TYPE = {
   Unknown: 0,
@@ -44,25 +45,7 @@ export function parseHexRgb(
   hex: string | null | undefined,
   fallback: string
 ): [number, number, number] {
-  const tryParse = (raw: string): [number, number, number] | null => {
-    const clean = raw.trim().replace(/^#/, '');
-    if (clean.length === 3 && /^[0-9a-fA-F]{3}$/.test(clean)) {
-      return [
-        parseInt(clean[0] + clean[0], 16),
-        parseInt(clean[1] + clean[1], 16),
-        parseInt(clean[2] + clean[2], 16),
-      ];
-    }
-    if ((clean.length === 6 || clean.length === 8) && /^[0-9a-fA-F]+$/.test(clean)) {
-      return [
-        parseInt(clean.slice(0, 2), 16),
-        parseInt(clean.slice(2, 4), 16),
-        parseInt(clean.slice(4, 6), 16),
-      ];
-    }
-    return null;
-  };
-  return (hex ? tryParse(hex) : null) ?? tryParse(fallback) ?? [148, 163, 184];
+  return parseHexRgbNullable(hex) ?? parseHexRgbNullable(fallback) ?? [148, 163, 184];
 }
 
 export function hexToRgba(

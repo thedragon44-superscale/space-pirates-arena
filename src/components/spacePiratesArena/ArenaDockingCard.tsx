@@ -53,7 +53,7 @@ export interface ArenaDockingCardProps {
   onOpenBarracks?: () => void;
   /** Optional shared pilot catalog from parent ArenaLobbyView to avoid duplicate fetches */
   pilotCatalog?: PlayerPilotCatalogResponse | null;
-  /** Pin header & Grand Admiral bay at top and scroll squad rows inside the card's container height */
+  /** Pin header & Fleet Commander bay at top and scroll squad rows inside the card's container height */
   scrollableSquads?: boolean;
 }
 
@@ -180,7 +180,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           errors: [] as string[],
           slotErrors: new Map<string, string>(),
           admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
-          grandAdmiralCount: 0,
+          fleetCommanderCount: 0,
           assignedPilotIds: new Set<number>(),
         };
       }
@@ -256,7 +256,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           {fleetPilotCount}/40 Pilots
         </Badge>
         <Badge variant="outline" className="font-mono text-[9px] border-amber-500/40 text-amber-200">
-          GADM {validation.grandAdmiralCount}/1
+          FC {validation.fleetCommanderCount}/1
         </Badge>
 
         <ToggleGroup

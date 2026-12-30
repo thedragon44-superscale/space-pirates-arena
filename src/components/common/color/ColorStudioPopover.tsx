@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import {
   MAX_CHROMA,
+  clamp,
   formatColor,
   formatOklchCss,
   generateShadeRamp,
@@ -55,10 +56,6 @@ export interface ColorStudioPopoverProps {
   onReset?: () => void;
   resetLabel?: string;
   zIndexClass?: string;
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
 }
 
 interface MicroFieldProps {

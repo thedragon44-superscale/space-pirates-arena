@@ -26,10 +26,9 @@ import {
   isSuperAdminRole,
 } from '../../../services/walletService';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
-import { AccountPilotInventoryModal } from '../AccountPilotInventoryModal';
-import { AccountSpaceBucksModal, SpaceBucksBundlesModal } from '../AccountSpaceBucksModal';
-import { EngineeringBayBackdrop, EngineeringSuitePills } from '../EngineeringSuiteBar';
-import { AdminConfirmDialog } from '../ui';
+import { AccountPilotInventoryModal } from './dialogs/AccountPilotInventoryModal';
+import { AccountSpaceBucksModal, SpaceBucksBundlesModal } from './dialogs/AccountSpaceBucksModal';
+import { AdminConfirmDialog, EngineeringBayBackdrop, EngineeringSuitePills } from '../ui';
 import {
   DEFAULT_PASSWORD_SCHEMA,
   ROLE_LABELS,

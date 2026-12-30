@@ -27,7 +27,7 @@ import {
 import { ConfirmDeleteDialog } from '../shared/ConfirmDeleteDialog';
 import { type CanvasToolMode } from '../shared/editorHotkeys';
 import { useUndoStack } from '../shared/useUndoStack';
-import { MapComposerCanvas } from './MapComposerCanvas';
+import { MapComposerCanvas } from './canvas';
 import { MapLibraryModal } from './MapLibraryModal';
 import { MapObjectsModal } from './MapObjectsModal';
 import { MapPropertiesModal } from './MapPropertiesModal';

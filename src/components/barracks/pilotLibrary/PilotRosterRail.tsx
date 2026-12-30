@@ -83,7 +83,7 @@ export const PilotRosterRail: React.FC<PilotRosterRailProps> = ({
 
     for (const edge of catalog.evoEdges) {
       const target = pilotsById.get(edge.targetPilotId);
-      if (!target || target.rankSlug === 'grand_admiral') continue;
+      if (!target) continue;
       const targetRank = ranksBySlug.get(target.rankSlug);
       if (!targetRank?.canEvolveInto) continue;
 

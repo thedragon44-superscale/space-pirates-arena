@@ -22,7 +22,7 @@ import {
   fetchMySPACosmetics,
   grantSPACosmetic,
 } from '../../services/spaService';
-import { type CosmeticInspectOption, UnitWebGLInspect } from '../UnitWebGLInspect';
+import { type CosmeticInspectOption, UnitWebGLInspect } from '@/components/common/unitInspect';
 
 export interface ArenaHangarWorkspaceProps {
   units: Record<string, SPAUnitConfig>;

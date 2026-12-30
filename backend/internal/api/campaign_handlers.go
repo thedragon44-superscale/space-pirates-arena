@@ -74,8 +74,7 @@ func GetCampaignRuntimeHandler(w http.ResponseWriter, r *http.Request) {
 		UnlockedClasses:  unlocks,
 		CampaignLoadouts: campLoadouts,
 	}
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, resp)
 }
 
 // SavePlayerCampaignLoadoutHandler serves POST /api/campaign/loadouts.
@@ -403,8 +402,7 @@ func AdminCampaignSnapshotHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(db.SnapshotCampaignAdmin())
+	writeJSON(w, db.SnapshotCampaignAdmin())
 }
 
 // AdminCampaignCharacterHandler serves POST / DELETE /api/admin/campaign/character.

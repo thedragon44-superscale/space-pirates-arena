@@ -5,6 +5,7 @@ import (
 
 	"space-pirates-arena-server/internal/game/envphysics"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/mathutil"
 )
 
 const (
@@ -538,13 +539,7 @@ func octileHeuristic(c1, r1, c2, r2 int) float32 {
 }
 
 func clampInt(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
+	return mathutil.ClampInt(v, lo, hi)
 }
 
 func clearHarvesterNavPath(u *Unit) {

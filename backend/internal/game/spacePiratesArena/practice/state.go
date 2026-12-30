@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
+	"space-pirates-arena-server/internal/mathutil"
 )
 
 const (
@@ -543,11 +544,5 @@ func ParsePilotID(raw string) int {
 }
 
 func clampFloat(v, minV, maxV float64) float64 {
-	if v < minV {
-		return minV
-	}
-	if v > maxV {
-		return maxV
-	}
-	return v
+	return mathutil.ClampFloat(v, minV, maxV)
 }

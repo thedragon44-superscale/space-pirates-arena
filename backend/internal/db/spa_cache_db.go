@@ -1,0 +1,869 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"sort"
+	"strings"
+	"sync"
+
+	"space-pirates-arena-server/internal/models"
+)
+
+var (
+	ErrInvalidSPALoadout = errors.New("invalid Space Pirate's Arena loadout")
+)
+
+// SPAConfigCache holds thread-safe in-memory Space Pirate's Arena configs hydrated from PostgreSQL.
+// Live rooms take an immutable SnapshotSPAConfig() at creation time (and refresh on rematch if configured).
+type SPAConfigCache struct {
+	Mu           sync.RWMutex
+	Loaded       bool
+	Ruleset      models.SPARuleset
+	AllRulesets  []models.SPARuleset
+	Units        map[string]models.SPAUnitConfig // enabled units only (key: unit_class)
+	AllUnits     map[string]models.SPAUnitConfig // all units including disabled (for Admin)
+	Resources    map[string]models.SPAResource   // key: resource_key
+	AIPresets    []models.SPAAIPreset            // enabled presets only
+	AllAIPresets []models.SPAAIPreset            // all presets including disabled (for Admin)
+	GameModes         []models.SPAGameMode                   // enabled game modes only
+	AllGameModes      []models.SPAGameMode                   // all game modes including disabled (for Admin)
+	Cosmetics              []models.SPACosmeticItem               // active cosmetic catalog items
+	CosmeticsByWireID      map[uint16]models.SPACosmeticItem      // O(1) lookup by FlatBuffers uint16 wire_id
+	CosmeticsBySlug        map[string]models.SPACosmeticItem      // O(1) lookup by slug
+	CosmeticKits           []models.SPACosmeticKit                // active pilot/commander signature cosmetic kits
+	CosmeticKitsByWireID   map[uint16]models.SPACosmeticKit       // O(1) lookup by FlatBuffers uint16 wire_id
+	CosmeticKitsByID       map[int]models.SPACosmeticKit          // O(1) lookup by sp_cosmetic_kits.id
+	CosmeticCatalogVersion int64                                  // monotonic version for client LUT & thumbnail invalidation
+	PlayerCosmetics        map[int]*models.SPAPlayerCosmeticsSnapshot // cached player entitlements & loadouts
+	PilotCatalog           models.PilotCatalogSnapshot                // 100% DB-driven pilot ranks, catalogs, pilots & evo trees
+}
+
+var SPACache = &SPAConfigCache{
+	AllRulesets:            make([]models.SPARuleset, 0),
+	Units:                  make(map[string]models.SPAUnitConfig),
+	AllUnits:               make(map[string]models.SPAUnitConfig),
+	Resources:              make(map[string]models.SPAResource),
+	AIPresets:              make([]models.SPAAIPreset, 0),
+	AllAIPresets:           make([]models.SPAAIPreset, 0),
+	GameModes:              models.DefaultSPAGameModes(),
+	AllGameModes:           models.DefaultSPAGameModes(),
+	PilotCatalog:           models.NewEmptyPilotCatalogSnapshot(),
+	Cosmetics:              make([]models.SPACosmeticItem, 0),
+	CosmeticsByWireID:      make(map[uint16]models.SPACosmeticItem),
+	CosmeticsBySlug:        make(map[string]models.SPACosmeticItem),
+	CosmeticKits:           make([]models.SPACosmeticKit, 0),
+	CosmeticKitsByWireID:   make(map[uint16]models.SPACosmeticKit),
+	CosmeticKitsByID:       make(map[int]models.SPACosmeticKit),
+	CosmeticCatalogVersion: 1,
+	PlayerCosmetics:        make(map[int]*models.SPAPlayerCosmeticsSnapshot),
+}
+
+func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset, error) {
+	var rs models.SPARuleset
+	var defaultMapID sql.NullInt64
+	var tuningRaw []byte
+	var devTuningRaw []byte
+	err := scan(
+		&rs.RulesetID, &rs.Name, &rs.ArenaWidth, &rs.ArenaHeight, &rs.TargetClusterCount,
+		&rs.StartingResource, &rs.MaxResourceMeter, &rs.MaxActiveUnitsPerSeat,
+		&rs.CargoDropTTLSec, &rs.BaseOffloadRadius,
+		&rs.SquadCostMultiplier, &rs.BattalionCostMultiplier,
+		&rs.DeployCooldownTicks, &rs.CountdownSec,
+		&rs.BaseShieldRegenPerSec, &rs.BaseRegenDelaySec,
+		&rs.IsActive, &rs.UpdatedAt,
+		&rs.EnableCapitalVictory, &rs.EnableBaseDestructionVictory, &rs.EnableBankruptcyElimination,
+		&rs.MatchTimeLimitSec, &rs.TiebreakerMode,
+		&rs.PassiveCapitalPerSec, &rs.CargoDropPct, &rs.FullCargoOffloadBonusPct,
+		&rs.MinPlayersToStart, &rs.BaseSafeZoneRadius, &rs.BasePointDefenseEnabled,
+		&rs.AllowInstantRematch, &rs.RematchCountdownSec, &rs.RematchMapMode,
+		&rs.ReloadConfigOnRematch, &defaultMapID, &tuningRaw,
+		&rs.BGMTrack, &rs.MenuBGMTrack, &devTuningRaw,
+	)
+	if err != nil {
+		return rs, err
+	}
+	if defaultMapID.Valid && defaultMapID.Int64 > 0 {
+		rs.DefaultArenaMapID = int(defaultMapID.Int64)
+	}
+	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "none")
+	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
+	rs.Tuning = models.DefaultSPATuningConfig()
+	if len(tuningRaw) > 0 {
+		_ = json.Unmarshal(tuningRaw, &rs.Tuning)
+	}
+	rs.Tuning = models.NormalizeSPATuningConfig(rs.Tuning)
+	rs.DevTuning = models.DefaultSPADevTuningConfig()
+	if len(devTuningRaw) > 0 && string(devTuningRaw) != "{}" {
+		var patch models.SPADevTuningPatch
+		if err := json.Unmarshal(devTuningRaw, &patch); err == nil {
+			rs.DevTuning = models.ApplySPADevTuningPatch(rs.DevTuning, patch)
+		}
+	}
+	rs.DevTuning = models.NormalizeSPADevTuningConfig(rs.DevTuning)
+	return rs, nil
+}
+
+// LoadSPAConfigCache loads spa_rulesets, spa_resources, spa_unit_configs, and spa_ai_presets into SPACache.
+func LoadSPAConfigCache() error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+
+	// 1. All rulesets (active ruleset is first active row, or first row fallback)
+	rsRows, err := Conn.Query(`
+		SELECT
+			ruleset_id, name, arena_width, arena_height, target_cluster_count,
+			starting_resource, max_resource_meter, max_active_units_per_seat,
+			cargo_drop_ttl_sec, base_offload_radius,
+			squad_cost_multiplier, battalion_cost_multiplier,
+			deploy_cooldown_ticks, countdown_sec,
+			base_shield_regen_per_sec, base_regen_delay_sec,
+			is_active, updated_at,
+			enable_capital_victory, enable_base_destruction_victory, enable_bankruptcy_elimination,
+			match_time_limit_sec, tiebreaker_mode,
+			passive_capital_per_sec, cargo_drop_pct, full_cargo_offload_bonus_pct,
+			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
+			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
+			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb),
+			COALESCE(bgm_track, 'none'), COALESCE(menu_bgm_track, 'none'),
+			COALESCE(dev_tuning, '{}'::jsonb)
+		FROM spa_rulesets
+		ORDER BY is_active DESC, ruleset_id ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load spa_rulesets (run migration 049 if columns missing): %w", err)
+	}
+	defer rsRows.Close()
+
+	allRulesets := make([]models.SPARuleset, 0, 4)
+	for rsRows.Next() {
+		item, scanErr := scanSPARulesetRow(rsRows.Scan)
+		if scanErr != nil {
+			return fmt.Errorf("scan spa_rulesets: %w", scanErr)
+		}
+		allRulesets = append(allRulesets, item)
+	}
+	if len(allRulesets) == 0 {
+		return errors.New("no spa_rulesets rows found (run migration 014)")
+	}
+	rs := allRulesets[0]
+	for _, item := range allRulesets {
+		if item.IsActive {
+			rs = item
+			break
+		}
+	}
+
+	// 2. Resources
+	resRows, err := Conn.Query(`
+		SELECT
+			resource_key, enum_code, display_name, tier,
+			tier_rank, dollar_value_per_unit, COALESCE(array_to_json(allowed_object_types), '[]'::json),
+			harvester_unit_class, yield_per_sec, max_cargo_value, spawn_weight, color_hex,
+			COALESCE(image_asset_key, '')
+		FROM spa_resources
+		ORDER BY tier_rank ASC, enum_code ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load spa_resources (run migration 034 if columns missing): %w", err)
+	}
+	defer resRows.Close()
+
+	resources := make(map[string]models.SPAResource)
+	for resRows.Next() {
+		var r models.SPAResource
+		var allowedRaw []byte
+		if err := resRows.Scan(
+			&r.ResourceKey, &r.EnumCode, &r.DisplayName, &r.Tier,
+			&r.TierRank, &r.DollarValuePerUnit, &allowedRaw,
+			&r.HarvesterUnitClass, &r.YieldPerSec, &r.MaxCargoValue, &r.SpawnWeight, &r.ColorHex,
+			&r.ImageAssetKey,
+		); err != nil {
+			return fmt.Errorf("scan spa_resources: %w", err)
+		}
+		r.AllowedObjectTypes = make([]string, 0)
+		_ = json.Unmarshal(allowedRaw, &r.AllowedObjectTypes)
+		resources[r.ResourceKey] = r
+	}
+
+	// 3. Unit configs (load all rows; keep enabled subset in Units and full set in AllUnits)
+	unitRows, err := Conn.Query(`
+		SELECT
+			unit_class, display_name, role_tag, weight_class, unit_size_px, resource_cost,
+			is_base, unified_vitals, is_harvester, is_command_ship,
+			cargo_capacity, harvest_rate_per_sec,
+			ai_behavior, proj_type, can_fire,
+			shield_base, hull_base, shield_regen_rate, shield_regen_delay_sec, heal_rate_per_sec, max_heal_supply,
+			speed, turn_rate,
+			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
+			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled,
+			COALESCE(default_base_loop_slug, ''),
+			COALESCE(compatible_doctrines, '[]'::jsonb),
+			COALESCE(extended_stats, '{}'::jsonb)
+		FROM spa_unit_configs
+		ORDER BY weight_class ASC, resource_cost ASC, unit_class ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load spa_unit_configs (run migration 014/021/039 if columns missing): %w", err)
+	}
+	defer unitRows.Close()
+
+	units := make(map[string]models.SPAUnitConfig)
+	allUnits := make(map[string]models.SPAUnitConfig)
+	for unitRows.Next() {
+		var u models.SPAUnitConfig
+		var compatRaw, extRaw []byte
+		if err := unitRows.Scan(
+			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
+			&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
+			&u.CargoCapacity, &u.HarvestRatePerSec,
+			&u.AIBehavior, &u.ProjType, &u.CanFire,
+			&u.ShieldBase, &u.HullBase, &u.ShieldRegenRate, &u.ShieldRegenDelaySec, &u.HealRatePerSec, &u.MaxHealSupply,
+			&u.Speed, &u.TurnRate,
+			&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
+			&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
+			&u.DefaultBaseLoopSlug, &compatRaw, &extRaw,
+		); err != nil {
+			return fmt.Errorf("scan spa_unit_configs: %w", err)
+		}
+		if u.TurnRate > 0.8 {
+			u.TurnRate = u.TurnRate / 60.0
+		}
+		if u.UnitSizePx <= 0 {
+			u.UnitSizePx = models.DefaultSPAUnitSizePx(u.UnitClass, u.IsBase, u.WeightClass)
+		} else if u.UnitSizePx < models.MinSPAUnitSizePx {
+			u.UnitSizePx = models.MinSPAUnitSizePx
+		} else if u.UnitSizePx > models.MaxSPAUnitSizePx {
+			u.UnitSizePx = models.MaxSPAUnitSizePx
+		}
+		u.ProjType = models.NormalizeSPAProjType(u.ProjType, u.CanFire)
+		if u.MaxAmmo <= 0 {
+			u.MaxAmmo = -1
+		}
+		u.CompatibleDoctrines = []string{}
+		if len(compatRaw) > 0 {
+			_ = json.Unmarshal(compatRaw, &u.CompatibleDoctrines)
+		}
+		u.CompatibleDoctrines = models.NormalizeSPACompatibleDoctrines(u.CompatibleDoctrines, u.IsBase, u.IsHarvester, u.HealRatePerSec)
+		u.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+		if len(extRaw) > 0 {
+			_ = json.Unmarshal(extRaw, &u.ExtendedStats)
+		}
+		u.ExtendedStats = models.NormalizeSPAUnitExtendedStats(u.ExtendedStats)
+		u.CompiledPayload = models.CompilePayloadSpec(u)
+		allUnits[u.UnitClass] = u
+		if u.IsEnabled {
+			units[u.UnitClass] = u
+		}
+	}
+
+	// 4. AI & Starter presets (load all; enabled subset in AIPresets, full set in AllAIPresets)
+	presetRows, err := Conn.Query(`
+		SELECT
+			preset_key, display_name, description, is_starter_default,
+			individual_units, squads, battalions, is_enabled
+		FROM spa_ai_presets
+		ORDER BY is_starter_default DESC, preset_key ASC
+	`)
+	if err != nil {
+		return fmt.Errorf("load spa_ai_presets: %w", err)
+	}
+	defer presetRows.Close()
+
+	presets := make([]models.SPAAIPreset, 0)
+	allPresets := make([]models.SPAAIPreset, 0)
+	for presetRows.Next() {
+		var p models.SPAAIPreset
+		var indivRaw, squadsRaw, battRaw []byte
+		if err := presetRows.Scan(
+			&p.PresetKey, &p.DisplayName, &p.Description, &p.IsStarterDefault,
+			&indivRaw, &squadsRaw, &battRaw, &p.IsEnabled,
+		); err != nil {
+			return fmt.Errorf("scan spa_ai_presets: %w", err)
+		}
+		p.IndividualUnits = make([]string, 0)
+		p.Squads = make([]models.SPASquadComp, 0)
+		p.Battalions = make([]models.SPABattalionComp, 0)
+		_ = json.Unmarshal(indivRaw, &p.IndividualUnits)
+		_ = json.Unmarshal(squadsRaw, &p.Squads)
+		_ = json.Unmarshal(battRaw, &p.Battalions)
+		for i := range p.Squads {
+			p.Squads[i].Doctrine, p.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(p.Squads[i].Doctrine, p.Squads[i].DoctrineTargetRef)
+		}
+		allPresets = append(allPresets, p)
+		if p.IsEnabled {
+			presets = append(presets, p)
+		}
+	}
+
+	// 5. Data-driven Game Modes (gracefully falls back to built-ins if migration 023 not yet applied)
+	gameModes := make([]models.SPAGameMode, 0)
+	allGameModes := make([]models.SPAGameMode, 0)
+	modeRows, modeErr := Conn.Query(`
+		SELECT
+			mode_key, display_name, description, accent_color,
+			is_builtin, is_enabled, display_order,
+			requires_base_anchors, COALESCE(compatible_map_ids, '[]'::jsonb), min_seats, max_seats,
+			COALESCE(rules, '{}'::jsonb), COALESCE(win_conditions, '{}'::jsonb),
+			showcase_scene, COALESCE(showcase_units, '[]'::jsonb), updated_at
+		FROM spa_game_modes
+		ORDER BY display_order ASC, mode_key ASC
+	`)
+	if modeErr == nil {
+		defer modeRows.Close()
+		for modeRows.Next() {
+			var m models.SPAGameMode
+			var mapsRaw, rulesRaw, winRaw, showRaw []byte
+			if err := modeRows.Scan(
+				&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
+				&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
+				&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
+				&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
+			); err != nil {
+				return fmt.Errorf("scan spa_game_modes: %w", err)
+			}
+			m.Rules.MatchTimeLimitSec = -1
+			_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
+			_ = json.Unmarshal(rulesRaw, &m.Rules)
+			_ = json.Unmarshal(winRaw, &m.WinConditions)
+			_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
+			// Hydrate legacy/pre-migration-024 rows missing explicit mode keys from active ruleset.
+			var rawKeys map[string]json.RawMessage
+			_ = json.Unmarshal(rulesRaw, &rawKeys)
+			if m.Rules.StartingResource <= 0 {
+				m.Rules.StartingResource = rs.StartingResource
+			}
+			if m.Rules.MaxResourceMeter <= 0 {
+				m.Rules.MaxResourceMeter = rs.MaxResourceMeter
+			}
+			if _, ok := rawKeys["passiveCapitalPerSec"]; !ok {
+				m.Rules.PassiveCapitalPerSec = rs.PassiveCapitalPerSec
+			}
+			if m.Rules.MaxActiveUnitsPerSeat <= 0 {
+				m.Rules.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
+			}
+			if _, ok := rawKeys["matchTimeLimitSec"]; !ok || m.Rules.MatchTimeLimitSec < 0 {
+				m.Rules.MatchTimeLimitSec = rs.MatchTimeLimitSec
+			}
+			if _, ok := rawKeys["tiebreakerMode"]; !ok || strings.TrimSpace(m.Rules.TiebreakerMode) == "" {
+				m.Rules.TiebreakerMode = rs.TiebreakerMode
+			}
+			if _, ok := rawKeys["basePointDefenseEnabled"]; !ok {
+				m.Rules.BasePointDefenseEnabled = m.Rules.SpawnBase && rs.BasePointDefenseEnabled
+			}
+			if _, ok := rawKeys["baseSafeZoneRadius"]; !ok && m.Rules.SpawnBase {
+				m.Rules.BaseSafeZoneRadius = rs.BaseSafeZoneRadius
+			}
+			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidDamagePerDrop <= 0 {
+				m.Rules.BaseRaidDamagePerDrop = rs.Tuning.BaseRaidDamagePerDrop
+			}
+			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidCargoValue <= 0 {
+				m.Rules.BaseRaidCargoValue = rs.Tuning.BaseRaidCargoValue
+			}
+			if _, ok := rawKeys["cargoBoxColorHex"]; !ok || strings.TrimSpace(m.Rules.CargoBoxColorHex) == "" {
+				m.Rules.CargoBoxColorHex = rs.Tuning.CargoBoxColorHex
+			}
+			// Hydrate Migration 059 defaults when loading pre-059 JSONB rows so booleans & sentinels never zero out.
+			if _, ok := rawKeys["keepDerelictBaseOnElim"]; !ok {
+				m.Rules.KeepDerelictBaseOnElim = m.Rules.SpawnBase && m.Rules.BaseHealthIsResource
+			}
+			if _, ok := rawKeys["allowTeams"]; !ok {
+				m.Rules.AllowTeams = true
+			}
+			if _, ok := rawKeys["sharedAlliedHealing"]; !ok {
+				m.Rules.SharedAlliedHealing = true
+			}
+			if _, ok := rawKeys["enableHarvesters"]; !ok {
+				m.Rules.EnableHarvesters = true
+			}
+			if _, ok := rawKeys["deployCooldownMult"]; !ok {
+				m.Rules.DeployCooldownMult = 1.0
+			}
+			if _, ok := rawKeys["cargoDropPctOverride"]; !ok {
+				m.Rules.CargoDropPctOverride = -1
+			}
+			// Hydrate Mode Builder Upgrade defaults for pre-existing JSONB rows
+			if _, ok := rawKeys["allowPlayerPilots"]; !ok {
+				m.Rules.AllowPlayerPilots = true
+			}
+			if _, ok := rawKeys["respawnPreservesPilots"]; !ok {
+				m.Rules.RespawnPreservesPilots = true
+			}
+			if _, ok := rawKeys["duelMaxSquadSize"]; !ok || m.Rules.DuelMaxSquadSize <= 0 {
+				if m.Rules.MatchFormat == "solo_duel" {
+					m.Rules.DuelMaxSquadSize = 1
+				} else {
+					m.Rules.DuelMaxSquadSize = 5
+				}
+			}
+			m = models.NormalizeSPAGameMode(m)
+			allGameModes = append(allGameModes, m)
+			if m.IsEnabled {
+				gameModes = append(gameModes, m)
+			}
+		}
+	} else {
+		allGameModes = models.DefaultSPAGameModes()
+		gameModes = models.DefaultSPAGameModes()
+	}
+
+	cosmetics, cosByWire, cosBySlug, cosErr := querySPACosmeticsCatalog()
+	if cosErr != nil {
+		log.Printf("⚠️ Cosmetics catalog skipped during SPACache load (run migration 027 if missing): %v", cosErr)
+		cosmetics = make([]models.SPACosmeticItem, 0)
+		cosByWire = make(map[uint16]models.SPACosmeticItem)
+		cosBySlug = make(map[string]models.SPACosmeticItem)
+	}
+
+	cosmeticKits, kitsByWire, kitsByID, kitsErr := querySPACosmeticKitsCatalog()
+	if kitsErr != nil {
+		log.Printf("⚠️ Cosmetic kits catalog skipped during SPACache load (run migration 044 if missing): %v", kitsErr)
+		cosmeticKits = make([]models.SPACosmeticKit, 0)
+		kitsByWire = make(map[uint16]models.SPACosmeticKit)
+		kitsByID = make(map[int]models.SPACosmeticKit)
+	}
+
+	pilotCatalog, pilotErr := queryPilotCatalogSnapshot()
+	if pilotErr != nil {
+		return fmt.Errorf("load pilot catalog into SPACache (ensure migration 030 is applied): %w", pilotErr)
+	}
+
+	SPACache.Mu.Lock()
+	SPACache.Loaded = true
+	SPACache.Ruleset = rs
+	SPACache.AllRulesets = allRulesets
+	SPACache.Resources = resources
+	SPACache.Units = units
+	SPACache.AllUnits = allUnits
+	SPACache.AIPresets = presets
+	SPACache.AllAIPresets = allPresets
+	SPACache.GameModes = gameModes
+	SPACache.AllGameModes = allGameModes
+	SPACache.Cosmetics = cosmetics
+	SPACache.CosmeticsByWireID = cosByWire
+	SPACache.CosmeticsBySlug = cosBySlug
+	SPACache.CosmeticKits = cosmeticKits
+	SPACache.CosmeticKitsByWireID = kitsByWire
+	SPACache.CosmeticKitsByID = kitsByID
+	SPACache.CosmeticCatalogVersion++
+	SPACache.PilotCatalog = pilotCatalog
+	if SPACache.PlayerCosmetics == nil {
+		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
+	}
+	SPACache.Mu.Unlock()
+
+	log.Printf("⚔️ Loaded Space Pirate's Arena config cache: ruleset=%q (%d profiles, %d/%d RES, cap=%d), %d/%d units enabled, %d resources, %d/%d presets, %d cosmetics, %d cosmetic kits, %d pilot ranks / %d doctrines / %d skills / %d perks / %d pilots",
+		rs.Name, len(allRulesets), rs.StartingResource, rs.MaxResourceMeter, rs.MaxActiveUnitsPerSeat, len(units), len(allUnits), len(resources), len(presets), len(allPresets), len(cosmetics), len(cosmeticKits),
+		len(pilotCatalog.RanksOrdered), len(pilotCatalog.DoctrinesByID), len(pilotCatalog.SkillsByID), len(pilotCatalog.PerksByID), len(pilotCatalog.PilotsByID))
+	return nil
+}
+
+// SnapshotSPAConfig returns a deep-copied immutable snapshot for a new Arena room or API response.
+func SnapshotSPAConfig() models.SPAConfigSnapshot {
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+
+	unitsCopy := make(map[string]models.SPAUnitConfig, len(SPACache.Units))
+	for k, v := range SPACache.Units {
+		v.ExtendedStats = models.CloneSPAUnitExtendedStats(v.ExtendedStats)
+		unitsCopy[k] = v
+	}
+	resCopy := make(map[string]models.SPAResource, len(SPACache.Resources))
+	for k, v := range SPACache.Resources {
+		vCopy := v
+		vCopy.AllowedObjectTypes = append([]string(nil), v.AllowedObjectTypes...)
+		resCopy[k] = vCopy
+	}
+	presetsCopy := make([]models.SPAAIPreset, len(SPACache.AIPresets))
+	for i, p := range SPACache.AIPresets {
+		cp := p
+		cp.IndividualUnits = append([]string(nil), p.IndividualUnits...)
+		cp.Squads = make([]models.SPASquadComp, len(p.Squads))
+		for j, sq := range p.Squads {
+			sqCopy := sq
+			sqCopy.Units = append([]string(nil), sq.Units...)
+			sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			cp.Squads[j] = sqCopy
+		}
+		cp.Battalions = make([]models.SPABattalionComp, len(p.Battalions))
+		for j, bt := range p.Battalions {
+			btCopy := bt
+			btCopy.Units = append([]string(nil), bt.Units...)
+			cp.Battalions[j] = btCopy
+		}
+		presetsCopy[i] = cp
+	}
+
+	modesCopy := make([]models.SPAGameMode, len(SPACache.GameModes))
+	for i, m := range SPACache.GameModes {
+		modesCopy[i] = models.CloneSPAGameMode(m)
+	}
+
+	return models.SPAConfigSnapshot{
+		Ruleset:      SPACache.Ruleset,
+		Units:        unitsCopy,
+		Resources:    resCopy,
+		AIPresets:    presetsCopy,
+		GameModes:    modesCopy,
+		PilotCatalog: models.ClonePilotCatalogSnapshot(SPACache.PilotCatalog),
+		DevTuning:    models.ToPublicSPADevTuning(SPACache.Ruleset.DevTuning),
+	}
+}
+
+// ComputeSPASquadCost computes the integer resource cost of a Squad Comp.
+func ComputeSPASquadCost(sq models.SPASquadComp, units map[string]models.SPAUnitConfig, mult float64) (int32, bool) {
+	if len(sq.Units) == 0 {
+		return 0, false
+	}
+	if mult <= 0 {
+		mult = 1.0
+	}
+	var sum int32
+	for _, cls := range sq.Units {
+		cfg, ok := units[cls]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			return 0, false
+		}
+		sum += cfg.ResourceCost
+	}
+	if mult == 1.0 {
+		return sum, true
+	}
+	return int32(math.Round(float64(sum) * mult)), true
+}
+
+// ComputeSPABattalionCost computes the integer resource cost of a Battalion Comp (command ship + escorts).
+func ComputeSPABattalionCost(bt models.SPABattalionComp, units map[string]models.SPAUnitConfig, mult float64) (int32, bool) {
+	if mult <= 0 {
+		mult = 1.0
+	}
+	var sum int32
+	count := 0
+	if strings.TrimSpace(bt.CommandUnit) != "" {
+		cfg, ok := units[bt.CommandUnit]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			return 0, false
+		}
+		sum += cfg.ResourceCost
+		count++
+	}
+	for _, cls := range bt.Units {
+		cfg, ok := units[cls]
+		if !ok || !cfg.IsEnabled || cfg.IsBase {
+			return 0, false
+		}
+		sum += cfg.ResourceCost
+		count++
+	}
+	if count == 0 {
+		return 0, false
+	}
+	if mult == 1.0 {
+		return sum, true
+	}
+	return int32(math.Round(float64(sum) * mult)), true
+}
+
+// ComputeLoadoutMinDeployCost finds the cheapest deployable squad in a loadout (squad-only mode).
+func ComputeLoadoutMinDeployCost(loadout models.SPAPlayerLoadout, snap models.SPAConfigSnapshot) int32 {
+	var minCost int32 = math.MaxInt32
+	for _, sq := range loadout.Squads {
+		if c, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier); ok && c > 0 && c < minCost {
+			minCost = c
+		}
+	}
+	if minCost == math.MaxInt32 {
+		// Fallback to global cheapest enabled non-base unit in the ruleset
+		for _, cfg := range snap.Units {
+			if cfg.IsEnabled && !cfg.IsBase && cfg.ResourceCost > 0 && cfg.ResourceCost < minCost {
+				minCost = cfg.ResourceCost
+			}
+		}
+	}
+	if minCost == math.MaxInt32 {
+		return 50
+	}
+	return minCost
+}
+
+// PresetToLoadout converts an SPAAIPreset into a normalized SPAPlayerLoadout structure.
+func PresetToLoadout(p models.SPAAIPreset) models.SPAPlayerLoadout {
+	return models.SPAPlayerLoadout{
+		SlotIndex:       0,
+		Name:            p.DisplayName,
+		IndividualUnits: append([]string(nil), p.IndividualUnits...),
+		Squads:          append([]models.SPASquadComp(nil), p.Squads...),
+		Battalions:      append([]models.SPABattalionComp(nil), p.Battalions...),
+	}
+}
+
+// GetPlayerSPALoadouts returns all saved Arena Garage slots for playerID from PostgreSQL.
+func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	rows, err := Conn.Query(`
+		SELECT loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), individual_units, squads, battalions, updated_at
+		FROM spa_player_loadouts
+		WHERE player_id = $1
+		ORDER BY slot_index ASC
+	`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.SPAPlayerLoadout, 0, 5)
+	for rows.Next() {
+		var l models.SPAPlayerLoadout
+		var indivRaw, squadsRaw, battRaw []byte
+		if err := rows.Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &l.FlagshipPilotID, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal(indivRaw, &l.IndividualUnits)
+		_ = json.Unmarshal(squadsRaw, &l.Squads)
+		_ = json.Unmarshal(battRaw, &l.Battalions)
+		if l.IndividualUnits == nil {
+			l.IndividualUnits = []string{}
+		}
+		if l.Squads == nil {
+			l.Squads = []models.SPASquadComp{}
+		}
+		for i := range l.Squads {
+			l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+		}
+		if l.Battalions == nil {
+			l.Battalions = []models.SPABattalionComp{}
+		}
+		list = append(list, l)
+	}
+	return list, nil
+}
+
+// GetPlayerSPALoadoutSlot fetches a single Arena Garage loadout slot, or nil if not found.
+func GetPlayerSPALoadoutSlot(playerID, slotIndex int) (*models.SPAPlayerLoadout, error) {
+	if Conn == nil || playerID <= 0 || slotIndex < 1 || slotIndex > 5 {
+		return nil, nil
+	}
+	var l models.SPAPlayerLoadout
+	var indivRaw, squadsRaw, battRaw []byte
+	err := Conn.QueryRow(`
+		SELECT loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), individual_units, squads, battalions, updated_at
+		FROM spa_player_loadouts
+		WHERE player_id = $1 AND slot_index = $2
+	`, playerID, slotIndex).Scan(&l.LoadoutID, &l.PlayerID, &l.SlotIndex, &l.Name, &l.FlagshipPilotID, &indivRaw, &squadsRaw, &battRaw, &l.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(indivRaw, &l.IndividualUnits)
+	_ = json.Unmarshal(squadsRaw, &l.Squads)
+	_ = json.Unmarshal(battRaw, &l.Battalions)
+	for i := range l.Squads {
+		l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+	}
+	return &l, nil
+}
+
+// ValidateAndNormalizeSPALoadout enforces Arena Garage rules against the active PostgreSQL SPACache.
+func ValidateAndNormalizeSPALoadout(req *models.SaveSPALoadoutRequest) error {
+	snap := SnapshotSPAConfig()
+	if req.PlayerID <= 0 {
+		return fmt.Errorf("%w: invalid playerId", ErrInvalidSPALoadout)
+	}
+	if req.SlotIndex < 1 || req.SlotIndex > 5 {
+		return fmt.Errorf("%w: slotIndex must be between 1 and 5", ErrInvalidSPALoadout)
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		req.Name = fmt.Sprintf("Arena Loadout %d", req.SlotIndex)
+	}
+	if len(req.Name) > 80 {
+		req.Name = req.Name[:80]
+	}
+
+	// 1. Validate Squad Comps (1..8 squads across Battalion I [1..4] and Battalion II [5..8], 1..5 ships each)
+	if len(req.Squads) == 0 || len(req.Squads) > 8 {
+		return fmt.Errorf("%w: must configure between 1 and 8 squad comps", ErrInvalidSPALoadout)
+	}
+	cleanedSquads := make([]models.SPASquadComp, 0, len(req.Squads))
+	usedSquadIDs := make(map[int]bool, len(req.Squads))
+	seenUnits := make(map[string]bool)
+	derivedIndiv := make([]string, 0, 8)
+
+	for idx, sq := range req.Squads {
+		if len(sq.Units) < 1 || len(sq.Units) > 5 {
+			return fmt.Errorf("%w: squad %d must have between 1 and 5 ships", ErrInvalidSPALoadout, idx+1)
+		}
+		// Preserve exact slot ID (1..8) so Battalion I (1..4) and Battalion II (5..8) stay aligned
+		if sq.ID < 1 || sq.ID > 8 || usedSquadIDs[sq.ID] {
+			for candidate := 1; candidate <= 8; candidate++ {
+				if !usedSquadIDs[candidate] {
+					sq.ID = candidate
+					break
+				}
+			}
+		}
+		usedSquadIDs[sq.ID] = true
+		sq.Name = strings.TrimSpace(sq.Name)
+		if sq.Name == "" {
+			sq.Name = fmt.Sprintf("Squad %d", sq.ID)
+		}
+		if !models.IsValidSPASquadFormation(sq.Formation) {
+			sq.Formation = "wedge"
+		}
+		sq.Doctrine, sq.DoctrineTargetRef = models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
+		if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
+			sq.LeaderSlot = 0
+		}
+		for _, cls := range sq.Units {
+			cfg, ok := snap.Units[cls]
+			if !ok || !cfg.IsEnabled || cfg.IsBase {
+				return fmt.Errorf("%w: squad %d contains invalid or disabled unit class %q", ErrInvalidSPALoadout, sq.ID, cls)
+			}
+			
+			if !seenUnits[cls] && len(derivedIndiv) < 8 {
+				seenUnits[cls] = true
+				derivedIndiv = append(derivedIndiv, cls)
+			}
+		}
+		cost, ok := ComputeSPASquadCost(sq, snap.Units, snap.Ruleset.SquadCostMultiplier)
+		if !ok {
+			return fmt.Errorf("%w: squad %d contains an invalid unit class", ErrInvalidSPALoadout, sq.ID)
+		}
+		if snap.Ruleset.MaxResourceMeter > 0 && cost >= snap.Ruleset.MaxResourceMeter {
+			return fmt.Errorf("%w: squad %q costs %d which must be below max meter %d", ErrInvalidSPALoadout, sq.Name, cost, snap.Ruleset.MaxResourceMeter)
+		}
+		cleanedSquads = append(cleanedSquads, sq)
+	}
+	
+	sort.Slice(cleanedSquads, func(i, j int) bool { return cleanedSquads[i].ID < cleanedSquads[j].ID })
+
+	// Validate any embedded PilotIDs across the 8 squads (40 slots) + Flagship sentinel (0,0,0) against DB spa_pilot_ranks
+	if req.FlagshipPilotID < 0 {
+		req.FlagshipPilotID = 0
+	}
+	var embeddedPilotSlots []models.PlayerFleetPilotSlot
+	if req.FlagshipPilotID > 0 {
+		embeddedPilotSlots = append(embeddedPilotSlots, models.PlayerFleetPilotSlot{
+			PlayerID:       req.PlayerID,
+			BattalionIndex: 0,
+			SquadSlot:      0,
+			ShipIndex:      0,
+			UnitClass:      "flagship",
+			PilotID:        req.FlagshipPilotID,
+		})
+	}
+	for i := range cleanedSquads {
+		sq := &cleanedSquads[i]
+		if len(sq.PilotIDs) == 0 {
+			continue
+		}
+		if len(sq.PilotIDs) > len(sq.Units) {
+			sq.PilotIDs = sq.PilotIDs[:len(sq.Units)]
+		}
+		b := int16(1)
+		q := int16(sq.ID)
+		if sq.ID > 4 {
+			b = 2
+			q = int16(sq.ID - 4)
+		}
+		for shipIdx, pid := range sq.PilotIDs {
+			if pid <= 0 {
+				continue
+			}
+			embeddedPilotSlots = append(embeddedPilotSlots, models.PlayerFleetPilotSlot{
+				PlayerID:       req.PlayerID,
+				BattalionIndex: b,
+				SquadSlot:      q,
+				ShipIndex:      int16(shipIdx),
+				UnitClass:      sq.Units[shipIdx],
+				PilotID:        pid,
+			})
+		}
+	}
+	if len(embeddedPilotSlots) > 0 && len(snap.PilotCatalog.RanksOrdered) > 0 {
+		if err := ValidatePlayerFleetPilots(embeddedPilotSlots, snap.PilotCatalog, snap.Units); err != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidSPALoadout, err)
+		}
+	}
+
+	req.Squads = cleanedSquads
+	req.IndividualUnits = derivedIndiv
+	req.Battalions = []models.SPABattalionComp{}
+
+	return nil
+}
+
+// SavePlayerSPALoadout validates and persists a player's Arena Garage slot to PostgreSQL.
+func SavePlayerSPALoadout(req models.SaveSPALoadoutRequest) (models.SPAPlayerLoadout, error) {
+	if Conn == nil {
+		return models.SPAPlayerLoadout{}, errors.New("database connection is nil")
+	}
+	if err := ValidateAndNormalizeSPALoadout(&req); err != nil {
+		return models.SPAPlayerLoadout{}, err
+	}
+
+	// Enforce pilot ownership server-side for every positive pilotId embedded in squads or Flagship slot.
+	embeddedPilotIDs := make([]int, 0)
+	if req.FlagshipPilotID > 0 {
+		embeddedPilotIDs = append(embeddedPilotIDs, req.FlagshipPilotID)
+	}
+	for _, sq := range req.Squads {
+		for _, pid := range sq.PilotIDs {
+			if pid > 0 {
+				embeddedPilotIDs = append(embeddedPilotIDs, pid)
+			}
+		}
+	}
+	if len(embeddedPilotIDs) > 0 {
+		if err := VerifyPlayerOwnsPilots(req.PlayerID, embeddedPilotIDs); err != nil {
+			return models.SPAPlayerLoadout{}, err
+		}
+	}
+
+	indivJSON, err := json.Marshal(req.IndividualUnits)
+	if err != nil {
+		return models.SPAPlayerLoadout{}, err
+	}
+	squadsJSON, err := json.Marshal(req.Squads)
+	if err != nil {
+		return models.SPAPlayerLoadout{}, err
+	}
+	battJSON, err := json.Marshal(req.Battalions)
+	if err != nil {
+		return models.SPAPlayerLoadout{}, err
+	}
+
+	var saved models.SPAPlayerLoadout
+	err = Conn.QueryRow(`
+		INSERT INTO spa_player_loadouts (player_id, slot_index, name, flagship_pilot_id, individual_units, squads, battalions, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+		ON CONFLICT (player_id, slot_index)
+		DO UPDATE SET
+			name = EXCLUDED.name,
+			flagship_pilot_id = EXCLUDED.flagship_pilot_id,
+			individual_units = EXCLUDED.individual_units,
+			squads = EXCLUDED.squads,
+			battalions = EXCLUDED.battalions,
+			updated_at = NOW()
+		RETURNING loadout_id, player_id, slot_index, name, COALESCE(flagship_pilot_id, 0), updated_at
+	`, req.PlayerID, req.SlotIndex, req.Name, req.FlagshipPilotID, indivJSON, squadsJSON, battJSON).Scan(
+		&saved.LoadoutID, &saved.PlayerID, &saved.SlotIndex, &saved.Name, &saved.FlagshipPilotID, &saved.UpdatedAt,
+	)
+	if err != nil {
+		return models.SPAPlayerLoadout{}, err
+	}
+	saved.IndividualUnits = req.IndividualUnits
+	saved.Squads = req.Squads
+	saved.Battalions = req.Battalions
+	return saved, nil
+}
+

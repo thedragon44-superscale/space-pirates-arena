@@ -7,7 +7,7 @@ import {
   TelemetryWell,
   UnitSpriteShowcase,
 } from '@/components/ui/tactical';
-import { TacticalSliderField } from '../../../admin/ui';
+import { TacticalSliderField } from '@/components/shared/deckUi';
 import { SIM_UNITS } from '../constants';
 import { getSimVisibility } from '../searchUtils';
 import { WipBadge } from '../shared/WipBadge';

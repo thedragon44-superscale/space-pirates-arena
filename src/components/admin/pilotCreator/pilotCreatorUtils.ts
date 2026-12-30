@@ -1,7 +1,7 @@
 import {
   defaultSpriteFraming,
   mergeSpriteFraming,
-} from '../../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -110,7 +110,7 @@ export const THRESHOLD_SKILL_TRIGGERS = new Set(
 export const RADIUS_SKILL_SCOPES = new Set(['radius_allies', 'radius_enemies', 'battalion']);
 
 export const PERK_SCOPE_DESCRIPTIONS: Record<CatalogPerk['scopeType'], string> = {
-  self: 'Applies only to this pilot (and Grand Admiral Flagship-only perks, max 3). Requires Preferred Hull.',
+  self: 'Applies only to this pilot. Requires Preferred Hull (Fleet Commanders use Flagship Moveset overrides instead of perks).',
   squad: 'Squad aura for piloted squadmates (emitter must fly Preferred Hull; drones immune).',
   battalion: 'Captain Battalion perk for piloted units in this battalion (excludes Admiral squad & drones; emitter Preferred Hull gated).',
   fleet: 'Admiral Fleet perk for all deployed friendly squads with a living Commander (including Admiral own squad; emitter Preferred Hull gated; drones immune).',
@@ -120,7 +120,7 @@ export const PERK_SCOPE_DESCRIPTIONS: Record<CatalogPerk['scopeType'], string> =
 export type StatusBanner = { kind: 'ok' | 'err'; text: string };
 
 export const MAX_ACTIVE_PILOT_SKILLS = 4;
-export const MAX_GRAND_ADMIRAL_PERKS = 3;
+export const MAX_FLAGSHIP_ONLY_PERKS = 3;
 
 export const COMMAND_SCOPES = [
   'flagship',
@@ -174,7 +174,7 @@ export function formatDoctrineCategoryLabel(layer?: string): string {
 
 export function formatCommandScopeLabel(rank?: PilotRank | null): string {
   if (!rank) return '';
-  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship') {
     return 'Flagship Slot';
   }
   switch (rank.commandScope) {
@@ -194,7 +194,7 @@ export function formatCommandScopeLabel(rank?: PilotRank | null): string {
 
 export function getRankDoctrineCategories(rank?: PilotRank | null): PilotBrainLayer[] {
   if (!rank) return [];
-  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship') {
     return [];
   }
   const allowed = Array.isArray(rank.allowedDoctrineLayers)
@@ -635,7 +635,7 @@ export function isDoctrineCompatibleWithMacro(
 
 export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank): boolean {
   if (!d.isEnabled || !rank) return false;
-  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship') {
     return false;
   }
   // Exclude class-locked drone fallback doctrines from pilot loadout pickers
@@ -651,7 +651,7 @@ export function isDoctrineEligibleForRank(d: CatalogDoctrine, rank?: PilotRank):
 
 export function isSkillEligibleForRank(s: CatalogSkill, rank?: PilotRank): boolean {
   if (!s.isEnabled || !rank) return false;
-  if (rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral') {
+  if (rank.isFlagshipOnly || rank.commandScope === 'flagship') {
     return false;
   }
   if (s.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;
@@ -662,11 +662,9 @@ export function isSkillEligibleForRank(s: CatalogSkill, rank?: PilotRank): boole
 export function isPerkEligibleForRank(p: CatalogPerk, rank?: PilotRank): boolean {
   if (!p.isEnabled || !rank) return false;
   if (p.minRankOrder > rank.rankOrder) return false;
-  const isFlagshipOnly = Boolean(
-    rank.isFlagshipOnly || rank.commandScope === 'flagship' || rank.rankSlug === 'grand_admiral'
-  );
+  const isFlagshipOnly = Boolean(rank.isFlagshipOnly || rank.commandScope === 'flagship');
   if (isFlagshipOnly) {
-    // Grand Admiral equips up to 3 Flagship-only passives (never AI fleet/battalion/squad auras)
+    // Flagship-only rank equips self-scoped passives only (never AI fleet/battalion/squad auras)
     return p.scopeType === 'self';
   }
   if (p.scopeType === 'command_auxiliaries' && !rank.canPilotCommandShip) return false;

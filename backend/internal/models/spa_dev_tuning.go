@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"space-pirates-arena-server/internal/mathutil"
 )
 
 // SPADevDisplayDefaults holds server-persisted baseline display settings.
@@ -700,16 +702,7 @@ func ValidateSPADevTuningConfig(c SPADevTuningConfig) *DevTuningValidationError 
 }
 
 func clampFloat(v, minV, maxV, fallback float64) float64 {
-	if !isFiniteFloat(v) {
-		return fallback
-	}
-	if v < minV {
-		return minV
-	}
-	if v > maxV {
-		return maxV
-	}
-	return v
+	return mathutil.ClampFiniteFloat(v, minV, maxV, fallback)
 }
 
 func snapFloatStep(v, step float64) float64 {
@@ -717,13 +710,7 @@ func snapFloatStep(v, step float64) float64 {
 }
 
 func clampInt(v, minV, maxV int) int {
-	if v < minV {
-		return minV
-	}
-	if v > maxV {
-		return maxV
-	}
-	return v
+	return mathutil.ClampInt(v, minV, maxV)
 }
 
 // NormalizeSPADevTuningConfig coerces any out-of-range DB values safely into valid bounds.

@@ -253,22 +253,26 @@ type CatalogPerk struct {
 // FlagshipUnitOverrides defines sparse Thrust/Velocity + Weapon moveset overrides
 // applied when a Fleet Commander pilots a seat's Flagship. Strictly zero Shield/Hull/Armor/Regen fields.
 type FlagshipUnitOverrides struct {
-	Speed               *float64 `json:"speed,omitempty"`
-	TurnRate            *float64 `json:"turnRate,omitempty"`
-	Acceleration        *float64 `json:"acceleration,omitempty"`
-	CanFire             *bool    `json:"canFire,omitempty"`
-	ProjType            *string  `json:"projType,omitempty"`
-	DamagePerShot       *float64 `json:"damagePerShot,omitempty"`
-	MaxCooldown         *int     `json:"maxCooldown,omitempty"`
-	ProjectileRange     *float64 `json:"projectileRange,omitempty"`
-	ProjectileSpeed     *float64 `json:"projectileSpeed,omitempty"`
-	BurstCount          *int     `json:"burstCount,omitempty"`
-	BurstIntervalTicks  *int     `json:"burstIntervalTicks,omitempty"`
-	SpreadDeg           *float64 `json:"spreadDeg,omitempty"`
-	ShieldPenetration   *float64 `json:"shieldPenetration,omitempty"`
-	CryoRadius          *float64 `json:"cryoRadius,omitempty"`
-	CryoSlowFactor      *float64 `json:"cryoSlowFactor,omitempty"`
-	CryoDurationSeconds *float64 `json:"cryoDurationSeconds,omitempty"`
+	Speed               *float64               `json:"speed,omitempty"`
+	TurnRate            *float64               `json:"turnRate,omitempty"`
+	Acceleration        *float64               `json:"acceleration,omitempty"`
+	CanFire             *bool                  `json:"canFire,omitempty"`
+	WeaponDeliveryType  *string                `json:"weaponDeliveryType,omitempty"`
+	ProjType            *string                `json:"projType,omitempty"`
+	WeaponPayloadType   *string                `json:"weaponPayloadType,omitempty"`
+	PayloadConfig       map[string]interface{} `json:"payloadConfig,omitempty"`
+	BeamRaycastDuration *float64               `json:"beamRaycastDuration,omitempty"`
+	DamagePerShot       *float64               `json:"damagePerShot,omitempty"`
+	MaxCooldown         *int                   `json:"maxCooldown,omitempty"`
+	ProjectileRange     *float64               `json:"projectileRange,omitempty"`
+	ProjectileSpeed     *float64               `json:"projectileSpeed,omitempty"`
+	BurstCount          *int                   `json:"burstCount,omitempty"`
+	BurstIntervalTicks  *int                   `json:"burstIntervalTicks,omitempty"`
+	SpreadDeg           *float64               `json:"spreadDeg,omitempty"`
+	ShieldPenetration   *float64               `json:"shieldPenetration,omitempty"`
+	CryoRadius          *float64               `json:"cryoRadius,omitempty"`
+	CryoSlowFactor      *float64               `json:"cryoSlowFactor,omitempty"`
+	CryoDurationSeconds *float64               `json:"cryoDurationSeconds,omitempty"`
 }
 
 // FleetCommanderConfig stores unified Fleet Commander Flagship moveset overrides,
@@ -542,12 +546,20 @@ func CloneFlagshipUnitOverrides(src *FlagshipUnitOverrides) *FlagshipUnitOverrid
 	if src == nil {
 		return nil
 	}
+	var payloadCfg map[string]interface{}
+	if len(src.PayloadConfig) > 0 {
+		payloadCfg = cloneJSONMap(src.PayloadConfig)
+	}
 	return &FlagshipUnitOverrides{
 		Speed:               cloneFloat64Ptr(src.Speed),
 		TurnRate:            cloneFloat64Ptr(src.TurnRate),
 		Acceleration:        cloneFloat64Ptr(src.Acceleration),
 		CanFire:             cloneBoolPtr(src.CanFire),
+		WeaponDeliveryType:  cloneStringPtr(src.WeaponDeliveryType),
 		ProjType:            cloneStringPtr(src.ProjType),
+		WeaponPayloadType:   cloneStringPtr(src.WeaponPayloadType),
+		PayloadConfig:       payloadCfg,
+		BeamRaycastDuration: cloneFloat64Ptr(src.BeamRaycastDuration),
 		DamagePerShot:       cloneFloat64Ptr(src.DamagePerShot),
 		MaxCooldown:         cloneIntPtr(src.MaxCooldown),
 		ProjectileRange:     cloneFloat64Ptr(src.ProjectileRange),

@@ -13,7 +13,7 @@ import {
   buildSpriteTransformStyle,
   defaultSpriteFraming,
   mergeSpriteFraming,
-} from '../../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import {
@@ -845,7 +845,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         </span>
                       )}
 
-                      {/* Centered Recognizable Ship Sprite (uses Grand Admiral override kit when active) */}
+                      {/* Centered Recognizable Ship Sprite (uses Fleet Commander override kit when active) */}
                       {spriteUrl ? (
                         overrideCosmeticKitWireId && overrideCosmeticKitWireId > 0 ? (
                           <SkinnedBayUnitImg

@@ -4,7 +4,7 @@ import React from 'react';
 import type { CutsceneStageCue } from '@/services/campaignService';
 import { cn } from '@/lib/utils';
 import { TacticalCombobox, type TacticalComboboxOption } from './TacticalCombobox';
-import { TacticalField } from './TacticalField';
+import { TacticalField } from '@/components/shared/deckUi';
 import { TacticalSegmentedControl } from './TacticalSegmentedControl';
 import { TacticalSwitchRow } from './TacticalSwitch';
 

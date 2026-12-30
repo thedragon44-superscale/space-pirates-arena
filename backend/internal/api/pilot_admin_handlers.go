@@ -100,8 +100,7 @@ func AdminPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(buildPilotAdminCatalogResponse())
+	writeJSON(w, buildPilotAdminCatalogResponse())
 }
 
 // AdminPilotsHandler serves GET / POST / PUT / DELETE /api/admin/arena/sp/pilots.
@@ -116,8 +115,7 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(buildPilotAdminCatalogResponse())
+		writeJSON(w, buildPilotAdminCatalogResponse())
 
 	case http.MethodPost, http.MethodPut:
 		var req struct {
@@ -152,8 +150,7 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 			resp["cosmeticKit"] = savedKit
 			resp["cosmeticCatalogVersion"] = version
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(resp)
+		writeJSON(w, resp)
 
 	case http.MethodDelete:
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
@@ -568,8 +565,7 @@ func AdminPlayerPilotInventoryHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(inv)
+		writeJSON(w, inv)
 
 	case http.MethodPost:
 		var req models.AdminPilotInventoryGrantRequest

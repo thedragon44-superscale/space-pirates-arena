@@ -131,7 +131,7 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
 
   const evoBlockerReason = useMemo(() => {
     if (!inventory || !outgoingEdge || !evoTarget) return null;
-    if (evoTarget.rankSlug === 'grand_admiral' || !evoTargetRank?.canEvolveInto) {
+    if (!evoTargetRank?.canEvolveInto) {
       return `Evolution into ${evoTargetRank?.displayName ?? formatSnakeLabel(evoTarget.rankSlug)} is prohibited.`;
     }
     if (ownedNumeric < minCopiesToEvolve) {
@@ -376,9 +376,7 @@ export const PilotEvolutionTab: React.FC<PilotEvolutionTabProps> = ({
                   </>
                 ) : (
                   <div className="text-[11px] text-[var(--spa-text-secondary)]">
-                    {selectedPilot.rankSlug === 'grand_admiral'
-                      ? 'Grand Admiral is an SS-Tier apex rank and cannot be obtained via evolution.'
-                      : 'No further evolution tier configured for this pilot.'}
+                    No further evolution tier configured for this pilot.
                   </div>
                 )}
               </div>

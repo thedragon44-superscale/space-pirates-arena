@@ -17,9 +17,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import {
-  CampaignAdminSnapshot,
   NarrativeAsset,
-  StudioMediaListing,
   adminDeleteCharacter,
   adminDeleteExpression,
   adminListNarrativeAssets,
@@ -33,7 +31,7 @@ import {
   SpriteFraming,
 } from '../../../services/campaignService';
 import { PilotProfile, fetchAdminPilotCatalog } from '../../../services/pilotAdminService';
-import { LoreNation, SPAAICommander } from '../../../services/spaService';
+import { SPAAICommander } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -45,7 +43,7 @@ import {
   mergeSpriteFraming,
   resolveBackdropStyle,
   resolvePortraitPath,
-} from '../../campaign/factionStyles';
+} from '@/utils/factionStyles';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -61,42 +59,16 @@ import {
   UnsavedChangesGuardDialog,
 } from '../ui';
 import { type MediaLibraryMode, useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
+import {
+  type CastAudioBrowserPanelProps,
+  FRAME_STYLES,
+  FRAMING_VIEWPORT_OPTIONS,
+  NEUTRAL_FACTION_SENTINEL,
+  inferFrameStyleFromFaction,
+  slugifyCastToken,
+} from './castAudioBrowser';
 
-export interface CastAudioBrowserPanelProps {
-  snapshot: CampaignAdminSnapshot;
-  media: StudioMediaListing;
-  nations: LoreNation[];
-  commanders?: SPAAICommander[];
-  refreshNonce?: number;
-  onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
-  onMediaRefresh: () => void;
-  onDirtyChange?: (dirty: boolean) => void;
-}
-
-const FRAME_STYLES = Object.keys(FACTION_FRAME_THEMES);
-const NEUTRAL_FACTION_SENTINEL = '__neutral__';
-
-const FRAMING_VIEWPORT_OPTIONS = [
-  { value: 'comms' as const, label: 'Comms-HUD Crop' },
-  { value: 'stage' as const, label: 'Full-Stage Default' },
-];
-
-function slugifyCastToken(input: string): string {
-  return input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
-function inferFrameStyleFromFaction(raw?: string | null): string {
-  const s = (raw || '').toLowerCase();
-  if (s.includes('iun') || s.includes('peace')) return 'iun';
-  if (s.includes('voss') || s.includes('syndicate')) return 'voss';
-  if (s.includes('cloud') || s.includes('league')) return 'cloud';
-  if (s.includes('vesper') || s.includes('royal')) return 'vesper';
-  return 'corsair';
-}
+export type { CastAudioBrowserPanelProps };
 
 export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   snapshot,

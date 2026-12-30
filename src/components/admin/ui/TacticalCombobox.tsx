@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
-import type { DeckControlSize } from './DeckButton';
+import type { DeckControlSize } from '@/components/shared/deckUi';
 
 export interface TacticalComboboxOption {
   value: string;

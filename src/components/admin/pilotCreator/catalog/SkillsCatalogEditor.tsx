@@ -16,7 +16,7 @@ import {
   type resolveUnitModifierRegistry,
   formatSkillModifierSummary,
 } from '../../../../utils/unitStatModifiers';
-import { UnitStatModifiersEditor } from '../../UnitStatModifiersEditor';
+import { UnitStatModifiersEditor } from '../UnitStatModifiersEditor';
 import {
   RADIUS_SKILL_SCOPES,
   SKILL_SCOPES,
@@ -151,7 +151,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
           />
         </div>
         <div className="sm:col-span-2 rounded-md border border-cyan-500/35 bg-cyan-950/25 px-3 py-2 text-[11px] font-mono text-cyan-200">
-          Echelon Rule: Skills are strictly trigger-dependent (max 4/pilot), activate ONLY when the pilot flies their Preferred Unit Class, and are unavailable to Grand Admiral (player Flagship).
+          Echelon Rule: Skills are strictly trigger-dependent (max 4/pilot) and activate ONLY when the pilot flies their Preferred Unit Class (inactive while piloting the player Flagship).
         </div>
         <div>
           <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>

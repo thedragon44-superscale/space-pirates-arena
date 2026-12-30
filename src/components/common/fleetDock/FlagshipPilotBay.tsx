@@ -1,5 +1,5 @@
 // src/components/common/fleetDock/FlagshipPilotBay.tsx
-// Dedicated Grand Admiral (Player-Controlled Flagship Pilot) bay rendered inside FleetDockCard.
+// Dedicated Fleet Commander (Player-Controlled Flagship Pilot) bay rendered inside FleetDockCard.
 import React from 'react';
 import { AlertTriangle, Crown, GitBranch, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
@@ -10,10 +10,9 @@ import { useSkinnedUnitThumbnail } from '../../../renderer/webgl2/shipThumbnailB
 import type { SPAUnitConfig } from '../../../services/spaService';
 import {
   fleetSlotKey,
-  formatPerkStatSummary,
+  summarizeFleetCommanderConfig,
 } from '../../../utils/pilotFleetValidation';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
-import { buildUnitModifierRegistryMap } from '../../../utils/unitStatModifiers';
 import { PilotCardThumbnail } from '../PilotCardThumbnail';
 import { RankSymbolIcon } from '../RankSymbolIcon';
 import type { FleetDockPilotContext, PilotLookups } from './fleetDockTypes';
@@ -66,13 +65,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
     const hasError = Boolean(slotErr);
 
     const flagshipCfg = units['flagship'];
-    const registryMap = buildUnitModifierRegistryMap(pilotDock.catalog.unitModifierRegistry);
-    const pilotPerks =
-      pilot && Array.isArray(pilot.perkIds)
-        ? pilot.perkIds
-            .map((id) => pilotLookups.perksById.get(id))
-            .filter((p): p is NonNullable<typeof p> => Boolean(p && p.isEnabled))
-        : [];
+    const fcSummary = pilot ? summarizeFleetCommanderConfig(pilot, flagshipCfg ?? null) : null;
     const resolvedFactionName =
       faction?.name || (pilot ? formatSnakeLabel(pilot.factionSlug) : '');
 
@@ -100,7 +93,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
           }}
         />
 
-        {/* Compact 2:3 Grand Admiral Card Bay */}
+        {/* Compact 2:3 Fleet Commander Card Bay */}
         <div className="relative w-[68px] sm:w-[74px] aspect-[2/3] shrink-0">
           {pilot ? (
             <div className="group/fbay relative w-full h-full">
@@ -123,8 +116,8 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                       }
                       aria-label={
                         canClickBay
-                          ? `Swap Grand Admiral ${pilot.name} in Flagship Pilot Bay`
-                          : `Grand Admiral ${pilot.name} in Flagship Pilot Bay`
+                          ? `Swap Fleet Commander ${pilot.name} in Flagship Pilot Bay`
+                          : `Fleet Commander ${pilot.name} in Flagship Pilot Bay`
                       }
                       className={cn(
                         'w-full h-full transition-transform duration-150',
@@ -190,7 +183,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                           size={15}
                         />
                         <span className="font-mono text-[10px] text-amber-200">
-                          {rank?.displayName ?? 'Grand Admiral'}
+                          {rank?.displayName ?? 'Fleet Commander'}
                         </span>
                       </div>
                     </div>
@@ -202,21 +195,15 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                       </span>
                     </div>
 
-                    {pilotPerks.length > 0 && (
-                      <div className="border-t border-white/10 pt-1 flex flex-col gap-0.5 text-[10px] text-purple-200">
-                        {pilotPerks.map((pk) => (
-                          <div key={pk.perkId} className="truncate">
-                            <span className="font-mono text-[9px] text-amber-300 mr-1">
-                              {pk.displayName}:
-                            </span>
-                            {formatPerkStatSummary(pk, registryMap)}
-                          </div>
-                        ))}
+                    {fcSummary && fcSummary.isTuned && (
+                      <div className="border-t border-white/10 pt-1 text-[10px] font-mono text-amber-200">
+                        Moveset: {fcSummary.projLabel} · {fcSummary.deliveryLabel}
+                        {fcSummary.dps != null ? ` (${fcSummary.dps} DPS)` : ''}
                       </div>
                     )}
 
                     <div className="border-t border-white/10 pt-1 text-[9.5px] text-slate-400">
-                      Displays in your Arena seat portrait · Applies Flagship perks &amp; fleet cosmetic override.
+                      Displays in your Arena seat portrait · Applies Flagship moveset overrides &amp; fleet cosmetic override.
                     </div>
                   </div>
                 </TooltipContent>
@@ -244,7 +231,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                         e.stopPropagation();
                         pilotDock.onClearFlagshipPilot?.();
                       }}
-                      aria-label={`Unassign Grand Admiral ${pilot.name}`}
+                      aria-label={`Unassign Fleet Commander ${pilot.name}`}
                       className="size-4 rounded bg-slate-950/95 border border-rose-500/75 flex items-center justify-center text-rose-300 hover:bg-rose-500 hover:text-white cursor-pointer shadow"
                     >
                       <X className="size-2.5" />
@@ -254,7 +241,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
               )}
             </div>
           ) : (
-            /* Empty Flagship Grand Admiral Blueprint Bay */
+            /* Empty Flagship Fleet Commander Blueprint Bay */
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -264,8 +251,8 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                     onClick={canClickBay ? pilotDock.onOpenFlagshipEnlistment : undefined}
                     aria-label={
                       canClickBay
-                        ? 'Enlist Grand Admiral for Flagship Pilot Bay'
-                        : 'No Grand Admiral assigned to Flagship Pilot Bay'
+                        ? 'Enlist Fleet Commander for Flagship Pilot Bay'
+                        : 'No Fleet Commander assigned to Flagship Pilot Bay'
                     }
                     style={{
                       ...BLUEPRINT_GRID_STYLE,
@@ -281,7 +268,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                 }
               >
                 <span className="pointer-events-none absolute top-1 left-1.5 font-mono text-[6.5px] font-bold uppercase tracking-wider text-amber-300/90">
-                  GADM
+                  FC
                 </span>
                 <Crown className="size-4 opacity-85" />
                 <div className="size-7 flex items-center justify-center opacity-75">
@@ -293,26 +280,29 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
               </TooltipTrigger>
               <TooltipContent side="top" className="w-60 font-sans text-[11px] p-2.5">
                 {canClickBay
-                  ? 'Click to assign a Grand Admiral to pilot your player-controlled Flagship.'
-                  : 'No Grand Admiral assigned to this loadout (assign in Barracks).'}
+                  ? 'Click to assign a Fleet Commander to pilot your player-controlled Flagship.'
+                  : 'No Fleet Commander assigned to this loadout (assign in Barracks).'}
               </TooltipContent>
             </Tooltip>
           )}
         </div>
 
-        {/* Center Info & Emergent Flagship Perks */}
+        {/* Center Info & Fleet Commander Flagship Status */}
         <div className="flex-1 min-w-0 flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             <Crown className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
             <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] truncate">
-              Grand Admiral · Flagship Pilot
+              Fleet Commander · Flagship Pilot
             </span>
             {pilot && (
               <Badge
                 variant="outline"
                 className="rounded-none h-4 px-1.5 font-mono text-[8.5px] border-rose-400/60 bg-rose-500/15 text-rose-200"
               >
-                {rank?.abbreviation ?? 'GADM'} · {pilotPerks.length}/3 Perks
+                {rank?.abbreviation ?? 'FC'} ·{' '}
+                {fcSummary?.isTuned
+                  ? `${fcSummary.overrideCount} Moveset`
+                  : 'Stock Flagship'}
               </Badge>
             )}
             {overrideCosmeticKitWireId > 0 && (
@@ -347,35 +337,22 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                 </span>
               </div>
 
-              {pilotPerks.length > 0 ? (
+              {fcSummary?.isTuned ? (
                 <div className="flex flex-wrap gap-1">
-                  {pilotPerks.slice(0, 3).map((pk) => (
-                    <Tooltip key={pk.perkId}>
-                      <TooltipTrigger
-                        render={
-                          <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm border border-amber-400/40 bg-amber-950/45 font-mono text-[8.5px] text-amber-100 max-w-[180px] truncate cursor-default" />
-                        }
-                      >
-                        {pk.displayName}
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="w-60 font-sans text-[11px] p-2">
-                        <div className="font-semibold text-amber-200">{pk.displayName}</div>
-                        <div className="text-slate-300 mt-0.5">
-                          {formatPerkStatSummary(pk, registryMap)}
-                        </div>
-                      </TooltipContent>
-                    </Tooltip>
-                  ))}
+                  <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm border border-amber-400/40 bg-amber-950/45 font-mono text-[8.5px] text-amber-100 max-w-[260px] truncate">
+                    {fcSummary.projLabel} · {fcSummary.deliveryLabel}
+                    {fcSummary.dps != null ? ` · ${fcSummary.dps} DPS` : ''}
+                  </span>
                 </div>
               ) : (
                 <div className="text-[9.5px] font-mono text-[var(--spa-text-muted)]">
-                  Player-controlled Flagship pilot (zero AI doctrines; zero CoC cap impact).
+                  Player-controlled Flagship pilot (zero CoC cap impact).
                 </div>
               )}
             </div>
           ) : (
             <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] leading-snug">
-              Player-controlled Flagship bay — assign a Grand Admiral for Flagship perks, fleet cosmetic override, and Arena seat portrait.
+              Player-controlled Flagship bay — assign a Fleet Commander for Flagship moveset overrides, fleet cosmetic override, and Arena seat portrait.
             </div>
           )}
         </div>
@@ -398,8 +375,8 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                 size="xs"
                 variant="ghost"
                 onClick={pilotDock.onClearFlagshipPilot}
-                aria-label="Unassign Grand Admiral"
-                title="Unassign Grand Admiral"
+                aria-label="Unassign Fleet Commander"
+                title="Unassign Fleet Commander"
                 className="w-6 px-0 text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)]"
               >
                 <X className="size-3.5" />

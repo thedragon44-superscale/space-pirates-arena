@@ -44,8 +44,7 @@ func E2EEKeysHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(saved)
+	writeJSON(w, saved)
 }
 
 // E2EEKeysSubpathHandler serves:
@@ -74,8 +73,7 @@ func E2EEKeysSubpathHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(res)
+		writeJSON(w, res)
 
 	case "batch":
 		if r.Method != http.MethodPost {
@@ -95,8 +93,7 @@ func E2EEKeysSubpathHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"keysByPlayer": keysByPlayer})
+		writeJSON(w, map[string]any{"keysByPlayer": keysByPlayer})
 
 	default:
 		if r.Method != http.MethodGet {
@@ -117,8 +114,7 @@ func E2EEKeysSubpathHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(res)
+		writeJSON(w, res)
 	}
 }
 
@@ -173,8 +169,7 @@ func CommsInboxHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"conversations": conversations})
+	writeJSON(w, map[string]any{"conversations": conversations})
 }
 
 // CommsUnreadHandler serves GET /api/comms/unread (returns total unreadCount + breakdown summary).
@@ -229,8 +224,7 @@ func CommsUsersHandler(w http.ResponseWriter, r *http.Request) {
 	for i := range users {
 		users[i].PresenceStatus = globalCommsHub.resolveEffectivePresence(users[i].PlayerID, users[i].PresenceStatus, users[i].ActivityStatus)
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"users": users})
+	writeJSON(w, map[string]any{"users": users})
 }
 
 // CommsConversationsHandler serves:
@@ -290,8 +284,7 @@ func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			evt := map[string]any{"type": "message.edited", "message": updated}
 			globalCommsHub.broadcastToPlayers([]int{updated.SenderID, updated.ReceiverID}, evt)
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(updated)
+			writeJSON(w, updated)
 			return
 
 		case http.MethodDelete:
@@ -302,8 +295,7 @@ func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			evt := map[string]any{"type": "message.deleted", "message": deleted}
 			globalCommsHub.broadcastToPlayers([]int{deleted.SenderID, deleted.ReceiverID}, evt)
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(deleted)
+			writeJSON(w, deleted)
 			return
 
 		default:
@@ -336,8 +328,7 @@ func CommsConversationsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(page)
+		writeJSON(w, page)
 
 	case "read":
 		if r.Method != http.MethodPost {

@@ -66,7 +66,7 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
     const srcRank = ranksBySlug.get(src.rankSlug);
     const tgtRank = ranksBySlug.get(tgt.rankSlug);
     if (!srcRank || !tgtRank) return 'Missing rank metadata.';
-    if (tgt.rankSlug === 'grand_admiral' || !tgtRank.canEvolveInto) {
+    if (!tgtRank.canEvolveInto) {
       return `Blocked: Evolution into ${tgtRank.displayName} (${tgt.rankSlug}) is strictly prohibited.`;
     }
     if (tgtRank.rankOrder <= srcRank.rankOrder) {
@@ -177,8 +177,8 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
             Add or Update Linear Promotion Edge
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Promotion strictly requires an upward rank jump; Grand Admiral evolution is blocked at
-            both UI and database levels.
+            Promotion strictly requires an upward rank jump into a rank with Can Evolve Into enabled
+            (enforced at both UI and database levels).
           </p>
         </div>
 
@@ -215,7 +215,7 @@ export const PilotEvoTreeTab: React.FC<PilotEvoTreeTabProps> = ({
                 { value: '0', label: 'Select target pilot...' },
                 ...catalog.pilots.map((p) => {
                   const rk = ranksBySlug.get(p.rankSlug);
-                  const blocked = p.rankSlug === 'grand_admiral' || !rk?.canEvolveInto;
+                  const blocked = !rk?.canEvolveInto;
                   return {
                     value: String(p.pilotId),
                     label: `#${p.pilotId} ${p.name}${blocked ? ' [NO EVO]' : ''}`,

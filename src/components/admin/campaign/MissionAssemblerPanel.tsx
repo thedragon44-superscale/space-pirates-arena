@@ -5,20 +5,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Music, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import {
-  CampaignAdminSnapshot,
   adminDeleteCampaign,
   adminDeleteMission,
   adminSaveCampaign,
   adminSaveMission,
 } from '../../../services/campaignAdminService';
 import { CampaignMission } from '../../../services/campaignService';
-import { MapDefinition } from '../../../services/mapService';
-import type { PilotProfile, PilotRank } from '../../../services/pilotAdminService';
-import type { PilotPackConfig } from '../../../services/pilotFleetService';
-import {
-  SPARuleset,
-  SPAUnitConfig,
-} from '../../../services/spaService';
+import type { PilotRank } from '../../../services/pilotAdminService';
+import { SPARuleset } from '../../../services/spaService';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
@@ -27,7 +21,6 @@ import {
   DeckButton,
   DeckIconButton,
   MissionOverridesBuilder,
-  type MissionOverrideFieldDef,
   TacticalAudioStrip,
   TacticalChipMatrix,
   type TacticalChipOption,
@@ -40,104 +33,14 @@ import {
   useUndoStack,
 } from '../ui';
 import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
+import {
+  DEFAULT_SENTINEL,
+  type MissionAssemblerPanelProps,
+  buildMissionOverrideFields,
+  cloneMission,
+} from './missionAssembler';
 
-export interface MissionAssemblerPanelProps {
-  snapshot: CampaignAdminSnapshot;
-  maps: MapDefinition[];
-  rulesets: SPARuleset[];
-  units: Record<string, SPAUnitConfig>;
-  fleetCommanders: PilotProfile[];
-  ranks?: PilotRank[];
-  packConfigs?: PilotPackConfig[];
-  refreshNonce?: number;
-  onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
-  onMediaRefresh?: () => void;
-  onDirtyChange?: (dirty: boolean) => void;
-  onLaunchTestMission: (missionId: number) => void;
-}
-
-const DEFAULT_SENTINEL = '__default__';
-
-function buildMissionOverrideFields(ruleset?: SPARuleset | null): MissionOverrideFieldDef[] {
-  return [
-    {
-      key: 'startingResource',
-      label: 'Starting Capital',
-      type: 'number',
-      min: 50,
-      max: 50000,
-      step: 50,
-      integer: true,
-      unit: '$',
-      defaultValue: ruleset?.startingResource ?? 1000,
-      helpKey: 'startingResource',
-    },
-    {
-      key: 'maxResourceMeter',
-      label: 'Victory Capital Goal',
-      type: 'number',
-      min: 100,
-      max: 100000,
-      step: 100,
-      integer: true,
-      unit: '$',
-      defaultValue: ruleset?.maxResourceMeter ?? 5000,
-      helpKey: 'maxResourceMeter',
-    },
-    {
-      key: 'matchTimeLimitSec',
-      label: 'Time Limit (0=∞)',
-      type: 'number',
-      min: 0,
-      max: 3600,
-      step: 30,
-      integer: true,
-      unit: 's',
-      defaultValue: ruleset?.matchTimeLimitSec ?? 0,
-      helpKey: 'matchTimeLimitSec',
-    },
-    {
-      key: 'enableCapitalVictory',
-      label: 'Capital Goal Victory',
-      type: 'boolean',
-      defaultValue: ruleset?.enableCapitalVictory ?? true,
-      helpKey: 'enableCapitalVictory',
-    },
-    {
-      key: 'enableBaseDestructionVictory',
-      label: 'Base Destruction Victory',
-      type: 'boolean',
-      defaultValue: ruleset?.enableBaseDestructionVictory ?? true,
-    },
-    {
-      key: 'passiveCapitalPerSec',
-      label: 'Passive Capital / sec',
-      type: 'number',
-      min: 0,
-      max: 500,
-      step: 5,
-      integer: true,
-      unit: '$/s',
-      defaultValue: ruleset?.passiveCapitalPerSec ?? 0,
-    },
-  ];
-}
-
-function cloneMission(m: CampaignMission): CampaignMission {
-  return {
-    ...m,
-    allowedUnitClassIds: [...(m.allowedUnitClassIds || [])],
-    rewardUnitClassIds: [...(m.rewardUnitClassIds || [])],
-    rewardPackSlug: m.rewardPackSlug || '',
-    rewardPackCount: m.rewardPackCount ?? 0,
-    rewardCraftingResources: {
-      tier1: m.rewardCraftingResources?.tier1 ?? 0,
-      tier2: m.rewardCraftingResources?.tier2 ?? 0,
-      tier3: m.rewardCraftingResources?.tier3 ?? 0,
-    },
-    missionOverridesJson: m.missionOverridesJson ? { ...m.missionOverridesJson } : {},
-  };
-}
+export type { MissionAssemblerPanelProps };
 
 export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   snapshot,

@@ -650,7 +650,7 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
                           </div>
                           <div className="mt-1 text-[10px] font-mono text-[var(--spa-text-secondary)]">
                             {squadCount} Squads · {shipCount} Ships
-                            {l.flagshipPilotId ? ' · Grand Admiral' : ''}
+                            {l.flagshipPilotId ? ' · Fleet Commander' : ''}
                           </div>
                         </TelemetryWell>
                       );

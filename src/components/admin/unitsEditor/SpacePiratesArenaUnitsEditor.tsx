@@ -18,7 +18,7 @@ import {
 import { UNIT_ASSET_FILENAMES } from '../../../renderer/spriteRegistry';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import { useConfigFieldHighlight, useVariableInfoStore } from '../../common/VariableInfoModal';
-import { UnitSizeScaleModal } from '../UnitSizeScaleModal';
+import { UnitSizeScaleModal } from './UnitSizeScaleModal';
 import {
   NO_COMPARE_VALUE,
   UNIT_FIELD_TO_TAB,

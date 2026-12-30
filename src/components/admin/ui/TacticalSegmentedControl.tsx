@@ -4,7 +4,7 @@ import React from 'react';
 import { Toggle as TogglePrimitive } from '@base-ui/react/toggle';
 import { ToggleGroup as ToggleGroupPrimitive } from '@base-ui/react/toggle-group';
 import { cn } from '@/lib/utils';
-import type { DeckControlSize } from './DeckButton';
+import type { DeckControlSize } from '@/components/shared/deckUi';
 
 export type TacticalSegmentAccent = 'cyan' | 'amber' | 'emerald' | 'magenta' | 'danger';
 

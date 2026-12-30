@@ -2,6 +2,7 @@
 // Space Bucks Wallet, Super-Admin Treasury, and Pilot & Card Pack Storefront API Client.
 // All monetary values are strictly integer cents (100 cents = 1.00 Space Bucks = $1.00 USD).
 import { getApiBaseUrl } from '../config';
+import { readHttpError as readErrMessage } from './httpClient';
 import { getAuthHeaders } from './walletService';
 import type { PilotProfile } from './pilotAdminService';
 import type { PilotPackConfig } from './pilotFleetService';
@@ -207,11 +208,6 @@ export function computeClientTotals(
     discountCents,
     totalCents: Math.max(0, subtotalCents - discountCents),
   };
-}
-
-async function readErrMessage(res: Response, fallback: string): Promise<string> {
-  const txt = (await res.text()).trim();
-  return txt || `${fallback} (HTTP ${res.status})`;
 }
 
 // --- Space Bucks Wallet ---

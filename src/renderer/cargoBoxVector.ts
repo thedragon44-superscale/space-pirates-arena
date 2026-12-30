@@ -2,24 +2,16 @@
 // Shared 3D isometric vector cargo box renderer for Canvas2D and WebGL2 2D overlay.
 // Leaves WebGL2 shaders/pipelines untouched while rendering crisp tinted 3D cubes at any zoom.
 
+import { parseHexRgb as parseHexRgbNullable } from '@/utils/colorUtils';
+
 export const DEFAULT_CARGO_BOX_COLOR = '#22c55e';
 
 function clampByte(n: number): number {
   return Math.max(0, Math.min(255, Math.round(n)));
 }
 
-function parseHexRgb(hex: string): [number, number, number] {
-  const clean = hex.trim().replace(/^#/, '');
-  if (clean.length !== 6) return [34, 197, 94]; // #22c55e
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return [34, 197, 94];
-  return [r, g, b];
-}
-
 function shadeHex(hex: string, factor: number): string {
-  const [r, g, b] = parseHexRgb(hex);
+  const [r, g, b] = parseHexRgbNullable(hex) ?? [34, 197, 94];
   if (factor >= 1) {
     const t = Math.min(1, factor - 1);
     return `rgb(${clampByte(r + (255 - r) * t)}, ${clampByte(g + (255 - g) * t)}, ${clampByte(b + (255 - b) * t)})`;
@@ -64,7 +56,7 @@ export function drawCargoBox3D(
   const h = size * 0.5;  // half-height of isometric diamond
   const d = size * 0.86; // vertical extrusion depth
 
-  const [r, g, b] = parseHexRgb(colorHex);
+  const [r, g, b] = parseHexRgbNullable(colorHex) ?? [34, 197, 94];
   const topColor = shadeHex(colorHex, 1.32);
   const leftColor = shadeHex(colorHex, 0.78);
   const rightColor = shadeHex(colorHex, 0.48);

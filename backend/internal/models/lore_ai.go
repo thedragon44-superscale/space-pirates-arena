@@ -38,7 +38,7 @@ type LoreNavy struct {
 	CreatedAt       time.Time `json:"createdAt"`
 }
 
-// LoreNavalRank mirrors a row in PostgreSQL lore_naval_ranks (Ensign -> Grand Admiral).
+// LoreNavalRank mirrors a row in PostgreSQL lore_naval_ranks (Ensign -> Admiral).
 type LoreNavalRank struct {
 	RankID       int    `json:"rankId"`
 	RankOrder    int    `json:"rankOrder"`

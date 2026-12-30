@@ -158,7 +158,7 @@ export const CampaignFleetDocker: React.FC<CampaignFleetDockerProps> = ({
         errors: [] as string[],
         slotErrors: new Map<string, string>(),
         admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
-        grandAdmiralCount: 0,
+        fleetCommanderCount: 0,
         assignedPilotIds: new Set<number>(),
       };
     }

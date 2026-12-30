@@ -6,7 +6,7 @@ import type { SpriteFraming } from '@/services/campaignService';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { TacticalSegmentedControl } from './TacticalSegmentedControl';
-import { TacticalSliderField } from './TacticalSliderField';
+import { TacticalSliderField } from '@/components/shared/deckUi';
 import { TacticalSwitchRow } from './TacticalSwitch';
 
 export type FramingViewportMode = 'comms' | 'stage' | 'ccg';

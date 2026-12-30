@@ -32,7 +32,7 @@ import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimiz
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
-import { buildSpriteTransformStyle } from '@/components/campaign/factionStyles';
+import { buildSpriteTransformStyle } from '@/utils/factionStyles';
 import {
   type MediaLibraryMode,
   useMediaLibraryStore,

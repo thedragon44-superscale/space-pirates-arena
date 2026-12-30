@@ -152,7 +152,11 @@ export interface FlagshipUnitOverrides {
   turnRate?: number | null;
   acceleration?: number | null;
   canFire?: boolean | null;
+  weaponDeliveryType?: string | null;
   projType?: string | null;
+  weaponPayloadType?: string | null;
+  payloadConfig?: Record<string, number> | null;
+  beamRaycastDuration?: number | null;
   damagePerShot?: number | null;
   maxCooldown?: number | null;
   projectileRange?: number | null;

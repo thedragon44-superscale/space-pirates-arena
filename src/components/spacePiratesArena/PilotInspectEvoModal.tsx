@@ -185,7 +185,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
 
   const evoBlockReasons: string[] = [];
   if (outgoingEdge && evoTarget) {
-    if (!evoTargetRank?.canEvolveInto || evoTarget.rankSlug === 'grand_admiral') {
+    if (!evoTargetRank?.canEvolveInto) {
       evoBlockReasons.push('Target rank cannot be obtained via evolution');
     }
     if (ownedCount < minCopiesToEvolve) {
@@ -206,7 +206,6 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
 
   const canEvolve =
     Boolean(pilot && outgoingEdge && evoTarget && evoTargetRank?.canEvolveInto) &&
-    evoTarget?.rankSlug !== 'grand_admiral' &&
     ownedCount >= minCopiesToEvolve &&
     inventory.resources.tier1 >= needT1 &&
     inventory.resources.tier2 >= needT2 &&
@@ -563,9 +562,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                   <div>
                     <div className="text-[10px] uppercase text-[var(--spa-cyan)] mb-1">Doctrines</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {rank?.isFlagshipOnly ||
-                      rank?.commandScope === 'flagship' ||
-                      pilot.rankSlug === 'grand_admiral' ? (
+                      {rank?.isFlagshipOnly || rank?.commandScope === 'flagship' ? (
                         <span className="text-[10px] text-[var(--spa-text-muted)]">
                           Player-controlled Flagship (no AI doctrines)
                         </span>
@@ -671,9 +668,7 @@ export const PilotInspectEvoModal: React.FC<PilotInspectEvoModalProps> = ({
                       </>
                     ) : (
                       <div className="text-[11px] text-[var(--spa-text-secondary)]">
-                        {pilot.rankSlug === 'grand_admiral'
-                          ? 'Grand Admiral is an SS-Tier apex rank and cannot be obtained via evolution.'
-                          : 'No further evolution tier configured for this pilot.'}
+                        No further evolution tier configured for this pilot.
                       </div>
                     )}
                   </TacticalFrame>

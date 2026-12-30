@@ -3,6 +3,7 @@
 // Parties, Group Chats, Reactions, Edits/Deletes) + Persistent Singleton WS Uplink Store.
 import { create } from 'zustand';
 import { getApiBaseUrl } from '../config';
+import { readHttpError as readErr } from './httpClient';
 import { getAuthHeaders } from './walletService';
 import {
   type E2EEEncryptedMessage,
@@ -167,11 +168,6 @@ export interface CommsChannelInvite {
 }
 
 export type CommsWsEvent = Record<string, unknown> & { type: string };
-
-async function readErr(res: Response, fallback: string): Promise<string> {
-  const txt = (await res.text()).trim();
-  return txt || `${fallback} (HTTP ${res.status})`;
-}
 
 // ============================================================================
 // Social Settings & Presence API

@@ -16,18 +16,10 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import {
   ChamferButton,
   SecondaryWorkbenchBar,
-  TacticalFrame,
 } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useNavigationGuard, useSubmodeTag } from '../../config/shellStore';
@@ -50,7 +42,6 @@ import {
   saveMyFleetPilots,
 } from '../../services/pilotFleetService';
 import type { PilotProfile } from '../../services/pilotAdminService';
-import type { PlayerSession } from '../../services/walletService';
 import { ALL_SQUAD_IDS } from '../../utils/groupingColors';
 import {
   checkCandidatePilotForSlot,
@@ -60,76 +51,22 @@ import {
 import {
   FleetDockCard,
   type FleetDockPilotContext,
-  buildSquadsMap,
 } from '../common/FleetDockCard';
 import {
   PilotEnlistmentModal,
   type PilotEnlistmentTarget,
 } from '../common/PilotEnlistmentModal';
 import { PilotKitLibraryWorkspace } from './PilotKitLibraryWorkspace';
+import {
+  BarracksDialogs,
+  type BarracksViewProps,
+  type FleetSubTab,
+  LOADOUT_SLOTS,
+  type SlotDraft,
+  buildDraft,
+} from './workspace';
 
-export interface BarracksViewProps {
-  player: PlayerSession;
-  onExit: () => void;
-  onLoadoutsChanged?: () => void;
-  exitLabel?: string;
-}
-
-type FleetSubTab = 'loadouts' | 'pilots';
-
-const LOADOUT_SLOTS = [1, 2, 3, 4, 5] as const;
-
-interface SlotDraft {
-  name: string;
-  flagshipPilotId: number;
-  squadsById: Record<number, SPASquadComp>;
-}
-
-function buildDraft(
-  slot: number,
-  existing?: SPAPlayerLoadout,
-  fallbackFleetSlots?: PlayerFleetPilotSlot[]
-): SlotDraft {
-  const squadsById = buildSquadsMap(existing?.squads);
-  let hasEmbedded = Boolean(existing?.flagshipPilotId && existing.flagshipPilotId > 0);
-  for (const id of ALL_SQUAD_IDS) {
-    const found = existing?.squads.find((s) => s.id === id);
-    if (Array.isArray(found?.pilotIds)) {
-      const normalized = Array.from(
-        { length: squadsById[id].units.length },
-        (_, idx) => found.pilotIds?.[idx] ?? 0
-      );
-      squadsById[id] = { ...squadsById[id], pilotIds: normalized };
-      hasEmbedded = true;
-    } else {
-      squadsById[id] = {
-        ...squadsById[id],
-        pilotIds: Array.from({ length: squadsById[id].units.length }, () => 0),
-      };
-    }
-  }
-  let flagshipPilotId = existing?.flagshipPilotId ?? 0;
-  if (!hasEmbedded && fallbackFleetSlots && fallbackFleetSlots.length > 0 && slot === 1) {
-    for (const fs of fallbackFleetSlots) {
-      if (isFlagshipPilotSlot(fs)) {
-        if (fs.pilotId > 0) flagshipPilotId = fs.pilotId;
-        continue;
-      }
-      const sqId = (fs.battalionIndex - 1) * 4 + fs.squadSlot;
-      const sq = squadsById[sqId];
-      if (!sq || fs.shipIndex < 0 || fs.shipIndex >= sq.units.length) continue;
-      if (fs.unitClass && fs.unitClass !== sq.units[fs.shipIndex]) continue;
-      const pids = [...(sq.pilotIds ?? Array.from({ length: sq.units.length }, () => 0))];
-      pids[fs.shipIndex] = fs.pilotId;
-      squadsById[sqId] = { ...sq, pilotIds: pids };
-    }
-  }
-  return {
-    name: existing?.name || `Fleet Loadout 0${slot}`,
-    flagshipPilotId,
-    squadsById,
-  };
-}
+export type { BarracksViewProps };
 
 export const BarracksView: React.FC<BarracksViewProps> = ({
   onExit,
@@ -283,7 +220,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
         errors: [] as string[],
         slotErrors: new Map<string, string>(),
         admiralCountByBattalion: { 1: 0, 2: 0 } as Record<number, number>,
-        grandAdmiralCount: 0,
+        fleetCommanderCount: 0,
         assignedPilotIds: new Set<number>(),
       };
     }
@@ -613,7 +550,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       setBanner({
         kind: 'ok',
         text: `Saved "${savedLoadoutRecord.name}" (Slot 0${editSlot}) with ${fleetPilotCount}/40 pilots${
-          currentDraft.flagshipPilotId > 0 ? ' + Grand Admiral Flagship' : ''
+          currentDraft.flagshipPilotId > 0 ? ' + Fleet Commander Flagship' : ''
         }.`,
       });
     } catch (pilotErr) {
@@ -787,7 +724,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                     Pilots {fleetPilotCount}/40
                   </Badge>
                   <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
-                    GADM {validation.grandAdmiralCount}/1
+                    FC {validation.fleetCommanderCount}/1
                   </Badge>
                   <Badge variant="outline" className="h-6 rounded-none border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                     B1:{validation.admiralCountByBattalion[1] ?? 0}/1 · B2:{validation.admiralCountByBattalion[2] ?? 0}/1
@@ -939,7 +876,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
                     Pilots {fleetPilotCount}/40
                   </Badge>
                   <Badge variant="outline" className="rounded-none border-[var(--spa-border-danger)] text-[var(--spa-danger)]">
-                    GADM {validation.grandAdmiralCount}/1
+                    FC {validation.fleetCommanderCount}/1
                   </Badge>
                   <Badge variant="outline" className="rounded-none border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]">
                     B1 ADM {validation.admiralCountByBattalion[1] ?? 0}/1 · B2 ADM {validation.admiralCountByBattalion[2] ?? 0}/1
@@ -1019,120 +956,24 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
           />
         )}
 
-        {/* Unsaved Edits Confirmation Dialog (Exit / Refresh Guard) */}
-        <Dialog
-          open={confirmDiscardAction !== null}
-          onOpenChange={(open) => {
-            if (!open) setConfirmDiscardAction(null);
+        <BarracksDialogs
+          confirmDiscardAction={confirmDiscardAction}
+          onDismissDiscard={() => setConfirmDiscardAction(null)}
+          onConfirmDiscard={(action) => {
+            setConfirmDiscardAction(null);
+            if (action === 'exit') {
+              onExit();
+            } else if (action === 'refresh') {
+              void loadAll();
+            }
           }}
-        >
-          <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-            <TacticalFrame variant="bulkhead" chamfer="md" accent="amber" contentClassName="p-5 gap-4">
-              <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-2.5 pr-6">
-                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
-                  <AlertTriangle className="size-3.5" />
-                  <span>Unsaved Barracks Changes</span>
-                </DialogDescription>
-                <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                  {confirmDiscardAction === 'exit'
-                    ? 'Discard Unsaved Edits & Leave?'
-                    : 'Discard Unsaved Edits & Reload?'}
-                </DialogTitle>
-              </DialogHeader>
-              <p className="text-xs font-mono text-[var(--spa-text-secondary)] leading-relaxed">
-                You have unsaved fleet or pilot changes in {dirtySlots.size} loadout slot
-                {dirtySlots.size === 1 ? '' : 's'}. Continuing will discard those edits.
-              </p>
-              <div className="flex items-center justify-end gap-2">
-                <ChamferButton
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setConfirmDiscardAction(null)}
-                >
-                  Cancel
-                </ChamferButton>
-                <ChamferButton
-                  type="button"
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    const action = confirmDiscardAction;
-                    setConfirmDiscardAction(null);
-                    if (action === 'exit') {
-                      onExit();
-                    } else if (action === 'refresh') {
-                      void loadAll();
-                    }
-                  }}
-                >
-                  {confirmDiscardAction === 'exit' ? 'Discard & Leave' : 'Discard & Reload'}
-                </ChamferButton>
-              </div>
-            </TacticalFrame>
-          </DialogContent>
-        </Dialog>
-
-        {/* Copy Loadout Slot Dialog */}
-        <Dialog open={copySlotModalOpen} onOpenChange={setCopySlotModalOpen}>
-          <DialogContent className="sm:max-w-md border-0 bg-transparent p-0 shadow-none">
-            <TacticalFrame variant="bulkhead" chamfer="md" accent="cyan" contentClassName="p-5 gap-4">
-              <DialogHeader className="border-b border-[var(--spa-border-dim)] pb-2.5 pr-6">
-                <DialogDescription className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-cyan)] flex items-center gap-1.5">
-                  <Copy className="size-3.5" />
-                  <span>Copy Into Slot 0{editSlot}</span>
-                </DialogDescription>
-                <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                  Select Source Loadout Slot
-                </DialogTitle>
-              </DialogHeader>
-              <div className="flex flex-col gap-1.5">
-                {LOADOUT_SLOTS.filter((s) => s !== editSlot).map((slot) => {
-                  const src = draftsBySlot[slot] ?? buildDraft(slot);
-                  const squadCount = ALL_SQUAD_IDS.filter(
-                    (id) => (src.squadsById[id]?.units.length ?? 0) > 0
-                  ).length;
-                  const shipCount = ALL_SQUAD_IDS.reduce(
-                    (sum, id) => sum + (src.squadsById[id]?.units.length ?? 0),
-                    0
-                  );
-                  return (
-                    <button
-                      key={slot}
-                      type="button"
-                      onClick={() => handleCopyFromSlot(slot)}
-                      className="px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-cyan)] text-left flex items-center justify-between gap-2 cursor-pointer spa-snap"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-mono text-xs font-bold text-[var(--spa-text-primary)] truncate">
-                          0{slot} · {src.name}
-                        </div>
-                        <div className="font-mono text-[10px] text-[var(--spa-text-muted)] spa-tabular">
-                          {squadCount} squad{squadCount === 1 ? '' : 's'} · {shipCount} hull
-                          {shipCount === 1 ? '' : 's'}
-                          {src.flagshipPilotId > 0 ? ' · Grand Admiral' : ''}
-                        </div>
-                      </div>
-                      <span className="font-mono text-[10px] uppercase text-[var(--spa-cyan)] shrink-0">
-                        Copy →
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="flex justify-end">
-                <ChamferButton
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  onClick={() => setCopySlotModalOpen(false)}
-                >
-                  Cancel
-                </ChamferButton>
-              </div>
-            </TacticalFrame>
-          </DialogContent>
-        </Dialog>
+          dirtySlotCount={dirtySlots.size}
+          copySlotModalOpen={copySlotModalOpen}
+          onCopySlotModalOpenChange={setCopySlotModalOpen}
+          editSlot={editSlot}
+          draftsBySlot={draftsBySlot}
+          onCopyFromSlot={handleCopyFromSlot}
+        />
       </div>
     </TooltipProvider>
   );
