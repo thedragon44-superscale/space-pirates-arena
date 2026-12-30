@@ -15,18 +15,7 @@ func normalizeFleetCommanderConfigForSave(src *models.FleetCommanderConfig) stri
 	}
 	cp := models.CloneFleetCommanderConfig(src)
 	if cp.FlagshipOverrides != nil {
-		if cp.FlagshipOverrides.ProjType != nil {
-			pt := strings.ToLower(strings.TrimSpace(*cp.FlagshipOverrides.ProjType))
-			cp.FlagshipOverrides.ProjType = &pt
-		}
-		if cp.FlagshipOverrides.WeaponDeliveryType != nil {
-			dt := models.NormalizeSPAWeaponDeliveryType(*cp.FlagshipOverrides.WeaponDeliveryType)
-			cp.FlagshipOverrides.WeaponDeliveryType = &dt
-		}
-		if cp.FlagshipOverrides.WeaponPayloadType != nil {
-			pl := strings.ToLower(strings.TrimSpace(*cp.FlagshipOverrides.WeaponPayloadType))
-			cp.FlagshipOverrides.WeaponPayloadType = &pl
-		}
+		cp.FlagshipOverrides = models.NormalizeFlagshipUnitOverrides(cp.FlagshipOverrides)
 	}
 	if cp.DeployProfile != nil {
 		dp := models.NormalizeAIDeployProfile(*cp.DeployProfile)

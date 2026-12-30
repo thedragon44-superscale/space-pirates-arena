@@ -336,7 +336,7 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "missing roomId", http.StatusBadRequest)
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded (run migration 014)", http.StatusServiceUnavailable)
 		return
 	}
@@ -617,7 +617,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		world = NewWorldState(rs.ArenaWidth, rs.ArenaHeight, rs.TargetClusterCount, cfg.Resources)
 	}
 	var arbiter *BarkArbiter
-	if db.CampaignCache.Loaded {
+	if db.IsCampaignCacheLoaded() {
 		campSnap := db.SnapshotCampaignAdmin()
 		loreSnap := db.SnapshotLoreAI(false)
 		arbiter = NewBarkArbiter(campSnap.Barks, campSnap.Characters, loreSnap.Commanders)

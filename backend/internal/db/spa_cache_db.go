@@ -463,6 +463,14 @@ func LoadSPAConfigCache() error {
 	return nil
 }
 
+// IsSPACacheLoaded reports whether SPACache has been populated, safely under RLock.
+func IsSPACacheLoaded() bool {
+	SPACache.Mu.RLock()
+	loaded := SPACache.Loaded
+	SPACache.Mu.RUnlock()
+	return loaded
+}
+
 // SnapshotSPAConfig returns a deep-copied immutable snapshot for a new Arena room or API response.
 func SnapshotSPAConfig() models.SPAConfigSnapshot {
 	SPACache.Mu.RLock()
@@ -471,29 +479,45 @@ func SnapshotSPAConfig() models.SPAConfigSnapshot {
 	unitsCopy := make(map[string]models.SPAUnitConfig, len(SPACache.Units))
 	for k, v := range SPACache.Units {
 		v.ExtendedStats = models.CloneSPAUnitExtendedStats(v.ExtendedStats)
+		compat := make([]string, len(v.CompatibleDoctrines))
+		copy(compat, v.CompatibleDoctrines)
+		v.CompatibleDoctrines = compat
 		unitsCopy[k] = v
 	}
 	resCopy := make(map[string]models.SPAResource, len(SPACache.Resources))
 	for k, v := range SPACache.Resources {
 		vCopy := v
-		vCopy.AllowedObjectTypes = append([]string(nil), v.AllowedObjectTypes...)
+		vCopy.AllowedObjectTypes = make([]string, len(v.AllowedObjectTypes))
+		copy(vCopy.AllowedObjectTypes, v.AllowedObjectTypes)
 		resCopy[k] = vCopy
 	}
 	presetsCopy := make([]models.SPAAIPreset, len(SPACache.AIPresets))
 	for i, p := range SPACache.AIPresets {
 		cp := p
-		cp.IndividualUnits = append([]string(nil), p.IndividualUnits...)
+		cp.IndividualUnits = make([]string, len(p.IndividualUnits))
+		copy(cp.IndividualUnits, p.IndividualUnits)
 		cp.Squads = make([]models.SPASquadComp, len(p.Squads))
 		for j, sq := range p.Squads {
 			sqCopy := sq
-			sqCopy.Units = append([]string(nil), sq.Units...)
-			sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			if sq.DoctrineTargetRef != nil {
+				ref := *sq.DoctrineTargetRef
+				sqCopy.DoctrineTargetRef = &ref
+			}
+			sqCopy.Units = make([]string, len(sq.Units))
+			copy(sqCopy.Units, sq.Units)
+			if len(sq.PilotIDs) > 0 {
+				sqCopy.PilotIDs = make([]int, len(sq.PilotIDs))
+				copy(sqCopy.PilotIDs, sq.PilotIDs)
+			} else {
+				sqCopy.PilotIDs = nil
+			}
 			cp.Squads[j] = sqCopy
 		}
 		cp.Battalions = make([]models.SPABattalionComp, len(p.Battalions))
 		for j, bt := range p.Battalions {
 			btCopy := bt
-			btCopy.Units = append([]string(nil), bt.Units...)
+			btCopy.Units = make([]string, len(bt.Units))
+			copy(btCopy.Units, bt.Units)
 			cp.Battalions[j] = btCopy
 		}
 		presetsCopy[i] = cp
@@ -593,12 +617,38 @@ func ComputeLoadoutMinDeployCost(loadout models.SPAPlayerLoadout, snap models.SP
 
 // PresetToLoadout converts an SPAAIPreset into a normalized SPAPlayerLoadout structure.
 func PresetToLoadout(p models.SPAAIPreset) models.SPAPlayerLoadout {
+	indiv := make([]string, len(p.IndividualUnits))
+	copy(indiv, p.IndividualUnits)
+	squads := make([]models.SPASquadComp, len(p.Squads))
+	for i, sq := range p.Squads {
+		sqCopy := sq
+		if sq.DoctrineTargetRef != nil {
+			ref := *sq.DoctrineTargetRef
+			sqCopy.DoctrineTargetRef = &ref
+		}
+		sqCopy.Units = make([]string, len(sq.Units))
+		copy(sqCopy.Units, sq.Units)
+		if len(sq.PilotIDs) > 0 {
+			sqCopy.PilotIDs = make([]int, len(sq.PilotIDs))
+			copy(sqCopy.PilotIDs, sq.PilotIDs)
+		} else {
+			sqCopy.PilotIDs = nil
+		}
+		squads[i] = sqCopy
+	}
+	batts := make([]models.SPABattalionComp, len(p.Battalions))
+	for i, bt := range p.Battalions {
+		btCopy := bt
+		btCopy.Units = make([]string, len(bt.Units))
+		copy(btCopy.Units, bt.Units)
+		batts[i] = btCopy
+	}
 	return models.SPAPlayerLoadout{
 		SlotIndex:       0,
 		Name:            p.DisplayName,
-		IndividualUnits: append([]string(nil), p.IndividualUnits...),
-		Squads:          append([]models.SPASquadComp(nil), p.Squads...),
-		Battalions:      append([]models.SPABattalionComp(nil), p.Battalions...),
+		IndividualUnits: indiv,
+		Squads:          squads,
+		Battalions:      batts,
 	}
 }
 
@@ -636,9 +686,17 @@ func GetPlayerSPALoadouts(playerID int) ([]models.SPAPlayerLoadout, error) {
 		}
 		for i := range l.Squads {
 			l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+			if l.Squads[i].Units == nil {
+				l.Squads[i].Units = []string{}
+			}
 		}
 		if l.Battalions == nil {
 			l.Battalions = []models.SPABattalionComp{}
+		}
+		for i := range l.Battalions {
+			if l.Battalions[i].Units == nil {
+				l.Battalions[i].Units = []string{}
+			}
 		}
 		list = append(list, l)
 	}
@@ -666,8 +724,25 @@ func GetPlayerSPALoadoutSlot(playerID, slotIndex int) (*models.SPAPlayerLoadout,
 	_ = json.Unmarshal(indivRaw, &l.IndividualUnits)
 	_ = json.Unmarshal(squadsRaw, &l.Squads)
 	_ = json.Unmarshal(battRaw, &l.Battalions)
+	if l.IndividualUnits == nil {
+		l.IndividualUnits = []string{}
+	}
+	if l.Squads == nil {
+		l.Squads = []models.SPASquadComp{}
+	}
 	for i := range l.Squads {
 		l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef = models.NormalizeSPASquadDoctrine(l.Squads[i].Doctrine, l.Squads[i].DoctrineTargetRef)
+		if l.Squads[i].Units == nil {
+			l.Squads[i].Units = []string{}
+		}
+	}
+	if l.Battalions == nil {
+		l.Battalions = []models.SPABattalionComp{}
+	}
+	for i := range l.Battalions {
+		if l.Battalions[i].Units == nil {
+			l.Battalions[i].Units = []string{}
+		}
 	}
 	return &l, nil
 }

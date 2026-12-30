@@ -24,7 +24,7 @@ func (r *ArenaRoom) handlePracticeInitAction(client *arenaClient, act DecodedCli
 		return
 	}
 	configReloaded := false
-	if db.SPACache.Loaded {
+	if db.IsSPACacheLoaded() {
 		cfgSnap = db.SnapshotSPAConfig()
 		cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
 		configReloaded = true
@@ -109,7 +109,7 @@ func (r *ArenaRoom) handlePracticeCommandAction(client *arenaClient, act Decoded
 		return
 	}
 	configReloaded := false
-	if db.SPACache.Loaded &&
+	if db.IsSPACacheLoaded() &&
 		(cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT ||
 			cmd.Action == SpacePiratesArena.PracticeActionSPAWN_WAVE ||
 			cmd.Action == SpacePiratesArena.PracticeActionRESET_PLAYER) {

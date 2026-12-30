@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/ArenaDuelPickerCard.tsx
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Crosshair, Plus, RotateCcw, Swords, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
@@ -154,9 +154,12 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [targetSeatIndex, activeGameMode.modeKey, maxSlots, allowPilots]);
 
+    const onLocalSlotsChangeRef = useRef(onLocalSlotsChange);
+    onLocalSlotsChangeRef.current = onLocalSlotsChange;
+
     useEffect(() => {
-      onLocalSlotsChange?.(targetSeatIndex, slots);
-    }, [targetSeatIndex, slots, onLocalSlotsChange]);
+      onLocalSlotsChangeRef.current?.(targetSeatIndex, slots);
+    }, [targetSeatIndex, slots]);
 
     useEffect(() => {
       if (!onConflictChange || isAiTarget) return;

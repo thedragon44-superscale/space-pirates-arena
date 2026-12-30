@@ -1,7 +1,18 @@
 // src/components/spacePiratesArena/rulesModal/ControlsTab.tsx
-// Tab 4: Squad Deployment Hotkeys, Flagship WASD Piloting, and Match/Interface Shortcuts.
+// Tab 4: 100% Data-Driven Controls Reference sourced directly from src/config/arenaControls.ts
+// and adapted to the currently previewed PostgreSQL game mode.
 import React from 'react';
-import { Keyboard, Navigation } from 'lucide-react';
+import { Gamepad2, Keyboard, Navigation, SlidersHorizontal } from 'lucide-react';
+import {
+  ARENA_BATTALION_1_KEYS,
+  ARENA_BATTALION_2_DIRECT_KEYS,
+  ARENA_CONTROL_BINDINGS,
+  ARENA_CONTROL_CATEGORIES,
+  ARENA_KEYCAP,
+  type ArenaControlCategory,
+  isMidMatchDeployEnabledForMode,
+} from '../../../config/arenaControls';
+import type { SPAGameMode } from '../../../services/spaService';
 import {
   BATTALION_1_SQUAD_IDS,
   BATTALION_2_SQUAD_IDS,
@@ -9,44 +20,81 @@ import {
 } from '../../../utils/groupingColors';
 import { TacticalKeycap, TelemetryWell } from '@/components/ui/tactical';
 
-const SQUAD_DEPLOY_KEYS = ['1', '2', '3', '4'] as const;
+export interface ControlsTabProps {
+  effectiveMode?: SPAGameMode | null;
+}
 
-export const ControlsTab: React.FC = () => {
+const CATEGORY_ICON: Record<ArenaControlCategory, React.ReactNode> = {
+  deployment: <Keyboard className="size-4" />,
+  piloting: <Navigation className="size-4" />,
+  match_ui: <SlidersHorizontal className="size-4" />,
+  practice: <Gamepad2 className="size-4" />,
+};
+
+const CATEGORY_HEADING_CLASS: Record<'cyan' | 'amber' | 'emerald', string> = {
+  cyan: 'text-[var(--spa-cyan)]',
+  amber: 'text-[var(--spa-amber-hot)]',
+  emerald: 'text-[var(--spa-emerald)]',
+};
+
+export const ControlsTab: React.FC<ControlsTabProps> = ({ effectiveMode = null }) => {
+  const deployEnabled = isMidMatchDeployEnabledForMode(effectiveMode);
+
   return (
     <div className="flex flex-col gap-5">
-      {/* Battalion Squad Deployment Hotkeys */}
+      {/* Live Battalion / Squad Slot Keymap (derived from groupingColors + arenaControls) */}
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)] flex items-center gap-2">
             <Keyboard className="size-4" />
-            <span>Squad Deployment Hotkeys (1–4 / Shift or Tab Toggle)</span>
+            <span>
+              Battalion &amp; Squad Slot Keymap ({ARENA_KEYCAP.DIGITS_ALL_SQUADS} ·{' '}
+              {ARENA_KEYCAP.SPACE} / {ARENA_KEYCAP.SCROLL})
+            </span>
           </h3>
-          <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-            <strong className="text-[var(--spa-text-primary)]">1–4</strong> Deploy
-            · <strong className="text-[var(--spa-text-primary)]">Shift / Tab</strong>{' '}
-            Toggle Bat I / II (Slots 5–8) ·{' '}
-            <strong className="text-[var(--spa-text-primary)]">WASD + Mouse</strong>{' '}
-            Pilot Flagship ·{' '}
-            <strong className="text-[var(--spa-text-primary)]">LMB</strong> Fire ·{' '}
-            <strong className="text-[var(--spa-text-primary)]">RMB</strong> Menu
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-[var(--spa-text-secondary)]">
+            {!deployEnabled && (
+              <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[var(--spa-danger)] font-bold uppercase text-[9px]">
+                Mid-Match Deploy Disabled in Mode
+              </span>
+            )}
+            <span>
+              <strong className="text-[var(--spa-text-primary)]">
+                {ARENA_KEYCAP.HOLD_RMB}
+              </strong>{' '}
+              Radial Wheel ·{' '}
+              <strong className="text-[var(--spa-text-primary)]">
+                {ARENA_KEYCAP.SPACE} / {ARENA_KEYCAP.SCROLL}
+              </strong>{' '}
+              Bat I/II ·{' '}
+              <strong className="text-[var(--spa-text-primary)]">
+                {ARENA_KEYCAP.SHIFT}
+              </strong>{' '}
+              Match Menu
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {/* Battalion I (1–4) */}
+        <div
+          className={`grid grid-cols-1 md:grid-cols-2 gap-3 ${
+            !deployEnabled ? 'opacity-55' : ''
+          }`}
+        >
+          {/* Battalion I (Slots 1–4) */}
           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                Battalion I · Squads 1–4
+                Battalion I · Squads {BATTALION_1_SQUAD_IDS[0]}–
+                {BATTALION_1_SQUAD_IDS[BATTALION_1_SQUAD_IDS.length - 1]}
               </span>
               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-                Left Column · Keys 1–4
+                Keys {ARENA_KEYCAP.DIGITS_ACTIVE_BAT} (or Numpad)
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {BATTALION_1_SQUAD_IDS.map((sqId) => {
+              {BATTALION_1_SQUAD_IDS.map((sqId, idx) => {
                 const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
-                const hotkey = SQUAD_DEPLOY_KEYS[(sqId - 1) % 4];
+                const hotkey = ARENA_BATTALION_1_KEYS[idx];
                 return (
                   <div
                     key={sqId}
@@ -66,20 +114,23 @@ export const ControlsTab: React.FC = () => {
             </div>
           </TelemetryWell>
 
-          {/* Battalion II (Shift / Tab Toggle → 1–4 for Squads 5–8) */}
+          {/* Battalion II (Slots 5–8: Direct 5–8 OR Toggle Bat II + 1–4) */}
           <TelemetryWell contentClassName="p-3.5 flex flex-col gap-2.5">
             <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
               <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                Battalion II · Squads 5–8
+                Battalion II · Squads {BATTALION_2_SQUAD_IDS[0]}–
+                {BATTALION_2_SQUAD_IDS[BATTALION_2_SQUAD_IDS.length - 1]}
               </span>
               <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
-                Right Column · Shift / Tab → Keys 1–4
+                Direct {ARENA_KEYCAP.DIGITS_DIRECT_BAT2} · or {ARENA_KEYCAP.SPACE}/
+                {ARENA_KEYCAP.SCROLL} → {ARENA_KEYCAP.DIGITS_ACTIVE_BAT}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {BATTALION_2_SQUAD_IDS.map((sqId) => {
+              {BATTALION_2_SQUAD_IDS.map((sqId, idx) => {
                 const color = SQUAD_COLORS[sqId] || SQUAD_COLORS[0];
-                const hotkey = SQUAD_DEPLOY_KEYS[(sqId - 1) % 4];
+                const activeBatKey = ARENA_BATTALION_1_KEYS[idx];
+                const directKey = ARENA_BATTALION_2_DIRECT_KEYS[idx];
                 return (
                   <div
                     key={sqId}
@@ -92,11 +143,11 @@ export const ControlsTab: React.FC = () => {
                       />
                       <span>Squad {sqId}</span>
                     </span>
-                    <TacticalKeycap
-                      hotkey={hotkey}
-                      size="sm"
-                      className="shrink-0 whitespace-nowrap"
-                    />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <TacticalKeycap hotkey={directKey} size="sm" />
+                      <span className="text-[9px] text-[var(--spa-text-muted)]">/</span>
+                      <TacticalKeycap hotkey={activeBatKey} size="xs" />
+                    </div>
                   </div>
                 );
               })}
@@ -105,85 +156,90 @@ export const ControlsTab: React.FC = () => {
         </div>
       </section>
 
-      {/* Manual Flagship Piloting (WASD + Mouse) */}
-      <section className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)] flex items-center gap-2">
-            <Navigation className="size-4" />
-            <span>Flagship Piloting (WASD + Mouse)</span>
-          </h3>
-          <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
-            Direct ship-relative flight &amp; manual targeting during Active Match
-          </span>
-        </div>
+      {/* Data-Driven Control Categories from arenaControls.ts */}
+      {ARENA_CONTROL_CATEGORIES.map((cat) => {
+        const items = ARENA_CONTROL_BINDINGS.filter((b) => b.category === cat.id);
+        if (items.length === 0) return null;
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
-            <div className="min-w-0">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
-                Thrusters &amp; Strafing
-              </div>
-              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
-                Thrust forward/reverse along heading and strafe port/starboard.
-              </p>
+        return (
+          <section key={cat.id} className="flex flex-col gap-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3
+                className={`font-display text-base font-bold uppercase tracking-[0.1em] flex items-center gap-2 ${CATEGORY_HEADING_CLASS[cat.accent]}`}
+              >
+                {CATEGORY_ICON[cat.id]}
+                <span>{cat.title}</span>
+              </h3>
+              <span className="text-[10px] font-mono text-[var(--spa-text-secondary)]">
+                {cat.subtitle}
+              </span>
             </div>
-            <TacticalKeycap hotkey="WASD" size="md" tone="amber" className="shrink-0" />
-          </TelemetryWell>
 
-          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
-            <div className="min-w-0">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-                Aim, Primary Fire &amp; Tactical Menu
-              </div>
-              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
-                Aim with cursor, Left-Click to fire primary weapons, Right-Click for menu.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <TacticalKeycap hotkey="LMB" size="sm" />
-              <TacticalKeycap hotkey="RMB" size="sm" />
-            </div>
-          </TelemetryWell>
-        </div>
-      </section>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+              {items.map((binding) => {
+                const modeStatus = binding.getModeStatus?.(effectiveMode) ?? 'active';
+                const modeNote = binding.getModeNote?.(effectiveMode) ?? null;
+                const inactive = modeStatus === 'inactive';
 
-      {/* Match & Interface Shortcuts */}
-      <section className="flex flex-col gap-2.5">
-        <h3 className="font-display text-base font-bold uppercase tracking-[0.1em] text-[var(--spa-cyan)]">
-          Match &amp; Interface Shortcuts
-        </h3>
+                const titleColor =
+                  binding.accent === 'amber'
+                    ? 'text-[var(--spa-amber-hot)]'
+                    : binding.accent === 'emerald'
+                    ? 'text-[var(--spa-emerald)]'
+                    : 'text-[var(--spa-cyan)]';
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
-          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
-            <div className="min-w-0">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                Command / Pause Menu &amp; Modal Exit
-              </div>
-              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
-                Toggles the in-match menu during Countdown/Active phases or closes
-                open modals.
-              </p>
+                return (
+                  <TelemetryWell
+                    key={binding.id}
+                    className={inactive ? 'opacity-60' : undefined}
+                    contentClassName="p-3 flex items-start justify-between gap-3 font-sans select-text"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`font-display text-xs font-bold uppercase tracking-wider ${titleColor}`}
+                        >
+                          {binding.title}
+                        </span>
+                        {inactive && (
+                          <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[var(--spa-danger)] font-mono text-[8px] font-bold uppercase">
+                            Inactive in Mode
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5 leading-relaxed">
+                        {binding.description}
+                      </p>
+                      {modeNote && (
+                        <p
+                          className={`text-[10px] font-mono mt-1 ${
+                            inactive
+                              ? 'text-[var(--spa-danger)]'
+                              : 'text-[var(--spa-amber-hot)]'
+                          }`}
+                        >
+                          {modeNote}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 pt-0.5">
+                      {binding.keycaps.map((kc) => (
+                        <TacticalKeycap
+                          key={kc.label}
+                          hotkey={kc.label}
+                          size="sm"
+                          tone={kc.tone ?? 'cyan'}
+                          className="whitespace-nowrap"
+                        />
+                      ))}
+                    </div>
+                  </TelemetryWell>
+                );
+              })}
             </div>
-            <TacticalKeycap hotkey="ESC" size="md" className="shrink-0" />
-          </TelemetryWell>
-
-          <TelemetryWell contentClassName="p-3 flex items-center justify-between gap-3 font-sans">
-            <div className="min-w-0">
-              <div className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                Input Safety Guard
-              </div>
-              <p className="text-[11px] text-[var(--spa-text-secondary)] mt-0.5">
-                Guarded during active gameplay to prevent accidental HUD button
-                triggers or focus shifts.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <TacticalKeycap hotkey="SPACE" size="md" />
-              <TacticalKeycap hotkey="TAB" size="md" />
-            </div>
-          </TelemetryWell>
-        </div>
-      </section>
+          </section>
+        );
+      })}
     </div>
   );
 };

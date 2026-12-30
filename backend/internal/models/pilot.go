@@ -2,6 +2,8 @@ package models
 
 import (
 	"encoding/json"
+	"math"
+	"strings"
 	"time"
 )
 
@@ -574,6 +576,84 @@ func CloneFlagshipUnitOverrides(src *FlagshipUnitOverrides) *FlagshipUnitOverrid
 	}
 }
 
+// NormalizeFlagshipUnitOverrides returns a deep copy with string normalization, NaN/Inf stripping,
+// TurnRate rad/s->rad/tick conversion, and safe gameplay bounds clamping.
+func NormalizeFlagshipUnitOverrides(src *FlagshipUnitOverrides) *FlagshipUnitOverrides {
+	if src == nil {
+		return nil
+	}
+	cp := CloneFlagshipUnitOverrides(src)
+	clampF := func(p **float64, lo, hi float64) {
+		if *p == nil {
+			return
+		}
+		v := **p
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			*p = nil
+			return
+		}
+		if v < lo {
+			v = lo
+		} else if v > hi {
+			v = hi
+		}
+		*p = &v
+	}
+	clampI := func(p **int, lo, hi int) {
+		if *p == nil {
+			return
+		}
+		v := **p
+		if v < lo {
+			v = lo
+		} else if v > hi {
+			v = hi
+		}
+		*p = &v
+	}
+
+	if cp.ProjType != nil {
+		pt := strings.ToLower(strings.TrimSpace(*cp.ProjType))
+		cp.ProjType = &pt
+	}
+	if cp.WeaponDeliveryType != nil {
+		dt := NormalizeSPAWeaponDeliveryType(*cp.WeaponDeliveryType)
+		cp.WeaponDeliveryType = &dt
+	}
+	if cp.WeaponPayloadType != nil {
+		pl := strings.ToLower(strings.TrimSpace(*cp.WeaponPayloadType))
+		cp.WeaponPayloadType = &pl
+	}
+	if cp.TurnRate != nil {
+		tr := *cp.TurnRate
+		if math.IsNaN(tr) || math.IsInf(tr, 0) {
+			cp.TurnRate = nil
+		} else {
+			if tr > 0.8 {
+				tr = tr / 60.0
+			}
+			cp.TurnRate = &tr
+		}
+	}
+
+	clampF(&cp.Speed, 0.2, 20.0)
+	clampF(&cp.TurnRate, 0.005, 0.5)
+	clampF(&cp.Acceleration, 0.1, 10.0)
+	clampF(&cp.BeamRaycastDuration, 0.2, 10.0)
+	clampF(&cp.DamagePerShot, 0, 5000.0)
+	clampI(&cp.MaxCooldown, 1, 600)
+	clampF(&cp.ProjectileRange, 50.0, 3000.0)
+	clampF(&cp.ProjectileSpeed, 1.0, 60.0)
+	clampI(&cp.BurstCount, 1, 12)
+	clampI(&cp.BurstIntervalTicks, 1, 60)
+	clampF(&cp.SpreadDeg, 0, 30.0)
+	clampF(&cp.ShieldPenetration, 0, 1.0)
+	clampF(&cp.CryoRadius, 10.0, 500.0)
+	clampF(&cp.CryoSlowFactor, 0.05, 0.95)
+	clampF(&cp.CryoDurationSeconds, 0.5, 15.0)
+	return cp
+}
+
 // CloneFleetCommanderConfig deep-copies a FleetCommanderConfig pointer for safe per-room isolation.
 func CloneFleetCommanderConfig(src *FleetCommanderConfig) *FleetCommanderConfig {
 	if src == nil {
@@ -584,9 +664,8 @@ func CloneFleetCommanderConfig(src *FleetCommanderConfig) *FleetCommanderConfig 
 	}
 	if src.DeployProfile != nil {
 		dp := *src.DeployProfile
-		if src.DeployProfile.OpeningSequence != nil {
-			dp.OpeningSequence = append([]int(nil), src.DeployProfile.OpeningSequence...)
-		}
+		dp.OpeningSequence = make([]int, len(src.DeployProfile.OpeningSequence))
+		copy(dp.OpeningSequence, src.DeployProfile.OpeningSequence)
 		dst.DeployProfile = &dp
 	}
 	if src.FlagshipNavConfig != nil {
@@ -598,11 +677,13 @@ func CloneFleetCommanderConfig(src *FleetCommanderConfig) *FleetCommanderConfig 
 		for i, sq := range src.Squads {
 			cp := sq
 			cp.DoctrineTargetRef = cloneStringPtr(sq.DoctrineTargetRef)
-			if sq.Units != nil {
-				cp.Units = append([]string(nil), sq.Units...)
-			}
-			if sq.PilotIDs != nil {
-				cp.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			cp.Units = make([]string, len(sq.Units))
+			copy(cp.Units, sq.Units)
+			if len(sq.PilotIDs) > 0 {
+				cp.PilotIDs = make([]int, len(sq.PilotIDs))
+				copy(cp.PilotIDs, sq.PilotIDs)
+			} else {
+				cp.PilotIDs = nil
 			}
 			dst.Squads[i] = cp
 		}

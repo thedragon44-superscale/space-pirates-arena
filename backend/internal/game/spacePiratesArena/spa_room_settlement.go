@@ -58,7 +58,7 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 
 	// 1. Optionally reload latest DB config snapshot so admin changes take effect immediately on rematch
 	nextCfg := curCfg
-	if reloadCfg && db.SPACache.Loaded {
+	if reloadCfg && db.IsSPACacheLoaded() {
 		nextCfg = db.SnapshotSPAConfig()
 	}
 	nextCfg.Ruleset.Tuning = models.NormalizeSPATuningConfig(nextCfg.Ruleset.Tuning)
@@ -561,11 +561,15 @@ func (r *ArenaRoom) finishMatchLocked(winner int8, reason SpacePiratesArena.WinR
 					r.mu.Unlock()
 				}()
 			} else {
+				newlyUnlocked := make([]string, len(missionCopy.RewardUnitClassIDs))
+				copy(newlyUnlocked, missionCopy.RewardUnitClassIDs)
+				allUnlocked := make([]string, len(missionCopy.RewardUnitClassIDs))
+				copy(allUnlocked, missionCopy.RewardUnitClassIDs)
 				res := models.CompleteMissionResult{
 					MissionID:            missionCopy.ID,
 					Victory:              true,
-					NewlyUnlockedClasses: append([]string(nil), missionCopy.RewardUnitClassIDs...),
-					AllUnlockedClasses:   append([]string(nil), missionCopy.RewardUnitClassIDs...),
+					NewlyUnlockedClasses: newlyUnlocked,
+					AllUnlockedClasses:   allUnlocked,
 					Score:                score,
 				}
 				r.campaignResult = &res

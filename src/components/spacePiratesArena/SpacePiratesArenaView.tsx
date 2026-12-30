@@ -4,6 +4,7 @@ import { ChamferButton } from '@/components/ui/tactical';
 import { BGM_TRACK_DEFAULT } from '../../audio/bgmCatalog';
 import { spAudio } from '../../audio/spacePiratesAudio';
 import { getSeatPaletteColors, useSettingsStore } from '../../config/settingsStore';
+import { useShellStore } from '../../config/shellStore';
 import { useMatchTelemetryStream } from '../../hooks/useMatchTelemetryStream';
 import { useSpacePiratesArenaSocket } from '../../hooks/useSpacePiratesArenaSocket';
 import { MatchPhase, SeatKind } from '../../parsers/spacePiratesArenaCodec';
@@ -225,6 +226,15 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     pendingPracticeConfigRef,
     onExitToMenu,
   });
+
+  // Publish active Arena room gameModeKey to shellStore so global Field Manual auto-selects it
+  useEffect(() => {
+    const modeKey = activeGameMode?.modeKey ?? (hud.gameModeKey || null);
+    useShellStore.getState().setActiveArenaModeKey(modeKey);
+    return () => {
+      useShellStore.getState().setActiveArenaModeKey(null);
+    };
+  }, [activeGameMode?.modeKey, hud.gameModeKey]);
 
   useArenaCommsSync({
     roomId,

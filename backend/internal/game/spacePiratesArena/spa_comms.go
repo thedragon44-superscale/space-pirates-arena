@@ -628,7 +628,9 @@ func GetCampaignRoomResult(roomID string, playerID int) (*models.CompleteMission
 		return nil, false
 	}
 	cp := *room.campaignResult
-	cp.NewlyUnlockedClasses = append([]string(nil), cp.NewlyUnlockedClasses...)
-	cp.AllUnlockedClasses = append([]string(nil), cp.AllUnlockedClasses...)
+	cp.NewlyUnlockedClasses = make([]string, len(room.campaignResult.NewlyUnlockedClasses))
+	copy(cp.NewlyUnlockedClasses, room.campaignResult.NewlyUnlockedClasses)
+	cp.AllUnlockedClasses = make([]string, len(room.campaignResult.AllUnlockedClasses))
+	copy(cp.AllUnlockedClasses, room.campaignResult.AllUnlockedClasses)
 	return &cp, true
 }

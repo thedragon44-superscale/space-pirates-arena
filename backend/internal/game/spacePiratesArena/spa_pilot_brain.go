@@ -411,13 +411,14 @@ func ApplyFlagshipUnitOverrides(base models.SPAUnitConfig, ov *models.FlagshipUn
 		cfg.CompiledPayload = models.CompilePayloadSpec(cfg)
 		return cfg
 	}
-	if ov.Speed != nil && *ov.Speed >= 0 {
+	ov = models.NormalizeFlagshipUnitOverrides(ov)
+	if ov.Speed != nil && *ov.Speed > 0 {
 		cfg.Speed = *ov.Speed
 	}
-	if ov.TurnRate != nil && *ov.TurnRate >= 0 {
+	if ov.TurnRate != nil && *ov.TurnRate > 0 {
 		cfg.TurnRate = *ov.TurnRate
 	}
-	if ov.Acceleration != nil && *ov.Acceleration >= 0 {
+	if ov.Acceleration != nil && *ov.Acceleration > 0 {
 		cfg.ExtendedStats.AccelerationCurve = *ov.Acceleration
 	}
 	if ov.CanFire != nil {

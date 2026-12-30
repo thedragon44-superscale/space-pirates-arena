@@ -180,6 +180,14 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   const [editingDuelSeatIndex, setEditingDuelSeatIndex] = useState<number>(-1);
   const [duelSlotsBySeat, setDuelSlotsBySeat] = useState<Record<number, DuelDraftSlot[]>>({});
 
+  const handleDuelLocalSlotsChange = useCallback((sIdx: number, nextSlots: DuelDraftSlot[]) => {
+    setDuelSlotsBySeat((prev) => (prev[sIdx] === nextSlots ? prev : { ...prev, [sIdx]: nextSlots }));
+  }, []);
+
+  const handleReturnToMyDuelLoadout = useCallback(() => {
+    setEditingDuelSeatIndex(-1);
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetchPlayerPilotCatalog()
@@ -800,11 +808,9 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                     editingDuelSeatIndex >= 0 ? `S${editingDuelSeatIndex + 1}` : undefined
                   }
                   initialSlots={duelSlotsBySeat[editingDuelSeatIndex]}
-                  onReturnToMyLoadout={() => setEditingDuelSeatIndex(-1)}
+                  onReturnToMyLoadout={handleReturnToMyDuelLoadout}
                   onChangeDuelSlots={onSetLobbyDuelLoadout}
-                  onLocalSlotsChange={(sIdx, nextSlots) =>
-                    setDuelSlotsBySeat((prev) => ({ ...prev, [sIdx]: nextSlots }))
-                  }
+                  onLocalSlotsChange={handleDuelLocalSlotsChange}
                   onConflictChange={setLoadoutConflict}
                   externalStatus={dockStatusMsg}
                 />

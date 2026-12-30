@@ -72,10 +72,12 @@ func (r *ArenaRoom) cleanupDestroyedLocked() {
 			}
 		}
 		if u.IsHarvester {
+			isHuman := false
 			if u.SeatIndex >= 0 && int(u.SeatIndex) < MaxSeats {
 				r.seats[u.SeatIndex].TelemetryTicks.HarvesterWipedTick = r.tick
+				isHuman = r.seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman
 			}
-			r.emitSemanticTelemetryLocked(models.TriggerHarvesterWiped, u.SeatIndex, r.seats[u.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+			r.emitSemanticTelemetryLocked(models.TriggerHarvesterWiped, u.SeatIndex, isHuman)
 		}
 		if u.SeatIndex >= 0 && u.SeatIndex < MaxSeats && !u.IsBase {
 			r.seats[u.SeatIndex].Losses++

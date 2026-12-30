@@ -83,7 +83,7 @@ export function evaluateSquadConflicts(
   _activeMapManifest?: ActiveMapManifest | null
 ): SquadConflictEvaluation {
   const incompatibleSlots = new Set<number>();
-  if (!sq || sq.units.length === 0) {
+  if (!sq || !Array.isArray(sq.units) || sq.units.length === 0) {
     return { squadMapConflict: false, incompatibleSlots, reason: null };
   }
 
@@ -111,7 +111,11 @@ export function buildSquadsMap(squads?: SPASquadComp[]): Record<number, SPASquad
   for (const sqId of ALL_SQUAD_IDS) {
     const found = (squads || []).find((s) => s.id === sqId);
     nextSquads[sqId] = found
-      ? { ...found, units: [...found.units] }
+      ? {
+          ...found,
+          units: Array.isArray(found.units) ? [...found.units] : [],
+          pilotIds: Array.isArray(found.pilotIds) ? [...found.pilotIds] : undefined,
+        }
       : {
           id: sqId,
           name: `Squad ${sqId}`,

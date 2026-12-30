@@ -254,6 +254,11 @@ func LoadLoreAICache() error {
 
 func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
 	cp := c
+	if len(c.PortraitFraming) > 0 {
+		cp.PortraitFraming = append(json.RawMessage(nil), c.PortraitFraming...)
+	}
+	cp.DeployProfile.OpeningSequence = make([]int, len(c.DeployProfile.OpeningSequence))
+	copy(cp.DeployProfile.OpeningSequence, c.DeployProfile.OpeningSequence)
 	cp.IndividualUnits = make([]string, len(c.IndividualUnits))
 	copy(cp.IndividualUnits, c.IndividualUnits)
 	cp.Squads = make([]models.SPASquadComp, len(c.Squads))
@@ -268,6 +273,8 @@ func cloneCommander(c models.SPAAICommander) models.SPAAICommander {
 		if len(sq.PilotIDs) > 0 {
 			sqCopy.PilotIDs = make([]int, len(sq.PilotIDs))
 			copy(sqCopy.PilotIDs, sq.PilotIDs)
+		} else {
+			sqCopy.PilotIDs = nil
 		}
 		cp.Squads[i] = sqCopy
 	}
@@ -302,6 +309,7 @@ func SnapshotLoreAI(onlyEnabledCommanders bool) models.LoreAISnapshot {
 		Navies:     navies,
 		Ranks:      ranks,
 		Commanders: cmds,
+		Characters: []models.NarrativeCharacter{},
 	}
 }
 
@@ -325,7 +333,7 @@ func CommanderToLoadout(c models.SPAAICommander) models.SPAPlayerLoadout {
 		Name:            cp.DisplayLabel(),
 		IndividualUnits: cp.IndividualUnits,
 		Squads:          cp.Squads,
-		Battalions:      nil,
+		Battalions:      []models.SPABattalionComp{},
 	}
 }
 

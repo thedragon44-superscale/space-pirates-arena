@@ -152,7 +152,10 @@ export const PracticeSandboxPanel: React.FC<PracticeSandboxPanelProps> = ({
     }
     for (const preset of config.aiPresets ?? []) {
       if (!preset.isEnabled) continue;
-      const unitCount = (preset.squads ?? []).reduce((acc, sq) => acc + sq.units.length, 0);
+      const unitCount = (preset.squads ?? []).reduce(
+        (acc, sq) => acc + (Array.isArray(sq.units) ? sq.units.length : 0),
+        0
+      );
       const total = Math.min(20, unitCount || preset.individualUnits?.length || 0);
       if (total === 0) continue;
       items.push({

@@ -1,6 +1,7 @@
 // src/components/spacePiratesArena/matchHud/MatchPauseFooter.tsx
 import React from 'react';
 import { LogOut, RotateCcw, Trash2, Zap } from 'lucide-react';
+import { ARENA_KEYCAP } from '../../../config/arenaControls';
 import {
   PracticeAction,
   type PracticeCommandInput,
@@ -91,7 +92,7 @@ export const MatchPauseFooter: React.FC<MatchPauseFooterProps> = ({
           onClick={onClose}
         >
           <span>Resume</span>
-          <TacticalKeycap hotkey="SHIFT" size="xs" tone="amber" className="ml-1" />
+          <TacticalKeycap hotkey={ARENA_KEYCAP.SHIFT} size="xs" tone="amber" className="ml-1" />
         </ChamferButton>
 
         <div className="flex flex-wrap items-center gap-1.5">

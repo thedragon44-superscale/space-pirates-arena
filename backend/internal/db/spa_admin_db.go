@@ -21,29 +21,45 @@ func SnapshotSPAAdminConfig() models.SPAConfigSnapshot {
 	unitsCopy := make(map[string]models.SPAUnitConfig, len(SPACache.AllUnits))
 	for k, v := range SPACache.AllUnits {
 		v.ExtendedStats = models.CloneSPAUnitExtendedStats(v.ExtendedStats)
+		compat := make([]string, len(v.CompatibleDoctrines))
+		copy(compat, v.CompatibleDoctrines)
+		v.CompatibleDoctrines = compat
 		unitsCopy[k] = v
 	}
 	resCopy := make(map[string]models.SPAResource, len(SPACache.Resources))
 	for k, v := range SPACache.Resources {
 		vCopy := v
-		vCopy.AllowedObjectTypes = append([]string(nil), v.AllowedObjectTypes...)
+		vCopy.AllowedObjectTypes = make([]string, len(v.AllowedObjectTypes))
+		copy(vCopy.AllowedObjectTypes, v.AllowedObjectTypes)
 		resCopy[k] = vCopy
 	}
 	presetsCopy := make([]models.SPAAIPreset, len(SPACache.AllAIPresets))
 	for i, p := range SPACache.AllAIPresets {
 		cp := p
-		cp.IndividualUnits = append([]string(nil), p.IndividualUnits...)
+		cp.IndividualUnits = make([]string, len(p.IndividualUnits))
+		copy(cp.IndividualUnits, p.IndividualUnits)
 		cp.Squads = make([]models.SPASquadComp, len(p.Squads))
 		for j, sq := range p.Squads {
 			sqCopy := sq
-			sqCopy.Units = append([]string(nil), sq.Units...)
-			sqCopy.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			if sq.DoctrineTargetRef != nil {
+				ref := *sq.DoctrineTargetRef
+				sqCopy.DoctrineTargetRef = &ref
+			}
+			sqCopy.Units = make([]string, len(sq.Units))
+			copy(sqCopy.Units, sq.Units)
+			if len(sq.PilotIDs) > 0 {
+				sqCopy.PilotIDs = make([]int, len(sq.PilotIDs))
+				copy(sqCopy.PilotIDs, sq.PilotIDs)
+			} else {
+				sqCopy.PilotIDs = nil
+			}
 			cp.Squads[j] = sqCopy
 		}
 		cp.Battalions = make([]models.SPABattalionComp, len(p.Battalions))
 		for j, bt := range p.Battalions {
 			btCopy := bt
-			btCopy.Units = append([]string(nil), bt.Units...)
+			btCopy.Units = make([]string, len(bt.Units))
+			copy(btCopy.Units, bt.Units)
 			cp.Battalions[j] = btCopy
 		}
 		presetsCopy[i] = cp

@@ -1,5 +1,5 @@
 // src/components/spacePiratesArena/rulesModal/SpacePiratesArenaRulesModal.tsx
-// Read-only, 100% PostgreSQL-driven Space Pirate's Arena Rules, Economy, Roster & Controls Modal.
+// Read-only, 100% PostgreSQL & Control-Registry-driven Space Pirate's Arena Field Manual.
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import type {
@@ -23,7 +23,7 @@ import {
   type TacticalTabItem,
 } from '@/components/ui/tactical';
 import { RulesOverviewTab } from './RulesOverviewTab';
-import { FleetRosterTab } from './FleetRosterTab';
+import { FleetRosterTab, isUnitAllowedInMode } from './FleetRosterTab';
 import { ResourceTiersTab } from './ResourceTiersTab';
 import { ControlsTab } from './ControlsTab';
 
@@ -61,24 +61,31 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
     }
   }, [open, activeMode?.modeKey]);
 
-  const modePreviewOptions = useMemo(() => {
+  const sortedModes = useMemo(() => {
     if (!availableModes || availableModes.length === 0) return [];
+    return [...availableModes].sort(
+      (a, b) => a.displayOrder - b.displayOrder || a.displayName.localeCompare(b.displayName)
+    );
+  }, [availableModes]);
+
+  const modePreviewOptions = useMemo(() => {
+    if (sortedModes.length === 0) return [];
     return [
       { value: '__core__', label: 'Core Ruleset (Base)', badge: 'BASE' },
-      ...availableModes.map((m) => ({
+      ...sortedModes.map((m) => ({
         value: m.modeKey,
         label: m.displayName,
         badge: m.isEnabled ? 'LIVE' : 'OFF',
         colorDot: m.isEnabled ? 'var(--spa-emerald)' : 'var(--spa-text-muted)',
       })),
     ];
-  }, [availableModes]);
+  }, [sortedModes]);
 
   const effectiveMode = useMemo<SPAGameMode | null>(() => {
-    if (!availableModes || availableModes.length === 0) return activeMode;
+    if (sortedModes.length === 0) return activeMode;
     if (previewModeKey === '__core__') return null;
-    return availableModes.find((m) => m.modeKey === previewModeKey) ?? activeMode;
-  }, [activeMode, availableModes, previewModeKey]);
+    return sortedModes.find((m) => m.modeKey === previewModeKey) ?? activeMode;
+  }, [activeMode, sortedModes, previewModeKey]);
 
   const { cornerBase, flagshipUnit, harvesters, combatUnits, resources } = useMemo(() => {
     const all = Object.values(config?.units || {}).filter((u) => u.isEnabled);
@@ -94,7 +101,7 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
     const flagship =
       config?.units?.flagship?.isEnabled
         ? config.units.flagship
-        : all.find((u) => u.unitClass === 'flagship') || null;
+        : all.find((u) => u.unitClass === 'flagship' || u.isCommandShip) || null;
 
     return {
       cornerBase: base,
@@ -107,6 +114,11 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
     };
   }, [config]);
 
+  const allowedFleetCount = useMemo(() => {
+    const allFieldable = [...harvesters, ...combatUnits];
+    return allFieldable.filter((u) => isUnitAllowedInMode(u, effectiveMode)).length;
+  }, [harvesters, combatUnits, effectiveMode]);
+
   const rs = config?.ruleset;
 
   const tabItems = useMemo<readonly TacticalTabItem<RulesTabId>[]>(
@@ -115,18 +127,19 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
       {
         id: 'fleet',
         label: 'Fleet Roster',
-        badge: harvesters.length + combatUnits.length,
+        badge: allowedFleetCount,
         accent: 'emerald',
       },
       {
         id: 'resources',
         label: 'Resource Tiers',
-        badge: resources.length,
+        badge:
+          effectiveMode?.rules.enableHarvesters === false ? 0 : resources.length,
         accent: 'amber',
       },
       { id: 'controls', label: 'Controls', accent: 'cyan' },
     ],
-    [harvesters.length, combatUnits.length, resources.length]
+    [allowedFleetCount, effectiveMode?.rules.enableHarvesters, resources.length]
   );
 
   return (
@@ -210,7 +223,10 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                   {activeTab === 'rules' && (
                     <RulesOverviewTab
                       effectiveMode={effectiveMode}
+                      availableModes={sortedModes}
+                      onSelectPreviewMode={setPreviewModeKey}
                       ruleset={rs}
+                      units={config.units}
                       cornerBase={cornerBase}
                       flagshipUnit={flagshipUnit}
                     />
@@ -219,15 +235,21 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                     <FleetRosterTab
                       harvesters={harvesters}
                       combatUnits={combatUnits}
+                      effectiveMode={effectiveMode}
+                      ruleset={rs}
                     />
                   )}
                   {activeTab === 'resources' && (
                     <ResourceTiersTab
                       resources={resources}
                       units={config.units}
+                      ruleset={rs}
+                      effectiveMode={effectiveMode}
                     />
                   )}
-                  {activeTab === 'controls' && <ControlsTab />}
+                  {activeTab === 'controls' && (
+                    <ControlsTab effectiveMode={effectiveMode} />
+                  )}
                 </div>
               </ScrollArea>
             </div>

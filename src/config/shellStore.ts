@@ -11,6 +11,7 @@ interface ShellStoreState {
   submodeTag: string | null;
   submodeOwner: symbol | null;
   hideNavCount: number;
+  activeArenaModeKey: string | null;
   navigationGuards: Record<string, NavigationGuardCheck>;
   dirtyWorkspaces: Record<string, number>;
   activeAdminTab: AdminConfigTab | undefined;
@@ -20,6 +21,7 @@ interface ShellStoreState {
   clearSubmodeTag: (owner: symbol) => void;
   pushHideGlobalNav: () => void;
   popHideGlobalNav: () => void;
+  setActiveArenaModeKey: (modeKey: string | null) => void;
   registerNavigationGuard: (id: string, check: NavigationGuardCheck) => void;
   unregisterNavigationGuard: (id: string) => void;
   setWorkspaceDirtyCount: (id: string, count: number) => void;
@@ -35,6 +37,7 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
   submodeTag: null,
   submodeOwner: null,
   hideNavCount: 0,
+  activeArenaModeKey: null,
   navigationGuards: {},
   dirtyWorkspaces: {},
   activeAdminTab: undefined,
@@ -56,6 +59,8 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
 
   popHideGlobalNav: () =>
     set((state) => ({ hideNavCount: Math.max(0, state.hideNavCount - 1) })),
+
+  setActiveArenaModeKey: (modeKey) => set({ activeArenaModeKey: modeKey }),
 
   registerNavigationGuard: (id, check) =>
     set((state) => ({

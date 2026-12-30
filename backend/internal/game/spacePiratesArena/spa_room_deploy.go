@@ -392,9 +392,12 @@ func (r *ArenaRoom) applyFlagshipLaunchEgressLocked(seatIdx int8, u *Unit) {
 func (r *ArenaRoom) launchPointForUnitLocked(seatIdx int8, i, n int, unitClass string, isLeader bool) Vec2 {
 	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
 	spawns := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
-	base := spawns[seatIdx]
-	if seatIdx >= 0 && int(seatIdx) < MaxSeats && r.seats[seatIdx].HasSpawnPos {
-		base = r.seats[seatIdx].SpawnPos
+	base := Vec2{X: r.world.ArenaWidth * 0.5, Y: r.world.ArenaHeight * 0.5}
+	if seatIdx >= 0 && int(seatIdx) < MaxSeats {
+		base = spawns[seatIdx]
+		if r.seats[seatIdx].HasSpawnPos {
+			base = r.seats[seatIdx].SpawnPos
+		}
 	}
 	cx, cy := r.world.ArenaWidth*0.5, r.world.ArenaHeight*0.5
 	heading := math.Atan2(cy-base.Y, cx-base.X)
@@ -612,8 +615,8 @@ func (r *ArenaRoom) spawnUnitLocked(
 		DefaultBaseLoopSlug: cfg.DefaultBaseLoopSlug,
 		SlotOffset:          slotOffset,
 		AIState:             "LAUNCH",
-		MaxCooldown:         cfg.MaxCooldown,
-		Cooldown:            rand.Intn(cfg.MaxCooldown + 1),
+		MaxCooldown:         max(0, cfg.MaxCooldown),
+		Cooldown:            rand.Intn(max(0, cfg.MaxCooldown) + 1),
 		CompiledPayload:     cfg.CompiledPayload,
 		DamagePerShot:       cfg.DamagePerShot,
 		ProjectileSpeed:     cfg.ProjectileSpeed,

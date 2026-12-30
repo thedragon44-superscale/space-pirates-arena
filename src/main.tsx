@@ -18,11 +18,14 @@ import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/600.css";
 import "@fontsource/jetbrains-mono/700.css";
 import App from "./App";
+import { ErrorBoundary } from "./app/ErrorBoundary";
 import "./App.css";
 import { installDiagnosticsCollectors } from "./services/diagnosticsCollector";
 
 installDiagnosticsCollectors();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
-  <App />
+  <ErrorBoundary>
+    <App />
+  </ErrorBoundary>
 );

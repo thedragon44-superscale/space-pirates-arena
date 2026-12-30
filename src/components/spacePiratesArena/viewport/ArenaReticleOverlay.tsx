@@ -1,5 +1,6 @@
 // src/components/spacePiratesArena/viewport/ArenaReticleOverlay.tsx
 import React from 'react';
+import { ARENA_KEYCAP } from '../../../config/arenaControls';
 import { useSettingsStore } from '../../../config/settingsStore';
 
 export interface ArenaReticleOverlayProps {
@@ -36,13 +37,22 @@ export const ArenaReticleOverlay: React.FC<ArenaReticleOverlayProps> = ({
             <span className="truncate">
               {manualControlEnabled && (
                 <>
-                  <strong className="text-[#00e5ff]">[WASD + MOUSE]</strong> PILOT ·{' '}
-                  <strong className="text-[#00e5ff]">[LMB]</strong> FIRE ·{' '}
+                  <strong className="text-[#00e5ff]">
+                    [{ARENA_KEYCAP.WASD} + {ARENA_KEYCAP.MOUSE}]
+                  </strong>{' '}
+                  PILOT ·{' '}
+                  <strong className="text-[#00e5ff]">[{ARENA_KEYCAP.LMB}]</strong> FIRE ·{' '}
                 </>
               )}
-              <strong className="text-[#00e5ff]">[HOLD RMB / 1-8]</strong> DEPLOY ·{' '}
-              <strong className="text-[#00e5ff]">[SCROLL / SPACE]</strong> BAT I/II ·{' '}
-              <strong className="text-[#00e5ff]">[SHIFT]</strong> HUD
+              <strong className="text-[#00e5ff]">
+                [{ARENA_KEYCAP.HOLD_RMB} / {ARENA_KEYCAP.DIGITS_ALL_SQUADS}]
+              </strong>{' '}
+              DEPLOY ·{' '}
+              <strong className="text-[#00e5ff]">
+                [{ARENA_KEYCAP.SCROLL} / {ARENA_KEYCAP.SPACE}]
+              </strong>{' '}
+              BAT I/II ·{' '}
+              <strong className="text-[#00e5ff]">[{ARENA_KEYCAP.SHIFT}]</strong> HUD
             </span>
             <button
               type="button"

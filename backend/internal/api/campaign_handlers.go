@@ -48,7 +48,7 @@ func GetCampaignRuntimeHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !db.CampaignCache.Loaded {
+	if !db.IsCampaignCacheLoaded() {
 		if err := db.LoadCampaignCache(); err != nil {
 			http.Error(w, "Campaign tables not initialized (run migration 003 & 004): "+err.Error(), http.StatusServiceUnavailable)
 			return
@@ -92,7 +92,7 @@ func SavePlayerCampaignLoadoutHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded", http.StatusServiceUnavailable)
 		return
 	}
@@ -201,11 +201,11 @@ func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded", http.StatusServiceUnavailable)
 		return
 	}
-	if !db.CampaignCache.Loaded {
+	if !db.IsCampaignCacheLoaded() {
 		if err := db.LoadCampaignCache(); err != nil {
 			http.Error(w, "Campaign config not loaded: "+err.Error(), http.StatusServiceUnavailable)
 			return
@@ -395,7 +395,7 @@ func AdminCampaignSnapshotHandler(w http.ResponseWriter, r *http.Request) {
 	if !requireAdminAuthoring(w, r) {
 		return
 	}
-	if !db.CampaignCache.Loaded {
+	if !db.IsCampaignCacheLoaded() {
 		if err := db.LoadCampaignCache(); err != nil {
 			http.Error(w, "Campaign tables not initialized: "+err.Error(), http.StatusServiceUnavailable)
 			return

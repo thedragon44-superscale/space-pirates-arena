@@ -7,6 +7,16 @@ import { useClientSettingsUiStore } from '../common/ClientSettingsSidebar';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
 import { useCommsUiStore } from '../../stores/useCommsUiStore';
 import {
+  ARENA_BATTALION_TOGGLE_HOTKEY,
+  ARENA_ESCAPE_HOTKEY,
+  ARENA_FOCUS_GUARD_HOTKEY,
+  ARENA_MENU_TOGGLE_KEY,
+  ARENA_SPACE_TAB_HOTKEYS,
+  ARENA_SQUAD_SLOT_BY_CODE,
+  ARENA_SQUAD_SLOT_BY_KEY,
+  ARENA_WASD_BY_CODE,
+} from '../../config/arenaControls';
+import {
   SPAConnectionStatus,
   SPAHudState,
 } from '../../hooks/useSpacePiratesArenaSocket';
@@ -21,38 +31,8 @@ import {
   computeSPASquadCost,
 } from '../../services/spaService';
 
-const SQUAD_SLOT_BY_CODE: Record<string, number> = {
-  Digit1: 1,
-  Digit2: 2,
-  Digit3: 3,
-  Digit4: 4,
-  Digit5: 5,
-  Digit6: 6,
-  Digit7: 7,
-  Digit8: 8,
-  Numpad1: 1,
-  Numpad2: 2,
-  Numpad3: 3,
-  Numpad4: 4,
-  Numpad5: 5,
-  Numpad6: 6,
-  Numpad7: 7,
-  Numpad8: 8,
-};
-
-const SQUAD_SLOT_BY_KEY: Record<string, number> = {
-  '1': 1,
-  '2': 2,
-  '3': 3,
-  '4': 4,
-  '5': 5,
-  '6': 6,
-  '7': 7,
-  '8': 8,
-};
-
 const resolveSquadDigitSlot = (e: KeyboardEvent): number | null => {
-  return SQUAD_SLOT_BY_CODE[e.code] ?? SQUAD_SLOT_BY_KEY[e.key] ?? null;
+  return ARENA_SQUAD_SLOT_BY_CODE[e.code] ?? ARENA_SQUAD_SLOT_BY_KEY[e.key] ?? null;
 };
 
 const isRepeatKeyEvent = (e: KeyboardEvent): boolean => e.repeat;
@@ -64,18 +44,8 @@ const isEditableTarget = (target: EventTarget | null): boolean => {
 };
 
 const resolveWasdKey = (e: KeyboardEvent): 'w' | 'a' | 's' | 'd' | null => {
-  switch (e.code) {
-    case 'KeyW':
-      return 'w';
-    case 'KeyA':
-      return 'a';
-    case 'KeyS':
-      return 's';
-    case 'KeyD':
-      return 'd';
-    default:
-      break;
-  }
+  const byCode = ARENA_WASD_BY_CODE[e.code];
+  if (byCode) return byCode;
   const key = e.key.toLowerCase();
   if (key === 'w' || key === 'a' || key === 's' || key === 'd') {
     return key;
@@ -276,7 +246,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       if (!menuToggleEnabled) return;
       let shiftArmed = false;
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Shift') {
+        if (e.key === ARENA_MENU_TOGGLE_KEY) {
           if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !isEditableTarget(e.target)) {
             shiftArmed = true;
           }
@@ -285,7 +255,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
         }
       };
       const handleKeyUp = (e: KeyboardEvent) => {
-        if (e.key === 'Shift' && shiftArmed) {
+        if (e.key === ARENA_MENU_TOGGLE_KEY && shiftArmed) {
           shiftArmed = false;
           if (!e.ctrlKey && !e.altKey && !e.metaKey && !isEditableTarget(e.target)) {
             onToggleMenu?.();
@@ -410,17 +380,17 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
     // Intentionally omits ignoreEventWhen on repeat so held Space/Tab keeps calling preventDefault().
     const spaceTabGuardEnabled = isLiveOrCountdown && !isOverlayOpen;
     useHotkeys(
-      'space, tab',
+      ARENA_SPACE_TAB_HOTKEYS,
       (event, handler) => {
         if (event.repeat) return;
         const matchedKey = handler.keys?.[0];
-        if (matchedKey === 'space') {
+        if (matchedKey === ARENA_BATTALION_TOGGLE_HOTKEY) {
           if (onSpaceAction) {
             onSpaceAction();
           } else if (battalionToggleEnabled) {
             onToggleBattalion();
           }
-        } else if (matchedKey === 'tab') {
+        } else if (matchedKey === ARENA_FOCUS_GUARD_HOTKEY) {
           onTabAction?.();
         }
       },
@@ -442,7 +412,7 @@ export const ArenaHotkeys: React.FC<ArenaHotkeysProps> = React.memo(
       !escapeManagedByDialog &&
       !!onToggleMenu;
     useHotkeys(
-      'escape',
+      ARENA_ESCAPE_HOTKEY,
       () => {
         onToggleMenu?.();
       },

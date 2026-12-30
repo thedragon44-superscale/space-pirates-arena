@@ -113,6 +113,7 @@ export default function App() {
 
   const submodeTagOverride = useShellStore((s) => s.submodeTag);
   const hideNavCount = useShellStore((s) => s.hideNavCount);
+  const activeArenaModeKey = useShellStore((s) => s.activeArenaModeKey);
   const activeAdminTab = useShellStore((s) => s.activeAdminTab);
   const onNavigateAdminTab = useShellStore((s) => s.onNavigateAdminTab);
 
@@ -1003,6 +1004,11 @@ export default function App() {
                 units: fieldManualConfig.units,
                 resources: fieldManualConfig.resources,
               }
+            : null
+        }
+        activeMode={
+          activeArenaModeKey
+            ? fieldManualConfig?.gameModes?.find((m) => m.modeKey === activeArenaModeKey) ?? null
             : null
         }
         availableModes={fieldManualConfig?.gameModes}

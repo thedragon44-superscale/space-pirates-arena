@@ -23,7 +23,7 @@ func GetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded (run migration 014)", http.StatusServiceUnavailable)
 		return
 	}
@@ -134,7 +134,7 @@ func CreateSPARoomHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded (run migration 014)", http.StatusServiceUnavailable)
 		return
 	}
@@ -207,7 +207,7 @@ func AdminGetSPAConfigHandler(w http.ResponseWriter, r *http.Request) {
 	if _, ok := requireHouseAdmin(w, r); !ok {
 		return
 	}
-	if !db.SPACache.Loaded {
+	if !db.IsSPACacheLoaded() {
 		http.Error(w, "Space Pirate's Arena config not loaded (run migration 014)", http.StatusServiceUnavailable)
 		return
 	}

@@ -295,6 +295,14 @@ func LoadCampaignCache() error {
 	return nil
 }
 
+// IsCampaignCacheLoaded reports whether CampaignCache has been populated, safely under RLock.
+func IsCampaignCacheLoaded() bool {
+	CampaignCache.Mu.RLock()
+	loaded := CampaignCache.Loaded
+	CampaignCache.Mu.RUnlock()
+	return loaded
+}
+
 // SnapshotCampaignAdmin returns a deep-copied snapshot of all narrative & campaign authoring tables.
 func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 	CampaignCache.Mu.RLock()

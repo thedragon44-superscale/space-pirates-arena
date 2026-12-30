@@ -139,7 +139,8 @@ func (r *ArenaRoom) applyProjectilePayloadHitLocked(
 		r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindShieldBreak, p.SeatIndex, p.CosmeticKitWireID, t.Pos, Vec2{X: UnitHitboxRadius(t), Y: 0})
 		if !t.IsBase {
 			t.LastQuadrantBreakTick = r.tick
-			r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+			attackerHuman := p.SeatIndex >= 0 && int(p.SeatIndex) < MaxSeats && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman
+			r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && attackerHuman)
 		}
 	}
 	r.checkFlagshipCriticalTelemetryLocked(t)
@@ -228,7 +229,8 @@ func (r *ArenaRoom) detonateSplashLocked(p *Projectile, detPos Vec2, friendlyFir
 				r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindShieldBreak, p.SeatIndex, p.CosmeticKitWireID, t.Pos, Vec2{X: rad, Y: 0})
 				if !t.IsBase {
 					t.LastQuadrantBreakTick = r.tick
-					r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman)
+					attackerHuman := p.SeatIndex >= 0 && int(p.SeatIndex) < MaxSeats && r.seats[p.SeatIndex].Kind == SpacePiratesArena.SeatKindHuman
+			r.emitSemanticTelemetryLocked(models.TriggerQuadrantShieldBroken, t.SeatIndex, t.SeatIndex != p.SeatIndex && attackerHuman)
 				}
 			}
 			r.checkFlagshipCriticalTelemetryLocked(t)

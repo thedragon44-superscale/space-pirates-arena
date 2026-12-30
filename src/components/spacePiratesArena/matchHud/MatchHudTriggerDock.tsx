@@ -1,6 +1,7 @@
 // src/components/spacePiratesArena/matchHud/MatchHudTriggerDock.tsx
 import React from 'react';
 import { Clock, Crosshair, Menu, Radio, Wrench } from 'lucide-react';
+import { ARENA_KEYCAP } from '../../../config/arenaControls';
 import type { SPAConnectionStatus } from '../../../hooks/useSpacePiratesArenaSocket';
 import type { SPASeatSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import { cn } from '@/lib/utils';
@@ -188,7 +189,7 @@ export const MatchHudTriggerDock: React.FC<MatchHudTriggerDockProps> = ({
             )}
             <span>{isAdminLabActive ? 'LAB' : isPracticeMode ? 'PRACTICE' : 'HUD'}</span>
             <TacticalKeycap
-              hotkey="SHIFT"
+              hotkey={ARENA_KEYCAP.SHIFT}
               size="xs"
               tone={isPracticeMode ? 'amber' : 'cyan'}
               className="ml-0.5"
@@ -196,10 +197,10 @@ export const MatchHudTriggerDock: React.FC<MatchHudTriggerDockProps> = ({
           </TooltipTrigger>
           <TooltipContent side="bottom" className="font-mono text-[10px]">
             {isAdminLabActive
-              ? 'Open Admin Practice & Unit Config Lab (SHIFT)'
+              ? `Open Admin Practice & Unit Config Lab (${ARENA_KEYCAP.SHIFT})`
               : isPracticeMode
-              ? 'Open Practice Controls, Libraries & Pause Menu (SHIFT)'
-              : 'Open Live Telemetry, Comms & Pause Menu (SHIFT)'}
+              ? `Open Practice Controls, Libraries & Pause Menu (${ARENA_KEYCAP.SHIFT})`
+              : `Open Live Telemetry, Comms & Pause Menu (${ARENA_KEYCAP.SHIFT})`}
           </TooltipContent>
         </Tooltip>
       </div>

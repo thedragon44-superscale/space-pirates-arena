@@ -542,6 +542,9 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			if salvoCount < 2 {
 				salvoCount = 3
 			}
+			if salvoCount > 12 {
+				salvoCount = 12
+			}
 			gap := int(math.Round(u.ExtendedStats.BurstSalvoCooldown * TickRateHz))
 			if gap < 1 {
 				gap = 4
