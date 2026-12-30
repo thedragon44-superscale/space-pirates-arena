@@ -792,6 +792,7 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   activeGameMode={activeGameMode}
                   loreAI={loreAI}
                   pilotCatalog={pilotCatalog}
+                  stockFlagship={config?.units?.['flagship'] ?? null}
                   mySelectedLoadoutSlot={selectedLoadoutSlot}
                   myActiveFlagshipPilotId={
                     activeLoadout ? activeLoadout.flagshipPilotId ?? 0 : undefined
@@ -802,7 +803,9 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   canManageSeats={canManageSeats}
                   onJoinSeat={onJoinSeat}
                   onLeaveSeat={onLeaveSeat}
-                  onConfigureSeat={onConfigureSeat}
+                  onConfigureSeat={(seatIndex, kind, presetKey, aiCommanderId, characterId) =>
+                    onConfigureSeat(seatIndex, kind, undefined, presetKey, aiCommanderId, characterId)
+                  }
                   onSetSeatTeam={onSetSeatTeam}
                 />
               )}

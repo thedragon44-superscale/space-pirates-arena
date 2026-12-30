@@ -77,6 +77,7 @@ type PendingModeRespawn struct {
 	SlotOffset        int
 	WasManualControl  bool
 	SpawnPos          Vec2
+	OverrideKitWireID uint16
 }
 
 type Seat struct {
@@ -107,7 +108,7 @@ type Seat struct {
 	MinDeployCost       int32
 	BaseUnitID          string
 	FlagshipUnitID      string
-	FlagshipPilotID     int  // Dedicated Grand Admiral pilot assigned to Flagship sentinel (0,0,0)
+	FlagshipPilotID     int  // Dedicated Fleet Commander pilot assigned to Flagship sentinel (0,0,0) or AI seat
 	HasFlagship         bool // True when this seat spawned with a Flagship
 	FlagshipShieldMax   float64
 	FlagshipHullMax     float64

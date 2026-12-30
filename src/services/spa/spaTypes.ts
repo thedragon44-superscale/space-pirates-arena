@@ -167,9 +167,6 @@ export interface SPATuningConfig {
   cornerBaseMargin: number;
   openingWindowSec: number;
   capitalClinchHoldPct: number;
-  recruitIntervalMult: number;
-  tacticianIntervalMult: number;
-  corsairIntervalMult: number;
   broadcastHz: number;
   minRenderDelayMs: number;
   maxRenderDelayMs: number;
@@ -197,9 +194,6 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     cornerBaseMargin: 175,
     openingWindowSec: 45,
     capitalClinchHoldPct: 0.85,
-    recruitIntervalMult: 1.35,
-    tacticianIntervalMult: 1.0,
-    corsairIntervalMult: 0.72,
     broadcastHz: 30,
     minRenderDelayMs: 65,
     maxRenderDelayMs: 200,

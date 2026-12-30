@@ -2,7 +2,14 @@
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
 import type { SpriteFraming } from './campaignService';
-import type { LoreNation, SPACosmeticKit, SPAUnitConfig } from './spaService';
+import type {
+  AIDeployProfile,
+  AIFlagshipNavConfig,
+  LoreNation,
+  SPACosmeticKit,
+  SPASquadComp,
+  SPAUnitConfig,
+} from './spaService';
 import type {
   PilotDismantleYield,
   PilotPackConfig,
@@ -136,6 +143,54 @@ export interface CatalogPerk {
   updatedAt?: string;
 }
 
+/**
+ * Sparse Flagship Moveset overrides for a Fleet Commander (Thrust/Velocity + Weapons only).
+ * Strictly zero Shield, Hull, Armor, or Regen fields.
+ */
+export interface FlagshipUnitOverrides {
+  speed?: number | null;
+  turnRate?: number | null;
+  acceleration?: number | null;
+  canFire?: boolean | null;
+  projType?: string | null;
+  damagePerShot?: number | null;
+  maxCooldown?: number | null;
+  projectileRange?: number | null;
+  projectileSpeed?: number | null;
+  burstCount?: number | null;
+  burstIntervalTicks?: number | null;
+  spreadDeg?: number | null;
+  shieldPenetration?: number | null;
+  cryoRadius?: number | null;
+  cryoSlowFactor?: number | null;
+  cryoDurationSeconds?: number | null;
+}
+
+/**
+ * Unified Fleet Commander configuration persisted in spa_pilots.fleet_commander_config JSONB.
+ */
+export interface FleetCommanderConfig {
+  flagshipOverrides?: FlagshipUnitOverrides | null;
+  deployProfile?: AIDeployProfile | null;
+  flagshipNavConfig?: AIFlagshipNavConfig | null;
+  squads?: SPASquadComp[] | null;
+}
+
+/** Stat variable keys strictly forbidden from Flagship Moveset overrides (vitals/armor/HP). */
+export const FLAGSHIP_FORBIDDEN_STAT_KEYS = new Set<string>([
+  'ext.armorMitigation',
+  'ext.armorHardnessRating',
+  'ext.ablativePlatingDurability',
+  'special.auxHpMult',
+]);
+
+/** Guards Flagship Moveset UIs against vitals, armor, shield, hull, or auxiliary HP mutations. */
+export function isFlagshipAllowedStatVar(meta: UnitStatVarMeta): boolean {
+  if (meta.category === 'vitals') return false;
+  if (FLAGSHIP_FORBIDDEN_STAT_KEYS.has(meta.varKey)) return false;
+  return true;
+}
+
 export interface PilotProfile {
   pilotId: number;
   slug: string;
@@ -159,6 +214,8 @@ export interface PilotProfile {
   cosmeticKitWireId?: number;
   isStarter: boolean;
   isEnabled: boolean;
+  isFleetCommander: boolean;
+  fleetCommanderConfig?: FleetCommanderConfig | null;
   doctrineIds: number[];
   skillIds: number[];
   perkIds: number[];

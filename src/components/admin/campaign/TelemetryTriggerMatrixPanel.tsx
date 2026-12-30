@@ -18,7 +18,8 @@ import {
   SEMANTIC_TRIGGER_META,
   TelemetryBark,
 } from '../../../services/campaignService';
-import { LoreNation, SPAAICommander } from '../../../services/spaService';
+import type { PilotProfile, PilotRank } from '../../../services/pilotAdminService';
+import { LoreNation } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
 import { CommsHudOverlay } from '../../campaign/CommsHudOverlay';
@@ -40,7 +41,8 @@ import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 export interface TelemetryTriggerMatrixPanelProps {
   snapshot: CampaignAdminSnapshot;
   media: StudioMediaListing;
-  commanders: SPAAICommander[];
+  fleetCommanders: PilotProfile[];
+  ranks?: PilotRank[];
   nations: LoreNation[];
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh?: () => void;
@@ -53,12 +55,18 @@ const NO_FACTION_SENTINEL = '__no_faction__';
 export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelProps> = ({
   snapshot,
   media,
-  commanders,
+  fleetCommanders,
+  ranks = [],
   nations,
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
 }) => {
+  const ranksBySlug = useMemo(() => {
+    const m = new Map<string, PilotRank>();
+    for (const r of ranks) m.set(r.rankSlug, r);
+    return m;
+  }, [ranks]);
   const [selectedTrigger, setSelectedTrigger] = useState<string>(SEMANTIC_TRIGGER_META[0].key);
   const [filterCommander, setFilterCommander] = useState<string>('all');
   const [editingBark, setEditingBark] = useState<TelemetryBark | null>(null);
@@ -133,16 +141,15 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
   const resolveCharacterForBark = (bk: TelemetryBark): NarrativeCharacter | null => {
     if (bk.commanderId) {
-      const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
-      if (cmd) {
-        const lower = cmd.name.toLowerCase().trim();
-        const slug = lower.replace(/\s+/g, '_');
+      const fc = fleetCommanders.find((p) => p.pilotId === bk.commanderId);
+      if (fc) {
+        const lower = fc.name.toLowerCase().trim();
+        const slug = fc.slug.toLowerCase().trim() || lower.replace(/\s+/g, '_');
         const exact = snapshot.characters.find(
           (ch) => ch.slug.toLowerCase() === slug || ch.name.toLowerCase().includes(lower)
         );
         if (exact) return exact;
-        // Mirror BarkArbiter: prefer decoupled Lore commander portrait over generic ally fallback
-        if (cmd.portraitPath) return null;
+        if (fc.portraitAssetKey) return null;
       }
     }
     if (bk.factionId) {
@@ -154,10 +161,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
   // Pure DB-driven speaker label (zero hardcoded names)
   const resolveSpeakerBadgeLabel = (bk: TelemetryBark): { label: string; isCommander: boolean } => {
-    const cmd = commanders.find((c) => c.commanderId === bk.commanderId);
-    if (cmd) {
+    const fc = fleetCommanders.find((p) => p.pilotId === bk.commanderId);
+    if (fc) {
+      const rk = ranksBySlug.get(fc.rankSlug);
       return {
-        label: `${cmd.rankAbbr ? `${cmd.rankAbbr}. ` : ''}${cmd.name}`,
+        label: `${rk?.abbreviation ? `${rk.abbreviation}. ` : ''}${fc.name}`,
         isCommander: true,
       };
     }
@@ -173,9 +181,10 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
   };
 
   const triggerLiveHudTest = (bk: TelemetryBark) => {
-    const matchedCmd = bk.commanderId
-      ? commanders.find((c) => c.commanderId === bk.commanderId) || null
+    const matchedFc = bk.commanderId
+      ? fleetCommanders.find((p) => p.pilotId === bk.commanderId) || null
       : null;
+    const matchedRank = matchedFc ? ranksBySlug.get(matchedFc.rankSlug) : undefined;
     const ch = resolveCharacterForBark(bk);
     const wantTag = (bk.expressionTag || 'neutral').toLowerCase().trim();
     const exprs = Array.isArray(ch?.expressions) ? ch.expressions : [];
@@ -188,14 +197,14 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
         ? JSON.stringify(matchedExpr.framingJson)
         : '';
     let portraitPath = resolvePortraitPath(ch, bk.expressionTag);
-    if (!portraitPath && matchedCmd?.portraitPath) {
-      portraitPath = matchedCmd.portraitPath;
-      if (!framingJson && matchedCmd.portraitFraming) {
-        framingJson = JSON.stringify(matchedCmd.portraitFraming);
+    if (!portraitPath && matchedFc?.portraitAssetKey) {
+      portraitPath = matchedFc.portraitAssetKey;
+      if (!framingJson && matchedFc.portraitFraming) {
+        framingJson = JSON.stringify(matchedFc.portraitFraming);
       }
     }
-    const cmdLabel = matchedCmd
-      ? `${matchedCmd.rankAbbr ? `${matchedCmd.rankAbbr}. ` : ''}${matchedCmd.name}`
+    const cmdLabel = matchedFc
+      ? `${matchedRank?.abbreviation ? `${matchedRank.abbreviation}. ` : ''}${matchedFc.name}`
       : '';
     const nextId = testSeq + 1;
     setTestSeq(nextId);
@@ -286,24 +295,30 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
       { value: 'all', label: 'All Speakers', colorDot: '#00e5ff' },
       { value: 'ally', label: 'Ally / Global', colorDot: '#00ff88' },
       { value: 'faction', label: 'Faction-Scoped', colorDot: '#ffaa00' },
-      ...commanders.map((c) => ({
-        value: String(c.commanderId),
-        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
-        colorDot: c.navyAccentColor || '#ffaa00',
-      })),
+      ...fleetCommanders.map((p) => {
+        const rk = ranksBySlug.get(p.rankSlug);
+        return {
+          value: String(p.pilotId),
+          label: `${rk?.abbreviation ? `${rk.abbreviation}. ` : ''}${p.name}`,
+          colorDot: p.cardFrameColor || rk?.accentColor || '#ffaa00',
+        };
+      }),
     ];
-  }, [commanders]);
+  }, [fleetCommanders, ranksBySlug]);
 
   const barkCommanderOptions = useMemo(() => {
     return [
       { value: ALLY_XO_SENTINEL, label: 'Ally / Global', colorDot: '#00ff88' },
-      ...commanders.map((c) => ({
-        value: String(c.commanderId),
-        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
-        colorDot: c.navyAccentColor || '#ffaa00',
-      })),
+      ...fleetCommanders.map((p) => {
+        const rk = ranksBySlug.get(p.rankSlug);
+        return {
+          value: String(p.pilotId),
+          label: `${rk?.abbreviation ? `${rk.abbreviation}. ` : ''}${p.name}`,
+          colorDot: p.cardFrameColor || rk?.accentColor || '#ffaa00',
+        };
+      }),
     ];
-  }, [commanders]);
+  }, [fleetCommanders, ranksBySlug]);
 
   const barkFactionOptions = useMemo(() => {
     return [

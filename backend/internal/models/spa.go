@@ -24,9 +24,6 @@ type SPATuningConfig struct {
 	CornerBaseMargin          float64 `json:"cornerBaseMargin"`
 	OpeningWindowSec          int     `json:"openingWindowSec"`
 	CapitalClinchHoldPct      float64 `json:"capitalClinchHoldPct"`
-	RecruitIntervalMult       float64 `json:"recruitIntervalMult"`
-	TacticianIntervalMult     float64 `json:"tacticianIntervalMult"`
-	CorsairIntervalMult       float64 `json:"corsairIntervalMult"`
 	BroadcastHz               int     `json:"broadcastHz"`
 	MinRenderDelayMs          int     `json:"minRenderDelayMs"`
 	MaxRenderDelayMs          int     `json:"maxRenderDelayMs"`
@@ -54,9 +51,6 @@ func DefaultSPATuningConfig() SPATuningConfig {
 		CornerBaseMargin:          175.0,
 		OpeningWindowSec:          45,
 		CapitalClinchHoldPct:      0.85,
-		RecruitIntervalMult:       1.35,
-		TacticianIntervalMult:     1.0,
-		CorsairIntervalMult:       0.72,
 		BroadcastHz:               30,
 		MinRenderDelayMs:          65,
 		MaxRenderDelayMs:          200,
@@ -118,15 +112,6 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 		t.CapitalClinchHoldPct = def.CapitalClinchHoldPct
 	} else if t.CapitalClinchHoldPct > 1.0 {
 		t.CapitalClinchHoldPct = 1.0
-	}
-	if t.RecruitIntervalMult <= 0 {
-		t.RecruitIntervalMult = def.RecruitIntervalMult
-	}
-	if t.TacticianIntervalMult <= 0 {
-		t.TacticianIntervalMult = def.TacticianIntervalMult
-	}
-	if t.CorsairIntervalMult <= 0 {
-		t.CorsairIntervalMult = def.CorsairIntervalMult
 	}
 	if t.BroadcastHz <= 0 {
 		t.BroadcastHz = def.BroadcastHz

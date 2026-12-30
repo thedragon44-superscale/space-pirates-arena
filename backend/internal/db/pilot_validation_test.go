@@ -50,7 +50,12 @@ func buildTestCatalogAndUnitsForFleetValidation() (models.PilotCatalogSnapshot, 
 		"viper_interceptor":      {UnitClass: "viper_interceptor", IsEnabled: true},
 		"battalion_command_ship": {UnitClass: "battalion_command_ship", IsCommandShip: true, IsEnabled: true},
 		"corner_base":            {UnitClass: "corner_base", IsBase: true, IsEnabled: true},
+		"flagship":               {UnitClass: "flagship", IsBase: false, IsEnabled: true},
 	}
+	// Mark Captain ID 15 as a Fleet Commander to verify rank-agnostic Flagship slotting & flex-slotting
+	fcPilot := cat.PilotsByID[15]
+	fcPilot.IsFleetCommander = true
+	cat.PilotsByID[15] = fcPilot
 	return cat, units
 }
 
@@ -143,5 +148,29 @@ func TestValidatePlayerFleetPilots40SlotsAndConstraints(t *testing.T) {
 	}
 	if err := ValidatePlayerFleetPilots(twoGAdm, cat, units); err == nil || !strings.Contains(err.Error(), "fleet cap exceeded") {
 		t.Fatalf("expected Grand Admiral fleet cap error, got: %v", err)
+	}
+
+	// 6. Rank-agnostic Fleet Commander (Captain ID 15) CAN slot into Flagship sentinel (0,0,0)
+	fcFlagship := []models.PlayerFleetPilotSlot{
+		{BattalionIndex: 0, SquadSlot: 0, ShipIndex: 0, UnitClass: "flagship", PilotID: 15},
+	}
+	if err := ValidatePlayerFleetPilots(fcFlagship, cat, units); err != nil {
+		t.Fatalf("expected Fleet Commander Captain in Flagship slot (0,0,0) to succeed, got: %v", err)
+	}
+
+	// 7. Non-Fleet Commander MUST be rejected from Flagship sentinel (0,0,0)
+	nonFcFlagship := []models.PlayerFleetPilotSlot{
+		{BattalionIndex: 0, SquadSlot: 0, ShipIndex: 0, UnitClass: "flagship", PilotID: 6},
+	}
+	if err := ValidatePlayerFleetPilots(nonFcFlagship, cat, units); err == nil || !strings.Contains(err.Error(), "Fleet Commander") {
+		t.Fatalf("expected non-Fleet Commander Flagship error, got: %v", err)
+	}
+
+	// 8. Fleet Commander (Captain ID 15) CAN flex-slot into standard battalion squad bay
+	fcFlexSlot := []models.PlayerFleetPilotSlot{
+		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "viper_interceptor", PilotID: 15},
+	}
+	if err := ValidatePlayerFleetPilots(fcFlexSlot, cat, units); err != nil {
+		t.Fatalf("expected Fleet Commander flex-slotting into regular bay to succeed, got: %v", err)
 	}
 }

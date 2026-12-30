@@ -5,6 +5,7 @@ import type {
   CatalogDoctrine,
   CatalogPerk,
   CatalogSkill,
+  FlagshipUnitOverrides,
   PilotProfile,
   PilotRank,
   UnitStatVarMeta,
@@ -74,8 +75,8 @@ export function isRankLieutenantEchelon(rank?: PilotRank | null): boolean {
 }
 
 /**
- * Resolves the fleet-wide cosmetic kit override wire ID from a slotted Grand Admiral
- * in Flagship sentinel (0,0,0). Returns 0 when no Grand Admiral override is active.
+ * Resolves the fleet-wide cosmetic kit override wire ID from a slotted Fleet Commander
+ * in Flagship sentinel (0,0,0). Returns 0 when no Fleet Commander override is active.
  */
 export function resolveFleetCosmeticOverrideKitWireId(
   slots: PlayerFleetPilotSlot[],
@@ -85,9 +86,7 @@ export function resolveFleetCosmeticOverrideKitWireId(
   const flagSlot = slots.find((s) => isFlagshipPilotSlot(s) && s.pilotId > 0);
   if (!flagSlot) return 0;
   const pilot = catalog.pilots.find((p) => p.pilotId === flagSlot.pilotId);
-  if (!pilot) return 0;
-  const rank = catalog.ranks.find((r) => r.rankSlug === pilot.rankSlug);
-  if (!isRankFlagshipOnly(rank)) return 0;
+  if (!pilot || !pilot.isFleetCommander) return 0;
   return pilot.cosmeticKitWireId && pilot.cosmeticKitWireId > 0
     ? pilot.cosmeticKitWireId
     : 0;
@@ -327,34 +326,23 @@ export function validateFleetPilots(
       continue;
     }
 
-    const flagshipOnly = isRankFlagshipOnly(rank);
-    if (flagshipOnly) {
-      grandAdmiralCount++;
-    }
-
     if (isFlagship) {
       if (slot.unitClass !== 'flagship') {
         pushErr(key, `Flagship slot requires chassis "flagship" (got "${slot.unitClass}").`);
       }
-      if (!flagshipOnly) {
+      if (!pilot.isFleetCommander) {
         pushErr(
           key,
-          `Flagship slot is restricted strictly to Grand Admiral pilots (assigned: ${rank.displayName}).`
+          `Flagship slot requires a Fleet Commander pilot (assigned: ${pilot.name}).`
         );
+      } else {
+        grandAdmiralCount++;
       }
       continue;
     }
 
-    if (!unitCfg || unitCfg.isBase) {
+    if (!unitCfg || unitCfg.isBase || slot.unitClass === 'flagship') {
       pushErr(key, `${label}: Base or Flagship hull "${slot.unitClass}" cannot be slotted in a battalion.`);
-      continue;
-    }
-
-    if (flagshipOnly) {
-      pushErr(
-        key,
-        `${label}: ${rank.displayName} can only be assigned to the dedicated Flagship slot.`
-      );
       continue;
     }
 
@@ -392,7 +380,7 @@ export function validateFleetPilots(
     frEntry.keys.push(key);
     fleetRankKeys.set(rank.rankSlug, frEntry);
 
-    if (rank.isAdmiralTier && !flagshipOnly) {
+    if (rank.isAdmiralTier) {
       const asKey = `${slot.battalionIndex}-${slot.squadSlot}`;
       const asEntry = admSquadKeys.get(asKey) ?? {
         b: slot.battalionIndex,
@@ -978,4 +966,67 @@ export function formatRankEchelonScope(rank?: PilotRank | null): string {
 
 export function formatRankEchelonRoleTag(rank?: PilotRank | null): string {
   return formatRankEchelonScope(rank);
+}
+
+export interface FleetCommanderSummary {
+  overrideCount: number;
+  squadCount: number;
+  projLabel: string;
+  thrustDeltaPct: number | null;
+  dps: number | null;
+  isTuned: boolean;
+}
+
+export function countFlagshipOverrides(ov?: FlagshipUnitOverrides | null): number {
+  if (!ov) return 0;
+  let count = 0;
+  for (const val of Object.values(ov)) {
+    if (val !== undefined && val !== null) count++;
+  }
+  return count;
+}
+
+export function summarizeFleetCommanderConfig(
+  pilot: Pick<PilotProfile, 'isFleetCommander' | 'fleetCommanderConfig'>,
+  stockFlagship?: SPAUnitConfig | null
+): FleetCommanderSummary {
+  const cfg = pilot.fleetCommanderConfig;
+  const ov = cfg?.flagshipOverrides ?? null;
+  const overrideCount = countFlagshipOverrides(ov);
+  const squadCount = (cfg?.squads ?? []).filter((sq) => (sq.units?.length ?? 0) > 0).length;
+
+  const effProj = (ov?.projType ?? stockFlagship?.projType ?? 'laser').toUpperCase();
+  const baseSpeed = stockFlagship?.speed ?? 0;
+  const effSpeed = ov?.speed ?? baseSpeed;
+  const thrustDeltaPct =
+    ov?.speed != null && baseSpeed > 0
+      ? Math.round(((effSpeed - baseSpeed) / baseSpeed) * 100)
+      : null;
+
+  const effDmg = ov?.damagePerShot ?? stockFlagship?.damagePerShot ?? 0;
+  const effCd = Math.max(1, ov?.maxCooldown ?? stockFlagship?.maxCooldown ?? 30);
+  const effBurst = Math.max(
+    1,
+    ov?.burstCount ??
+      Number(
+        (stockFlagship?.extendedStats?.payloadConfig as Record<string, unknown> | undefined)
+          ?.salvoCount ?? 1
+      )
+  );
+  const effBurstGap =
+    ov?.burstIntervalTicks != null
+      ? ov.burstIntervalTicks / 60
+      : Math.max(1 / 60, stockFlagship?.extendedStats?.burstSalvoCooldown ?? 4 / 60);
+  const cycleSec = effCd / 60 + Math.max(0, effBurst - 1) * effBurstGap;
+  const canFire = ov?.canFire ?? stockFlagship?.canFire ?? true;
+  const dps = canFire && effDmg > 0 ? Math.round((effDmg * effBurst) / Math.max(0.05, cycleSec)) : 0;
+
+  return {
+    overrideCount,
+    squadCount,
+    projLabel: effProj,
+    thrustDeltaPct,
+    dps,
+    isTuned: overrideCount > 0,
+  };
 }

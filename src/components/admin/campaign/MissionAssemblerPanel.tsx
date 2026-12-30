@@ -13,9 +13,9 @@ import {
 } from '../../../services/campaignAdminService';
 import { CampaignMission } from '../../../services/campaignService';
 import { MapDefinition } from '../../../services/mapService';
+import type { PilotProfile, PilotRank } from '../../../services/pilotAdminService';
 import type { PilotPackConfig } from '../../../services/pilotFleetService';
 import {
-  SPAAICommander,
   SPARuleset,
   SPAUnitConfig,
 } from '../../../services/spaService';
@@ -33,7 +33,6 @@ import {
   type TacticalChipOption,
   TacticalField,
   TacticalNumberInput,
-  TacticalSegmentedControl,
   TacticalSelect,
   TacticalSwitchRow,
   UnsavedChangesGuardDialog,
@@ -47,7 +46,8 @@ export interface MissionAssemblerPanelProps {
   maps: MapDefinition[];
   rulesets: SPARuleset[];
   units: Record<string, SPAUnitConfig>;
-  commanders: SPAAICommander[];
+  fleetCommanders: PilotProfile[];
+  ranks?: PilotRank[];
   packConfigs?: PilotPackConfig[];
   refreshNonce?: number;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
@@ -57,12 +57,6 @@ export interface MissionAssemblerPanelProps {
 }
 
 const DEFAULT_SENTINEL = '__default__';
-
-const AI_DIFFICULTY_OPTIONS = [
-  { value: 'recruit', label: 'Recruit' },
-  { value: 'tactician', label: 'Tactician' },
-  { value: 'corsair', label: 'Corsair' },
-] as const;
 
 function buildMissionOverrideFields(ruleset?: SPARuleset | null): MissionOverrideFieldDef[] {
   return [
@@ -150,7 +144,8 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   maps,
   rulesets,
   units,
-  commanders,
+  fleetCommanders,
+  ranks = [],
   packConfigs = [],
   refreshNonce = 0,
   onSnapshotUpdated,
@@ -352,7 +347,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         briefingText: '',
         mapId: maps[0]?.id ?? null,
         rulesetId: rulesets[0]?.rulesetId ?? null,
-        enemyCommanderId: commanders[0]?.commanderId ?? null,
+        enemyCommanderId: fleetCommanders[0]?.pilotId ?? null,
         preCutsceneId: null,
         postCutsceneId: null,
         allowedUnitClassIds: deployableUnits.slice(0, 2).map((u) => u.unitClass),
@@ -360,7 +355,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         rewardPackSlug: packConfigs[0]?.packSlug || '',
         rewardPackCount: packConfigs[0] ? 1 : 0,
         rewardCraftingResources: { tier1: 40, tier2: 10, tier3: 0 },
-        missionOverridesJson: { aiDifficulty: 'tactician' },
+        missionOverridesJson: {},
       });
     }
   };
@@ -463,12 +458,6 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
 
   const currentBattleMusicTrack =
     typeof overridesObj.battleMusicTrack === 'string' ? overridesObj.battleMusicTrack : '';
-  const currentAiDifficulty =
-    overridesObj.aiDifficulty === 'recruit' ||
-    overridesObj.aiDifficulty === 'tactician' ||
-    overridesObj.aiDifficulty === 'corsair'
-      ? overridesObj.aiDifficulty
-      : 'tactician';
 
   const patchOverrides = (nextOverrides: Record<string, unknown>) => {
     updateDraft((p) => ({ ...p, missionOverridesJson: nextOverrides }));
@@ -604,17 +593,26 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
     ];
   }, [rulesets]);
 
+  const ranksBySlug = useMemo(() => {
+    const m = new Map<string, PilotRank>();
+    for (const r of ranks) m.set(r.rankSlug, r);
+    return m;
+  }, [ranks]);
+
   const commanderOptions = useMemo(() => {
     return [
       { value: DEFAULT_SENTINEL, label: 'Default AI', colorDot: '#7b8799' },
-      ...commanders.map((c) => ({
-        value: String(c.commanderId),
-        label: `${c.rankAbbr ? `${c.rankAbbr}. ` : ''}${c.name}`,
-        meta: c.navyName || 'AI Commander',
-        colorDot: c.navyAccentColor || '#ffaa00',
-      })),
+      ...fleetCommanders.map((p) => {
+        const rk = ranksBySlug.get(p.rankSlug);
+        return {
+          value: String(p.pilotId),
+          label: `${rk?.abbreviation ? `${rk.abbreviation}. ` : ''}${p.name}`,
+          meta: p.factionSlug || 'Fleet Commander',
+          colorDot: p.cardFrameColor || rk?.accentColor || '#ffaa00',
+        };
+      }),
     ];
-  }, [commanders]);
+  }, [fleetCommanders, ranksBySlug]);
 
   const cutsceneOptions = useMemo(() => {
     return [
@@ -1169,21 +1167,9 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                     Mission Ruleset Overrides
                   </span>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)]">
-                      AI Difficulty:
-                    </span>
-                    <TacticalSegmentedControl
-                      value={currentAiDifficulty}
-                      onValueChange={(val) =>
-                        patchOverrides({ ...overridesObj, aiDifficulty: val })
-                      }
-                      options={AI_DIFFICULTY_OPTIONS}
-                      accent="amber"
-                      size="sm"
-                      ariaLabel="Mission AI Difficulty"
-                    />
-                  </div>
+                  <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
+                    AI behavior is governed by the selected Fleet Commander&apos;s doctrines &amp; macro config
+                  </span>
                 </div>
 
                 <MissionOverridesBuilder

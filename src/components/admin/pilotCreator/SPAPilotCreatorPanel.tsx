@@ -82,6 +82,7 @@ import {
 import { PilotLibraryRail } from './studio/PilotLibraryRail';
 import { PilotPreviewColumn } from './studio/PilotPreviewColumn';
 import { PilotInspectorPane } from './studio/PilotInspectorPane';
+import { FleetCommanderStudioWindow } from './studio/FleetCommanderStudioWindow';
 import { PilotEvoTreeTab } from './PilotEvoTreeTab';
 import { type DoctrineCounts, RanksCatalogEditor } from './catalog/RanksCatalogEditor';
 import { DoctrinesCatalogEditor } from './catalog/DoctrinesCatalogEditor';
@@ -133,6 +134,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   );
   const [pendingPilotSwitch, setPendingPilotSwitch] = useState<PilotProfile | null>(null);
   const [pilotDraft, setPilotDraft] = useState<PilotProfile>(() => emptyPilot('ensign'));
+  const [fleetStudioOpen, setFleetStudioOpen] = useState<boolean>(false);
+  const studioBoundsRef = useRef<HTMLDivElement | null>(null);
 
   // Catalog sub-tab state & unsaved-change protection (Ranks, Doctrines, Skills, Perks)
   const [catalogView, setCatalogView] = useState<CatalogViewKey>('ranks');
@@ -361,6 +364,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       'commsPackKey',
       'isStarter',
       'isEnabled',
+      'isFleetCommander',
+      'fleetCommanderConfig',
       'doctrineIds',
       'skillIds',
       'perkIds',
@@ -385,6 +390,11 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       const kitId = next.cosmeticKitId ?? 0;
       const sourceKits = kitsOverride ?? cosmeticKits;
       lastSyncedKitKeyRef.current = `${next.pilotId}:${kitId}`;
+      // Auto-close floating Fleet Command Studio whenever switching/resetting pilots
+      setFleetStudioOpen(false);
+      if (next.isFleetCommander) {
+        setInspectorTab((cur) => (cur === 'perks' ? 'identity' : cur));
+      }
       setPilotDraft({ ...next });
       if (kitId > 0) {
         const found = sourceKits.find((k) => k.id === kitId) ?? null;
@@ -396,6 +406,14 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
     },
     [cosmeticKits]
   );
+
+  const unitsByClass = useMemo(() => {
+    const map: Record<string, (typeof catalog extends null ? never : NonNullable<typeof catalog>['unitClasses'][number])> = {};
+    for (const u of catalog?.unitClasses ?? []) {
+      map[u.unitClass] = u;
+    }
+    return map;
+  }, [catalog?.unitClasses]);
 
   // If the currently open pilot was deleted externally (e.g., detected on Reload Catalog), reset cleanly
   useEffect(() => {
@@ -652,7 +670,9 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         cosmeticKitWireId: isNewDraftKit ? 0 : pilotDraft.cosmeticKitWireId,
         doctrineIds: pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)),
         skillIds: pilotDraft.skillIds.filter((id) => legalSkillIdSet.has(id)),
-        perkIds: pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)),
+        perkIds: pilotDraft.isFleetCommander
+          ? []
+          : pilotDraft.perkIds.filter((id) => legalPerkIdSet.has(id)),
         portraitFraming: {
           scale: Number(framing.scale.toFixed(2)),
           offsetX: Math.round(framing.offsetX),
@@ -757,6 +777,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const requestSelectPilot = (nextPilot: PilotProfile) => {
     if (busy) return;
     if (nextPilot.pilotId > 0 && nextPilot.pilotId === pilotDraft.pilotId) return;
+    setFleetStudioOpen(false);
     if (pilotDirtyCount > 0) {
       setPendingPilotSwitch(nextPilot);
       return;
@@ -1103,7 +1124,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   }
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-3 font-sans text-[var(--spa-text-primary)]">
+    <div
+      ref={studioBoundsRef}
+      className="flex flex-col flex-1 h-full min-h-0 overflow-hidden gap-3 font-sans text-[var(--spa-text-primary)]"
+    >
       {/* Header + Reload Action */}
       <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[var(--spa-border-dim)] pb-2.5">
         <div>
@@ -1199,6 +1223,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               perksById={perksById}
               unitModifierRegistryMap={unitModifierRegistryMap}
               cosmeticKitDraft={cosmeticKitDraft}
+              stockFlagship={unitsByClass['flagship'] ?? null}
               activePortraitFraming={activePortraitFraming}
               busy={busy}
               onUpdateDraft={setPilotDraft}
@@ -1227,6 +1252,10 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               equippedLegalPerkCount={equippedLegalPerkCount}
               unitModifierRegistryMap={unitModifierRegistryMap}
               busy={busy}
+              fleetStudioOpen={fleetStudioOpen}
+              stockFlagship={unitsByClass['flagship'] ?? null}
+              onToggleFleetStudio={() => setFleetStudioOpen((v) => !v)}
+              onCloseFleetStudio={() => setFleetStudioOpen(false)}
               onUpdateDraft={setPilotDraft}
               onRankChange={handleRankChange}
               onUndoRankChange={handleUndoRankChange}
@@ -1284,6 +1313,17 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
             commitLabel="SAVE PILOT"
             alwaysVisible
             hotkeysDisabled={pendingConfirmDelete !== null || pendingPilotSwitch !== null}
+          />
+
+          <FleetCommanderStudioWindow
+            isOpen={fleetStudioOpen && Boolean(pilotDraft.isFleetCommander)}
+            onClose={() => setFleetStudioOpen(false)}
+            boundsRef={studioBoundsRef}
+            pilotDraft={pilotDraft}
+            savedBaseline={savedPilot}
+            onUpdateDraft={setPilotDraft}
+            catalog={catalog}
+            unitsByClass={unitsByClass}
           />
         </div>
       )}

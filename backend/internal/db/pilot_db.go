@@ -202,7 +202,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		       p.portrait_asset_key, COALESCE(p.portrait_framing_json, '{}'::jsonb),
 		       COALESCE(p.background_asset_key, ''),
 		       COALESCE(p.card_frame_color, ''), COALESCE(p.card_rail_color, ''),
-		       p.comms_pack_key, p.is_starter, p.is_enabled, p.updated_at,
+		       p.comms_pack_key, p.is_starter, p.is_enabled,
+		       COALESCE(p.is_fleet_commander, FALSE), COALESCE(p.fleet_commander_config, '{}'::jsonb),
+		       p.updated_at,
 		       COALESCE(p.cosmetic_kit_id, 0),
 		       COALESCE(k.wire_id, 0)
 		  FROM public.spa_pilots p
@@ -218,6 +220,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		var p models.PilotProfile
 		var prefUnit, auxUnit sql.NullString
 		var portraitFramingRaw []byte
+		var fcConfigRaw []byte
 		var kitWireID int16
 		if err := pilotRows.Scan(
 			&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
@@ -225,7 +228,9 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			&p.CommandShipAuxCap, &auxUnit,
 			&p.PortraitAssetKey, &portraitFramingRaw, &p.BackgroundAssetKey,
 			&p.CardFrameColor, &p.CardRailColor,
-			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled, &p.UpdatedAt,
+			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled,
+			&p.IsFleetCommander, &fcConfigRaw,
+			&p.UpdatedAt,
 			&p.CosmeticKitID, &kitWireID,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilots: %w", err)
@@ -237,6 +242,16 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			p.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
 		} else {
 			p.PortraitFraming = json.RawMessage(`{}`)
+		}
+		if len(fcConfigRaw) > 0 {
+			var cfg models.FleetCommanderConfig
+			if err := json.Unmarshal(fcConfigRaw, &cfg); err == nil {
+				if p.IsFleetCommander || cfg.FlagshipOverrides != nil || cfg.DeployProfile != nil || cfg.FlagshipNavConfig != nil || len(cfg.Squads) > 0 {
+					p.FleetCommanderConfig = &cfg
+				}
+			}
+		} else if p.IsFleetCommander {
+			p.FleetCommanderConfig = &models.FleetCommanderConfig{}
 		}
 		if prefUnit.Valid {
 			p.PreferredUnitClass = prefUnit.String
@@ -417,9 +432,6 @@ func UpsertPilotRank(r *models.PilotRank) error {
 	slug := strings.TrimSpace(r.RankSlug)
 	if slug == "" || strings.TrimSpace(r.DisplayName) == "" {
 		return fmt.Errorf("rankSlug and displayName are required")
-	}
-	if slug == "grand_admiral" && r.CanEvolveInto {
-		return fmt.Errorf("grand_admiral cannot have canEvolveInto enabled")
 	}
 	if r.MaxPerSquad < 0 || r.MaxPerSquad > 5 {
 		return fmt.Errorf("maxPerSquad must be within [0, 5] (0 = unlimited)")
@@ -801,6 +813,40 @@ func DeleteCatalogPerk(id int) error {
 	return ReloadPilotCatalogCache()
 }
 
+func normalizeFleetCommanderConfigForSave(src *models.FleetCommanderConfig) string {
+	if src == nil {
+		return "{}"
+	}
+	cp := models.CloneFleetCommanderConfig(src)
+	if cp.FlagshipOverrides != nil && cp.FlagshipOverrides.ProjType != nil {
+		pt := strings.ToLower(strings.TrimSpace(*cp.FlagshipOverrides.ProjType))
+		cp.FlagshipOverrides.ProjType = &pt
+	}
+	if cp.DeployProfile != nil {
+		dp := models.NormalizeAIDeployProfile(*cp.DeployProfile)
+		cp.DeployProfile = &dp
+	}
+	if cp.FlagshipNavConfig != nil {
+		nav := models.NormalizeAIFlagshipNavConfig(*cp.FlagshipNavConfig)
+		cp.FlagshipNavConfig = &nav
+	}
+	if len(cp.Squads) > 0 {
+		for i := range cp.Squads {
+			if !models.IsValidSPASquadFormation(cp.Squads[i].Formation) {
+				cp.Squads[i].Formation = "none"
+			}
+			doc, ref := models.NormalizeSPASquadDoctrine(cp.Squads[i].Doctrine, cp.Squads[i].DoctrineTargetRef)
+			cp.Squads[i].Doctrine = doc
+			cp.Squads[i].DoctrineTargetRef = ref
+		}
+	}
+	raw, err := json.Marshal(cp)
+	if err != nil || len(raw) == 0 || !json.Valid(raw) {
+		return "{}"
+	}
+	return string(raw)
+}
+
 func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 	p.Slug = strings.TrimSpace(p.Slug)
 	p.Name = strings.TrimSpace(p.Name)
@@ -809,14 +855,13 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		return 0, fmt.Errorf("pilot slug, name, and rankSlug are required")
 	}
 
-	// Validate rank-driven kit rules (allowed doctrine layers, flagship 3-perk cap, skills cap <= 4)
+	// Validate rank-driven kit rules (allowed doctrine layers, skills cap <= 4, zero perks on Fleet Commanders)
 	var rankAllowedRaw []byte
-	var rankIsFlagshipOnly bool
 	if err := tx.QueryRow(`
-		SELECT COALESCE(allowed_doctrine_layers, '["base_loop"]'::jsonb), COALESCE(is_flagship_only, FALSE)
+		SELECT COALESCE(allowed_doctrine_layers, '["base_loop"]'::jsonb)
 		  FROM public.spa_pilot_ranks
 		 WHERE rank_slug = $1
-	`, p.RankSlug).Scan(&rankAllowedRaw, &rankIsFlagshipOnly); err != nil {
+	`, p.RankSlug).Scan(&rankAllowedRaw); err != nil {
 		return 0, fmt.Errorf("unknown rankSlug %q: %w", p.RankSlug, err)
 	}
 	var allowedLayers []string
@@ -826,7 +871,7 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		allowedSet[l] = true
 	}
 
-	// Count unique skills (max 4 per pilot) and unique perks (max 3 for flagship-only / grand_admiral)
+	// Count unique skills (max 4 per pilot)
 	uniqueSkills := 0
 	seenSkillPre := make(map[int]bool, len(p.SkillIDs))
 	for _, id := range p.SkillIDs {
@@ -838,20 +883,13 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 	if uniqueSkills > 4 {
 		return 0, fmt.Errorf("pilot %s cannot equip more than 4 skills (got %d)", p.Slug, uniqueSkills)
 	}
-	if rankIsFlagshipOnly {
-		uniquePerks := 0
-		seenPerkPre := make(map[int]bool, len(p.PerkIDs))
+	if p.IsFleetCommander {
 		for _, id := range p.PerkIDs {
-			if id > 0 && !seenPerkPre[id] {
-				seenPerkPre[id] = true
-				uniquePerks++
+			if id > 0 {
+				return 0, fmt.Errorf("fleet commander pilot %s cannot equip perks (uses Flagship Moveset overrides instead)", p.Slug)
 			}
 		}
-		if uniquePerks > 3 {
-			return 0, fmt.Errorf("flagship-only pilot %s (%s) cannot equip more than 3 perks (got %d)", p.Slug, p.RankSlug, uniquePerks)
-		}
-		p.CommandShipAuxCap = 0
-		p.CommandShipAuxUnitClass = ""
+		p.PerkIDs = []int{}
 	}
 	type equippedDocMeta struct {
 		id               int
@@ -925,6 +963,7 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 	if p.CosmeticKitID > 0 {
 		kitID = sql.NullInt64{Int64: int64(p.CosmeticKitID), Valid: true}
 	}
+	fcConfigStr := normalizeFleetCommanderConfigForSave(p.FleetCommanderConfig)
 
 	var pilotID int
 	var err error
@@ -947,15 +986,17 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				command_ship_aux_unit_class = $11, portrait_asset_key = $12,
 				portrait_framing_json = $13::jsonb,
 				background_asset_key = $14, card_frame_color = $15, card_rail_color = $16,
-				comms_pack_key = $17, is_starter = $18, is_enabled = $19, cosmetic_kit_id = $20, updated_at = NOW()
-			 WHERE pilot_id = $21
+				comms_pack_key = $17, is_starter = $18, is_enabled = $19, cosmetic_kit_id = $20,
+				is_fleet_commander = $21, fleet_commander_config = $22::jsonb, updated_at = NOW()
+			 WHERE pilot_id = $23
 			 RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
-			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID, p.PilotID).Scan(&pilotID)
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID,
+			p.IsFleetCommander, fcConfigStr, p.PilotID).Scan(&pilotID)
 	} else {
 		err = tx.QueryRow(`
 			INSERT INTO public.spa_pilots (
@@ -963,15 +1004,17 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				rank_slug, preferred_unit_class, formation_placement_pref,
 				command_ship_aux_cap, command_ship_aux_unit_class,
 				portrait_asset_key, portrait_framing_json, background_asset_key, card_frame_color, card_rail_color,
-				comms_pack_key, is_starter, is_enabled, cosmetic_kit_id, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,NOW())
+				comms_pack_key, is_starter, is_enabled, cosmetic_kit_id,
+				is_fleet_commander, fleet_commander_config, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,NOW())
 			RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
 			strings.TrimSpace(p.FormationPlacementPref), p.CommandShipAuxCap,
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
-			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID).Scan(&pilotID)
+			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID,
+			p.IsFleetCommander, fcConfigStr).Scan(&pilotID)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_pilots (%s): %w", p.Slug, err)
@@ -1284,13 +1327,14 @@ func SavePilotBatchTx(pilots []models.PilotProfile, evoEdges []PilotBatchEvoInpu
 }
 
 // ValidatePlayerFleetPilots enforces 100% DB-driven 41-slot fleet composition rules against spa_pilot_ranks:
-//   - Dedicated Flagship sentinel slot (0,0,0): restricted strictly to flagship-only ranks (grand_admiral) on 'flagship'
+//   - Dedicated Flagship sentinel slot (0,0,0): restricted to Fleet Commander pilots (is_fleet_commander = true, any rank) on 'flagship'
 //   - Standard 40-slot AI fleet (2 battalions x 4 squads x 5 ships):
 //     - Zero duplicate pilot_ids across all 41 slots
+//     - Fleet Commanders may flex-slot into regular battalion bays under their rank's standard caps & rules
 //     - Exact per-squad, per-battalion, and per-fleet caps from spa_pilot_ranks (0 or nil = unlimited)
 //     - Shared AI Admiral-tier caps across standard fleet slots
 //     - Command Ship hulls strictly locked to ranks with can_pilot_command_ship = true
-//     - Base/Flagship hulls and flagship-only pilots rejected from battalions 1..2
+//     - Base/Flagship hulls rejected from battalions 1..2
 //
 // Returns *models.FleetValidationError containing both fleet-level and per-slot errors when invalid.
 func ValidatePlayerFleetPilots(
@@ -1410,19 +1454,15 @@ func ValidatePlayerFleetPilots(
 			if slot.UnitClass != "flagship" {
 				addSlotErr(slot, fmt.Sprintf("Flagship slot requires unit_class 'flagship' (got %q)", slot.UnitClass))
 			}
-			if !rank.IsFlagshipOnly {
-				addSlotErr(slot, fmt.Sprintf("Flagship slot requires a Grand Admiral (got %s)", rank.DisplayName))
+			if !pilot.IsFleetCommander {
+				addSlotErr(slot, fmt.Sprintf("Flagship slot requires a Fleet Commander pilot (got %s)", pilot.Name))
 			}
 			continue
 		}
 
-		// Standard 40-slot battalion fleet rules
-		if unitCfg.IsBase {
+		// Standard 40-slot battalion fleet rules (Fleet Commanders may flex-slot here under their rank's caps)
+		if unitCfg.IsBase || slot.UnitClass == "flagship" {
 			addSlotErr(slot, fmt.Sprintf("base or flagship hull %q cannot be slotted into a battalion squad", slot.UnitClass))
-		}
-		if rank.IsFlagshipOnly {
-			addSlotErr(slot, fmt.Sprintf("%s can only be assigned to the dedicated Flagship slot", rank.DisplayName))
-			continue
 		}
 		if unitCfg.IsCommandShip && !rank.CanPilotCommandShip {
 			addSlotErr(slot, fmt.Sprintf("Command Ship %q requires an Admiral-tier pilot (got %s)", slot.UnitClass, rank.DisplayName))

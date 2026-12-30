@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Check, Gift, RotateCcw, Trash2 } from 'lucide-react';
+import { Check, Crown, Gift, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,7 +12,7 @@ import {
   TacticalSelect,
   TacticalSwitchRow,
 } from '@/components/admin/ui';
-import type { LoreNation, SPACosmeticKit } from '../../../../services/spaService';
+import type { LoreNation, SPACosmeticKit, SPAUnitConfig } from '../../../../services/spaService';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -30,9 +30,9 @@ import {
 import type { defaultSpriteFraming } from '../../../campaign/factionStyles';
 import { RankSymbolIcon } from '../../../common/RankSymbolIcon';
 import { PilotCosmeticKitStudio } from '../../PilotCosmeticKitStudio';
+import { summarizeFleetCommanderConfig } from './FleetCommanderStudioWindow';
 import {
   MAX_ACTIVE_PILOT_SKILLS,
-  MAX_GRAND_ADMIRAL_PERKS,
   PLACEMENT_OPTIONS,
   type PendingConfirmDelete,
   type PilotInspectorTab,
@@ -71,6 +71,10 @@ export interface PilotInspectorPaneProps {
   equippedLegalPerkCount: number;
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
   busy: boolean;
+  fleetStudioOpen: boolean;
+  stockFlagship?: SPAUnitConfig | null;
+  onToggleFleetStudio: () => void;
+  onCloseFleetStudio: () => void;
   onUpdateDraft: React.Dispatch<React.SetStateAction<PilotProfile>>;
   onRankChange: (nextRankSlug: string) => void;
   onUndoRankChange: () => void;
@@ -105,6 +109,10 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
   equippedLegalPerkCount,
   unitModifierRegistryMap,
   busy,
+  fleetStudioOpen,
+  stockFlagship,
+  onToggleFleetStudio,
+  onCloseFleetStudio,
   onUpdateDraft,
   onRankChange,
   onUndoRankChange,
@@ -124,12 +132,11 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
     );
   };
 
-  const isFlagshipOnlyRank = Boolean(
-    selectedRank?.isFlagshipOnly ||
-      selectedRank?.commandScope === 'flagship' ||
-      selectedRank?.rankSlug === 'grand_admiral'
+  const isFleetCommander = Boolean(pilotDraft.isFleetCommander);
+  const fcSummary = useMemo(
+    () => (isFleetCommander ? summarizeFleetCommanderConfig(pilotDraft, stockFlagship) : null),
+    [isFleetCommander, pilotDraft, stockFlagship]
   );
-  const maxPerksForRank = isFlagshipOnlyRank ? MAX_GRAND_ADMIRAL_PERKS : null;
 
   const inspectorTabItems = useMemo<readonly TacticalTabItem<PilotInspectorTab>[]>(() => {
     const baseTabs: TacticalTabItem<PilotInspectorTab>[] = [
@@ -143,32 +150,30 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
       },
       { id: 'combat', label: 'Combat Role', accent: 'emerald' },
       { id: 'comms', label: 'Comms', accent: 'cyan' },
+      {
+        id: 'doctrines',
+        label: 'Doctrines',
+        badge: equippedLegalDoctrineCount,
+        accent: 'amber',
+      },
+      {
+        id: 'skills',
+        label: 'Skills',
+        badge: equippedLegalSkillCount,
+        accent: 'cyan',
+      },
     ];
-    if (!isFlagshipOnlyRank) {
-      baseTabs.push(
-        {
-          id: 'doctrines',
-          label: 'Doctrines',
-          badge: equippedLegalDoctrineCount,
-          accent: 'amber',
-        },
-        {
-          id: 'skills',
-          label: 'Skills',
-          badge: equippedLegalSkillCount,
-          accent: 'cyan',
-        }
-      );
+    if (!isFleetCommander) {
+      baseTabs.push({
+        id: 'perks',
+        label: 'Perks',
+        badge: equippedLegalPerkCount,
+        accent: 'magenta',
+      });
     }
-    baseTabs.push({
-      id: 'perks',
-      label: isFlagshipOnlyRank ? 'Flagship Perks' : 'Perks',
-      badge: equippedLegalPerkCount,
-      accent: 'magenta',
-    });
     return baseTabs;
   }, [
-    isFlagshipOnlyRank,
+    isFleetCommander,
     equippedLegalDoctrineCount,
     equippedLegalSkillCount,
     equippedLegalPerkCount,
@@ -537,6 +542,56 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
                 )}
               />
             </div>
+
+            {/* Unified Fleet Commander Role Toggle & Floating Studio Launcher */}
+            <div className="md:col-span-2 border border-amber-500/35 bg-amber-500/[0.05] p-3 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <TacticalSwitchRow
+                    label="Fleet Commander (Flagship Moveset + AI Fleet Seat)"
+                    checked={isFleetCommander}
+                    disabled={busy}
+                    onCheckedChange={(checked) => {
+                      if (!checked) {
+                        onCloseFleetStudio();
+                      }
+                      onUpdateDraft((prev) => ({
+                        ...prev,
+                        isFleetCommander: checked,
+                        perkIds: checked ? [] : prev.perkIds,
+                        fleetCommanderConfig: checked
+                          ? prev.fleetCommanderConfig ?? {}
+                          : prev.fleetCommanderConfig,
+                      }));
+                    }}
+                  />
+                  <p className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-1">
+                    Allows slotting into Flagship Bay &amp; AI seats (any rank). Replaces Perks with
+                    Flagship Moveset overrides; Doctrines &amp; Skills remain active when
+                    flex-slotted in squads.
+                  </p>
+                </div>
+
+                {isFleetCommander && fcSummary && (
+                  <DeckButton
+                    type="button"
+                    size="sm"
+                    variant={fleetStudioOpen ? 'amber' : 'secondary'}
+                    className="w-fit shrink-0"
+                    onClick={onToggleFleetStudio}
+                  >
+                    <Crown className="size-3.5" />
+                    <span>
+                      {fleetStudioOpen ? 'Hide Fleet Command Studio' : 'Open Fleet Command Studio'}
+                    </span>
+                    <span className="ml-1.5 px-1.5 py-0.5 bg-slate-950/75 border border-amber-400/40 font-mono text-[9.5px] text-amber-200">
+                      {fcSummary.isTuned ? 'Tuned' : 'Stock'} · {fcSummary.squadCount}/8 Squads
+                    </span>
+                    <SlidersHorizontal className="size-3 ml-0.5 opacity-80" />
+                  </DeckButton>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -677,8 +732,8 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           </div>
         )}
 
-        {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Echelon Cascade choices: 1 per category; hidden for Grand Admiral) */}
-        {inspectorTab === 'doctrines' && !isFlagshipOnlyRank && (() => {
+        {/* TAB: RANK-ELIGIBLE AI DOCTRINES (Echelon Cascade choices: 1 per category) */}
+        {inspectorTab === 'doctrines' && (() => {
           const allowedCategories = getRankDoctrineCategories(selectedRank);
           const selectedMacroDoc = legalDoctrines.find(
             (d) => d.brainLayer === 'macro' && pilotDraft.doctrineIds.includes(d.doctrineId)
@@ -876,51 +931,30 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
           </div>
         )}
 
-        {/* TAB: RANK-ELIGIBLE PASSIVES, AURAS & CHAIN PERKS */}
-        {inspectorTab === 'perks' && (
+        {/* TAB: RANK-ELIGIBLE PASSIVES, AURAS & CHAIN PERKS (hidden for Fleet Commanders) */}
+        {inspectorTab === 'perks' && !isFleetCommander && (
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--spa-text-secondary)]">
               <span>
-                {isFlagshipOnlyRank
-                  ? `[${selectedRank?.displayName ?? 'GRAND ADMIRAL'} · FLAGSHIP-ONLY PASSIVES · MAX ${MAX_GRAND_ADMIRAL_PERKS}]`
-                  : `[${selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES, AURAS & CHAIN PERKS]`}
+                {`[${selectedRank?.displayName ?? `R${selectedRankOrder}`} · PASSIVES, AURAS & CHAIN PERKS]`}
               </span>
-              <span
-                className={cn(
-                  'px-1.5 py-0.5 font-bold',
-                  maxPerksForRank !== null && equippedLegalPerkCount > maxPerksForRank
-                    ? 'bg-[var(--spa-danger)] text-[#06070a]'
-                    : 'bg-[var(--spa-magenta)] text-[#06070a]'
-                )}
-              >
-                {maxPerksForRank !== null
-                  ? `[${equippedLegalPerkCount} / ${maxPerksForRank} EQUIPPED]`
-                  : `[${equippedLegalPerkCount} EQUIPPED]`}
+              <span className="px-1.5 py-0.5 font-bold bg-[var(--spa-magenta)] text-[#06070a]">
+                {`[${equippedLegalPerkCount} EQUIPPED]`}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {legalPerks.map((p) => {
                 const on = pilotDraft.perkIds.includes(p.perkId);
-                const capBlocked =
-                  !on && maxPerksForRank !== null && equippedLegalPerkCount >= maxPerksForRank;
                 return (
                   <button
                     key={p.perkId}
                     type="button"
-                    disabled={capBlocked}
-                    title={
-                      capBlocked
-                        ? `Grand Admiral may equip at most ${MAX_GRAND_ADMIRAL_PERKS} Flagship perks`
-                        : undefined
-                    }
                     onClick={() => onToggleKitId('perkIds', p.perkId)}
                     className={cn(
-                      'p-2.5 rounded-none border-2 text-left spa-snap',
+                      'p-2.5 rounded-none border-2 text-left spa-snap cursor-pointer',
                       on
-                        ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)] cursor-pointer'
-                        : capBlocked
-                        ? 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)] opacity-50 cursor-not-allowed'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] cursor-pointer'
+                        ? 'border-[var(--spa-magenta)] bg-[var(--spa-magenta-dim)] text-[var(--spa-text-primary)]'
+                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">

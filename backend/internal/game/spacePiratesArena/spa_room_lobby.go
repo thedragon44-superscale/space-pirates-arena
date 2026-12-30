@@ -792,8 +792,91 @@ func (r *ArenaRoom) configureAISeatLocked(idx int8, diff SpacePiratesArena.AIDif
 	r.configureAISeatWithCharacterLocked(idx, presetKey, commanderID, 0)
 }
 
+func fleetCommanderDisplayLabel(p models.PilotProfile, cat models.PilotCatalogSnapshot) string {
+	if rank, ok := cat.RanksBySlug[p.RankSlug]; ok && rank.Abbreviation != "" {
+		return rank.Abbreviation + ". " + p.Name
+	}
+	return p.Name
+}
+
+func (r *ArenaRoom) fleetCommanderPilotToLoadoutLocked(idx int8, p models.PilotProfile) models.SPAPlayerLoadout {
+	loadout := models.SPAPlayerLoadout{
+		Name:            p.Name,
+		FlagshipPilotID: p.PilotID,
+		IndividualUnits: []string{},
+		Squads:          []models.SPASquadComp{},
+		Battalions:      []models.SPABattalionComp{},
+	}
+	if p.FleetCommanderConfig != nil && len(p.FleetCommanderConfig.Squads) > 0 {
+		loadout.Squads = make([]models.SPASquadComp, len(p.FleetCommanderConfig.Squads))
+		for i, sq := range p.FleetCommanderConfig.Squads {
+			cp := sq
+			if sq.Units != nil {
+				cp.Units = append([]string(nil), sq.Units...)
+			}
+			if sq.PilotIDs != nil {
+				cp.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			}
+			loadout.Squads[i] = cp
+		}
+		return loadout
+	}
+	// Fallback to a default AI preset's squads if this Fleet Commander has no squads authored yet
+	if len(r.config.AIPresets) > 0 {
+		preset := r.config.AIPresets[int(idx)%len(r.config.AIPresets)]
+		fb := db.PresetToLoadout(preset)
+		fb.Name = p.Name
+		fb.FlagshipPilotID = p.PilotID
+		return fb
+	}
+	return loadout
+}
+
 func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey string, commanderID int, characterID int) {
 	if commanderID > 0 {
+		// Primary resolution: Unified Fleet Commander pilot from PilotCatalog (is_fleet_commander = true)
+		pilot, ok := r.config.PilotCatalog.PilotsByID[commanderID]
+		if !ok {
+			liveCat := db.SnapshotPilotCatalog()
+			pilot, ok = liveCat.PilotsByID[commanderID]
+		}
+		if ok && pilot.IsEnabled && pilot.IsFleetCommander {
+			prof := models.DefaultAIDeployProfile()
+			navCfg := models.DefaultAIFlagshipNavConfig()
+			if pilot.FleetCommanderConfig != nil {
+				if pilot.FleetCommanderConfig.DeployProfile != nil {
+					prof = models.NormalizeAIDeployProfile(*pilot.FleetCommanderConfig.DeployProfile)
+				}
+				if pilot.FleetCommanderConfig.FlagshipNavConfig != nil {
+					navCfg = models.NormalizeAIFlagshipNavConfig(*pilot.FleetCommanderConfig.FlagshipNavConfig)
+				}
+			}
+			resolvedCharID := characterID
+			if resolvedCharID <= 0 && r.barkArbiter != nil {
+				resolvedCharID = r.barkArbiter.ResolveCharacterIDForCommander(pilot.PilotID)
+			}
+			s := Seat{
+				SeatIndex:           idx,
+				TeamID:              r.seats[idx].TeamID,
+				Kind:                SpacePiratesArena.SeatKindAI,
+				Occupied:            true,
+				AIDifficulty:        SpacePiratesArena.AIDifficultyTactician,
+				AICommanderID:       pilot.PilotID,
+				FlagshipPilotID:     pilot.PilotID,
+				CharacterID:         resolvedCharID,
+				AIDeployProfile:     &prof,
+				AIFlagshipNavConfig: &navCfg,
+				Username:            fleetCommanderDisplayLabel(pilot, r.config.PilotCatalog),
+			}
+			loadout := r.fleetCommanderPilotToLoadoutLocked(idx, pilot)
+			r.seats[idx] = s
+			r.seatConn[idx] = nil
+			r.applyLoadoutLocked(idx, 0, loadout)
+			r.seats[idx].FlagshipPilotID = pilot.PilotID
+			return
+		}
+
+		// Legacy fallback (for backward-compatible unit tests still referencing LoreAICache)
 		if cmd, ok := db.GetSPAAICommander(commanderID); ok && cmd.IsEnabled {
 			prof := models.NormalizeAIDeployProfile(cmd.DeployProfile)
 			navCfg := models.NormalizeAIFlagshipNavConfig(cmd.FlagshipNavConfig)

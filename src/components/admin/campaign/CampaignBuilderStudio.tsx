@@ -1,7 +1,7 @@
 // src/components/admin/campaign/CampaignBuilderStudio.tsx
 // Toonami Broadcast Deck 4-Panel Campaign Builder (strictly gated behind __ENABLE_ADMIN_TOOLS__ + house_admin).
 // Panels: 1. Cast & Audio Browser | 2. Cutscene Sequencer | 3. Telemetry Trigger Matrix | 4. Mission Assembler
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BookOpen, Crown, Layers, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useSubmodeTag } from '../../../config/shellStore';
 import {
@@ -11,7 +11,10 @@ import {
   adminFetchCampaignSnapshot,
 } from '../../../services/campaignAdminService';
 import { MapDefinition, fetchMaps } from '../../../services/mapService';
-import { fetchAdminPilotCatalog } from '../../../services/pilotAdminService';
+import {
+  type PilotAdminCatalogResponse,
+  fetchAdminPilotCatalog,
+} from '../../../services/pilotAdminService';
 import type { PilotPackConfig } from '../../../services/pilotFleetService';
 import {
   LoreAISnapshot,
@@ -61,6 +64,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
   const [maps, setMaps] = useState<MapDefinition[]>([]);
   const [packConfigs, setPackConfigs] = useState<PilotPackConfig[]>([]);
+  const [pilotCatalog, setPilotCatalog] = useState<PilotAdminCatalogResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshNonce, setRefreshNonce] = useState<number>(0);
@@ -92,6 +96,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
       setSpaConfig(cfg);
       setLoreAI(lore);
       setMaps(mapList);
+      setPilotCatalog(pilotCat);
       setPackConfigs(Array.isArray(pilotCat?.packConfigs) ? pilotCat.packConfigs : []);
       setRefreshNonce((n) => n + 1);
     } catch (e) {
@@ -104,6 +109,12 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   useEffect(() => {
     refreshAll();
   }, [refreshAll]);
+
+  const fleetCommanders = useMemo(
+    () => (pilotCatalog?.pilots ?? []).filter((p) => p.isFleetCommander),
+    [pilotCatalog?.pilots]
+  );
+  const pilotRanks = useMemo(() => pilotCatalog?.ranks ?? [], [pilotCatalog?.ranks]);
 
   const refreshMedia = useCallback(() => {
     void adminFetchCampaignMedia().then(setMedia).catch(() => {});
@@ -320,7 +331,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                   <TelemetryTriggerMatrixPanel
                     snapshot={snapshot}
                     media={media}
-                    commanders={loreAI?.commanders || []}
+                    fleetCommanders={fleetCommanders}
+                    ranks={pilotRanks}
                     nations={loreAI?.nations || []}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
@@ -334,7 +346,8 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     maps={maps}
                     rulesets={spaConfig?.rulesets || []}
                     units={spaConfig?.units || {}}
-                    commanders={loreAI?.commanders || []}
+                    fleetCommanders={fleetCommanders}
+                    ranks={pilotRanks}
                     packConfigs={packConfigs}
                     refreshNonce={refreshNonce}
                     onSnapshotUpdated={setSnapshot}

@@ -263,10 +263,27 @@ func (r *ArenaRoom) spawnFlagshipForSeatLocked(seatIdx int8, pos Vec2, rules mod
 		flag.UnifiedHull = flag.HullBase
 		CaptureChassisBase(flag)
 	}
-	if s.FlagshipPilotID > 0 {
-		flag.Brain.PilotID = s.FlagshipPilotID
+	fcPilotID := s.FlagshipPilotID
+	if fcPilotID <= 0 && s.Kind == SpacePiratesArena.SeatKindAI && s.AICommanderID > 0 {
+		fcPilotID = s.AICommanderID
+	}
+	if fcPilotID > 0 {
+		flag.Brain.PilotID = fcPilotID
 		flag.CosmeticResolved = false
-		HydrateFlagshipGrandAdmiral(flag, &r.config.PilotCatalog)
+		if pilot, ok := r.config.PilotCatalog.PilotsByID[fcPilotID]; ok && pilot.IsEnabled && pilot.IsFleetCommander {
+			HydrateFlagshipGrandAdmiral(flag, &r.config.PilotCatalog)
+			// Re-apply mode combat/speed multipliers to any overridden DamagePerShot / Speed
+			if pilot.FleetCommanderConfig != nil && pilot.FleetCommanderConfig.FlagshipOverrides != nil {
+				ov := pilot.FleetCommanderConfig.FlagshipOverrides
+				if ov.DamagePerShot != nil && rules.DamageMult > 0 && rules.DamageMult != 1.0 && flag.DamagePerShot > 0 {
+					flag.DamagePerShot *= rules.DamageMult
+				}
+				if ov.Speed != nil && rules.SpeedMult > 0 && rules.SpeedMult != 1.0 && flag.Speed > 0 {
+					flag.Speed *= rules.SpeedMult
+				}
+				CaptureChassisBase(flag)
+			}
+		}
 		resolveUnitCosmeticsCached(flag, &r.seats)
 	}
 	if flag.UnifiedShield <= 0 && flag.ShieldBase > 0 {
@@ -423,6 +440,24 @@ func (r *ArenaRoom) spawnInitialDuelForcesLocked(seatIdx int8, anchor Vec2, rule
 		templateEntries = make([]PendingModeRespawn, 0, len(slots))
 	}
 
+	// Squad Duel livery propagation: resolve the CosmeticKitWireID of the player-piloted
+	// unit (slot 0) and apply it across all wingmen in the squad (unless slot 0 is an unpiloted Drone).
+	var squadDuelOverrideKit uint16
+	if rules.MatchFormat == "squad_duel" && len(slots) > 0 {
+		leadPilotID := slots[0].PilotID
+		if s.Kind == SpacePiratesArena.SeatKindHuman && rules.PlayerLoadoutMode == "lobby_duel_picker" && !rules.AllowPlayerPilots {
+			leadPilotID = 0
+		}
+		if leadPilotID > 0 {
+			squadDuelOverrideKit = db.ResolveFleetUnitCosmeticKitWireID(0, leadPilotID, 0)
+			if squadDuelOverrideKit == 0 {
+				if p, ok := r.config.PilotCatalog.PilotsByID[leadPilotID]; ok && p.CosmeticKitWireID > 0 {
+					squadDuelOverrideKit = p.CosmeticKitWireID
+				}
+			}
+		}
+	}
+
 	for idx, slot := range slots {
 		rawPos := anchor
 		if idx > 0 {
@@ -466,19 +501,24 @@ func (r *ArenaRoom) spawnInitialDuelForcesLocked(seatIdx int8, anchor Vec2, rule
 			u.CosmeticResolved = false
 			resolveUnitCosmeticsCached(u, &r.seats)
 		}
+		if squadDuelOverrideKit != 0 {
+			u.CosmeticKitWireID = squadDuelOverrideKit
+			u.CosmeticResolved = true
+		}
 		if rules.FreeRespawnGranularity == "whole_squad" {
 			templateEntries = append(templateEntries, PendingModeRespawn{
-				UnitClass:        slot.UnitClass,
-				PilotID:          pilotID,
-				SquadID:          runtimeSquadID,
-				BattalionID:      1,
-				DockID:           1,
-				IsLeader:         isLeader,
-				Formation:        "wedge",
-				Doctrine:         "nearest_threat",
-				SlotOffset:       idx,
-				WasManualControl: u.ManualControl,
-				SpawnPos:         spawnPos,
+				UnitClass:         slot.UnitClass,
+				PilotID:           pilotID,
+				SquadID:           runtimeSquadID,
+				BattalionID:       1,
+				DockID:            1,
+				IsLeader:          isLeader,
+				Formation:         "wedge",
+				Doctrine:          "nearest_threat",
+				SlotOffset:        idx,
+				WasManualControl:  u.ManualControl,
+				SpawnPos:          spawnPos,
+				OverrideKitWireID: squadDuelOverrideKit,
 			})
 		}
 	}
@@ -629,6 +669,10 @@ func (r *ArenaRoom) stepModeUnitRespawnsLocked() {
 				u.Brain.PilotID = pr.PilotID
 				u.CosmeticResolved = false
 				resolveUnitCosmeticsCached(u, &r.seats)
+			}
+			if pr.OverrideKitWireID != 0 {
+				u.CosmeticKitWireID = pr.OverrideKitWireID
+				u.CosmeticResolved = true
 			}
 			if pr.WasManualControl && s.Kind == SpacePiratesArena.SeatKindHuman && !r.seatHasManualUnitLocked(i) {
 				u.ManualControl = true
@@ -1008,12 +1052,14 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 
 	// 4. Refresh player loadouts & AI commanders from DB/cache
 	type refreshedSeat struct {
-		idx        int8
-		hasLoadout bool
-		slot       uint8
-		loadout    models.SPAPlayerLoadout
-		hasCmd     bool
-		cmd        models.SPAAICommander
+		idx         int8
+		hasLoadout  bool
+		slot        uint8
+		loadout     models.SPAPlayerLoadout
+		hasFCPilot  bool
+		fcPilot     models.PilotProfile
+		hasLegacyAI bool
+		cmd         models.SPAAICommander
 	}
 	refreshed := make([]refreshedSeat, 0, len(refreshReqs))
 	for _, req := range refreshReqs {
@@ -1022,8 +1068,10 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasLoadout: true, slot: req.loadoutSlot, loadout: l})
 			}
 		} else if !req.isHuman && req.aiCommanderID > 0 {
-			if cmd, ok := db.GetSPAAICommander(req.aiCommanderID); ok && cmd.IsEnabled {
-				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasCmd: true, cmd: cmd})
+			if pilot, ok := nextCfg.PilotCatalog.PilotsByID[req.aiCommanderID]; ok && pilot.IsEnabled && pilot.IsFleetCommander {
+				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasFCPilot: true, fcPilot: pilot})
+			} else if cmd, ok := db.GetSPAAICommander(req.aiCommanderID); ok && cmd.IsEnabled {
+				refreshed = append(refreshed, refreshedSeat{idx: req.idx, hasLegacyAI: true, cmd: cmd})
 			}
 		}
 	}
@@ -1074,7 +1122,24 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 		}
 		if rs.hasLoadout && s.Kind == SpacePiratesArena.SeatKindHuman {
 			r.applyLoadoutLocked(rs.idx, rs.slot, rs.loadout)
-		} else if rs.hasCmd && s.Kind == SpacePiratesArena.SeatKindAI {
+		} else if rs.hasFCPilot && s.Kind == SpacePiratesArena.SeatKindAI {
+			prof := models.DefaultAIDeployProfile()
+			navCfg := models.DefaultAIFlagshipNavConfig()
+			if rs.fcPilot.FleetCommanderConfig != nil {
+				if rs.fcPilot.FleetCommanderConfig.DeployProfile != nil {
+					prof = models.NormalizeAIDeployProfile(*rs.fcPilot.FleetCommanderConfig.DeployProfile)
+				}
+				if rs.fcPilot.FleetCommanderConfig.FlagshipNavConfig != nil {
+					navCfg = models.NormalizeAIFlagshipNavConfig(*rs.fcPilot.FleetCommanderConfig.FlagshipNavConfig)
+				}
+			}
+			s.AIDeployProfile = &prof
+			s.AIFlagshipNavConfig = &navCfg
+			s.FlagshipPilotID = rs.fcPilot.PilotID
+			s.Username = fleetCommanderDisplayLabel(rs.fcPilot, r.config.PilotCatalog)
+			r.applyLoadoutLocked(rs.idx, 0, r.fleetCommanderPilotToLoadoutLocked(rs.idx, rs.fcPilot))
+			s.FlagshipPilotID = rs.fcPilot.PilotID
+		} else if rs.hasLegacyAI && s.Kind == SpacePiratesArena.SeatKindAI {
 			prof := models.NormalizeAIDeployProfile(rs.cmd.DeployProfile)
 			navCfg := models.NormalizeAIFlagshipNavConfig(rs.cmd.FlagshipNavConfig)
 			s.AIDeployProfile = &prof

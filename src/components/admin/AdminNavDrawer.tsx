@@ -21,7 +21,6 @@ import {
   Shield,
   ShoppingBag,
   SlidersHorizontal,
-  Swords,
   UserPlus,
   Users,
   X,
@@ -43,7 +42,7 @@ export type SPAAdminTab =
   | 'store'
   | 'login-spread';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';
-export type LoreAISubTab = 'commanders' | 'pilots' | 'lore';
+export type LoreAISubTab = 'pilots' | 'lore';
 export type PilotCreatorSubTab = 'editor' | 'evo' | 'packs' | 'catalog';
 
 export interface AdminNavRoute {
@@ -59,7 +58,6 @@ const ARENA_SUB_LABELS: Record<ArenaConfigSubTab, string> = {
 };
 
 const LORE_SUB_LABELS: Record<LoreAISubTab, string> = {
-  commanders: 'AI Naval Commanders',
   pilots: 'Pilot Library & Creator',
   lore: 'Canon Lore Hierarchy',
 };
@@ -502,22 +500,6 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
 
               {expanded['lore-ai'] && (
                 <div className="mt-1 ml-3.5 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate({ tab: 'lore-ai', loreSubTab: 'commanders' })
-                    }
-                    className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
-                      route.tab === 'lore-ai' && route.loreSubTab === 'commanders'
-                        ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-400/50'
-                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
-                    )}
-                  >
-                    <Swords className="size-3 shrink-0 opacity-80" />
-                    <span className="truncate">AI Naval Commanders</span>
-                  </button>
-
                   {/* Nested Pilot Library & Creator subgroup */}
                   <div>
                     <button
@@ -767,15 +749,6 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
     id: 'command-lore',
     title: 'Command & Lore',
     items: [
-      {
-        id: 'commanders',
-        label: 'AI Naval Commanders',
-        shortTitle: 'AI Commanders',
-        icon: <Swords className="size-4" />,
-        accent: 'amber',
-        isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'commanders',
-        patch: { tab: 'lore-ai', loreSubTab: 'commanders' },
-      },
       {
         id: 'pilot-editor',
         label: 'Pilot Studio',

@@ -790,6 +790,31 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Unlock()
 
 	case SpacePiratesArena.ClientActionTypeConfigureSeat:
+		// Strip/ignore any wire AIDifficulty — AI cadence & tactics come strictly from the Fleet Commander config.
+		act.AIDifficulty = SpacePiratesArena.AIDifficultyTactician
+
+		// For PvE/Duel lobbies, verify the host owns the chosen Fleet Commander before locking the room
+		// (never run PostgreSQL queries while holding r.mu; Campaign rooms bypass ownership for their boss).
+		r.mu.Lock()
+		isLobby := r.phase == SpacePiratesArena.MatchPhaseLobby
+		isCampaign := r.campaignMission != nil
+		canControl := r.canControlRoomLocked(client)
+		r.mu.Unlock()
+		if !isLobby {
+			return
+		}
+		if act.SeatKind == SpacePiratesArena.SeatKindAI && act.AICommanderID > 0 && canControl && !isCampaign && client.authPlayerID > 0 && db.Conn != nil {
+			inv, err := db.GetPlayerPilotInventory(client.authPlayerID)
+			if err != nil {
+				log.Printf("⚠️ Arena[%s] failed ownership check for host %d / commander %d: %v", r.roomID, client.authPlayerID, act.AICommanderID, err)
+				return
+			}
+			if inv.OwnedCounts[act.AICommanderID] <= 0 {
+				log.Printf("🚫 Arena[%s] rejected unowned AI Fleet Commander %d from host %d", r.roomID, act.AICommanderID, client.authPlayerID)
+				return
+			}
+		}
+
 		r.mu.Lock()
 		if r.phase == SpacePiratesArena.MatchPhaseLobby {
 			myIdx := r.findSeatByClientLocked(client)

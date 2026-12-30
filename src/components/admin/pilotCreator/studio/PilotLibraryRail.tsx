@@ -158,6 +158,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
         commandShipAuxUnitClass: rk.canPilotCommandShip ? defaultAuxUnit : '',
         portraitAssetKey: '',
         backgroundAssetKey: '',
+        isFleetCommander: false,
         cardFrameColor: '',
         cardRailColor: '',
         commsPackKey: '',

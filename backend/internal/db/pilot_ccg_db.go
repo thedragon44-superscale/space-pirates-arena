@@ -38,7 +38,7 @@ func ComputeDismantleResult(
 }
 
 // ComputeEvolutionResult validates Permanent Evolution rules:
-//   - Blocks evolution into grand_admiral (or any rank with can_evolve_into = false)
+//   - Blocks evolution into any rank with can_evolve_into = false (Fleet Commanders of any evolvable rank are allowed)
 //   - Consumes dupe_cost copies of source_pilot_id and Tier 1-3 crafting resources
 //   - Preserves any remaining lower-rank source_pilot_id copies as playable (and requires >= dupe_cost+1 if slotted)
 func ComputeEvolutionResult(
@@ -48,7 +48,7 @@ func ComputeEvolutionResult(
 	targetRank models.PilotRank,
 	stock models.CraftingResourceBundle,
 ) (remainingSource int, consumedRes models.CraftingResourceBundle, nextStock models.CraftingResourceBundle, err error) {
-	if targetRank.RankSlug == "grand_admiral" || !targetRank.CanEvolveInto {
+	if !targetRank.CanEvolveInto {
 		return sourceOwned, models.CraftingResourceBundle{}, stock, fmt.Errorf(
 			"evolution into %s is strictly prohibited", targetRank.RankSlug,
 		)
@@ -174,7 +174,8 @@ type sqlExecer interface {
 }
 
 // ensureStarterPilotsOwnedWithExec idempotently ensures every enabled starter pilot
-// (spa_pilots.is_starter = TRUE) has owned_count >= 1 for playerID without lowering higher dupe counts.
+// (spa_pilots.is_starter = TRUE) has owned_count >= 1 for playerID without lowering higher dupe counts,
+// and guarantees the player owns at least 1 enabled Fleet Commander pilot.
 func ensureStarterPilotsOwnedWithExec(exec sqlExecer, playerID int) error {
 	if exec == nil || playerID <= 0 {
 		return nil
@@ -193,6 +194,32 @@ func ensureStarterPilotsOwnedWithExec(exec sqlExecer, playerID int) error {
 	`, playerID)
 	if err != nil {
 		return fmt.Errorf("sync starter pilots for player %d: %w", playerID, err)
+	}
+	_, err = exec.Exec(`
+		INSERT INTO public.spa_player_pilots (player_id, pilot_id, owned_count, updated_at)
+		SELECT $1, fc.pilot_id, 1, NOW()
+		  FROM (
+			SELECT p.pilot_id
+			  FROM public.spa_pilots p
+			 WHERE p.is_fleet_commander = TRUE AND p.is_enabled = TRUE
+			 ORDER BY p.is_starter DESC, p.pilot_id ASC
+			 LIMIT 1
+		  ) fc
+		 WHERE NOT EXISTS (
+			SELECT 1
+			  FROM public.spa_player_pilots sp
+			  JOIN public.spa_pilots ep ON ep.pilot_id = sp.pilot_id
+			 WHERE sp.player_id = $1
+			   AND sp.owned_count > 0
+			   AND ep.is_fleet_commander = TRUE
+			   AND ep.is_enabled = TRUE
+		 )
+		ON CONFLICT (player_id, pilot_id) DO UPDATE SET
+			owned_count = GREATEST(public.spa_player_pilots.owned_count, 1),
+			updated_at  = NOW()
+	`, playerID)
+	if err != nil {
+		return fmt.Errorf("ensure starter fleet commander for player %d: %w", playerID, err)
 	}
 	return nil
 }

@@ -596,9 +596,9 @@ func CreateCampaignRoom(
 	if mission.EnemyCommanderID != nil {
 		enemyCmdID = *mission.EnemyCommanderID
 	}
-	aiDiff := parseAIDifficultyString(ov.AIDifficulty)
-	room.configureAISeatLocked(1, aiDiff, "", enemyCmdID)
-	room.seats[1].AIDifficulty = aiDiff
+	// AI behavior is governed strictly by the Fleet Commander's doctrines, DeployProfile & FlagshipNavConfig (zero global difficulty).
+	room.configureAISeatLocked(1, SpacePiratesArena.AIDifficultyTactician, "", enemyCmdID)
+	room.seats[1].AIDifficulty = SpacePiratesArena.AIDifficultyTactician
 	room.mu.Unlock()
 
 	roomsMu.Lock()

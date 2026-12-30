@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Palette, RotateCcw } from 'lucide-react';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { DeckIconButton, TacticalMediaSlot } from '@/components/admin/ui';
-import type { LoreNation, SPACosmeticKit } from '../../../../services/spaService';
+import type { LoreNation, SPACosmeticKit, SPAUnitConfig } from '../../../../services/spaService';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -26,6 +26,7 @@ export interface PilotPreviewColumnProps {
   perksById: Map<number, CatalogPerk>;
   unitModifierRegistryMap: ReturnType<typeof buildUnitModifierRegistryMap>;
   cosmeticKitDraft: SPACosmeticKit | null;
+  stockFlagship?: SPAUnitConfig | null;
   activePortraitFraming: ReturnType<typeof defaultSpriteFraming>;
   busy: boolean;
   onUpdateDraft: React.Dispatch<React.SetStateAction<PilotProfile>>;
@@ -42,6 +43,7 @@ export const PilotPreviewColumn: React.FC<PilotPreviewColumnProps> = ({
   perksById,
   unitModifierRegistryMap,
   cosmeticKitDraft,
+  stockFlagship,
   activePortraitFraming,
   busy,
   onUpdateDraft,
@@ -96,6 +98,7 @@ export const PilotPreviewColumn: React.FC<PilotPreviewColumnProps> = ({
                 perksById={perksById}
                 unitModifierRegistryMap={unitModifierRegistryMap}
                 cosmeticKit={cosmeticKitDraft}
+                stockFlagship={stockFlagship}
               />
             ) : (
               <PilotCollectorCard

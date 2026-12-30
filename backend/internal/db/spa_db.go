@@ -2519,11 +2519,11 @@ func resolvePilotCosmeticKitWireIDLocked(pilotID int) uint16 {
 }
 
 // ResolveFleetUnitCosmeticKitWireID implements the 3-tier fleet cosmetic cascade:
-//  1. Priority 1 — Grand Admiral Override: slotted Flagship Grand Admiral's active cosmetic kit overrides the entire fleet.
+//  1. Priority 1 — Fleet Commander Override: slotted Flagship Fleet Commander's active cosmetic kit overrides the entire fleet.
 //  2. Priority 2 — Individual Pilot Fallback: ship's own slotted pilot's active cosmetic kit.
-//  3. Priority 3 — Default / AI Commander Fallback: seat AI commander's active cosmetic kit or 0 (default faction visuals).
+//  3. Priority 3 — AI Fleet Commander Fallback: seat AI commander pilot's active cosmetic kit (or legacy LoreAI fallback) or 0.
 func ResolveFleetUnitCosmeticKitWireID(flagshipPilotID int, pilotID int, aiCommanderID int) uint16 {
-	if flagshipPilotID > 0 || pilotID > 0 {
+	if flagshipPilotID > 0 || pilotID > 0 || aiCommanderID > 0 {
 		SPACache.Mu.RLock()
 		if flagshipPilotID > 0 {
 			if wireID := resolvePilotCosmeticKitWireIDLocked(flagshipPilotID); wireID != 0 {
@@ -2533,6 +2533,12 @@ func ResolveFleetUnitCosmeticKitWireID(flagshipPilotID int, pilotID int, aiComma
 		}
 		if pilotID > 0 {
 			if wireID := resolvePilotCosmeticKitWireIDLocked(pilotID); wireID != 0 {
+				SPACache.Mu.RUnlock()
+				return wireID
+			}
+		}
+		if aiCommanderID > 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(aiCommanderID); wireID != 0 {
 				SPACache.Mu.RUnlock()
 				return wireID
 			}

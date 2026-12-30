@@ -24,30 +24,30 @@ func buildEchelonValidationFixtures() (models.PilotCatalogSnapshot, map[string]m
 		cat.RanksOrdered = append(cat.RanksOrdered, r)
 	}
 
-	addPilot := func(id int, rank string) {
-		cat.PilotsByID[id] = models.PilotProfile{PilotID: id, Slug: rank, RankSlug: rank, IsEnabled: true}
+	addPilot := func(id int, rank string, isFC bool) {
+		cat.PilotsByID[id] = models.PilotProfile{PilotID: id, Slug: rank, RankSlug: rank, IsEnabled: true, IsFleetCommander: isFC}
 	}
-	// Grand Admirals: 1..2
-	addPilot(1, "grand_admiral")
-	addPilot(2, "grand_admiral")
+	// Fleet Commander (Admiral rank) & Fleet Commander (Captain rank): 1..2
+	addPilot(1, "admiral", true)
+	addPilot(2, "captain", true)
 	// Admirals: 10..11
-	addPilot(10, "admiral")
-	addPilot(11, "admiral")
+	addPilot(10, "admiral", false)
+	addPilot(11, "admiral", false)
 	// Captains: 20..22
-	addPilot(20, "captain")
-	addPilot(21, "captain")
-	addPilot(22, "captain")
+	addPilot(20, "captain", false)
+	addPilot(21, "captain", false)
+	addPilot(22, "captain", false)
 	// Commanders: 30..38
 	for id := 30; id <= 38; id++ {
-		addPilot(id, "commander")
+		addPilot(id, "commander", false)
 	}
 	// Lieutenants: 40..44
 	for id := 40; id <= 44; id++ {
-		addPilot(id, "lieutenant")
+		addPilot(id, "lieutenant", false)
 	}
 	// Ensigns: 50..54
 	for id := 50; id <= 54; id++ {
-		addPilot(id, "ensign")
+		addPilot(id, "ensign", false)
 	}
 
 	units := map[string]models.SPAUnitConfig{
@@ -119,20 +119,27 @@ func TestValidatePlayerFleetPilots_EchelonCapsAndFlagshipIsolation(t *testing.T)
 		t.Fatalf("expected 2 Commanders in same squad to fail")
 	}
 
-	// 5. Grand Admiral cannot be slotted into battalion 1..2 (nor Command Ship)
-	gadmInBattalion := []models.PlayerFleetPilotSlot{
-		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 1},
+	// 5. Fleet Commander (Captain ID 2) CAN flex-slot into standard battalion squad bay,
+	//    but still cannot pilot a Command Ship unless their rank allows it.
+	fcFlexInBattalion := []models.PlayerFleetPilotSlot{
+		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "assault_gunship", PilotID: 2},
 	}
-	if err := ValidatePlayerFleetPilots(gadmInBattalion, cat, units); err == nil {
-		t.Fatalf("expected Grand Admiral in battalion squad to fail")
+	if err := ValidatePlayerFleetPilots(fcFlexInBattalion, cat, units); err != nil {
+		t.Fatalf("expected Fleet Commander Captain flex-slotted in assault_gunship to pass, got: %v", err)
+	}
+	fcCaptInCmdShip := []models.PlayerFleetPilotSlot{
+		{BattalionIndex: 1, SquadSlot: 1, ShipIndex: 0, UnitClass: "battalion_command_ship", PilotID: 2},
+	}
+	if err := ValidatePlayerFleetPilots(fcCaptInCmdShip, cat, units); err == nil {
+		t.Fatalf("expected Fleet Commander Captain in Command Ship to fail")
 	}
 
-	// 6. Regular Admiral cannot be slotted into Flagship sentinel (0,0,0)
+	// 6. Non-Fleet-Commander Admiral cannot be slotted into Flagship sentinel (0,0,0)
 	admInFlagship := []models.PlayerFleetPilotSlot{
 		{BattalionIndex: 0, SquadSlot: 0, ShipIndex: 0, UnitClass: "flagship", PilotID: 10},
 	}
 	if err := ValidatePlayerFleetPilots(admInFlagship, cat, units); err == nil {
-		t.Fatalf("expected non-Grand-Admiral in Flagship slot to fail")
+		t.Fatalf("expected non-Fleet-Commander Admiral in Flagship slot to fail")
 	}
 
 	// 7. Non-Admiral cannot pilot Command Ship

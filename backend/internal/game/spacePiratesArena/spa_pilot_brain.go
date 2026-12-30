@@ -1,6 +1,7 @@
 package spacePiratesArena
 
 import (
+	"math"
 	"math/rand"
 
 	"space-pirates-arena-server/internal/models"
@@ -400,59 +401,143 @@ func HydrateFactionEchelons(seatUnits []*Unit, catalog *models.PilotCatalogSnaps
 	}
 }
 
-// HydrateFlagshipGrandAdmiral applies up to 3 passive perks from a slotted Grand Admiral
-// strictly to the player-controlled Flagship (ChassisBase -> BakedBase, zero drift).
+// ApplyFlagshipUnitOverrides clones a base flagship SPAUnitConfig and applies all non-nil
+// Thrust/Velocity and Weapon fields from FlagshipUnitOverrides.
+// Strictly NEVER mutates Shield, Hull, Armor, or Regen vitals.
+func ApplyFlagshipUnitOverrides(base models.SPAUnitConfig, ov *models.FlagshipUnitOverrides) models.SPAUnitConfig {
+	cfg := base
+	cfg.ExtendedStats = models.CloneSPAUnitExtendedStats(base.ExtendedStats)
+	if ov == nil {
+		cfg.CompiledPayload = models.CompilePayloadSpec(cfg)
+		return cfg
+	}
+	if ov.Speed != nil && *ov.Speed >= 0 {
+		cfg.Speed = *ov.Speed
+	}
+	if ov.TurnRate != nil && *ov.TurnRate >= 0 {
+		cfg.TurnRate = *ov.TurnRate
+	}
+	if ov.Acceleration != nil && *ov.Acceleration >= 0 {
+		cfg.ExtendedStats.AccelerationCurve = *ov.Acceleration
+	}
+	if ov.CanFire != nil {
+		cfg.CanFire = *ov.CanFire
+	}
+	if ov.ProjType != nil {
+		cfg.ProjType = models.NormalizeSPAProjType(*ov.ProjType, cfg.CanFire)
+	} else {
+		cfg.ProjType = models.NormalizeSPAProjType(cfg.ProjType, cfg.CanFire)
+	}
+	if ov.DamagePerShot != nil && *ov.DamagePerShot >= 0 {
+		cfg.DamagePerShot = *ov.DamagePerShot
+	}
+	if ov.MaxCooldown != nil && *ov.MaxCooldown >= 1 {
+		cfg.MaxCooldown = *ov.MaxCooldown
+	}
+	if ov.ProjectileRange != nil && *ov.ProjectileRange >= 0 {
+		cfg.ProjectileRange = *ov.ProjectileRange
+	}
+	if ov.ProjectileSpeed != nil && *ov.ProjectileSpeed >= 0 {
+		cfg.ProjectileSpeed = *ov.ProjectileSpeed
+	}
+	if ov.BurstCount != nil && *ov.BurstCount >= 1 {
+		if cfg.ExtendedStats.PayloadConfig == nil {
+			cfg.ExtendedStats.PayloadConfig = map[string]interface{}{}
+		}
+		cfg.ExtendedStats.PayloadConfig["salvoCount"] = *ov.BurstCount
+		if *ov.BurstCount > 1 && cfg.ExtendedStats.WeaponDeliveryType == "single" {
+			cfg.ExtendedStats.WeaponDeliveryType = "burst_salvo"
+		}
+	}
+	if ov.BurstIntervalTicks != nil && *ov.BurstIntervalTicks >= 0 {
+		cfg.ExtendedStats.BurstSalvoCooldown = float64(*ov.BurstIntervalTicks) / TickRateHz
+	}
+	if ov.SpreadDeg != nil && *ov.SpreadDeg >= 0 {
+		cfg.ExtendedStats.WeaponDispersionBloom = *ov.SpreadDeg
+	}
+	if ov.ShieldPenetration != nil {
+		cfg.ExtendedStats.ShieldPenetrationFactor = clampFloat(*ov.ShieldPenetration, 0, 1.0)
+	}
+	if ov.CryoRadius != nil && *ov.CryoRadius >= 0 {
+		cfg.CryoRadius = *ov.CryoRadius
+	}
+	if ov.CryoSlowFactor != nil {
+		cfg.CryoSlowFactor = clampFloat(*ov.CryoSlowFactor, 0, 1.0)
+	}
+	if ov.CryoDurationSeconds != nil && *ov.CryoDurationSeconds >= 0 {
+		cfg.CryoDurationSeconds = *ov.CryoDurationSeconds
+	}
+	cfg.CompiledPayload = models.CompilePayloadSpec(cfg)
+	return cfg
+}
+
+// ApplyFlagshipUnitOverridesToUnit applies sparse Thrust/Velocity + Weapon moveset overrides
+// directly onto a spawned Flagship unit without altering any Shield/Hull/Armor/Regen vitals.
+func ApplyFlagshipUnitOverridesToUnit(u *Unit, ov *models.FlagshipUnitOverrides) {
+	if u == nil || ov == nil {
+		return
+	}
+	baseCfg := models.SPAUnitConfig{
+		UnitClass:           u.UnitType,
+		CanFire:             u.CanFire,
+		ProjType:            u.ProjType,
+		Speed:               u.Speed,
+		TurnRate:            u.TurnRate,
+		DamagePerShot:       u.DamagePerShot,
+		MaxCooldown:         u.MaxCooldown,
+		ProjectileRange:     u.ProjectileRange,
+		ProjectileSpeed:     u.ProjectileSpeed,
+		CryoRadius:          u.CryoRadius,
+		CryoSlowFactor:      u.CryoSlow,
+		CryoDurationSeconds: float64(u.CryoDuration) / TickRateHz,
+		ExtendedStats:       models.CloneSPAUnitExtendedStats(u.ExtendedStats),
+	}
+	tuned := ApplyFlagshipUnitOverrides(baseCfg, ov)
+	u.Speed = tuned.Speed
+	u.TurnRate = tuned.TurnRate
+	u.CanFire = tuned.CanFire
+	u.ProjType = tuned.ProjType
+	u.DamagePerShot = tuned.DamagePerShot
+	u.MaxCooldown = tuned.MaxCooldown
+	u.ProjectileRange = tuned.ProjectileRange
+	u.ProjectileSpeed = tuned.ProjectileSpeed
+	u.CryoRadius = tuned.CryoRadius
+	u.CryoSlow = tuned.CryoSlowFactor
+	u.CryoDuration = int(math.Round(tuned.CryoDurationSeconds * TickRateHz))
+	u.ExtendedStats = tuned.ExtendedStats
+	u.CompiledPayload = tuned.CompiledPayload
+}
+
+// HydrateFlagshipGrandAdmiral hydrates a seat's Flagship with its slotted Fleet Commander
+// (is_fleet_commander = true, any rank), applying sparse Flagship Moveset overrides
+// (Thrust/Velocity + Weapons only — zero perks and zero Shield/Hull/Armor changes).
 // Never touches AI squads or FullChainOfCommand.
 func HydrateFlagshipGrandAdmiral(flagship *Unit, catalog *models.PilotCatalogSnapshot) {
 	if flagship == nil || flagship.IsDestroyed || flagship.Brain.PilotID <= 0 || catalog == nil {
 		return
 	}
 	pilot, ok := catalog.PilotsByID[flagship.Brain.PilotID]
-	if !ok || !pilot.IsEnabled {
+	if !ok || !pilot.IsEnabled || !pilot.IsFleetCommander {
 		return
 	}
 	rank, ok := catalog.RanksBySlug[pilot.RankSlug]
-	if !ok || !isFlagshipOnlyRank(rank) {
+	if !ok {
 		return
-	}
-	if flagship.ChassisBase.HullBase <= 0 && flagship.HullBase > 0 {
-		CaptureChassisBase(flagship)
 	}
 
 	flagship.Brain.Hydrated = true
 	flagship.Brain.RankSlug = rank.RankSlug
 	flagship.Brain.RankOrder = rank.RankOrder
 	flagship.Brain.ChainTierGroup = rank.ChainTierGroup
-	flagship.Brain.CommandScope = rank.CommandScope
+	flagship.Brain.CommandScope = "flagship"
 	flagship.Brain.PreferredUnitClass = pilot.PreferredUnitClass
-	flagship.Brain.PreferredClassMatched = pilotMatchesPreferredClass(flagship, pilot, rank)
+	flagship.Brain.PreferredClassMatched = true
 	flagship.Brain.IsAdmiralTier = false
 
-	mods := make([]models.UnitStatModifier, 0, 6)
-	if flagship.Brain.PreferredClassMatched {
-		perkApplied := 0
-		for _, perkID := range pilot.PerkIDs {
-			if perkApplied >= 3 {
-				break
-			}
-			perk, ok := catalog.PerksByID[perkID]
-			if !ok || !perk.IsEnabled {
-				continue
-			}
-			mods = append(mods, resolvedPerkModifiers(perk)...)
-			perkApplied++
-		}
+	if pilot.FleetCommanderConfig != nil && pilot.FleetCommanderConfig.FlagshipOverrides != nil {
+		ApplyFlagshipUnitOverridesToUnit(flagship, pilot.FleetCommanderConfig.FlagshipOverrides)
 	}
-
-	applyPassiveModifiersToUnit(flagship, mods, true)
-	if flagship.UnifiedVitals {
-		if flagship.ShieldBase > 0 {
-			flagship.UnifiedShield = flagship.ShieldBase
-		}
-		if flagship.HullBase > 0 {
-			flagship.UnifiedHull = flagship.HullBase
-		}
-	}
+	CaptureChassisBase(flagship)
 }
 
 // resolveSquadBaseLoopDoctrine resolves the 3-tier Squad-Cohesive Base Loop strictly from

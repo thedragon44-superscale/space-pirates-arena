@@ -11,7 +11,7 @@ import {
   type PilotRank,
   type UnitStatVarMeta,
 } from '../../services/pilotAdminService';
-import type { LoreNation } from '../../services/spaService';
+import type { LoreNation, SPAUnitConfig } from '../../services/spaService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
 import {
   formatDoctrineCategoryName,
@@ -325,6 +325,8 @@ export interface PilotCcgCardProps {
   compact?: boolean;
   /** Optional unsaved draft cosmetic kit override (Pilot Kit Creator live preview). */
   cosmeticKit?: Partial<SPACosmeticKit> | null;
+  /** Optional stock flagship config for exact live thrust % delta & DPS readout on Fleet Commanders. */
+  stockFlagship?: SPAUnitConfig | null;
   onClick?: () => void;
   footerAction?: React.ReactNode;
   className?: string;
@@ -347,6 +349,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
   preferredMatch = false,
   compact = false,
   cosmeticKit,
+  stockFlagship,
   onClick,
   footerAction,
   className,
@@ -435,9 +438,70 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
     return sortDoctrinesByEchelon(list);
   }, [doctrinesById, pilot.doctrineIds]);
   const primaryDoctrine = resolvedDoctrines[0] ?? null;
-  const isFlagshipOnlyRank = Boolean(
-    rank?.isFlagshipOnly || rank?.commandScope === 'flagship' || pilot.rankSlug === 'grand_admiral'
-  );
+  const isFleetCommander = Boolean(pilot.isFleetCommander);
+
+  const flagshipMovesetReadout = useMemo(() => {
+    if (!isFleetCommander) return null;
+    const ov = pilot.fleetCommanderConfig?.flagshipOverrides ?? null;
+    const hasAnyOverride = Boolean(
+      ov && Object.values(ov).some((v) => v !== undefined && v !== null)
+    );
+    const baseSpeed = stockFlagship?.speed ?? 2.0;
+    const effSpeed = ov?.speed ?? baseSpeed;
+    const thrustDeltaPct =
+      ov?.speed != null && baseSpeed > 0
+        ? Math.round(((effSpeed - baseSpeed) / baseSpeed) * 100)
+        : null;
+
+    const effProj = (ov?.projType ?? stockFlagship?.projType ?? '').toUpperCase();
+    const effDmg = ov?.damagePerShot ?? stockFlagship?.damagePerShot ?? 0;
+    const effCd = Math.max(1, ov?.maxCooldown ?? stockFlagship?.maxCooldown ?? 30);
+    const effBurst = Math.max(
+      1,
+      ov?.burstCount ??
+        Number(
+          (stockFlagship?.extendedStats?.payloadConfig as Record<string, unknown> | undefined)
+            ?.salvoCount ?? 1
+        )
+    );
+    const effBurstGap =
+      ov?.burstIntervalTicks != null
+        ? ov.burstIntervalTicks / 60
+        : Math.max(1 / 60, stockFlagship?.extendedStats?.burstSalvoCooldown ?? 4 / 60);
+    const canFire = ov?.canFire ?? stockFlagship?.canFire ?? true;
+    const cycleSec = effCd / 60 + Math.max(0, effBurst - 1) * effBurstGap;
+    const dps =
+      canFire && effDmg > 0 ? Math.round((effDmg * effBurst) / Math.max(0.05, cycleSec)) : null;
+
+    if (!hasAnyOverride) {
+      return {
+        primaryText: 'Stock Flagship',
+        hasLivery: Boolean(activeKit || (pilot.cosmeticKitWireId ?? 0) > 0),
+      };
+    }
+
+    const parts: string[] = [];
+    if (ov?.canFire === false) {
+      parts.push('UNARMED');
+    } else if (effProj) {
+      parts.push(effProj);
+    }
+    if (dps !== null && (ov?.damagePerShot != null || ov?.maxCooldown != null || ov?.burstCount != null)) {
+      parts.push(`${dps} DPS`);
+    }
+    if (thrustDeltaPct !== null && thrustDeltaPct !== 0) {
+      parts.push(`${thrustDeltaPct > 0 ? '+' : ''}${thrustDeltaPct}% THRUST`);
+    } else if (ov?.speed != null && !stockFlagship) {
+      parts.push(`SPD ${ov.speed.toFixed(1)}`);
+    }
+    if (ov?.shieldPenetration != null && ov.shieldPenetration > 0) {
+      parts.push(`${Math.round(ov.shieldPenetration * 100)}% PEN`);
+    }
+    return {
+      primaryText: parts.length > 0 ? parts.join(' · ') : 'Custom Tuned',
+      hasLivery: Boolean(activeKit || (pilot.cosmeticKitWireId ?? 0) > 0),
+    };
+  }, [isFleetCommander, pilot.fleetCommanderConfig, pilot.cosmeticKitWireId, stockFlagship, activeKit]);
 
   const resolvedSkills = useMemo(() => {
     if (!skillsById) return [];
@@ -888,16 +952,7 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                 </div>
 
                 {/* Line 2: Echelon Doctrines (reveals Macro / Targeting / Formation / Approach Tactic) */}
-                {isFlagshipOnlyRank ? (
-                  <div className="flex items-baseline gap-1 min-w-0 leading-snug">
-                    <span className="font-mono font-bold uppercase text-amber-300 shrink-0 text-[0.86em]">
-                      FLAGSHIP:
-                    </span>
-                    <span className="font-sans text-slate-200 truncate">
-                      Player-Controlled (3 Perks)
-                    </span>
-                  </div>
-                ) : resolvedDoctrines.length > 1 ? (
+                {resolvedDoctrines.length > 1 ? (
                   <div
                     className="flex flex-col gap-[1px] min-w-0 leading-snug"
                     title={resolvedDoctrines
@@ -967,8 +1022,27 @@ export const PilotCcgCard: React.FC<PilotCcgCardProps> = ({
                   )}
                 </div>
 
-                {/* Lines 4-5: Passive / Aura / Chain Perks */}
-                {resolvedPerks.length > 0 ? (
+                {/* Lines 4-5: Fleet Commander Flagship Moveset OR Passive/Aura/Chain Perks */}
+                {isFleetCommander && flagshipMovesetReadout ? (
+                  <div className="flex flex-col gap-[2px] pt-[2px] border-t border-amber-400/25">
+                    <div className="flex items-center justify-between gap-1 min-w-0 leading-snug">
+                      <span className="font-mono font-bold uppercase text-amber-300 shrink-0 text-[0.80em] tracking-wide">
+                        FLAGSHIP MOVESET
+                      </span>
+                      {flagshipMovesetReadout.hasLivery && (
+                        <span className="px-1 py-[0.5px] border border-cyan-400/50 bg-cyan-500/15 font-mono font-bold uppercase text-cyan-200 text-[0.70em] shrink-0">
+                          FLEET LIVERY
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="font-mono text-amber-100/95 truncate text-[0.84em] leading-tight"
+                      title={flagshipMovesetReadout.primaryText}
+                    >
+                      {flagshipMovesetReadout.primaryText}
+                    </div>
+                  </div>
+                ) : resolvedPerks.length > 0 ? (
                   <div className="flex flex-col gap-[2px] pt-[1px]">
                     {resolvedPerks.slice(0, 2).map((pk) => (
                       <div key={pk.perkId} className="flex items-baseline gap-1 min-w-0 leading-snug">

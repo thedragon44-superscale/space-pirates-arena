@@ -35,6 +35,7 @@ import {
 } from '../../config/shellStore';
 import { MapDefinition, fetchMaps } from '../../services/mapService';
 import {
+  LoreAISnapshot,
   SPAAdminConfigResponse,
   SPARematchMapMode,
   SPARuleset,
@@ -44,6 +45,7 @@ import {
   adminFetchSPAConfig,
   adminUpdateSPARuleset,
   defaultSPATuningConfig,
+  fetchSPALoreAI,
 } from '../../services/spaService';
 import { PlayerSession, isHouseAdminRole } from '../../services/walletService';
 import { useAdminAudioStore } from '../../stores/useAdminAudioStore';
@@ -82,8 +84,9 @@ import {
 import { EngineeringBayBackdrop, EngineeringSuitePills } from './EngineeringSuiteBar';
 import { SPAGameModesEditor } from './SPAGameModesEditor';
 import { SPALoginSpreadPanel } from './SPALoginSpreadPanel';
+import { SPAPilotCreatorPanel } from './SPAPilotCreatorPanel';
 import { SPAStorefrontAdminPanel } from './SPAStorefrontAdminPanel';
-import { SpacePiratesArenaLoreAIEditor } from './SpacePiratesArenaLoreAIEditor';
+import { SpacePiratesArenaLoreHierarchyPanel } from './SpacePiratesArenaLoreHierarchyPanel';
 import { SpacePiratesArenaMapPoolPanel } from './SpacePiratesArenaMapPoolPanel';
 import { SpacePiratesArenaResourcesEditor } from './SpacePiratesArenaResourcesEditor';
 import { SpacePiratesArenaRulesModal } from './SpacePiratesArenaRulesModal';
@@ -164,9 +167,6 @@ const TUNING_DIFF_KEYS: ReadonlyArray<keyof SPATuningConfig> = [
   'openingWindowSec',
   'multiplayerReadyTimerSec',
   'capitalClinchHoldPct',
-  'recruitIntervalMult',
-  'tacticianIntervalMult',
-  'corsairIntervalMult',
 ];
 
 function normalizeRuleset(r: SPARuleset): SPARuleset {
@@ -271,9 +271,6 @@ function clampRulesetDraft(d: SPARuleset): SPARuleset {
       openingWindowSec: clampNum(t.openingWindowSec, 0, 300, 0, true),
       multiplayerReadyTimerSec: clampNum(t.multiplayerReadyTimerSec ?? 45, 5, 300, 45, true),
       capitalClinchHoldPct: clampNum(t.capitalClinchHoldPct, 0.5, 1, 0.85),
-      recruitIntervalMult: clampNum(t.recruitIntervalMult, 0.3, 3, 1.35),
-      tacticianIntervalMult: clampNum(t.tacticianIntervalMult, 0.3, 3, 1.0),
-      corsairIntervalMult: clampNum(t.corsairIntervalMult, 0.3, 3, 0.72),
     },
   };
 }
@@ -292,9 +289,31 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   const [navRoute, setNavRoute] = useState<AdminNavRoute>({
     tab: 'rulesets',
     arenaConfigSubTab: 'rulesets',
-    loreSubTab: 'commanders',
+    loreSubTab: 'pilots',
     pilotSubTab: 'editor',
   });
+  const [loreSnapshot, setLoreSnapshot] = useState<LoreAISnapshot>({
+    planets: [],
+    nations: [],
+    navies: [],
+    ranks: [],
+    commanders: [],
+  });
+  const [loreBusy, setLoreBusy] = useState<boolean>(false);
+  const [loreMsg, setLoreMsg] = useState<string | null>(null);
+  const [loreErr, setLoreErr] = useState<string | null>(null);
+  const loreLoadedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (navRoute.tab !== 'lore-ai' || loreLoadedRef.current) return;
+    loreLoadedRef.current = true;
+    void fetchSPALoreAI()
+      .then((snap) => setLoreSnapshot(snap))
+      .catch((err) => {
+        loreLoadedRef.current = false;
+        setLoreErr(err instanceof Error ? err.message : 'Failed to load Lore Hierarchy');
+      });
+  }, [navRoute.tab]);
   const [navDrawerOpen, setNavDrawerOpen] = useState<boolean>(false);
   const [rulesPreviewOpen, setRulesPreviewOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -1789,10 +1808,15 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                           </div>
                         </div>
 
-                        {/* Sub-deck 3E: AI Difficulty Curves (Full Width) */}
+                        {/* Sub-deck 3E: AI Macro Clinch Hold (Full Width) */}
                         <div className="lg:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-2.5">
-                          <div className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] border-b border-[var(--spa-border-dim)] pb-1.5">
-                            [3E // AI DIFFICULTY CURVES]
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
+                            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
+                              [3E // AI MACRO CLINCH HOLD]
+                            </span>
+                            <span className="font-mono text-[9px] text-[var(--spa-text-muted)] uppercase">
+                              AI cadence &amp; tactics are driven by each Fleet Commander&apos;s Deploy Profile &amp; Doctrines
+                            </span>
                           </div>
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                             <TacticalSliderField
@@ -1809,54 +1833,6 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                               onUndo={savedRuleset ? () => patchTuning({ capitalClinchHoldPct: savedRuleset.tuning.capitalClinchHoldPct }) : undefined}
                               value={rulesetDraft.tuning.capitalClinchHoldPct}
                               onChange={(v) => patchTuning({ capitalClinchHoldPct: v })}
-                            />
-
-                            <TacticalSliderField
-                              fieldId="recruitIntervalMult"
-                              helpKey="recruitIntervalMult"
-                              label="Recruit Decision Pace"
-                              min={0.3}
-                              max={3}
-                              step={0.05}
-                              unit="×"
-                              accent="amber"
-                              dirty={tnDirty('recruitIntervalMult')}
-                              delta={fmtRsDelta(savedRuleset?.tuning.recruitIntervalMult, rulesetDraft.tuning.recruitIntervalMult)}
-                              onUndo={savedRuleset ? () => patchTuning({ recruitIntervalMult: savedRuleset.tuning.recruitIntervalMult }) : undefined}
-                              value={rulesetDraft.tuning.recruitIntervalMult}
-                              onChange={(v) => patchTuning({ recruitIntervalMult: v })}
-                            />
-
-                            <TacticalSliderField
-                              fieldId="tacticianIntervalMult"
-                              helpKey="tacticianIntervalMult"
-                              label="Tactician Decision Pace"
-                              min={0.3}
-                              max={3}
-                              step={0.05}
-                              unit="×"
-                              accent="amber"
-                              dirty={tnDirty('tacticianIntervalMult')}
-                              delta={fmtRsDelta(savedRuleset?.tuning.tacticianIntervalMult, rulesetDraft.tuning.tacticianIntervalMult)}
-                              onUndo={savedRuleset ? () => patchTuning({ tacticianIntervalMult: savedRuleset.tuning.tacticianIntervalMult }) : undefined}
-                              value={rulesetDraft.tuning.tacticianIntervalMult}
-                              onChange={(v) => patchTuning({ tacticianIntervalMult: v })}
-                            />
-
-                            <TacticalSliderField
-                              fieldId="corsairIntervalMult"
-                              helpKey="corsairIntervalMult"
-                              label="Corsair Decision Pace"
-                              min={0.3}
-                              max={3}
-                              step={0.05}
-                              unit="×"
-                              accent="amber"
-                              dirty={tnDirty('corsairIntervalMult')}
-                              delta={fmtRsDelta(savedRuleset?.tuning.corsairIntervalMult, rulesetDraft.tuning.corsairIntervalMult)}
-                              onUndo={savedRuleset ? () => patchTuning({ corsairIntervalMult: savedRuleset.tuning.corsairIntervalMult }) : undefined}
-                              value={rulesetDraft.tuning.corsairIntervalMult}
-                              onChange={(v) => patchTuning({ corsairIntervalMult: v })}
                             />
                           </div>
                         </div>
@@ -1992,16 +1968,41 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 />
               </div>
             ) : activeTab === 'lore-ai' && spaAdminConfig ? (
-              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
-                <SpacePiratesArenaLoreAIEditor
-                  units={spaAdminConfig.units}
-                  squadCostMultiplier={spaAdminConfig.ruleset.squadCostMultiplier}
-                  activeSection={navRoute.loreSubTab}
-                  onSectionChange={(loreSubTab) => updateNavRoute({ loreSubTab })}
-                  activePilotSubTab={navRoute.pilotSubTab}
-                  activeRuleset={spaAdminConfig.ruleset}
-                  onConfigChanged={refreshConfig}
-                />
+              <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden px-4 py-3">
+                {navRoute.loreSubTab === 'lore' ? (
+                  <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+                    {(loreMsg || loreErr) && (
+                      <div
+                        className={cn(
+                          'shrink-0 px-3 py-1.5 border font-mono text-xs',
+                          loreErr
+                            ? 'border-rose-500/60 bg-rose-950/50 text-rose-200'
+                            : 'border-emerald-500/50 bg-emerald-950/40 text-emerald-200'
+                        )}
+                      >
+                        {loreErr ?? loreMsg}
+                      </div>
+                    )}
+                    <div className="flex-1 min-h-0 overflow-hidden">
+                      <SpacePiratesArenaLoreHierarchyPanel
+                        snapshot={loreSnapshot}
+                        busy={loreBusy}
+                        setBusy={setLoreBusy}
+                        onSnapshotUpdated={setLoreSnapshot}
+                        onEnsureCommanderDefaults={() => {}}
+                        onStatus={setLoreMsg}
+                        onError={setLoreErr}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <SPAPilotCreatorPanel
+                    activeSubTab={navRoute.pilotSubTab}
+                    loreNations={loreSnapshot.nations}
+                    activeRuleset={spaAdminConfig.ruleset}
+                    onConfigChanged={refreshConfig}
+                  />
+                )}
               </div>
             ) : activeTab === 'store' && spaAdminConfig ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">

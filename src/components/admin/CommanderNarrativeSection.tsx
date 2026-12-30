@@ -1,6 +1,6 @@
 // src/components/admin/CommanderNarrativeSection.tsx
 // Broadcast Deck Expression Sprite Uploader, Sprite Framing Editor, and Telemetry Trigger Bark Matrix
-// for the AI Naval Commander Studio in SpacePiratesArenaLoreAIEditor.
+// for Fleet Commander narrative assets (expressions, framing, and telemetry barks).
 // Zero <datalist> leaks (all TacticalCombobox), h-7 aligned controls, TacticalAudioStrip, InlineConfirmArm.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {

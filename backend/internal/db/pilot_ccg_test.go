@@ -40,14 +40,24 @@ func TestComputeEvolutionPreservesLowerRankCopiesAndBlocksGrandAdmiral(t *testin
 		t.Fatalf("expected slotted copy protection error, got: %v", err)
 	}
 
-	// 3. Evolution into grand_admiral MUST be strictly blocked
-	gadmRank := models.PilotRank{
-		RankSlug:      "grand_admiral",
+	// 3. Evolution into a non-evolvable rank (CanEvolveInto = false) MUST be blocked
+	lockedRank := models.PilotRank{
+		RankSlug:      "special_locked",
 		RankOrder:     6,
 		CanEvolveInto: false,
 	}
-	if _, _, _, err := ComputeEvolutionResult(5, false, edge, gadmRank, stock); err == nil || !strings.Contains(err.Error(), "prohibited") {
-		t.Fatalf("expected grand_admiral evolution block, got: %v", err)
+	if _, _, _, err := ComputeEvolutionResult(5, false, edge, lockedRank, stock); err == nil || !strings.Contains(err.Error(), "prohibited") {
+		t.Fatalf("expected non-evolvable rank block, got: %v", err)
+	}
+
+	// 4. Evolution into an evolvable Admiral (including Fleet Commanders of any evolvable rank) MUST succeed
+	admRank := models.PilotRank{
+		RankSlug:      "admiral",
+		RankOrder:     5,
+		CanEvolveInto: true,
+	}
+	if _, _, _, err := ComputeEvolutionResult(5, false, edge, admRank, stock); err != nil {
+		t.Fatalf("expected evolution into evolvable Admiral/Fleet Commander to succeed, got: %v", err)
 	}
 }
 

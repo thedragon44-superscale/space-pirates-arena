@@ -111,9 +111,24 @@ func buildEchelonOverhaulCatalog() models.PilotCatalogSnapshot {
 		PilotID: 706, Slug: "ens_clean", RankSlug: "ensign", PreferredUnitClass: "assault_gunship",
 		DoctrineIDs: []int{1}, PerkIDs: []int{1}, IsEnabled: true,
 	}
+	fcSpeed := 2.65
+	fcDamage := 145.0
+	fcProj := "railgun"
+	fcPen := 0.35
+	fcBurst := 3
 	cat.PilotsByID[707] = models.PilotProfile{
-		PilotID: 707, Slug: "gadm_flagship", RankSlug: "grand_admiral", PreferredUnitClass: "flagship",
-		PerkIDs: []int{603, 604, 605, 606}, CosmeticKitID: 901, CosmeticKitWireID: 11, IsEnabled: true,
+		PilotID: 707, Slug: "fc_flagship", RankSlug: "captain", PreferredUnitClass: "flagship",
+		IsFleetCommander: true,
+		FleetCommanderConfig: &models.FleetCommanderConfig{
+			FlagshipOverrides: &models.FlagshipUnitOverrides{
+				Speed:             &fcSpeed,
+				DamagePerShot:     &fcDamage,
+				ProjType:          &fcProj,
+				ShieldPenetration: &fcPen,
+				BurstCount:        &fcBurst,
+			},
+		},
+		CosmeticKitID: 901, CosmeticKitWireID: 11, IsEnabled: true,
 	}
 
 	return cat
@@ -297,7 +312,8 @@ func TestEchelonCommand_RandomLieutenantFallbackAndBaseLoopPriority(t *testing.T
 func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 	cat := buildEchelonOverhaulCatalog()
 
-	// 1. Grand Admiral Flagship hydration applies at most 3 perks cleanly from ChassisBase -> BakedBase
+	// 1. Unified Fleet Commander Flagship hydration applies Flagship Moveset overrides
+	//    (Thrust/Velocity + Weapons) with STRICTLY ZERO vitals/HP/shield mutations and zero perks.
 	flagship := makeTestShip(1, "flagship", true, 707)
 	flagship.IsBase = true
 	flagship.UnifiedVitals = true
@@ -305,26 +321,32 @@ func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 	flagship.ShieldBase = 500
 	flagship.Speed = 2.0
 	flagship.DamagePerShot = 100
+	flagship.CanFire = true
+	flagship.ProjType = "laser"
 	CaptureChassisBase(flagship)
 
 	HydrateFlagshipGrandAdmiral(flagship, &cat)
-	// Perk 1: +10% hull = 1100, Perk 2: +20% shield = 600, Perk 3: +25% speed = 2.50, Perk 4 (excess): MUST NOT apply (damage = 100)
-	if math.Abs(flagship.HullBase-1100.0) > 0.01 || math.Abs(flagship.ShieldBase-600.0) > 0.01 || math.Abs(flagship.Speed-2.50) > 0.01 {
-		t.Fatalf("expected 3 Grand Admiral perks baked onto Flagship (1100/600/2.50), got %.2f/%.2f/%.2f",
-			flagship.HullBase, flagship.ShieldBase, flagship.Speed)
+	if math.Abs(flagship.HullBase-1000.0) > 0.01 || math.Abs(flagship.ShieldBase-500.0) > 0.01 {
+		t.Fatalf("expected Flagship vitals strictly unchanged (1000/500), got %.2f/%.2f",
+			flagship.HullBase, flagship.ShieldBase)
 	}
-	if math.Abs(flagship.DamagePerShot-100.0) > 0.01 {
-		t.Fatalf("expected 4th excess Grand Admiral perk to be ignored (dmg=100), got %.2f", flagship.DamagePerShot)
+	if math.Abs(flagship.Speed-2.65) > 0.01 || math.Abs(flagship.DamagePerShot-145.0) > 0.01 || flagship.ProjType != "railgun" {
+		t.Fatalf("expected Fleet Commander Flagship moveset overrides (2.65/145/railgun), got %.2f/%.2f/%s",
+			flagship.Speed, flagship.DamagePerShot, flagship.ProjType)
+	}
+	if math.Abs(flagship.ExtendedStats.ShieldPenetrationFactor-0.35) > 0.001 || flagship.CompiledPayload.SalvoCount != 3 {
+		t.Fatalf("expected ShieldPenetration=0.35 & SalvoCount=3, got %.3f / %d",
+			flagship.ExtendedStats.ShieldPenetrationFactor, flagship.CompiledPayload.SalvoCount)
 	}
 
-	// 2. Grand Admiral + Captain MUST NOT trigger FullChainOfCommand (only AI Admiral + Captain counts)
+	// 2. Fleet Commander on Flagship + Captain MUST NOT trigger FullChainOfCommand (only AI Admiral + Captain counts)
 	capt := makeTestShip(2, "assault_gunship", false, 702)
 	ctx := ComputeFactionEchelonContext([]*Unit{flagship, capt}, &cat)
 	if ctx.FullChainOfCommand || ctx.LivingAdmiral != nil {
-		t.Fatalf("expected Grand Admiral Flagship to have zero impact on AI LivingAdmiral / FullChainOfCommand")
+		t.Fatalf("expected Fleet Commander Flagship to have zero impact on AI LivingAdmiral / FullChainOfCommand")
 	}
 
-	// 3. 3-Tier Fleet Cosmetic Cascade (Grand Admiral override -> Individual Pilot -> Default)
+	// 3. 3-Tier Fleet Cosmetic Cascade (Fleet Commander override -> Individual Pilot -> AI Fleet Commander -> Default)
 	db.SPACache.Mu.Lock()
 	origCat := db.SPACache.PilotCatalog
 	origKitsByID := db.SPACache.CosmeticKitsByID
@@ -342,7 +364,7 @@ func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 		PilotID: 706, Slug: "ens_kit", RankSlug: "ensign", CosmeticKitID: 902, CosmeticKitWireID: 22, IsEnabled: true,
 	}
 	cat.PilotsByID[708] = models.PilotProfile{
-		PilotID: 708, Slug: "gadm_nokit", RankSlug: "grand_admiral", CosmeticKitID: 0, IsEnabled: true,
+		PilotID: 708, Slug: "fc_nokit", RankSlug: "captain", IsFleetCommander: true, CosmeticKitID: 0, IsEnabled: true,
 	}
 	db.SPACache.PilotCatalog = cat
 	db.SPACache.Mu.Unlock()
@@ -355,23 +377,27 @@ func TestGrandAdmiralFlagshipPerksZeroCoCAndCosmeticCascade(t *testing.T) {
 		db.SPACache.Mu.Unlock()
 	}()
 
-	// Priority 1: Grand Admiral kit (11) overrides piloted ship (22) AND unpiloted drone (0)
+	// Priority 1: Fleet Commander kit (11) overrides piloted ship (22) AND unpiloted drone (0)
 	if got := db.ResolveFleetUnitCosmeticKitWireID(707, 706, 0); got != 11 {
-		t.Fatalf("expected Grand Admiral override kit 11 for piloted ship, got %d", got)
+		t.Fatalf("expected Fleet Commander override kit 11 for piloted ship, got %d", got)
 	}
 	if got := db.ResolveFleetUnitCosmeticKitWireID(707, 0, 0); got != 11 {
-		t.Fatalf("expected Grand Admiral override kit 11 for drone, got %d", got)
+		t.Fatalf("expected Fleet Commander override kit 11 for drone, got %d", got)
 	}
-	// Priority 2: No Grand Admiral (or Grand Admiral with no kit) -> individual pilot kit (22)
+	// AI Fleet Commander kit (passed via aiCommanderID) also applies fleet-wide
+	if got := db.ResolveFleetUnitCosmeticKitWireID(0, 0, 707); got != 11 {
+		t.Fatalf("expected AI Fleet Commander kit 11 for AI drone, got %d", got)
+	}
+	// Priority 2: No Fleet Commander (or Fleet Commander with no kit) -> individual pilot kit (22)
 	if got := db.ResolveFleetUnitCosmeticKitWireID(0, 706, 0); got != 22 {
 		t.Fatalf("expected individual pilot fallback kit 22, got %d", got)
 	}
 	if got := db.ResolveFleetUnitCosmeticKitWireID(708, 706, 0); got != 22 {
-		t.Fatalf("expected individual pilot fallback kit 22 when Grand Admiral has no kit, got %d", got)
+		t.Fatalf("expected individual pilot fallback kit 22 when Fleet Commander has no kit, got %d", got)
 	}
-	// Priority 3: Drone with no Grand Admiral override -> default faction visuals (0)
+	// Priority 3: Drone with no Fleet Commander override -> default faction visuals (0)
 	if got := db.ResolveFleetUnitCosmeticKitWireID(0, 0, 0); got != 0 {
-		t.Fatalf("expected default faction visuals (0) for drone without Grand Admiral override, got %d", got)
+		t.Fatalf("expected default faction visuals (0) for drone without Fleet Commander override, got %d", got)
 	}
 }
 

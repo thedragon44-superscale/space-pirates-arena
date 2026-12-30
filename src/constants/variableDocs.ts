@@ -605,39 +605,6 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
     impact:
       'Default fraction of maxResourceMeter at which AI commanders stop spending capital and hold to clinch a Capital Goal Victory.',
   },
-  {
-    id: 'recruitIntervalMult',
-    key: 'recruitIntervalMult',
-    label: 'Recruit Pace×',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Float (0.30–3.00, step 0.05)',
-    impact:
-      'Global decision-interval multiplier for Recruit-tier AI (> 1.0 slows decisions; < 1.0 speeds them up).',
-  },
-  {
-    id: 'tacticianIntervalMult',
-    key: 'tacticianIntervalMult',
-    label: 'Tactician Pace×',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Float (0.30–3.00, step 0.05)',
-    impact:
-      'Global decision-interval multiplier for Tactician-tier AI (1.0 = baseline commander cadence).',
-  },
-  {
-    id: 'corsairIntervalMult',
-    key: 'corsairIntervalMult',
-    label: 'Corsair Pace×',
-    tab: 'rulesets',
-    tabLabel: ADMIN_CONFIG_TAB_LABELS.rulesets,
-    section: '1.3 Simulation, Support, Cryo & AI Tuning',
-    range: 'Float (0.30–3.00, step 0.05)',
-    impact:
-      'Global decision-interval multiplier for Corsair-tier AI (< 1.0 makes commanders react and deploy faster).',
-  },
 
   // =========================================================================
   // TAB 2: RESOURCES (SPAAdminDashboard)
@@ -1714,7 +1681,7 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   },
 
   // =========================================================================
-  // TAB 5: LORE & AI COMMANDERS (SpacePiratesArenaLoreAIEditor)
+  // TAB 5: LORE, PILOTS & FLEET COMMANDERS (FleetCommanderStudioWindow & LoreHierarchyPanel)
   // =========================================================================
   // 5.1 AI Commander Identity & Lore
   {

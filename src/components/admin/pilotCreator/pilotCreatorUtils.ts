@@ -336,6 +336,8 @@ export function emptyPilot(defaultRankSlug = 'ensign'): PilotProfile {
     cosmeticKitWireId: 0,
     isStarter: false,
     isEnabled: true,
+    isFleetCommander: false,
+    fleetCommanderConfig: undefined,
     doctrineIds: [],
     skillIds: [],
     perkIds: [],

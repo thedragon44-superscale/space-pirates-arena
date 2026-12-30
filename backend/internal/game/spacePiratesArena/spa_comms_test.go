@@ -322,7 +322,7 @@ func TestHumanSeatCharacterIdentityCommsAttribution(t *testing.T) {
 	}
 }
 
-func TestCreateCampaignRoomAppliesAIDifficultyOverride(t *testing.T) {
+func TestCreateCampaignRoomIgnoresLegacyAIDifficultyOverride(t *testing.T) {
 	origLoaded := db.SPACache.Loaded
 	origUnits := db.SPACache.Units
 	origRuleset := db.SPACache.Ruleset
@@ -343,24 +343,23 @@ func TestCreateCampaignRoomAppliesAIDifficultyOverride(t *testing.T) {
 		db.SPACache.Mu.Unlock()
 	})
 
-	cases := []struct {
+	// Global AI difficulty setting is retired; all campaign rooms stay neutral Tactician
+	// so behavior is 100% governed by the Fleet Commander's doctrines & config.
+	for _, tc := range []struct {
 		name string
 		raw  string
-		want SpacePiratesArena.AIDifficulty
 	}{
-		{name: "recruit", raw: `{"aiDifficulty":"recruit"}`, want: SpacePiratesArena.AIDifficultyRecruit},
-		{name: "corsair", raw: `{"aiDifficulty":"corsair"}`, want: SpacePiratesArena.AIDifficultyCorsair},
-		{name: "default_tactician", raw: `{}`, want: SpacePiratesArena.AIDifficultyTactician},
-	}
-
-	for _, tc := range cases {
+		{name: "legacy_recruit", raw: `{"aiDifficulty":"recruit"}`},
+		{name: "legacy_corsair", raw: `{"aiDifficulty":"corsair"}`},
+		{name: "empty", raw: `{}`},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			roomID := "cmp-diff-" + tc.name
 			mission := models.CampaignMission{
 				ID:                   10,
 				CampaignID:           1,
 				MissionOrder:         1,
-				Title:                "Difficulty Test",
+				Title:                "Difficulty Ignored Test",
 				MissionOverridesJSON: json.RawMessage(tc.raw),
 			}
 			room := CreateCampaignRoom(roomID, 701, mission, nil)
@@ -373,8 +372,8 @@ func TestCreateCampaignRoomAppliesAIDifficultyOverride(t *testing.T) {
 			room.mu.Lock()
 			got := room.seats[1].AIDifficulty
 			room.mu.Unlock()
-			if got != tc.want {
-				t.Fatalf("expected Seat 1 AIDifficulty=%v, got %v", tc.want, got)
+			if got != SpacePiratesArena.AIDifficultyTactician {
+				t.Fatalf("expected Seat 1 AIDifficulty=Tactician (ignored legacy override), got %v", got)
 			}
 		})
 	}

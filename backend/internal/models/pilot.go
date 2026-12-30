@@ -250,34 +250,66 @@ type CatalogPerk struct {
 	UpdatedAt              time.Time          `json:"updatedAt,omitempty"`
 }
 
+// FlagshipUnitOverrides defines sparse Thrust/Velocity + Weapon moveset overrides
+// applied when a Fleet Commander pilots a seat's Flagship. Strictly zero Shield/Hull/Armor/Regen fields.
+type FlagshipUnitOverrides struct {
+	Speed               *float64 `json:"speed,omitempty"`
+	TurnRate            *float64 `json:"turnRate,omitempty"`
+	Acceleration        *float64 `json:"acceleration,omitempty"`
+	CanFire             *bool    `json:"canFire,omitempty"`
+	ProjType            *string  `json:"projType,omitempty"`
+	DamagePerShot       *float64 `json:"damagePerShot,omitempty"`
+	MaxCooldown         *int     `json:"maxCooldown,omitempty"`
+	ProjectileRange     *float64 `json:"projectileRange,omitempty"`
+	ProjectileSpeed     *float64 `json:"projectileSpeed,omitempty"`
+	BurstCount          *int     `json:"burstCount,omitempty"`
+	BurstIntervalTicks  *int     `json:"burstIntervalTicks,omitempty"`
+	SpreadDeg           *float64 `json:"spreadDeg,omitempty"`
+	ShieldPenetration   *float64 `json:"shieldPenetration,omitempty"`
+	CryoRadius          *float64 `json:"cryoRadius,omitempty"`
+	CryoSlowFactor      *float64 `json:"cryoSlowFactor,omitempty"`
+	CryoDurationSeconds *float64 `json:"cryoDurationSeconds,omitempty"`
+}
+
+// FleetCommanderConfig stores unified Fleet Commander Flagship moveset overrides,
+// AI macro deployment profile, Flagship navigation triggers, and 8-squad AI fleet composition.
+type FleetCommanderConfig struct {
+	FlagshipOverrides *FlagshipUnitOverrides `json:"flagshipOverrides,omitempty"`
+	DeployProfile     *AIDeployProfile       `json:"deployProfile,omitempty"`
+	FlagshipNavConfig *AIFlagshipNavConfig   `json:"flagshipNavConfig,omitempty"`
+	Squads            []SPASquadComp         `json:"squads,omitempty"`
+}
+
 // PilotProfile mirrors public.spa_pilots plus pre-joined ordered kit IDs.
 type PilotProfile struct {
-	PilotID                 int       `json:"pilotId"`
-	Slug                    string    `json:"slug"`
-	LoreCharacterGroup      string    `json:"loreCharacterGroup"`
-	Name                    string    `json:"name"`
-	Callsign                string    `json:"callsign"`
-	Bio                     string    `json:"bio"`
-	FactionSlug             string    `json:"factionSlug"`
-	RankSlug                string    `json:"rankSlug"`
-	PreferredUnitClass      string    `json:"preferredUnitClass"`
-	FormationPlacementPref  string    `json:"formationPlacementPref"`
-	CommandShipAuxCap       int16     `json:"commandShipAuxCap"`
-	CommandShipAuxUnitClass string    `json:"commandShipAuxUnitClass"`
-	PortraitAssetKey        string          `json:"portraitAssetKey"`
-	PortraitFraming         json.RawMessage `json:"portraitFraming,omitempty"`
-	BackgroundAssetKey      string          `json:"backgroundAssetKey"`
-	CardFrameColor          string    `json:"cardFrameColor"`
-	CardRailColor           string    `json:"cardRailColor"`
-	CommsPackKey            string    `json:"commsPackKey"`
-	CosmeticKitID           int       `json:"cosmeticKitId"`
-	CosmeticKitWireID       uint16    `json:"cosmeticKitWireId"`
-	IsStarter               bool      `json:"isStarter"`
-	IsEnabled               bool      `json:"isEnabled"`
-	DoctrineIDs             []int     `json:"doctrineIds"`
-	SkillIDs                []int     `json:"skillIds"`
-	PerkIDs                 []int     `json:"perkIds"`
-	UpdatedAt               time.Time `json:"updatedAt,omitempty"`
+	PilotID                 int                   `json:"pilotId"`
+	Slug                    string                `json:"slug"`
+	LoreCharacterGroup      string                `json:"loreCharacterGroup"`
+	Name                    string                `json:"name"`
+	Callsign                string                `json:"callsign"`
+	Bio                     string                `json:"bio"`
+	FactionSlug             string                `json:"factionSlug"`
+	RankSlug                string                `json:"rankSlug"`
+	PreferredUnitClass      string                `json:"preferredUnitClass"`
+	FormationPlacementPref  string                `json:"formationPlacementPref"`
+	CommandShipAuxCap       int16                 `json:"commandShipAuxCap"`
+	CommandShipAuxUnitClass string                `json:"commandShipAuxUnitClass"`
+	PortraitAssetKey        string                `json:"portraitAssetKey"`
+	PortraitFraming         json.RawMessage       `json:"portraitFraming,omitempty"`
+	BackgroundAssetKey      string                `json:"backgroundAssetKey"`
+	CardFrameColor          string                `json:"cardFrameColor"`
+	CardRailColor           string                `json:"cardRailColor"`
+	CommsPackKey            string                `json:"commsPackKey"`
+	CosmeticKitID           int                   `json:"cosmeticKitId"`
+	CosmeticKitWireID       uint16                `json:"cosmeticKitWireId"`
+	IsStarter               bool                  `json:"isStarter"`
+	IsEnabled               bool                  `json:"isEnabled"`
+	IsFleetCommander        bool                  `json:"isFleetCommander"`
+	FleetCommanderConfig    *FleetCommanderConfig `json:"fleetCommanderConfig,omitempty"`
+	DoctrineIDs             []int                 `json:"doctrineIds"`
+	SkillIDs                []int                 `json:"skillIds"`
+	PerkIDs                 []int                 `json:"perkIds"`
+	UpdatedAt               time.Time             `json:"updatedAt,omitempty"`
 }
 
 // PilotEvoEdge mirrors public.spa_pilot_evo_trees (linear upward promotion edge).
@@ -291,7 +323,7 @@ type PilotEvoEdge struct {
 }
 
 // PlayerFleetPilotSlot mirrors one row in public.spa_player_fleet_pilots.
-// Sentinel (0, 0, 0) represents the dedicated player Flagship pilot slot (grand_admiral only).
+// Sentinel (0, 0, 0) represents the dedicated player Flagship pilot slot (is_fleet_commander pilots of any rank).
 // Standard AI fleet slots span battalionIndex 1..2, squadSlot 1..4, shipIndex 0..4 (40 slots).
 type PlayerFleetPilotSlot struct {
 	PlayerID       int       `json:"playerId"`
@@ -413,6 +445,7 @@ func ClonePilotCatalogSnapshot(src PilotCatalogSnapshot) PilotCatalogSnapshot {
 		if len(v.PortraitFraming) > 0 {
 			cp.PortraitFraming = append(json.RawMessage(nil), v.PortraitFraming...)
 		}
+		cp.FleetCommanderConfig = CloneFleetCommanderConfig(v.FleetCommanderConfig)
 		cp.DoctrineIDs = make([]int, len(v.DoctrineIDs))
 		copy(cp.DoctrineIDs, v.DoctrineIDs)
 		cp.SkillIDs = make([]int, len(v.SkillIDs))
@@ -470,6 +503,99 @@ func clonePilotEvoEdge(e PilotEvoEdge) PilotEvoEdge {
 		cp.ResourceCosts[k] = v
 	}
 	return cp
+}
+
+func cloneFloat64Ptr(p *float64) *float64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneStringPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// CloneFlagshipUnitOverrides deep-copies a FlagshipUnitOverrides pointer.
+func CloneFlagshipUnitOverrides(src *FlagshipUnitOverrides) *FlagshipUnitOverrides {
+	if src == nil {
+		return nil
+	}
+	return &FlagshipUnitOverrides{
+		Speed:               cloneFloat64Ptr(src.Speed),
+		TurnRate:            cloneFloat64Ptr(src.TurnRate),
+		Acceleration:        cloneFloat64Ptr(src.Acceleration),
+		CanFire:             cloneBoolPtr(src.CanFire),
+		ProjType:            cloneStringPtr(src.ProjType),
+		DamagePerShot:       cloneFloat64Ptr(src.DamagePerShot),
+		MaxCooldown:         cloneIntPtr(src.MaxCooldown),
+		ProjectileRange:     cloneFloat64Ptr(src.ProjectileRange),
+		ProjectileSpeed:     cloneFloat64Ptr(src.ProjectileSpeed),
+		BurstCount:          cloneIntPtr(src.BurstCount),
+		BurstIntervalTicks:  cloneIntPtr(src.BurstIntervalTicks),
+		SpreadDeg:           cloneFloat64Ptr(src.SpreadDeg),
+		ShieldPenetration:   cloneFloat64Ptr(src.ShieldPenetration),
+		CryoRadius:          cloneFloat64Ptr(src.CryoRadius),
+		CryoSlowFactor:      cloneFloat64Ptr(src.CryoSlowFactor),
+		CryoDurationSeconds: cloneFloat64Ptr(src.CryoDurationSeconds),
+	}
+}
+
+// CloneFleetCommanderConfig deep-copies a FleetCommanderConfig pointer for safe per-room isolation.
+func CloneFleetCommanderConfig(src *FleetCommanderConfig) *FleetCommanderConfig {
+	if src == nil {
+		return nil
+	}
+	dst := &FleetCommanderConfig{
+		FlagshipOverrides: CloneFlagshipUnitOverrides(src.FlagshipOverrides),
+	}
+	if src.DeployProfile != nil {
+		dp := *src.DeployProfile
+		if src.DeployProfile.OpeningSequence != nil {
+			dp.OpeningSequence = append([]int(nil), src.DeployProfile.OpeningSequence...)
+		}
+		dst.DeployProfile = &dp
+	}
+	if src.FlagshipNavConfig != nil {
+		nav := *src.FlagshipNavConfig
+		dst.FlagshipNavConfig = &nav
+	}
+	if len(src.Squads) > 0 {
+		dst.Squads = make([]SPASquadComp, len(src.Squads))
+		for i, sq := range src.Squads {
+			cp := sq
+			cp.DoctrineTargetRef = cloneStringPtr(sq.DoctrineTargetRef)
+			if sq.Units != nil {
+				cp.Units = append([]string(nil), sq.Units...)
+			}
+			if sq.PilotIDs != nil {
+				cp.PilotIDs = append([]int(nil), sq.PilotIDs...)
+			}
+			dst.Squads[i] = cp
+		}
+	}
+	return dst
 }
 
 // --- Phase 5: CCG Economy, Packs, Inventory & Evolution Models ---
