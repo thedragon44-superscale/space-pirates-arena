@@ -63,6 +63,7 @@ export interface CutsceneStageCanvasProps {
   totalBeats: number;
   characters: NarrativeCharacter[];
   embedded?: boolean;
+  previewPlaying?: boolean;
   revealedCount?: number;
   isTypingDone?: boolean;
   shaking?: boolean;
@@ -83,6 +84,7 @@ export const CutsceneStageCanvas: React.FC<CutsceneStageCanvasProps> = ({
   totalBeats,
   characters,
   embedded = false,
+  previewPlaying = false,
   revealedCount,
   isTypingDone = true,
   shaking = false,
@@ -142,8 +144,9 @@ export const CutsceneStageCanvas: React.FC<CutsceneStageCanvasProps> = ({
   );
 
   const fullText = beat?.dialogueText || '';
-  const shownText = embedded || revealedCount === undefined ? fullText : fullText.slice(0, revealedCount);
-  const typingDone = embedded ? true : isTypingDone;
+  const useTypewriter = (!embedded || previewPlaying) && revealedCount !== undefined;
+  const shownText = useTypewriter ? fullText.slice(0, revealedCount) : fullText;
+  const typingDone = useTypewriter ? isTypingDone : true;
   const interactiveSprites = Boolean(onSpritePointerDown || onSpriteWheel);
 
   return (
@@ -377,7 +380,7 @@ export const CutsceneStageCanvas: React.FC<CutsceneStageCanvasProps> = ({
             >
               {shownText || (
                 <span className="text-[var(--spa-text-muted)] italic">
-                  {embedded ? 'Click here to write dialogue...' : ''}
+                  {embedded && !previewPlaying ? 'Click here to write dialogue...' : ''}
                 </span>
               )}
               {!typingDone && (
@@ -385,8 +388,12 @@ export const CutsceneStageCanvas: React.FC<CutsceneStageCanvasProps> = ({
               )}
             </p>
 
-            {!embedded && (
-              <div className="mt-3 pt-2.5 border-t border-[var(--spa-border-dim)] flex items-center justify-between text-[11px] font-mono text-[var(--spa-text-secondary)]">
+            {(!embedded || previewPlaying) && (
+              <div
+                className={`${
+                  embedded ? 'mt-1.5 pt-1.5 text-[10px]' : 'mt-3 pt-2.5 text-[11px]'
+                } border-t border-[var(--spa-border-dim)] flex items-center justify-between font-mono text-[var(--spa-text-secondary)]`}
+              >
                 <span className="inline-flex items-center gap-1.5">
                   {beat?.audioPath ? (
                     <>
@@ -411,7 +418,7 @@ export const CutsceneStageCanvas: React.FC<CutsceneStageCanvasProps> = ({
                       ? 'Complete'
                       : beatIdx + 1 < totalBeats
                       ? 'Next Beat'
-                      : 'Continue'}
+                      : 'Finish'}
                   </span>
                   {typingDone && <ChevronRight className="size-3.5" />}
                 </span>

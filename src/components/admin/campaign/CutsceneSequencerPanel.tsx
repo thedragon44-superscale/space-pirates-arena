@@ -20,12 +20,18 @@ import {
   Radio,
   RotateCcw,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
 import { useHotkeys } from 'react-hotkeys-hook';
+import { BGM_TRACK_NONE, isLegacyRemovedBgmKey } from '../../../audio/bgmCatalog';
+import { narrativeAudio } from '../../../audio/narrativeAudio';
+import { spAudio } from '../../../audio/spacePiratesAudio';
+import { useSettingsStore } from '../../../config/settingsStore';
 import {
   CampaignAdminSnapshot,
   StudioMediaListing,
@@ -51,10 +57,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  CutsceneStageCanvas,
-  FullStageCutsceneOverlay,
-} from '../../campaign/FullStageCutsceneOverlay';
+import { CutsceneStageCanvas } from '../../campaign/FullStageCutsceneOverlay';
 import {
   defaultSpriteFraming,
   getFactionTheme,
@@ -94,6 +97,7 @@ export interface CutsceneSequencerPanelProps {
 }
 
 const NO_CHAR_SENTINEL = '__none__';
+const PREVIEW_TYPEWRITER_CHARS_PER_SEC = 58;
 
 const BACKDROP_PRESETS = [
   { value: '', label: 'Use Cutscene Default' },
@@ -226,8 +230,14 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const [selectedBeatIdx, setSelectedBeatIdx] = useState<number>(0);
   const [auraEditSide, setAuraEditSide] = useState<'left' | 'right'>('left');
   const [invalidCueMap, setInvalidCueMap] = useState<Record<number, boolean>>({});
-  const [previewOpen, setPreviewOpen] = useState<boolean>(false);
-  const [previewStartBeatIdx, setPreviewStartBeatIdx] = useState<number>(0);
+  const [isPlayingPreview, setIsPlayingPreview] = useState<boolean>(false);
+  const [revealedCount, setRevealedCount] = useState<number>(0);
+  const [previewShaking, setPreviewShaking] = useState<boolean>(false);
+  const playbackCancelRef = useRef<(() => void) | null>(null);
+  const typewriterRafRef = useRef<number>(0);
+  const typewriterSkippedRef = useRef<boolean>(false);
+  const audioMuted = useSettingsStore((s) => s.audioMuted);
+  const setSetting = useSettingsStore((s) => s.setSetting);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [pendingSelect, setPendingSelect] = useState<
     { kind: 'id'; id: number } | { kind: 'new' } | null
@@ -329,6 +339,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   );
 
   const executeSelect = (target: { kind: 'id'; id: number } | { kind: 'new' }) => {
+    setIsPlayingPreview(false);
+    narrativeAudio.stop();
     setMsg(null);
     setErr(null);
     setInvalidCueMap({});
@@ -586,13 +598,180 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     [draft?.beats.length, updateDraft]
   );
 
-  // Hotkeys gated when any modal/dialog or full-screen preview is open
+  // Inline In-Canvas Preview playback engine (typewriter, screen shake, voice, BGM)
+  const previewBeat = draft?.beats[selectedBeatIdx] ?? null;
+  const previewFullText = previewBeat?.dialogueText || '';
+  const previewCue = (previewBeat?.stageCueJson || {}) as CutsceneStageCue;
+  const previewBeatAudioPath = previewBeat?.audioPath || '';
+  const previewHasShake = Boolean(previewCue.screenShake);
+  const previewHasRadio = Boolean(previewCue.radioFilter);
+  const previewTypingDone = revealedCount >= previewFullText.length;
+
+  const stopInlinePreview = useCallback(() => {
+    setIsPlayingPreview(false);
+    setPreviewShaking(false);
+    if (typewriterRafRef.current) {
+      window.cancelAnimationFrame(typewriterRafRef.current);
+      typewriterRafRef.current = 0;
+    }
+    playbackCancelRef.current?.();
+    playbackCancelRef.current = null;
+    narrativeAudio.stop();
+  }, []);
+
+  const startInlinePreview = useCallback(() => {
+    if (!draft || draft.beats.length === 0) return;
+    setIsPlayingPreview(true);
+  }, [draft]);
+
+  const handlePreviewAdvance = useCallback(() => {
+    if (!isPlayingPreview || !draft) return;
+    if (!previewBeat) {
+      stopInlinePreview();
+      return;
+    }
+    if (!previewTypingDone) {
+      typewriterSkippedRef.current = true;
+      if (typewriterRafRef.current) {
+        window.cancelAnimationFrame(typewriterRafRef.current);
+        typewriterRafRef.current = 0;
+      }
+      setRevealedCount(previewFullText.length);
+      return;
+    }
+    if (selectedBeatIdx + 1 < draft.beats.length) {
+      setSelectedBeatIdx((prev) => prev + 1);
+    } else {
+      stopInlinePreview();
+    }
+  }, [
+    isPlayingPreview,
+    draft,
+    previewBeat,
+    previewTypingDone,
+    previewFullText.length,
+    selectedBeatIdx,
+    stopInlinePreview,
+  ]);
+
+  // Typewriter reveal during inline preview
+  useEffect(() => {
+    if (!isPlayingPreview || !previewBeat) return;
+    typewriterSkippedRef.current = false;
+    setRevealedCount(0);
+    const total = previewFullText.length;
+    if (total === 0) return;
+
+    const startMs = performance.now();
+    const step = (now: number) => {
+      if (typewriterSkippedRef.current) return;
+      const elapsedSec = (now - startMs) / 1000;
+      const chars = Math.min(total, Math.floor(elapsedSec * PREVIEW_TYPEWRITER_CHARS_PER_SEC));
+      setRevealedCount(chars);
+      if (chars < total) {
+        typewriterRafRef.current = window.requestAnimationFrame(step);
+      } else {
+        typewriterRafRef.current = 0;
+      }
+    };
+    typewriterRafRef.current = window.requestAnimationFrame(step);
+    return () => {
+      if (typewriterRafRef.current) {
+        window.cancelAnimationFrame(typewriterRafRef.current);
+        typewriterRafRef.current = 0;
+      }
+    };
+  }, [isPlayingPreview, selectedBeatIdx, previewFullText, previewBeat]);
+
+  // Screen shake cue during inline preview
+  useEffect(() => {
+    if (!isPlayingPreview) {
+      setPreviewShaking(false);
+      return undefined;
+    }
+    if (previewHasShake) {
+      setPreviewShaking(true);
+      const t = window.setTimeout(() => setPreviewShaking(false), 420);
+      return () => window.clearTimeout(t);
+    }
+    setPreviewShaking(false);
+    return undefined;
+  }, [isPlayingPreview, selectedBeatIdx, previewHasShake]);
+
+  // Voice line playback during inline preview
+  useEffect(() => {
+    if (!isPlayingPreview || (!previewFullText && !previewBeatAudioPath)) return undefined;
+    playbackCancelRef.current?.();
+    const handle = narrativeAudio.playVoiceLine({
+      audioPath: previewBeatAudioPath,
+      dialogueText: previewFullText,
+      radioFilter: previewHasRadio,
+    });
+    playbackCancelRef.current = handle.cancel;
+    return () => {
+      handle.cancel();
+    };
+  }, [isPlayingPreview, selectedBeatIdx, previewBeatAudioPath, previewFullText, previewHasRadio]);
+
+  // Cutscene BGM during inline preview
+  useEffect(() => {
+    if (!isPlayingPreview) return undefined;
+    const track = (draft?.musicTrack || '').trim();
+    if (!track || track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) return undefined;
+    spAudio.unlock();
+    const sessionId = spAudio.startBGM(track);
+    return () => {
+      if (sessionId) spAudio.stopBGM(sessionId);
+    };
+  }, [isPlayingPreview, draft?.musicTrack]);
+
+  // Cleanup audio on unmount
+  useEffect(() => {
+    return () => {
+      playbackCancelRef.current?.();
+      narrativeAudio.stop();
+    };
+  }, []);
+
+  // Hotkeys gated when any modal/dialog or inline preview is active
   const hotkeysEnabled =
     Boolean(draft) &&
     !pasteDialogOpen &&
     !deleteDialogOpen &&
     pendingSelect === null &&
-    !previewOpen;
+    !isPlayingPreview;
+
+  useHotkeys(
+    'space, enter',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      handlePreviewAdvance();
+    },
+    {
+      enabled: isPlayingPreview && !pasteDialogOpen && !deleteDialogOpen && pendingSelect === null,
+      ignoreEventWhen: (e) =>
+        e.repeat ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest('button, a, input, textarea, select, [role="button"], [role="slider"]') !==
+            null),
+    },
+    [handlePreviewAdvance, isPlayingPreview, pasteDialogOpen, deleteDialogOpen, pendingSelect]
+  );
+
+  useHotkeys(
+    'escape',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      stopInlinePreview();
+    },
+    {
+      enabled: isPlayingPreview,
+      enableOnFormTags: true,
+    },
+    [stopInlinePreview, isPlayingPreview]
+  );
 
   useHotkeys(
     'mod+enter',
@@ -1232,15 +1411,32 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                 <DeckButton
                   type="button"
                   size="sm"
-                  variant="emerald"
+                  variant={isPlayingPreview ? 'danger' : 'emerald'}
+                  disabled={!isPlayingPreview && draft.beats.length === 0}
                   onClick={() => {
-                    setPreviewStartBeatIdx(selectedBeatIdx);
-                    setPreviewOpen(true);
+                    if (isPlayingPreview) {
+                      stopInlinePreview();
+                    } else {
+                      startInlinePreview();
+                    }
                   }}
-                  title="Open Full-Screen Cutscene Preview"
+                  title={
+                    isPlayingPreview
+                      ? 'Stop inline stage preview (ESC)'
+                      : 'Play live preview right inside the 16:9 stage canvas'
+                  }
                 >
-                  <Play className="size-3" />
-                  <span>Preview</span>
+                  {isPlayingPreview ? (
+                    <>
+                      <Square className="size-3" />
+                      <span>Stop Preview</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="size-3" />
+                      <span>Preview</span>
+                    </>
+                  )}
                 </DeckButton>
 
                 {draft.id > 0 && (
@@ -1415,7 +1611,12 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
               <section className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center p-3 bg-[#04060c] overflow-hidden gap-2">
                 <div
                   ref={stageBoxRef}
-                  className="w-full max-w-[880px] aspect-video max-h-[calc(100%-26px)] border-2 border-[var(--spa-border-bright)] shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-hidden bg-[#050811]"
+                  className={cn(
+                    'w-full max-w-[880px] aspect-video max-h-[calc(100%-26px)] border-2 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-hidden bg-[#050811]',
+                    isPlayingPreview
+                      ? 'border-[var(--spa-emerald)]'
+                      : 'border-[var(--spa-border-bright)]'
+                  )}
                 >
                   {stageBeat ? (
                     <CutsceneStageCanvas
@@ -1425,10 +1626,67 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                       totalBeats={draft.beats.length}
                       characters={snapshot.characters}
                       embedded
-                      onDialogueClick={openDialogueWriterFocused}
-                      onSpritePointerDown={handleStageSpritePointerDown}
-                      onSpriteWheel={handleStageSpriteWheel}
-                      renderSpriteOverlay={renderStageSpriteOverlay}
+                      previewPlaying={isPlayingPreview}
+                      revealedCount={isPlayingPreview ? revealedCount : undefined}
+                      isTypingDone={isPlayingPreview ? previewTypingDone : true}
+                      shaking={isPlayingPreview ? previewShaking : false}
+                      audioMuted={audioMuted}
+                      onStageClick={isPlayingPreview ? handlePreviewAdvance : undefined}
+                      onDialogueClick={isPlayingPreview ? undefined : openDialogueWriterFocused}
+                      onSpritePointerDown={
+                        isPlayingPreview ? undefined : handleStageSpritePointerDown
+                      }
+                      onSpriteWheel={isPlayingPreview ? undefined : handleStageSpriteWheel}
+                      renderSpriteOverlay={isPlayingPreview ? undefined : renderStageSpriteOverlay}
+                      headerSlot={
+                        isPlayingPreview ? (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="relative z-30 px-3 py-1.5 flex items-center justify-between gap-2 bg-gradient-to-b from-[#03060f]/90 to-transparent"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase tracking-wider shrink-0">
+                                LIVE PREVIEW
+                              </span>
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-200/90 spa-tabular truncate">
+                                Beat {selectedBeatIdx + 1} / {draft.beats.length}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextMuted = !audioMuted;
+                                  setSetting('audioMuted', nextMuted);
+                                  if (nextMuted) narrativeAudio.stop();
+                                }}
+                                title={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                                aria-label={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                                className={cn(
+                                  'h-6 w-6 inline-flex items-center justify-center border cursor-pointer spa-snap',
+                                  audioMuted
+                                    ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                                    : 'bg-black/50 border-white/20 text-slate-200 hover:border-cyan-400'
+                                )}
+                              >
+                                {audioMuted ? (
+                                  <VolumeX className="size-3" />
+                                ) : (
+                                  <Volume2 className="size-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={stopInlinePreview}
+                                className="h-6 px-2 inline-flex items-center gap-1 border border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap"
+                              >
+                                <Square className="size-2.5" />
+                                <span>Stop (ESC)</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : undefined
+                      }
                       className="w-full h-full"
                     />
                   ) : (
@@ -1443,13 +1701,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                 </div>
 
                 <div className="shrink-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-mono text-[var(--spa-text-muted)]">
-                  <span>Drag sprite: offset</span>
-                  <span>·</span>
-                  <span>Wheel on sprite: zoom</span>
-                  <span>·</span>
-                  <span>Click dialogue: open writer</span>
-                  <span>·</span>
-                  <span>Ctrl+Enter: next beat</span>
+                  {isPlayingPreview ? (
+                    <>
+                      <span>Click stage or SPACE: advance</span>
+                      <span>·</span>
+                      <span>Click beat in filmstrip: jump</span>
+                      <span>·</span>
+                      <span>ESC: stop preview</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Drag sprite: offset</span>
+                      <span>·</span>
+                      <span>Wheel on sprite: zoom</span>
+                      <span>·</span>
+                      <span>Click dialogue: open writer</span>
+                      <span>·</span>
+                      <span>Ctrl+Enter: next beat</span>
+                    </>
+                  )}
                 </div>
               </section>
 
@@ -1945,18 +2215,6 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-
-      {/* Full-Screen Live Stage Preview */}
-      {previewOpen && draft && (
-        <FullStageCutsceneOverlay
-          cutscene={draft}
-          characters={snapshot.characters}
-          previewBadge="STUDIO PREVIEW"
-          initialBeatIdx={previewStartBeatIdx}
-          onUpdateBeatFraming={updateBeatFraming}
-          onComplete={() => setPreviewOpen(false)}
-        />
-      )}
 
       <UnsavedChangesGuardDialog
         open={pendingSelect !== null}
