@@ -133,6 +133,8 @@ export interface ArenaMatchHudProps {
   roomId?: string;
   roundNumber?: number;
   isHost?: boolean;
+  roomOpen?: boolean;
+  onSetRoomOpen?: (open: boolean) => void;
   matchMode?: 'pve' | 'pvp' | 'practice';
   /** Enables the Admin Practice & Unit Config Lab tabs inside the Pause Menu (admin builds + house admin role only) */
   adminPracticeLab?: boolean;
@@ -165,7 +167,7 @@ export interface ArenaMatchHudProps {
   activePracticeConfig?: PracticeRoomConfigInput | null;
   showCompactPracticeDps?: boolean;
   onToggleCompactPracticeDps?: (show: boolean) => void;
-  onSendPracticeCommand?: (cmd: PracticeCommandInput) => void;
+  onSendPracticeCommand?: (cmd: PracticeCommandInput, seatIndex?: number) => void;
   onApplyPracticeConfig?: (
     cfg: PracticeRoomConfigInput,
     selectedMap: MapDefinition | null,
@@ -216,6 +218,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     roomId,
     roundNumber = 1,
     isHost = false,
+    roomOpen = true,
+    onSetRoomOpen,
     matchMode = 'pve',
     adminPracticeLab = false,
     onRematch,
@@ -251,15 +255,26 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     onRespawnPracticeWithLatestConfig,
   }) => {
     const isPracticeMode = matchMode === 'practice' || hud.matchMode === 'practice';
+    const isPracticeGuest = isPracticeMode && !isHost;
+    const guestSeat = useMemo(
+      () =>
+        hud.seats.find(
+          (s) => s.seatIndex === 2 && s.occupied && s.kind === SeatKind.Human
+        ) ?? null,
+      [hud.seats]
+    );
     const isAdminLabActive = Boolean(
       __ENABLE_ADMIN_TOOLS__ &&
         isPracticeMode &&
+        isHost &&
         adminPracticeLab &&
         isHouseAdminRole(player.role) &&
         LazyAdminPracticeUnitsTab
     );
 
-    const defaultTab: ArenaMatchPauseTab = isAdminLabActive
+    const defaultTab: ArenaMatchPauseTab = isPracticeGuest
+      ? 'unit-library'
+      : isAdminLabActive
       ? 'unit-config'
       : isPracticeMode
       ? 'sandbox'
@@ -285,6 +300,12 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
 
     const livePilotedUnitClass = useMemo<string | null>(() => {
       const liveUnits = latestStateRef?.current?.units ?? [];
+      if (isPracticeGuest) {
+        const guestUnit = liveUnits.find(
+          (u) => u.seatIndex === resolvedMySeatIndex && !u.isBase
+        );
+        return guestUnit?.unitType ?? null;
+      }
       const controlledId = hud.practiceTelemetry?.controlledEntityId ?? 0;
       if (controlledId > 0) {
         const byId = liveUnits.find((u) => {
@@ -300,6 +321,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
       return activePracticeConfig?.soloUnitTemplateId ?? null;
     }, [
       open,
+      isPracticeGuest,
       hud.practiceTelemetry?.controlledEntityId,
       activePracticeConfig?.soloUnitTemplateId,
       resolvedMySeatIndex,
@@ -363,6 +385,22 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
 
     const handlePilotSoloUnit = useCallback(
       (unitClass: string, resumeAfter = false) => {
+        if (isPracticeGuest) {
+          onSendPracticeCommand?.(
+            {
+              action: PracticeAction.SWAP_LOADOUT,
+              roomConfig: {
+                deployScope: PracticeDeployScope.SOLO,
+                soloUnitTemplateId: unitClass,
+              },
+            },
+            2
+          );
+          if (resumeAfter) {
+            onOpenChange(false);
+          }
+          return;
+        }
         if (!onApplyPracticeConfig) return;
         const nextCfg: PracticeRoomConfigInput = {
           mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
@@ -374,11 +412,35 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         };
         onApplyPracticeConfig(nextCfg, null, resumeAfter);
       },
-      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+      [
+        isPracticeGuest,
+        onSendPracticeCommand,
+        onOpenChange,
+        onApplyPracticeConfig,
+        activePracticeConfig,
+        hud.mapId,
+      ]
     );
 
     const handleTestPilotSolo = useCallback(
       (unitClass: string, pilotId: number, resumeAfter = true) => {
+        if (isPracticeGuest) {
+          onSendPracticeCommand?.(
+            {
+              action: PracticeAction.SWAP_LOADOUT,
+              roomConfig: {
+                deployScope: PracticeDeployScope.SOLO,
+                soloUnitTemplateId: unitClass,
+                soloPilotId: pilotId > 0 ? String(pilotId) : '',
+              },
+            },
+            2
+          );
+          if (resumeAfter) {
+            onOpenChange(false);
+          }
+          return;
+        }
         if (!onApplyPracticeConfig) return;
         const nextCfg: PracticeRoomConfigInput = {
           mapId: activePracticeConfig?.mapId ?? (hud.mapId > 0 ? String(hud.mapId) : ''),
@@ -390,7 +452,31 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         };
         onApplyPracticeConfig(nextCfg, null, resumeAfter);
       },
-      [onApplyPracticeConfig, activePracticeConfig, hud.mapId]
+      [
+        isPracticeGuest,
+        onSendPracticeCommand,
+        onOpenChange,
+        onApplyPracticeConfig,
+        activePracticeConfig,
+        hud.mapId,
+      ]
+    );
+
+    const handleSetGuestUnit = useCallback(
+      (unitClass: string) => {
+        if (!isHost || !onSendPracticeCommand) return;
+        onSendPracticeCommand(
+          {
+            action: PracticeAction.SWAP_LOADOUT,
+            roomConfig: {
+              deployScope: PracticeDeployScope.SOLO,
+              soloUnitTemplateId: unitClass,
+            },
+          },
+          2
+        );
+      },
+      [isHost, onSendPracticeCommand]
     );
 
     const handleDeployFullFleet = useCallback(
@@ -476,6 +562,27 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         ];
       }
 
+      if (isPracticeGuest) {
+        return [
+          { id: 'unit-library', label: 'Unit Library', icon: <LayoutGrid className="size-3" />, accent: 'cyan' },
+          { id: 'pilot-library', label: 'Pilot Library', icon: <Users className="size-3" />, accent: 'emerald' },
+          { id: 'telemetry', label: 'Telemetry', icon: <BarChart3 className="size-3" />, accent: 'cyan' },
+          {
+            id: 'comms',
+            label: 'Comms',
+            icon: <Radio className="size-3" />,
+            accent: 'emerald',
+            badge:
+              unreadComms > 0 ? (
+                <span className="px-1 py-0.5 bg-[#ff2e7a] text-[#06070a] font-mono text-[8px] font-extrabold leading-none spa-tabular">
+                  {unreadComms > 99 ? '99+' : unreadComms}
+                </span>
+              ) : undefined,
+          },
+          { id: 'settings', label: 'Audio', icon: <SlidersHorizontal className="size-3" />, accent: 'amber' },
+        ];
+      }
+
       const items: TacticalTabItem<ArenaMatchPauseTab>[] = [
         {
           id: 'sandbox',
@@ -519,7 +626,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         { id: 'settings', label: 'Audio', icon: <SlidersHorizontal className="size-3" />, accent: 'amber' }
       );
       return items;
-    }, [isPracticeMode, isAdminLabActive, hud.practiceTelemetry?.activeEnemyCount, unreadComms]);
+    }, [isPracticeMode, isPracticeGuest, isAdminLabActive, hud.practiceTelemetry?.activeEnemyCount, unreadComms]);
 
     // Yield cleanly on match finish or when Victory/Defeat/RoomClosed owns the viewport
     if (disabled || hud.phase === MatchPhase.Finished) {
@@ -1109,8 +1216,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
 
                 {/* MAIN WORKSPACE */}
                 <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#080b13] overflow-hidden">
-                  {/* PRACTICE TAB — SANDBOX CONTROLS */}
-                  {isPracticeMode && activeTab === 'sandbox' && config && onSendPracticeCommand && (
+                  {/* PRACTICE TAB — SANDBOX CONTROLS (Host only) */}
+                  {isPracticeMode && isHost && activeTab === 'sandbox' && config && onSendPracticeCommand && (
                     <PracticeSandboxPanel
                       config={config}
                       loreAI={loreAI}
@@ -1121,6 +1228,10 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       onToggleCompactDpsHud={(show) => onToggleCompactPracticeDps?.(show)}
                       onSendCommand={onSendPracticeCommand}
                       onRespawnWithLatestConfig={onRespawnPracticeWithLatestConfig}
+                      isHost={isHost}
+                      guestSeat={guestSeat}
+                      roomOpen={roomOpen}
+                      onSetRoomOpen={onSetRoomOpen}
                     />
                   )}
 
@@ -1157,14 +1268,17 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       config={config}
                       allUnits={isAdminLabActive ? adminAllUnits : null}
                       activeUnitClass={livePilotedUnitClass}
+                      isHost={isHost}
+                      guestSeat={guestSeat}
                       onPilotSoloUnit={handlePilotSoloUnit}
-                      onSpawnEnemyUnit={handleSpawnEnemyUnit}
+                      onSpawnEnemyUnit={isHost ? handleSpawnEnemyUnit : undefined}
+                      onSetGuestUnit={isHost && guestSeat ? handleSetGuestUnit : undefined}
                       onEditUnitConfig={isAdminLabActive ? handleEditUnitFromLibrary : undefined}
                     />
                   )}
 
-                  {/* PRACTICE TAB — EMBEDDED LIVE FLEET DOCKER */}
-                  {isPracticeMode && activeTab === 'fleet-docker' && config && (
+                  {/* PRACTICE TAB — EMBEDDED LIVE FLEET DOCKER (Host only) */}
+                  {isPracticeMode && isHost && activeTab === 'fleet-docker' && config && (
                     <PracticeFleetDockerPanel
                       config={config}
                       loadouts={loadouts}
@@ -1187,8 +1301,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                     />
                   )}
 
-                  {/* PRACTICE TAB — SCOPE & COMBAT SECTOR */}
-                  {isPracticeMode && activeTab === 'sector' && config && onApplyPracticeConfig && (
+                  {/* PRACTICE TAB — SCOPE & COMBAT SECTOR (Host only) */}
+                  {isPracticeMode && isHost && activeTab === 'sector' && config && onApplyPracticeConfig && (
                     <PracticeSectorPanel
                       config={config}
                       loadouts={loadouts}
@@ -1738,23 +1852,28 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                               variant="telemetry"
                               size="xs"
                               onClick={() =>
-                                onSendPracticeCommand({ action: PracticeAction.RESET_PLAYER })
+                                onSendPracticeCommand(
+                                  { action: PracticeAction.RESET_PLAYER },
+                                  isPracticeGuest ? 2 : undefined
+                                )
                               }
                             >
                               <RotateCcw className="size-3 text-[var(--spa-emerald)]" />
                               <span>Reset</span>
                             </ChamferButton>
-                            <ChamferButton
-                              type="button"
-                              variant="telemetry"
-                              size="xs"
-                              onClick={() =>
-                                onSendPracticeCommand({ action: PracticeAction.CLEAR_ENEMIES })
-                              }
-                            >
-                              <Trash2 className="size-3 text-[var(--spa-danger)]" />
-                              <span>Clear AI</span>
-                            </ChamferButton>
+                            {isHost && (
+                              <ChamferButton
+                                type="button"
+                                variant="telemetry"
+                                size="xs"
+                                onClick={() =>
+                                  onSendPracticeCommand({ action: PracticeAction.CLEAR_ENEMIES })
+                                }
+                              >
+                                <Trash2 className="size-3 text-[var(--spa-danger)]" />
+                                <span>Clear AI</span>
+                              </ChamferButton>
+                            )}
                           </>
                         )}
 

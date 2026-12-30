@@ -87,6 +87,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
   const inspectorOpen = useCommsUiStore((s) => s.inspectorOpen);
   const toggleInspector = useCommsUiStore((s) => s.toggleInspector);
   const popOutToDock = useCommsUiStore((s) => s.popOutToDock);
+  const activeRoom = useCommsUiStore((s) => s.activeRoom);
 
   // Ensure singleton realtime WS uplink is connected
   useEffect(() => {
@@ -535,6 +536,94 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
     return `${resolvedChannel?.memberCount ?? 0} members`;
   }, [activeTarget, presenceMap, activePeerInfo, resolvedChannel]);
 
+  const sendLobbyInviteToChannel = useCallback(
+    async (
+      channelId: number,
+      roomId: string,
+      modeName?: string,
+      mapName?: string
+    ) => {
+      const clientMsgId = generateClientMsgId();
+      const body = roomId.startsWith('practice-')
+        ? `Join my Practice room (${roomId})!`
+        : `Join my Arena lobby (${roomId})!`;
+      const metadata = { roomId, modeName, mapName };
+      const sentViaWs = sendWsFrame({
+        type: 'channel.message.send',
+        channelId,
+        clientMsgId,
+        msgType: 'lobby_invite',
+        body,
+        metadata,
+      });
+      if (!sentViaWs) {
+        await sendChannelMessageHttp(channelId, {
+          clientMsgId,
+          msgType: 'lobby_invite',
+          body,
+          metadata,
+        });
+      }
+      void loadInboxRef.current();
+    },
+    [sendWsFrame]
+  );
+
+  const sendRoomInviteToPeer = useCallback(
+    async (peerId: number) => {
+      if (!activeRoom) return;
+      setWorkspaceError(null);
+      if (activeRoom.isHost && !activeRoom.roomOpen) {
+        activeRoom.onSetRoomOpen?.(true);
+      }
+      const existing =
+        standardDMs.find((c) => c.peerPlayerId === peerId) ?? ephemeralDmChannels[peerId];
+      const ch = existing ?? (await ensureStandardDMChannel(peerId));
+      if (!ch) {
+        throw new Error('Unable to open direct message channel for room invite.');
+      }
+      try {
+        await sendLobbyInviteToChannel(
+          ch.id,
+          activeRoom.roomId,
+          activeRoom.modeName,
+          activeRoom.mapName
+        );
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Failed to send room invite.';
+        setWorkspaceError(msg);
+        throw e;
+      }
+    },
+    [
+      activeRoom,
+      standardDMs,
+      ephemeralDmChannels,
+      ensureStandardDMChannel,
+      sendLobbyInviteToChannel,
+    ]
+  );
+
+  const sendRoomInviteToParty = useCallback(async () => {
+    if (!activeRoom || !activeParty) return;
+    setWorkspaceError(null);
+    if (activeRoom.isHost && !activeRoom.roomOpen) {
+      activeRoom.onSetRoomOpen?.(true);
+    }
+    try {
+      await sendLobbyInviteToChannel(
+        activeParty.id,
+        activeRoom.roomId,
+        activeRoom.modeName,
+        activeRoom.mapName
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Failed to invite party to room.';
+      setWorkspaceError(msg);
+      throw e;
+    }
+  }, [activeRoom, activeParty, sendLobbyInviteToChannel]);
+
   const sendHeaderLobbyInvite = async (
     roomId: string,
     modeName?: string,
@@ -557,26 +646,7 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
         setWorkspaceError('Unable to resolve channel for lobby invite.');
         return;
       }
-      const clientMsgId = generateClientMsgId();
-      const body = `Join my Arena lobby (${roomId})!`;
-      const metadata = { roomId, modeName, mapName };
-      const sentViaWs = sendWsFrame({
-        type: 'channel.message.send',
-        channelId: channelIdToSend,
-        clientMsgId,
-        msgType: 'lobby_invite',
-        body,
-        metadata,
-      });
-      if (!sentViaWs) {
-        await sendChannelMessageHttp(channelIdToSend, {
-          clientMsgId,
-          msgType: 'lobby_invite',
-          body,
-          metadata,
-        });
-      }
-      void loadInboxRef.current();
+      await sendLobbyInviteToChannel(channelIdToSend, roomId, modeName, mapName);
     } catch (e) {
       setWorkspaceError(e instanceof Error ? e.message : 'Failed to send lobby invite.');
     }
@@ -763,6 +833,8 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
             setActiveTarget({ kind: 'group', channelId: group.id });
             void loadInbox();
           }}
+          onInvitePeerToRoom={activeRoom ? sendRoomInviteToPeer : undefined}
+          onInvitePartyToRoom={activeRoom && activeParty ? sendRoomInviteToParty : undefined}
         />
 
         {/* PANE 2: Center Thread Pane (flex-1) */}
@@ -880,6 +952,8 @@ export const E2EECommsView: React.FC<E2EECommsViewProps> = ({
             onChannelMutated={handleChannelMutatedStable}
             onSocialMutated={handleSocialMutatedStable}
             onChannelLeft={handleChannelLeftStable}
+            onInvitePeerToRoom={activeRoom ? sendRoomInviteToPeer : undefined}
+            onInvitePartyToRoom={activeRoom && activeParty ? sendRoomInviteToParty : undefined}
           />
         )}
       </div>

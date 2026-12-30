@@ -240,10 +240,11 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       return {
         catalog: pilotCatalog,
         slotErrors: validation.slotErrors,
+        dronePilotSlug: config.ruleset.tuning?.dronePilotSlug,
         flagshipPilotId,
         showFlagshipBay: true,
       };
-    }, [pilotCatalog, validation.slotErrors, flagshipPilotId]);
+    }, [pilotCatalog, validation.slotErrors, config.ruleset.tuning?.dronePilotSlug, flagshipPilotId]);
 
     const headerTitle = hasConfiguredFleet && selectedLoadout
       ? selectedLoadout.name

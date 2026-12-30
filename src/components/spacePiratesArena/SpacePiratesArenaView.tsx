@@ -159,10 +159,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       initialAdminPracticeLab && __ENABLE_ADMIN_TOOLS__ && isHouseAdminRole(player.role)
     );
     if (targetInviteRoomId) {
+      pendingPracticeConfigRef.current = null;
       autoSeatedRoomRef.current = targetInviteRoomId;
       autoMappedRoomRef.current = targetInviteRoomId;
       setRoomId(targetInviteRoomId);
-      setMatchMode('pvp');
+      setMatchMode(targetInviteRoomId.startsWith('practice-') ? 'practice' : 'pvp');
       if (initialJoinRoomId) {
         onConsumedInitialJoinRoom?.();
       }
@@ -664,7 +665,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     autoOpenLabMenuOnActiveRef.current = false;
     if (matchMode === 'practice') {
       intentionalCloseRef.current = true;
-      closeRoom();
+      if (isHost) {
+        closeRoom();
+      } else {
+        leaveSeat();
+      }
       try {
         const created = await createSPARoom('pve');
         autoSeatedRoomRef.current = '';
@@ -675,11 +680,11 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         onExitToMenu();
       }
     }
-  }, [matchMode, closeRoom, onExitToMenu]);
+  }, [matchMode, isHost, closeRoom, leaveSeat, onExitToMenu]);
 
   const handlePracticeClickWorldPoint = useCallback(
     (worldX: number, worldY: number) => {
-      if (matchMode !== 'practice' || hud.phase !== MatchPhase.Active) return;
+      if (matchMode !== 'practice' || !isHost || hud.phase !== MatchPhase.Active) return;
       const snap = latestStateRef.current;
       if (!snap) return;
       const mySeatIdx = mySeat?.seatIndex ?? 0;
@@ -706,7 +711,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
         });
       }
     },
-    [matchMode, hud.phase, latestStateRef, mySeat?.seatIndex, sendPracticeCommand]
+    [matchMode, isHost, hud.phase, latestStateRef, mySeat?.seatIndex, sendPracticeCommand]
   );
 
   const handleCreateRoom = useCallback(
@@ -727,17 +732,23 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   );
 
   const handleJoinExistingRoom = useCallback(
-    (targetRoomId: string, mode: 'pve' | 'pvp') => {
-      if (isHost && matchMode === 'pvp' && roomId && roomId !== targetRoomId) {
+    (targetRoomId: string, mode: 'pve' | 'pvp' | 'practice' = 'pvp') => {
+      const resolvedMode: 'pve' | 'pvp' | 'practice' = targetRoomId.startsWith('practice-')
+        ? 'practice'
+        : mode;
+      if (isHost && (matchMode === 'pvp' || matchMode === 'practice') && roomId && roomId !== targetRoomId) {
         intentionalCloseRef.current = true;
         closeRoom();
       } else {
         leaveSeat();
       }
+      pendingPracticeConfigRef.current = null;
+      setPracticeLaunching(false);
+      setPracticeStagingOpen(false);
       autoSeatedRoomRef.current = targetRoomId; // let user choose seat in PvP room
       autoMappedRoomRef.current = targetRoomId;
       setRoomId(targetRoomId);
-      setMatchMode(mode);
+      setMatchMode(resolvedMode);
     },
     [isHost, matchMode, roomId, closeRoom, leaveSeat]
   );
@@ -745,7 +756,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   // Allow joining an invited Arena room while SpacePiratesArenaView is already mounted
   useEffect(() => {
     if (!initialJoinRoomId || initialJoinRoomId === roomId) return;
-    handleJoinExistingRoom(initialJoinRoomId, 'pvp');
+    handleJoinExistingRoom(
+      initialJoinRoomId,
+      initialJoinRoomId.startsWith('practice-') ? 'practice' : 'pvp'
+    );
     onConsumedInitialJoinRoom?.();
   }, [initialJoinRoomId, roomId, handleJoinExistingRoom, onConsumedInitialJoinRoom]);
 
@@ -882,7 +896,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   const handleExitLobbyToMenu = useCallback(() => {
     setAdminPracticeLabMode(false);
     autoOpenLabMenuOnActiveRef.current = false;
-    if ((isHost && matchMode === 'pvp') || matchMode === 'practice') {
+    if (isHost && (matchMode === 'pvp' || matchMode === 'practice')) {
       intentionalCloseRef.current = true;
       closeRoom();
     } else {
@@ -946,6 +960,57 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       (hud.skirmishMode === SkirmishMode.FlagshipBattle ? 'flagship_battle' : 'base_defense');
     return list.find((m) => m.modeKey === key) || list[0];
   }, [config?.gameModes, hud.gameModeKey, hud.skirmishMode]);
+
+  const { occupiedSeats, maxSeats } = useMemo(() => {
+    const nonClosed = hud.seats.filter((s) => s.kind !== SeatKind.Closed);
+    const occupied = nonClosed.filter((s) => s.occupied).length;
+    const max = nonClosed.length || hud.seats.length || (matchMode === 'practice' ? 2 : 4);
+    return { occupiedSeats: occupied, maxSeats: max };
+  }, [hud.seats, matchMode]);
+
+  const activeCommsModeName = useMemo(() => {
+    if (matchMode === 'practice') {
+      return adminPracticeLabMode ? 'Admin Practice Lab' : 'Practice Sandbox';
+    }
+    return activeGameMode?.displayName || (matchMode === 'pvp' ? 'PvP Arena' : 'PvE Arena');
+  }, [matchMode, adminPracticeLabMode, activeGameMode?.displayName]);
+
+  // Publish live room state to Fleet Comms so players can invite friends or pull their party in 1 click
+  useEffect(() => {
+    if (!roomId) {
+      useCommsUiStore.getState().setActiveRoom(null);
+      return;
+    }
+    useCommsUiStore.getState().setActiveRoom({
+      roomId,
+      matchMode,
+      gameModeKey: hud.gameModeKey || undefined,
+      modeName: activeCommsModeName,
+      mapName: selectedMap?.name,
+      isHost,
+      roomOpen: hud.roomOpen,
+      occupiedSeats,
+      maxSeats,
+      onSetRoomOpen: setRoomOpen,
+    });
+  }, [
+    roomId,
+    matchMode,
+    hud.gameModeKey,
+    activeCommsModeName,
+    selectedMap?.name,
+    isHost,
+    hud.roomOpen,
+    occupiedSeats,
+    maxSeats,
+    setRoomOpen,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      useCommsUiStore.getState().setActiveRoom(null);
+    };
+  }, []);
 
   const rulesPreviewConfig = useMemo(() => {
     if (!config) return null;
@@ -1244,6 +1309,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           roomId={hud.roomId}
           roundNumber={hud.roundNumber}
           isHost={isHost}
+          roomOpen={roomOpen}
+          onSetRoomOpen={setRoomOpen}
           matchMode={matchMode}
           adminPracticeLab={
             __ENABLE_ADMIN_TOOLS__ && adminPracticeLabMode && isHouseAdminRole(player.role)
@@ -1261,7 +1328,10 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
           onExitToMenu={handleExitLobbyToMenu}
           onJoinArenaRoom={(targetRoomId) => {
             setMatchMenuOpen(false);
-            handleJoinExistingRoom(targetRoomId, 'pvp');
+            handleJoinExistingRoom(
+              targetRoomId,
+              targetRoomId.startsWith('practice-') ? 'practice' : 'pvp'
+            );
           }}
           activeBattalion={activeBattalion}
           selectedSquadSlot={selectedSquadSlot}

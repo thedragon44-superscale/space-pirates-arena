@@ -35,6 +35,7 @@ type SPATuningConfig struct {
 	BaseRaidDamagePerDrop     float64 `json:"baseRaidDamagePerDrop"`
 	BaseRaidCargoValue        int32   `json:"baseRaidCargoValue"`
 	CargoBoxColorHex          string  `json:"cargoBoxColorHex"`
+	DronePilotSlug            string  `json:"dronePilotSlug,omitempty"`
 }
 
 func DefaultSPATuningConfig() SPATuningConfig {
@@ -180,6 +181,7 @@ func NormalizeSPATuningConfig(t SPATuningConfig) SPATuningConfig {
 		t.BaseRaidCargoValue = 50000
 	}
 	t.CargoBoxColorHex = NormalizeHexColor(t.CargoBoxColorHex, def.CargoBoxColorHex)
+	t.DronePilotSlug = strings.TrimSpace(t.DronePilotSlug)
 	return t
 }
 

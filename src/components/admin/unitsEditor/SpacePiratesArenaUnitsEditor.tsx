@@ -66,7 +66,11 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   onOpenGameModes,
 }) => {
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
-  const [selectedUnitClass, setSelectedUnitClass] = useState<string | null>(null);
+  const [selectedUnitClass, setSelectedUnitClass] = useState<string | null>(() =>
+    initialSelectedUnitClass && units[initialSelectedUnitClass]
+      ? initialSelectedUnitClass
+      : null
+  );
   const [activeSubTab, setActiveSubTab] = useState<UnitSubTab>('identity');
   const [compareUnitClass, setCompareUnitClass] = useState<string>(NO_COMPARE_VALUE);
   const [drafts, setDrafts] = useState<Record<string, SPAUnitConfig>>({});
@@ -191,18 +195,26 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     });
   }, [units]);
 
-  // Sync external initialSelectedUnitClass (e.g. clicking Configure Unit from Practice Unit Library)
+  // Sync external initialSelectedUnitClass whenever it changes or the Practice Pause Dialog reopens
   const lastInitialUnitRef = useRef<string | null>(null);
+  const prevDialogOpenRef = useRef<boolean>(dialogOpen);
   useEffect(() => {
+    const justOpened = dialogOpen && !prevDialogOpenRef.current;
+    prevDialogOpenRef.current = dialogOpen;
     if (!initialSelectedUnitClass) {
       lastInitialUnitRef.current = null;
       return;
     }
-    if (initialSelectedUnitClass !== lastInitialUnitRef.current && units[initialSelectedUnitClass]) {
+    if (
+      units[initialSelectedUnitClass] &&
+      (justOpened || initialSelectedUnitClass !== lastInitialUnitRef.current)
+    ) {
       lastInitialUnitRef.current = initialSelectedUnitClass;
       setSelectedUnitClass(initialSelectedUnitClass);
+      setRosterFilter('all');
+      setRosterSearch('');
     }
-  }, [initialSelectedUnitClass, units]);
+  }, [initialSelectedUnitClass, dialogOpen, units]);
 
   // Keep a valid unit selected whenever the roster loads or changes
   useEffect(() => {

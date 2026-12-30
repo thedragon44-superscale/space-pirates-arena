@@ -11,6 +11,7 @@ import (
 
 	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
+	"space-pirates-arena-server/internal/game/spacePiratesArena/practice"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 
@@ -436,6 +437,10 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		notify:       make(chan struct{}, 1),
 	}
 
+	if r.matchMode == ModePractice && authPlayerID > 0 {
+		_, _ = db.WarmPlayerCosmeticsCache(authPlayerID)
+	}
+
 	var replacedClients []*arenaClient
 	r.mu.Lock()
 	if r.stopped {
@@ -445,14 +450,31 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		_ = conn.Close()
 		return
 	}
-	if (r.matchMode == "pve" || r.matchMode == ModePractice) &&
-		((r.hostPlayerID > 0 && authPlayerID != r.hostPlayerID) ||
-			(r.campaignPlayerID > 0 && authPlayerID != r.campaignPlayerID)) {
+	isNonHost := r.hostPlayerID > 0 && authPlayerID != r.hostPlayerID
+	if r.matchMode == "pve" &&
+		(isNonHost || (r.campaignPlayerID > 0 && authPlayerID != r.campaignPlayerID)) {
 		r.mu.Unlock()
 		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
 		_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomLocked, "room_locked"))
 		_ = conn.Close()
 		return
+	}
+	if r.matchMode == ModePractice && isNonHost {
+		practiceGuestFull := r.seats[practiceGuestSeat].Occupied &&
+			r.seats[practiceGuestSeat].Kind == SpacePiratesArena.SeatKindHuman &&
+			r.seats[practiceGuestSeat].PlayerID != authPlayerID &&
+			r.seatConn[practiceGuestSeat] != nil
+		if !r.roomOpen || r.hostClient == nil || practiceGuestFull {
+			reason := "room_locked"
+			if r.roomOpen && r.hostClient == nil {
+				reason = "waiting_for_host"
+			}
+			r.mu.Unlock()
+			_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+			_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(WSCloseCodeRoomLocked, reason))
+			_ = conn.Close()
+			return
+		}
 	}
 	if r.matchMode == "pvp" && authPlayerID != r.hostPlayerID && (!r.roomOpen || (r.hostPlayerID > 0 && r.hostClient == nil)) {
 		reason := "room_locked"
@@ -515,6 +537,9 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 		}
 	}
 	r.clients[client] = true
+	if r.IsPracticeModeLocked() && isNonHost {
+		r.seatPracticeGuestLocked(client)
+	}
 	r.emptyTicks = 0
 	r.stateDirty = true
 	r.mu.Unlock()
@@ -545,6 +570,8 @@ func (r *ArenaRoom) HandleWSWithAuth(w http.ResponseWriter, req *http.Request, a
 				}
 			}
 			r.emptyTicks = 0
+		} else if r.IsPracticeModeLocked() && r.hostPlayerID > 0 && !isDisconnectingHost {
+			r.vacatePracticeGuestLocked(client)
 		} else if r.matchMode == ModePractice && len(r.clients) == 0 {
 			// Unowned Practice room tears down cleanly on disconnect with zero forfeit penalties
 			r.hostClient = nil
@@ -981,7 +1008,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 				(r.seats[idx].FlagshipAlive ||
 					(r.phase == SpacePiratesArena.MatchPhaseCountdown && r.seats[idx].BaseAlive) ||
 					r.seatHasManualUnitLocked(idx) ||
-					(r.IsPracticeModeLocked() && r.practiceCtrl != nil && r.practiceCtrl.ControlledEntityID != 0)) {
+					(r.IsPracticeModeLocked() && idx == practicePlayerSeat && r.practiceCtrl != nil && r.practiceCtrl.ControlledEntityID != 0)) {
 				s := &r.seats[idx]
 				fwd := float64(act.MoveForward)
 				strafe := float64(act.MoveStrafe)
@@ -1023,7 +1050,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 
 	case SpacePiratesArena.ClientActionTypeSetRoomOpen:
 		r.mu.Lock()
-		if r.matchMode == "pvp" && r.phase == SpacePiratesArena.MatchPhaseLobby && r.isHostLocked(client) {
+		if ((r.matchMode == "pvp" && r.phase == SpacePiratesArena.MatchPhaseLobby) || r.matchMode == ModePractice) && r.isHostLocked(client) {
 			if r.roomOpen != act.RoomOpen {
 				r.roomOpen = act.RoomOpen
 				r.markStaticDirtyLocked()
@@ -1045,10 +1072,11 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		r.mu.Lock()
 		isPractice := r.IsPracticeModeLocked()
+		isHost := r.hostPlayerID == 0 || client.authPlayerID == r.hostPlayerID
 		cfgSnap := r.config
 		curMapID := r.mapID
 		r.mu.Unlock()
-		if !isPractice {
+		if !isPractice || !isHost {
 			return
 		}
 		configReloaded := false
@@ -1103,13 +1131,38 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		}
 		r.mu.Lock()
 		isPractice := r.IsPracticeModeLocked()
+		isHost := r.hostPlayerID == 0 || client.authPlayerID == r.hostPlayerID
+		isGuest := !isHost && r.findSeatByClientLocked(client) == practiceGuestSeat
 		cfgSnap := r.config
 		curMapID := r.mapID
 		r.mu.Unlock()
-		if !isPractice {
+		if !isPractice || (!isHost && !isGuest) {
 			return
 		}
 		cmd := *act.PracticeCmd
+		if isGuest {
+			switch cmd.Action {
+			case SpacePiratesArena.PracticeActionSWAP_LOADOUT:
+				if cmd.RoomConfig == nil {
+					return
+				}
+				unitClass := strings.TrimSpace(cmd.RoomConfig.SoloUnitTemplateID)
+				pilotID := practice.ParsePilotID(cmd.RoomConfig.SoloPilotID)
+				_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
+				r.mu.Lock()
+				if r.IsPracticeModeLocked() && r.findSeatByClientLocked(client) == practiceGuestSeat {
+					r.swapPracticeGuestUnitLocked(unitClass, pilotID)
+				}
+				r.mu.Unlock()
+			case SpacePiratesArena.PracticeActionRESET_PLAYER:
+				r.mu.Lock()
+				if r.IsPracticeModeLocked() && r.findSeatByClientLocked(client) == practiceGuestSeat {
+					r.resetPracticeGuestLocked()
+				}
+				r.mu.Unlock()
+			}
+			return
+		}
 		configReloaded := false
 		if db.SPACache.Loaded &&
 			(cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT ||
@@ -1118,6 +1171,41 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			cfgSnap = db.SnapshotSPAConfig()
 			cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
 			configReloaded = true
+		}
+		if act.SeatIndex == practiceGuestSeat {
+			r.mu.Lock()
+			if r.IsPracticeModeLocked() {
+				if configReloaded {
+					prevMaxUnits := r.effectiveMaxUnitsLocked()
+					prevMaxRes := r.effectiveMaxResourceMeterLocked()
+					r.config = cfgSnap
+					typeTableChanged := r.rebuildUnitTypeTableChangedLocked()
+					if typeTableChanged || prevMaxUnits != r.effectiveMaxUnitsLocked() || prevMaxRes != r.effectiveMaxResourceMeterLocked() {
+						r.markStaticDirtyLocked()
+					}
+				}
+				ctrl := r.ensurePracticeCtrlLocked()
+				switch cmd.Action {
+				case SpacePiratesArena.PracticeActionSWAP_LOADOUT:
+					if cmd.RoomConfig != nil {
+						r.swapPracticeGuestUnitLocked(
+							cmd.RoomConfig.SoloUnitTemplateID,
+							practice.ParsePilotID(cmd.RoomConfig.SoloPilotID),
+						)
+					}
+				case SpacePiratesArena.PracticeActionSET_SURVIVAL_MODE:
+					ctrl.SetGuestSurvivalMode(cmd.SurvivalMode)
+					r.stateDirty = true
+				case SpacePiratesArena.PracticeActionRESET_PLAYER:
+					if configReloaded {
+						r.reloadPracticeGuestUnitLocked()
+					} else {
+						r.resetPracticeGuestLocked()
+					}
+				}
+			}
+			r.mu.Unlock()
+			return
 		}
 		var swapLoadout *models.SPAPlayerLoadout
 		var swapSlot uint8
@@ -1157,6 +1245,10 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 			}
 			r.seatConn[practicePlayerSeat] = client
 			r.HandlePracticeCommandWithWorldLocked(client.authPlayerID, client.authUsername, cmd, swapLoadout, swapSlot, prebuiltMapID, prebuiltWorld)
+			if configReloaded && (cmd.Action == SpacePiratesArena.PracticeActionRESET_PLAYER ||
+				(cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT && cmd.RoomConfig == nil)) {
+				r.reloadPracticeGuestUnitLocked()
+			}
 		}
 		r.mu.Unlock()
 	}

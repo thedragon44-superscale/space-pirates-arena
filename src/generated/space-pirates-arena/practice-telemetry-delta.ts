@@ -124,8 +124,13 @@ squadSlotEntityIdsArray():Uint32Array|null {
   return offset ? new Uint32Array(this.bb!.bytes().buffer, this.bb!.bytes().byteOffset + this.bb!.__vector(this.bb_pos + offset), this.bb!.__vector_len(this.bb_pos + offset)) : null;
 }
 
+guestSurvivalMode():PracticeSurvivalMode {
+  const offset = this.bb!.__offset(this.bb_pos, 38);
+  return offset ? this.bb!.readUint8(this.bb_pos + offset) : PracticeSurvivalMode.AUTO_RESPAWN;
+}
+
 static startPracticeTelemetryDelta(builder:flatbuffers.Builder) {
-  builder.startObject(17);
+  builder.startObject(18);
 }
 
 static addDpsDealt(builder:flatbuffers.Builder, dpsDealt:number) {
@@ -213,12 +218,16 @@ static startSquadSlotEntityIdsVector(builder:flatbuffers.Builder, numElems:numbe
   builder.startVector(4, numElems, 4);
 }
 
+static addGuestSurvivalMode(builder:flatbuffers.Builder, guestSurvivalMode:PracticeSurvivalMode) {
+  builder.addFieldInt8(17, guestSurvivalMode, PracticeSurvivalMode.AUTO_RESPAWN);
+}
+
 static endPracticeTelemetryDelta(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createPracticeTelemetryDelta(builder:flatbuffers.Builder, dpsDealt:number, dpsTaken:number, hitAccuracyPct:number, lastTtkMs:number, activeEnemyCount:number, waveLoopCountdownMs:number, deployScope:PracticeDeployScope, survivalMode:PracticeSurvivalMode, survivalScope:PracticeSurvivalScope, infAmmo:boolean, aiFrozen:boolean, waveLoopEnabled:boolean, deployCapUncapped:boolean, enforceChainOfCommand:boolean, controlledEntityId:number, activeSquadDoctrineOffset:flatbuffers.Offset, squadSlotEntityIdsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createPracticeTelemetryDelta(builder:flatbuffers.Builder, dpsDealt:number, dpsTaken:number, hitAccuracyPct:number, lastTtkMs:number, activeEnemyCount:number, waveLoopCountdownMs:number, deployScope:PracticeDeployScope, survivalMode:PracticeSurvivalMode, survivalScope:PracticeSurvivalScope, infAmmo:boolean, aiFrozen:boolean, waveLoopEnabled:boolean, deployCapUncapped:boolean, enforceChainOfCommand:boolean, controlledEntityId:number, activeSquadDoctrineOffset:flatbuffers.Offset, squadSlotEntityIdsOffset:flatbuffers.Offset, guestSurvivalMode:PracticeSurvivalMode):flatbuffers.Offset {
   PracticeTelemetryDelta.startPracticeTelemetryDelta(builder);
   PracticeTelemetryDelta.addDpsDealt(builder, dpsDealt);
   PracticeTelemetryDelta.addDpsTaken(builder, dpsTaken);
@@ -237,6 +246,7 @@ static createPracticeTelemetryDelta(builder:flatbuffers.Builder, dpsDealt:number
   PracticeTelemetryDelta.addControlledEntityId(builder, controlledEntityId);
   PracticeTelemetryDelta.addActiveSquadDoctrine(builder, activeSquadDoctrineOffset);
   PracticeTelemetryDelta.addSquadSlotEntityIds(builder, squadSlotEntityIdsOffset);
+  PracticeTelemetryDelta.addGuestSurvivalMode(builder, guestSurvivalMode);
   return PracticeTelemetryDelta.endPracticeTelemetryDelta(builder);
 }
 }

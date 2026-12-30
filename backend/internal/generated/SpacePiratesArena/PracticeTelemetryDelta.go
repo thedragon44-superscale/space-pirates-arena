@@ -255,8 +255,20 @@ func (rcv *PracticeTelemetryDelta) MutateSquadSlotEntityIds(j int, n uint32) boo
 	return false
 }
 
+func (rcv *PracticeTelemetryDelta) GuestSurvivalMode() PracticeSurvivalMode {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(38))
+	if o != 0 {
+		return PracticeSurvivalMode(rcv._tab.GetByte(o + rcv._tab.Pos))
+	}
+	return 0
+}
+
+func (rcv *PracticeTelemetryDelta) MutateGuestSurvivalMode(n PracticeSurvivalMode) bool {
+	return rcv._tab.MutateByteSlot(38, byte(n))
+}
+
 func PracticeTelemetryDeltaStart(builder *flatbuffers.Builder) {
-	builder.StartObject(17)
+	builder.StartObject(18)
 }
 func PracticeTelemetryDeltaAddDpsDealt(builder *flatbuffers.Builder, dpsDealt float32) {
 	builder.PrependFloat32Slot(0, dpsDealt, 0.0)
@@ -311,6 +323,9 @@ func PracticeTelemetryDeltaAddSquadSlotEntityIds(builder *flatbuffers.Builder, s
 }
 func PracticeTelemetryDeltaStartSquadSlotEntityIdsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
 	return builder.StartVector(4, numElems, 4)
+}
+func PracticeTelemetryDeltaAddGuestSurvivalMode(builder *flatbuffers.Builder, guestSurvivalMode PracticeSurvivalMode) {
+	builder.PrependByteSlot(17, byte(guestSurvivalMode), 0)
 }
 func PracticeTelemetryDeltaEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

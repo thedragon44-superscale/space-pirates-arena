@@ -136,6 +136,7 @@ function practiceTelemetryChangedUrgently(
   if (
     a.deployScope !== next.deployScope ||
     a.survivalMode !== next.survivalMode ||
+    a.guestSurvivalMode !== next.guestSurvivalMode ||
     a.survivalScope !== next.survivalScope ||
     a.infAmmo !== next.infAmmo ||
     a.aiFrozen !== next.aiFrozen ||
@@ -279,7 +280,7 @@ export interface UseSpacePiratesArenaSocketResult {
   rematch: () => void;
   deploySquad: (compId: number) => void;
   practiceInit: (config: PracticeRoomConfigInput) => boolean;
-  sendPracticeCommand: (command: PracticeCommandInput) => void;
+  sendPracticeCommand: (command: PracticeCommandInput, seatIndex?: number) => void;
   setLobbyDuelLoadout: (slots: PracticeSlotSpecInput[], seatIndex?: number) => void;
 }
 
@@ -923,8 +924,8 @@ export function useSpacePiratesArenaSocket(
   );
 
   const sendPracticeCommand = useCallback(
-    (command: PracticeCommandInput) => {
-      sendBinary(encodeSPAPracticeCommand(command));
+    (command: PracticeCommandInput, seatIndex = -1) => {
+      sendBinary(encodeSPAPracticeCommand(command, seatIndex));
     },
     [sendBinary]
   );

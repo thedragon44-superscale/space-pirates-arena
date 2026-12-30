@@ -63,6 +63,8 @@ export interface FleetDockStatusToast {
 export interface FleetDockPilotContext {
   catalog: PlayerPilotCatalogResponse;
   slotErrors: Map<string, string>;
+  /** Optional admin-configured generic Drone pilot slug for unpiloted bays. */
+  dronePilotSlug?: string | null;
   /** Optional Grand Admiral pilot ID assigned to the player-controlled Flagship bay (0,0,0). */
   flagshipPilotId?: number;
   /** When true, displays the dedicated Grand Admiral (Flagship Pilot) bay above the squad rows. */

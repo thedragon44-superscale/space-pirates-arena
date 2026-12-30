@@ -1,12 +1,12 @@
 // src/components/comms/CommsThreadHeader.tsx
 import React, { useState } from 'react';
-import { Hash, Info, Lock, PictureInPicture2, Rocket, Shield, Users } from 'lucide-react';
+import { Check, Hash, Info, Lock, PictureInPicture2, Rocket, Shield, Users } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChamferButton } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
 import { type SPARoomSummary, fetchSPARooms } from '../../services/spaService';
-import type { CommsThreadTarget } from '../../stores/useCommsUiStore';
+import { type CommsThreadTarget, useCommsUiStore } from '../../stores/useCommsUiStore';
 import { PresenceDot } from './CommsPresenceControls';
 
 export interface CommsThreadHeaderProps {
@@ -38,11 +38,14 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
   onSendLobbyInvite,
   onPopOutToDock,
 }) => {
+  const activeRoom = useCommsUiStore((s) => s.activeRoom);
+
   const [headerInviteOpen, setHeaderInviteOpen] = useState(false);
   const [headerRooms, setHeaderRooms] = useState<SPARoomSummary[]>([]);
   const [loadingHeaderRooms, setLoadingHeaderRooms] = useState(false);
   const [headerManualRoomId, setHeaderManualRoomId] = useState('');
   const [sendingHeaderInvite, setSendingHeaderInvite] = useState(false);
+  const [quickInviteSent, setQuickInviteSent] = useState(false);
 
   const openHeaderLobbyPicker = () => {
     setHeaderInviteOpen(true);
@@ -61,6 +64,21 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
     setHeaderInviteOpen(false);
     try {
       await onSendLobbyInvite(cleanRoomId, modeName, mapName);
+    } finally {
+      setSendingHeaderInvite(false);
+    }
+  };
+
+  const handleQuickInviteToActiveRoom = async () => {
+    if (!activeRoom || sendingHeaderInvite) return;
+    if (activeRoom.isHost && !activeRoom.roomOpen) {
+      activeRoom.onSetRoomOpen?.(true);
+    }
+    setSendingHeaderInvite(true);
+    try {
+      await onSendLobbyInvite(activeRoom.roomId, activeRoom.modeName, activeRoom.mapName);
+      setQuickInviteSent(true);
+      setTimeout(() => setQuickInviteSent(false), 1600);
     } finally {
       setSendingHeaderInvite(false);
     }
@@ -199,92 +217,114 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
           </div>
         )}
 
-        {/* Invite to Lobby Popover */}
-        <Popover open={headerInviteOpen} onOpenChange={setHeaderInviteOpen}>
-          <PopoverTrigger
-            onClick={openHeaderLobbyPicker}
-            title="Invite to Arena Lobby"
-            aria-label="Invite to Arena Lobby"
-            className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+        {/* 1-Click Active Room Invite (when inside a room) or Open Lobby Picker Popover */}
+        {activeRoom ? (
+          <button
+            type="button"
+            disabled={sendingHeaderInvite}
+            onClick={() => void handleQuickInviteToActiveRoom()}
+            title={`Send invite to ${activeRoom.modeName || activeRoom.roomId} (${activeRoom.roomId})`}
+            className={cn(
+              'inline-flex items-center gap-1.5 w-fit h-7 px-2.5 spa-chamfer-sm border font-mono text-[10px] font-bold uppercase tracking-wider spa-snap cursor-pointer shrink-0 disabled:opacity-50',
+              quickInviteSent
+                ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                : 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] hover:bg-[rgba(255,176,0,0.24)] text-[var(--spa-amber-hot)]'
+            )}
           >
-            <Rocket className="size-3.5" />
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            className="w-72 p-0 overflow-hidden spa-surface-bulkhead border border-[var(--spa-border-amber)]"
-          >
-            <div className="px-3 py-2 spa-hazard-hatch border-b border-[var(--spa-border-amber)] bg-[var(--spa-bg-deck)] flex items-center justify-between">
-              <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
-                <Rocket className="size-3.5" />
-                <span>Arena Lobby Invite</span>
-              </span>
-              <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-amber-hot)] border-[var(--spa-border-amber)]">
-                {headerRooms.length} OPEN
-              </span>
-            </div>
-
-            <div className="p-2.5 flex flex-col gap-2">
-              {loadingHeaderRooms ? (
-                <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] py-2">
-                  Scanning open lobbies...
-                </div>
-              ) : headerRooms.length > 0 ? (
-                <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
-                  {headerRooms.map((rm) => (
-                    <button
-                      key={rm.roomId}
-                      type="button"
-                      onClick={() =>
-                        void handleInvite(
-                          rm.roomId,
-                          rm.matchMode?.toUpperCase() || 'PVP',
-                          rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined
-                        )
-                      }
-                      className="text-left px-2.5 py-1.5 spa-comms-row spa-surface-well border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] cursor-pointer"
-                    >
-                      <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold text-[var(--spa-amber-hot)]">
-                        <span className="truncate">Room {rm.roomId}</span>
-                        <span className="spa-tabular text-[10px] text-[var(--spa-text-secondary)] shrink-0">
-                          {rm.humanCount}/{rm.humanCount + rm.aiCount + rm.openSlots}
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
-                        {rm.matchMode?.toUpperCase() || 'PVP'} · {rm.hostUsername || 'Open Lobby'}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-[11px] font-mono text-[var(--spa-text-muted)]">
-                  No active public rooms found. Enter a Room ID below:
-                </div>
-              )}
-
-              <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
-                <Input
-                  value={headerManualRoomId}
-                  onChange={(e) => setHeaderManualRoomId(e.target.value)}
-                  placeholder="Room ID..."
-                  className="h-7 text-xs font-mono spa-input-deck"
-                />
-                <ChamferButton
-                  type="button"
-                  variant="primary"
-                  size="xs"
-                  disabled={!headerManualRoomId.trim() || sendingHeaderInvite}
-                  onClick={() => {
-                    const rid = headerManualRoomId.trim();
-                    setHeaderManualRoomId('');
-                    void handleInvite(rid);
-                  }}
-                >
-                  Send
-                </ChamferButton>
+            {quickInviteSent ? (
+              <Check className="size-3 shrink-0" />
+            ) : (
+              <Rocket className="size-3 shrink-0" />
+            )}
+            <span>{quickInviteSent ? 'Invite Sent' : 'Invite to Room'}</span>
+          </button>
+        ) : (
+          <Popover open={headerInviteOpen} onOpenChange={setHeaderInviteOpen}>
+            <PopoverTrigger
+              onClick={openHeaderLobbyPicker}
+              title="Invite to Arena Lobby"
+              aria-label="Invite to Arena Lobby"
+              className="inline-flex items-center justify-center size-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+            >
+              <Rocket className="size-3.5" />
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              className="w-72 p-0 overflow-hidden spa-surface-bulkhead border border-[var(--spa-border-amber)]"
+            >
+              <div className="px-3 py-2 spa-hazard-hatch border-b border-[var(--spa-border-amber)] bg-[var(--spa-bg-deck)] flex items-center justify-between">
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] flex items-center gap-1.5">
+                  <Rocket className="size-3.5" />
+                  <span>Arena Lobby Invite</span>
+                </span>
+                <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-amber-hot)] border-[var(--spa-border-amber)]">
+                  {headerRooms.length} OPEN
+                </span>
               </div>
-            </div>
-          </PopoverContent>
-        </Popover>
+
+              <div className="p-2.5 flex flex-col gap-2">
+                {loadingHeaderRooms ? (
+                  <div className="text-[11px] font-mono text-[var(--spa-text-secondary)] py-2">
+                    Scanning open lobbies...
+                  </div>
+                ) : headerRooms.length > 0 ? (
+                  <div className="flex flex-col gap-1 max-h-40 overflow-y-auto">
+                    {headerRooms.map((rm) => (
+                      <button
+                        key={rm.roomId}
+                        type="button"
+                        onClick={() =>
+                          void handleInvite(
+                            rm.roomId,
+                            rm.matchMode?.toUpperCase() || 'PVP',
+                            rm.hostUsername ? `Host: ${rm.hostUsername}` : undefined
+                          )
+                        }
+                        className="text-left px-2.5 py-1.5 spa-comms-row spa-surface-well border border-[var(--spa-border-dim)] hover:border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs font-mono font-bold text-[var(--spa-amber-hot)]">
+                          <span className="truncate">Room {rm.roomId}</span>
+                          <span className="spa-tabular text-[10px] text-[var(--spa-text-secondary)] shrink-0">
+                            {rm.humanCount}/{rm.humanCount + rm.aiCount + rm.openSlots}
+                          </span>
+                        </div>
+                        <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
+                          {rm.matchMode?.toUpperCase() || 'PVP'} · {rm.hostUsername || 'Open Lobby'}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] font-mono text-[var(--spa-text-muted)]">
+                    No active public rooms found. Enter a Room ID below:
+                  </div>
+                )}
+
+                <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]">
+                  <Input
+                    value={headerManualRoomId}
+                    onChange={(e) => setHeaderManualRoomId(e.target.value)}
+                    placeholder="Room ID..."
+                    className="h-7 text-xs font-mono spa-input-deck"
+                  />
+                  <ChamferButton
+                    type="button"
+                    variant="primary"
+                    size="xs"
+                    disabled={!headerManualRoomId.trim() || sendingHeaderInvite}
+                    onClick={() => {
+                      const rid = headerManualRoomId.trim();
+                      setHeaderManualRoomId('');
+                      void handleInvite(rid);
+                    }}
+                  >
+                    Send
+                  </ChamferButton>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+        )}
 
         {/* Pop Out to Lobby Dock */}
         {drawerMode && (

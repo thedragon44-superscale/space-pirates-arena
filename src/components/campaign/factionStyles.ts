@@ -3,6 +3,7 @@ import type React from 'react';
 import {
   ExpressionFramingConfig,
   NarrativeCharacter,
+  SpriteAuraStyle,
   SpriteFraming,
 } from '../../services/campaignService';
 import { resolveNarrativeMediaUrl } from '../../utils/mediaUrl';
@@ -177,6 +178,43 @@ export function buildSpriteTransformStyle(framing: SpriteFraming): React.CSSProp
     transform: `translate(${ox}%, ${oy}%) scale(${flip * scale}, ${scale})`,
     transformOrigin: 'center center',
   };
+}
+
+export function buildSpriteAuraFilter(
+  aura?: SpriteAuraStyle,
+  fallbackHex?: string,
+  isDimmed?: boolean
+): string {
+  const parts: string[] = [];
+  const mode = aura?.mode ?? 'none';
+  const color = (aura?.color || '').trim() || (fallbackHex || '').trim() || '#34d399';
+
+  if (mode === 'outline' || mode === 'both') {
+    const rawT = typeof aura?.thickness === 'number' && Number.isFinite(aura.thickness) ? aura.thickness : 2;
+    const t = Math.max(1, Math.min(4, Math.round(rawT)));
+    parts.push(
+      `drop-shadow(${t}px ${t}px 0 ${color})`,
+      `drop-shadow(-${t}px ${t}px 0 ${color})`,
+      `drop-shadow(${t}px -${t}px 0 ${color})`,
+      `drop-shadow(-${t}px -${t}px 0 ${color})`
+    );
+  }
+
+  if (mode === 'aura' || mode === 'both') {
+    const rawR = typeof aura?.glowRadius === 'number' && Number.isFinite(aura.glowRadius) ? aura.glowRadius : 16;
+    const r = Math.max(8, Math.min(32, Math.round(rawR)));
+    const rOuter = Math.round(r * 1.8);
+    parts.push(
+      `drop-shadow(0 0 ${r}px ${color})`,
+      `drop-shadow(0 0 ${rOuter}px ${color})`
+    );
+  }
+
+  if (isDimmed) {
+    parts.push('brightness(0.65)', 'saturate(0.85)');
+  }
+
+  return parts.length > 0 ? parts.join(' ') : 'none';
 }
 
 export function resolveBackdropStyle(backdropPath?: string | null): string {

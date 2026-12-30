@@ -6,6 +6,7 @@ import {
   Check,
   Lock,
   MessageSquare,
+  Rocket,
   Search,
   ShieldOff,
   UserMinus,
@@ -40,6 +41,7 @@ export interface CommsFriendsPanelProps {
   compact?: boolean;
   onStartStandardDM: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
   onStartE2EEDM: (peer: { playerId: number; username: string; rankTitle?: string }) => void;
+  onInvitePeerToRoom?: (peerId: number) => Promise<void>;
 }
 
 export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
@@ -47,6 +49,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
   compact = false,
   onStartStandardDM,
   onStartE2EEDM,
+  onInvitePeerToRoom,
 }) => {
   const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
 
@@ -421,6 +424,26 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                           title="Open Opt-In E2EE Secret Chat"
                         >
                           <Lock className="size-3 text-[var(--spa-emerald)]" />
+                        </ChamferButton>
+                      )}
+                      {onInvitePeerToRoom && pState !== 'offline' && (
+                        <ChamferButton
+                          type="button"
+                          variant="primary"
+                          size="xs"
+                          disabled={busyId === f.playerId}
+                          onClick={() =>
+                            void runAction(
+                              f.playerId,
+                              () => onInvitePeerToRoom(f.playerId),
+                              `Room invite sent to ${f.username}.`
+                            )
+                          }
+                          title="Invite to Current Room"
+                          className="w-fit"
+                        >
+                          <Rocket className="size-3" />
+                          {!compact && <span>Invite</span>}
                         </ChamferButton>
                       )}
                       {activePartyId && (

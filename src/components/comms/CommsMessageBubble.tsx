@@ -256,6 +256,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
     msgType === 'lobby_invite' && metadata && typeof metadata === 'object'
       ? (metadata as LobbyInviteMetadata)
       : null;
+  const isPracticeInvite = Boolean(inviteMeta?.roomId?.startsWith('practice-'));
 
   const isFirstInCluster = clusterPosition === 'single' || clusterPosition === 'first';
   const isLastInCluster = clusterPosition === 'single' || clusterPosition === 'last';
@@ -423,12 +424,17 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
               </button>
             </form>
           ) : inviteMeta?.roomId ? (
-            /* High-Contrast Tactical Arena Lobby Invite Card with Hazard-Hatch Header */
+            /* High-Contrast Tactical Arena / Practice Room Invite Card with Hazard-Hatch Header */
             <div className="flex flex-col min-w-[240px] max-w-[304px] bg-[var(--spa-bg-deck)]">
               <div className="px-3 py-1.5 spa-hazard-hatch bg-[var(--spa-amber-dim)] border-b border-[var(--spa-border-amber)] flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
+                <span
+                  className={cn(
+                    'flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.14em]',
+                    isPracticeInvite ? 'text-amber-300' : 'text-[var(--spa-amber-hot)]'
+                  )}
+                >
                   <Rocket className="size-3 shrink-0" />
-                  <span>Arena Lobby Invite</span>
+                  <span>{isPracticeInvite ? 'Practice Room Invite' : 'Arena Lobby Invite'}</span>
                 </span>
                 {inviteMeta.modeName && (
                   <Badge
@@ -460,7 +466,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                       size="xs"
                       onClick={() => onJoinRoom(inviteMeta.roomId)}
                     >
-                      Join Lobby
+                      {isPracticeInvite ? 'Join Practice' : 'Join Lobby'}
                     </ChamferButton>
                   )}
                 </div>

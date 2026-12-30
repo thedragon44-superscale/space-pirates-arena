@@ -7,6 +7,7 @@ import {
   fleetSlotKey,
   resolveDroneFallbackLabel,
 } from '../../../utils/pilotFleetValidation';
+import type { PilotProfile } from '../../../services/pilotAdminService';
 import type { PlayerFleetPilotSlot } from '../../../services/pilotFleetService';
 import {
   type SPASquadComp,
@@ -48,6 +49,7 @@ export interface SquadDockRowProps {
   maxDps: number;
   pilotDock?: FleetDockPilotContext;
   pilotLookups: PilotLookups | null;
+  dronePilot?: PilotProfile;
   allFleetSlots?: PlayerFleetPilotSlot[];
   overrideCosmeticKitWireId?: number;
   readOnly: boolean;
@@ -83,6 +85,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   maxDps,
   pilotDock,
   pilotLookups,
+  dronePilot,
   allFleetSlots,
   overrideCosmeticKitWireId,
   readOnly,
@@ -298,8 +301,9 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
             const cfg = unitClass ? units[unitClass] : null;
             const pid = sq?.pilotIds?.[slotIdx] ?? 0;
             const pilot = pid > 0 ? pilotLookups.pilotsById.get(pid) : undefined;
-            const rank = pilot ? pilotLookups.ranksBySlug.get(pilot.rankSlug) : undefined;
-            const faction = pilot ? pilotLookups.factionsByKey.get(pilot.factionSlug) : undefined;
+            const visualPilot = pilot ?? dronePilot;
+            const rank = visualPilot ? pilotLookups.ranksBySlug.get(visualPilot.rankSlug) : undefined;
+            const faction = visualPilot ? pilotLookups.factionsByKey.get(visualPilot.factionSlug) : undefined;
             const slotKey = fleetSlotKey(bIdx, qSlot, slotIdx);
             const slotErr = pilotDock.slotErrors.get(slotKey);
             const isSlotConflict =
@@ -392,6 +396,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                 unitClass={unitClass}
                 cfg={cfg}
                 pilot={pilot}
+                dronePilot={dronePilot}
                 rank={rank}
                 faction={faction}
                 pilotDoctrines={pilotDoctrines}

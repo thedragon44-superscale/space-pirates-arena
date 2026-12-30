@@ -3,6 +3,8 @@ import type React from 'react';
 import { ALL_SQUAD_IDS } from '../../../utils/groupingColors';
 import { formatUnitClassName } from '../../../utils/unitFormatting';
 import { ENV_OBJECT_TYPE_META, type EnvObjectType } from '../../../services/envService';
+import type { PilotProfile } from '../../../services/pilotAdminService';
+import type { PlayerPilotCatalogResponse } from '../../../services/pilotFleetService';
 import type {
   SPASquadComp,
   SPASquadDoctrine,
@@ -14,6 +16,15 @@ import type {
   SquadConflictEvaluation,
   TacticalOption,
 } from './fleetDockTypes';
+
+export function resolveDronePilotProfile(
+  catalog: PlayerPilotCatalogResponse | null | undefined,
+  dronePilotSlug?: string | null
+): PilotProfile | undefined {
+  const slug = (dronePilotSlug || '').trim();
+  if (!slug || !catalog?.pilots?.length) return undefined;
+  return catalog.pilots.find((p) => p.slug === slug);
+}
 
 export const FORMATION_SLOTS = [0, 1, 2, 3, 4] as const;
 

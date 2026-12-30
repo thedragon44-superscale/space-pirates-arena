@@ -749,6 +749,7 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
                       tone={selected ? 'cyan' : 'default'}
                       role="button"
                       tabIndex={0}
+                      aria-pressed={selected}
                       onClick={() => setSelectedMapId(m.id)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -756,16 +757,38 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
                           setSelectedMapId(m.id);
                         }
                       }}
-                      className="cursor-pointer"
-                      contentClassName="p-2.5 text-left"
+                      className={cn(
+                        'cursor-pointer transition-all duration-150',
+                        selected
+                          ? 'ring-1 ring-[var(--spa-cyan)] shadow-[0_0_16px_rgba(0,229,255,0.32)] brightness-110'
+                          : 'opacity-80 hover:opacity-100'
+                      )}
+                      contentClassName={cn(
+                        'p-2.5 text-left transition-colors duration-150',
+                        selected &&
+                          'bg-[rgba(0,229,255,0.12)] border-l-2 border-l-[var(--spa-cyan)]'
+                      )}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display text-xs font-bold uppercase text-white truncate">
-                          {m.name}
+                        <span
+                          className={cn(
+                            'font-display text-xs font-bold uppercase truncate flex items-center gap-1.5',
+                            selected ? 'text-[var(--spa-cyan)]' : 'text-white'
+                          )}
+                        >
+                          {selected && <Check className="size-3.5 shrink-0" />}
+                          <span className="truncate">{m.name}</span>
                         </span>
-                        <span className="text-[10px] font-mono text-[var(--spa-cyan)] spa-tabular shrink-0">
-                          {m.width}×{m.height}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {selected && (
+                            <span className="px-1.5 py-0.5 bg-[var(--spa-cyan)] text-[#05070d] font-mono text-[8px] font-extrabold uppercase tracking-wider">
+                              ACTIVE
+                            </span>
+                          )}
+                          <span className="text-[10px] font-mono text-[var(--spa-cyan)] spa-tabular">
+                            {m.width}×{m.height}
+                          </span>
+                        </div>
                       </div>
                       {m.description && (
                         <div className="mt-1 text-[10px] text-[var(--spa-text-secondary)] line-clamp-2">

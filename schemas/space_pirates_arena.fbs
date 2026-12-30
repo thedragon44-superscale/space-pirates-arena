@@ -484,6 +484,7 @@ table SPASeatState {
   cosmetic_kit_id: ushort = 0;
   flagship_pilot_id: int = 0;
   team_id: ubyte = 0;
+  duel_slots: [PracticeSlotSpec];
 }
 
 table SPAArenaEvent {
@@ -571,6 +572,7 @@ table PracticeTelemetryDelta {
   controlled_entity_id: uint;
   active_squad_doctrine: string;
   squad_slot_entity_ids: [uint];
+  guest_survival_mode: PracticeSurvivalMode = AUTO_RESPAWN;
 }
 
 table SPAServerState {

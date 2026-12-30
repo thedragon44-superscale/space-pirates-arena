@@ -26,6 +26,7 @@ import {
   type AIFlagshipNavConfig,
   type LoreAISnapshot,
   type SPAAICommander,
+  type SPARuleset,
   type SPASquadComp,
   type SPAUnitConfig,
   adminDeleteSPAAICommander,
@@ -90,6 +91,8 @@ export interface SpacePiratesArenaLoreAIEditorProps {
   activeSection: LoreAISubTab;
   onSectionChange: (section: LoreAISubTab) => void;
   activePilotSubTab: PilotCreatorSubTab;
+  activeRuleset?: SPARuleset;
+  onConfigChanged?: () => void | Promise<void>;
   onChanged?: () => void;
 }
 
@@ -99,6 +102,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
   activeSection,
   onSectionChange,
   activePilotSubTab,
+  activeRuleset,
+  onConfigChanged,
   onChanged,
 }) => {
   const tab = activeSection;
@@ -850,6 +855,8 @@ export const SpacePiratesArenaLoreAIEditor: React.FC<SpacePiratesArenaLoreAIEdit
         <SPAPilotCreatorPanel
           activeSubTab={activePilotSubTab}
           loreNations={snapshot.nations}
+          activeRuleset={activeRuleset}
+          onConfigChanged={onConfigChanged}
           onCatalogChanged={setPilotCatalog}
         />
       </div>

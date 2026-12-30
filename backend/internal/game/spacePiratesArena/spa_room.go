@@ -359,11 +359,19 @@ func HandleArenaWS(w http.ResponseWriter, req *http.Request) {
 	}
 	room.mu.Lock()
 	stopped := room.stopped
-	privateDenied := (room.matchMode == "pve" || room.matchMode == ModePractice) &&
-		((room.hostPlayerID > 0 && claims.PlayerID != room.hostPlayerID) ||
-			(room.campaignPlayerID > 0 && claims.PlayerID != room.campaignPlayerID))
+	isNonHost := room.hostPlayerID > 0 && claims.PlayerID != room.hostPlayerID
+	practiceGuestFull := room.matchMode == ModePractice && isNonHost &&
+		room.seats[practiceGuestSeat].Occupied &&
+		room.seats[practiceGuestSeat].Kind == SpacePiratesArena.SeatKindHuman &&
+		room.seats[practiceGuestSeat].PlayerID != claims.PlayerID &&
+		room.seatConn[practiceGuestSeat] != nil
+	privateDenied := (room.matchMode == "pve" &&
+		(isNonHost || (room.campaignPlayerID > 0 && claims.PlayerID != room.campaignPlayerID))) ||
+		(room.matchMode == ModePractice &&
+			((isNonHost && (!room.roomOpen || room.hostClient == nil)) ||
+				(room.campaignPlayerID > 0 && claims.PlayerID != room.campaignPlayerID)))
 	waitingForHost := room.matchMode == "pvp" && room.hostPlayerID > 0 && room.hostClient == nil && claims.PlayerID != room.hostPlayerID
-	lockedOut := room.matchMode == "pvp" && !room.roomOpen && claims.PlayerID != room.hostPlayerID
+	lockedOut := (room.matchMode == "pvp" && !room.roomOpen && claims.PlayerID != room.hostPlayerID) || practiceGuestFull
 	room.mu.Unlock()
 	if stopped {
 		http.Error(w, "Room not found or already closed", http.StatusNotFound)

@@ -29,6 +29,7 @@ import { GlobalNavHeader, type GlobalNavMode } from './components/common/GlobalN
 import { VariableInfoModal } from './components/common/VariableInfoModal';
 import { LoginScreen, type ReadySessionInfo } from './components/system/LoginScreen';
 import { MainMenu } from './components/system/MainMenu';
+import { PlayModeModal } from './components/system/PlayModeModal';
 import { DeveloperSettingsDashboard } from './components/system/DeveloperSettingsDashboard';
 import { SpacePiratesArenaView } from './components/spacePiratesArena/SpacePiratesArenaView';
 import { BarracksView } from './components/barracks/BarracksView';
@@ -165,6 +166,7 @@ export default function App() {
   const [arenaOverlay, setArenaOverlay] = useState<ArenaOverlay>(null);
   const [arenaRefreshNonce, setArenaRefreshNonce] = useState<number>(0);
   const [testMissionId, setTestMissionId] = useState<number | null>(null);
+  const [playModalOpen, setPlayModalOpen] = useState<boolean>(false);
   const [pendingNavConfirm, setPendingNavConfirm] = useState<PendingNavConfirm | null>(null);
   const [authExpiredNotice, setAuthExpiredNotice] = useState<string | null>(null);
   const [menuBgmSyncNonce, setMenuBgmSyncNonce] = useState<number>(0);
@@ -248,6 +250,7 @@ export default function App() {
       setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
+      setPlayModalOpen(false);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -274,6 +277,7 @@ export default function App() {
       setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
+      setPlayModalOpen(false);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -341,12 +345,15 @@ export default function App() {
     if (hideNavCount > 0 && commsModalOpen) {
       useCommsUiStore.getState().closeModal();
     }
+    if (hideNavCount > 0 && playModalOpen) {
+      setPlayModalOpen(false);
+    }
     if (prev === 0 && hideNavCount > 0) {
       if (view === 'space-pirates-arena' && arenaOverlay !== null) {
         setArenaOverlay(null);
       }
     }
-  }, [view, hideNavCount, arenaOverlay, commsModalOpen]);
+  }, [view, hideNavCount, arenaOverlay, commsModalOpen, playModalOpen]);
 
   const handleLoginSuccess = (user: PlayerSession) => {
     setAuthExpiredNotice(null);
@@ -406,6 +413,7 @@ export default function App() {
       setReadySession(null);
       setPlayer(null);
       setArenaOverlay(null);
+      setPlayModalOpen(false);
       useCommsUiStore.getState().reset();
       useMediaLibraryStore.getState().close();
       useClientSettingsUiStore.getState().closeSidebar();
@@ -963,6 +971,10 @@ export default function App() {
           activeDeckOpsSuite={activeDeckOpsSuite}
           onNavigateHome={handleGlobalHome}
           onSelectPlay={handleGlobalPlay}
+          onOpenPlayModal={() => {
+            useCommsUiStore.getState().closeModal();
+            setPlayModalOpen(true);
+          }}
           onSelectFleet={handleGlobalFleet}
           onSelectArmory={handleGlobalArmory}
           onToggleComms={handleToggleComms}
@@ -979,6 +991,37 @@ export default function App() {
         player={player}
         disabled={!showGlobalNav}
         onJoinArenaRoom={handleJoinArenaRoomFromComms}
+      />
+
+      {/* Shell-level Global Play Mode Picker Modal (Arena, Multiplayer, Campaign, Map Builder) */}
+      <PlayModeModal
+        open={playModalOpen}
+        onOpenChange={setPlayModalOpen}
+        player={player}
+        onNavigate={(next) => {
+          if (next === 'developer-settings' && !playerCanAccessDev) return;
+          runGuardedNavigation(() => {
+            if (next === 'space-pirates-arena') {
+              openArenaLobby(false);
+              return;
+            }
+            setArenaOverlay(null);
+            setTestMissionId(null);
+            setView(next);
+          });
+        }}
+        onOpenArenaBrowser={() => {
+          runGuardedNavigation(() => {
+            openArenaLobby(true);
+          });
+        }}
+        onOpenMapBuilder={(tab) => {
+          runGuardedNavigation(() => {
+            setArenaOverlay(null);
+            setTestMissionId(null);
+            openMapBuilder(tab);
+          });
+        }}
       />
 
       {/* Bottom-Right Minimized Lobby Chat Dock (auto-hidden when modal open or in-match) */}

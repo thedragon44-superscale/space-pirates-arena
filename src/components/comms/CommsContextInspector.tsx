@@ -13,6 +13,7 @@ import {
   Hash,
   Lock,
   LogOut,
+  Rocket,
   Shield,
   ShieldCheck,
   ShieldOff,
@@ -44,7 +45,7 @@ import {
   unblockPlayer,
   useCommsRealtimeStore,
 } from '../../services/commsSocialService';
-import type { CommsThreadTarget } from '../../stores/useCommsUiStore';
+import { type CommsThreadTarget, useCommsUiStore } from '../../stores/useCommsUiStore';
 import { PresenceDot, formatPresenceLabel } from './CommsPresenceControls';
 import { cn } from '@/lib/utils';
 
@@ -66,6 +67,8 @@ export interface CommsContextInspectorProps {
   onChannelMutated: () => void;
   onSocialMutated: () => void;
   onChannelLeft: () => void;
+  onInvitePeerToRoom?: (peerId: number) => Promise<void>;
+  onInvitePartyToRoom?: () => Promise<void>;
 }
 
 export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
@@ -80,14 +83,18 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
   onChannelMutated,
   onSocialMutated,
   onChannelLeft,
+  onInvitePeerToRoom,
+  onInvitePartyToRoom,
 }) => {
   const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
+  const activeRoom = useCommsUiStore((s) => s.activeRoom);
 
   const [detail, setDetail] = useState<CommsChannelSummary | null>(channel ?? null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isMuted, setIsMuted] = useState<boolean>(channel?.myIsMuted ?? false);
+  const [roomInviteSent, setRoomInviteSent] = useState(false);
 
   const onChannelMutatedRef = useRef(onChannelMutated);
   onChannelMutatedRef.current = onChannelMutated;
@@ -329,6 +336,32 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
               <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)] mb-0.5">
                 Channel &amp; Social
               </span>
+
+              {activeRoom && onInvitePeerToRoom && (
+                <ChamferButton
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={busy}
+                  onClick={() =>
+                    void runAction(
+                      () => onInvitePeerToRoom(peerId),
+                      () => {
+                        setRoomInviteSent(true);
+                        setTimeout(() => setRoomInviteSent(false), 1600);
+                      }
+                    )
+                  }
+                  className="w-fit"
+                >
+                  {roomInviteSent ? (
+                    <Check className="size-3" />
+                  ) : (
+                    <Rocket className="size-3" />
+                  )}
+                  <span>{roomInviteSent ? 'Room Invite Sent' : 'Invite to Current Room'}</span>
+                </ChamferButton>
+              )}
 
               {channelId && (
                 <button
@@ -656,6 +689,34 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                 {members.length}
               </span>
             </div>
+
+            {isParty && activeRoom && onInvitePartyToRoom && (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="xs"
+                disabled={busy}
+                onClick={() =>
+                  void runAction(
+                    () => onInvitePartyToRoom(),
+                    () => {
+                      setRoomInviteSent(true);
+                      setTimeout(() => setRoomInviteSent(false), 1600);
+                    }
+                  )
+                }
+                className="w-fit"
+              >
+                {roomInviteSent ? (
+                  <Check className="size-3" />
+                ) : (
+                  <Rocket className="size-3" />
+                )}
+                <span>
+                  {roomInviteSent ? 'Party Invited' : 'Invite Party to Current Room'}
+                </span>
+              </ChamferButton>
+            )}
 
             <div className="flex flex-col gap-1">
               {members.map((m) => {

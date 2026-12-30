@@ -767,6 +767,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               {isDuelFormat && activeGameMode ? (
                 <ArenaDuelSeatCard
                   playerId={playerId}
+                  matchMode={matchMode}
+                  hostSeatIndex={hud.hostSeatIndex}
                   config={config}
                   activeGameMode={activeGameMode}
                   pilotCatalog={pilotCatalog}

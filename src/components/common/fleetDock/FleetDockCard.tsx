@@ -26,7 +26,7 @@ import type {
   SquadDragState,
   UnitStatMax,
 } from './fleetDockTypes';
-import { HANGAR_SCRIM_STYLE, computeUnitDps } from './fleetDockUtils';
+import { HANGAR_SCRIM_STYLE, computeUnitDps, resolveDronePilotProfile } from './fleetDockUtils';
 import { FlagshipPilotBay } from './FlagshipPilotBay';
 import { RapidDockPickerModal } from './RapidDockPickerModal';
 import { SquadDockRow } from './SquadDockRow';
@@ -185,6 +185,11 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         perksById: new Map(pilotDock.catalog.perks.map((p) => [p.perkId, p])),
       };
     }, [pilotDock]);
+
+    const dronePilot = useMemo(
+      () => resolveDronePilotProfile(pilotDock?.catalog, pilotDock?.dronePilotSlug),
+      [pilotDock?.catalog, pilotDock?.dronePilotSlug]
+    );
 
     const flagshipCosmeticOverrideWireId = useMemo(() => {
       if (!pilotDock || !pilotLookups) return 0;
@@ -556,6 +561,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                   maxDps={battalionTelemetry.maxDps}
                   pilotDock={pilotDock}
                   pilotLookups={pilotLookups}
+                  dronePilot={dronePilot}
                   allFleetSlots={allFleetSlots}
                   overrideCosmeticKitWireId={flagshipCosmeticOverrideWireId}
                   readOnly={readOnly}

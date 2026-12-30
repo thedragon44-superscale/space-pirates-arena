@@ -18,6 +18,7 @@ const (
 
 	practicePlayerSeat int8 = practice.PlayerSeat
 	practiceEnemySeat  int8 = practice.EnemySeat
+	practiceGuestSeat  int8 = practice.GuestSeat
 )
 
 func practiceTickToMs(tick uint64) int64 {
@@ -63,6 +64,29 @@ func (r *ArenaRoom) InitPracticeWithWorldLocked(
 	prebuiltWorld *WorldState,
 ) {
 	ctrl := r.ensurePracticeCtrlLocked()
+
+	// Preserve any currently connected Guest in Seat 2 across Host loadout/map/config reloads.
+	var prevGuestClient *arenaClient
+	var prevGuestPlayerID int
+	var prevGuestUsername string
+	var prevGuestUnitClass string
+	var prevGuestPilotID int
+	if r.seats[practiceGuestSeat].Occupied &&
+		r.seats[practiceGuestSeat].Kind == SpacePiratesArena.SeatKindHuman &&
+		r.seatConn[practiceGuestSeat] != nil {
+		prevGuestClient = r.seatConn[practiceGuestSeat]
+		prevGuestPlayerID = r.seats[practiceGuestSeat].PlayerID
+		prevGuestUsername = r.seats[practiceGuestSeat].Username
+		prevGuestUnitClass = ctrl.GuestUnitClass
+		prevGuestPilotID = ctrl.GuestPilotID
+		for _, u := range r.units {
+			if u != nil && !u.IsDestroyed && u.SeatIndex == practiceGuestSeat {
+				prevGuestUnitClass = u.UnitType
+				prevGuestPilotID = u.Brain.PilotID
+				break
+			}
+		}
+	}
 
 	// Optional map switch (supports both Arena and Theatre maps from Universal Map Builder)
 	if parsedMapID, err := strconv.Atoi(strings.TrimSpace(cfg.MapID)); err == nil && parsedMapID > 0 && parsedMapID != r.mapID {
@@ -161,6 +185,26 @@ func (r *ArenaRoom) InitPracticeWithWorldLocked(
 		r.spawnPracticeSoloLocked(ctrl, cfg, playerAnchor)
 	}
 
+	if prevGuestClient != nil {
+		g2 := &r.seats[practiceGuestSeat]
+		g2.SeatIndex = practiceGuestSeat
+		g2.Kind = SpacePiratesArena.SeatKindHuman
+		g2.Occupied = true
+		g2.PlayerID = prevGuestPlayerID
+		g2.Username = prevGuestUsername
+		g2.TeamID = 2
+		g2.IsReady = true
+		g2.BaseAlive = true
+		g2.Eliminated = false
+		g2.ResourceMax = 5000
+		g2.ResourceCurrent = 5000
+		g2.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
+		g2.SpawnPos = enemyAnchor
+		g2.HasSpawnPos = true
+		r.seatConn[practiceGuestSeat] = prevGuestClient
+		r.spawnPracticeGuestUnitLocked(prevGuestUnitClass, prevGuestPilotID)
+	}
+
 	r.markStaticDirtyLocked()
 	log.Printf("🎯 Practice[%s] initialized (player=%d, scope=%d, map=%d, controlled=%d, chain=%v)",
 		r.roomID, playerID, cfg.DeployScope, r.mapID, ctrl.ControlledEntityID, ctrl.EnforceChainOfCommand)
@@ -244,6 +288,208 @@ func (r *ArenaRoom) spawnPracticeSoloLocked(ctrl *practice.Controller, cfg Pract
 	ctrl.SetControlledEntity(u.SeqID)
 	ctrl.SetSquadSlot(0, u.SeqID)
 	ctrl.SquadSlotCount = 1
+}
+
+func (r *ArenaRoom) practiceGuestSpawnPosLocked() Vec2 {
+	if r.seats[practiceGuestSeat].HasSpawnPos {
+		return r.seats[practiceGuestSeat].SpawnPos
+	}
+	if r.seats[practiceEnemySeat].HasSpawnPos {
+		return r.seats[practiceEnemySeat].SpawnPos
+	}
+	tuning := models.NormalizeSPATuningConfig(r.config.Ruleset.Tuning)
+	anchors := r.world.ResolveSeatAnchors(tuning.CornerBaseMargin)
+	return r.findNearestSafeSpawnPointLocked(anchors[practiceEnemySeat], 64.0, 140.0, 48.0)
+}
+
+func (r *ArenaRoom) clearPracticeGuestUnitsLocked() {
+	for id, u := range r.units {
+		if u != nil && u.SeatIndex == practiceGuestSeat {
+			delete(r.units, id)
+		}
+	}
+	aliveProjs := r.projectiles[:0]
+	for _, p := range r.projectiles {
+		if p != nil && p.SeatIndex != practiceGuestSeat {
+			aliveProjs = append(aliveProjs, p)
+		}
+	}
+	r.projectiles = aliveProjs
+	if r.world != nil && len(r.world.Fields) > 0 {
+		aliveFields := r.world.Fields[:0]
+		for _, f := range r.world.Fields {
+			if f != nil && f.SeatIndex != practiceGuestSeat {
+				aliveFields = append(aliveFields, f)
+			}
+		}
+		r.world.Fields = aliveFields
+	}
+	if r.practiceCtrl != nil {
+		r.practiceCtrl.ClearPendingRespawnsForSeat(practiceGuestSeat)
+	}
+}
+
+func (r *ArenaRoom) spawnPracticeGuestUnitLocked(unitClass string, pilotID int) *Unit {
+	ctrl := r.ensurePracticeCtrlLocked()
+	req := strings.TrimSpace(unitClass)
+	if req == "" {
+		req = strings.TrimSpace(ctrl.GuestUnitClass)
+	}
+	if req == "" {
+		req = strings.TrimSpace(ctrl.Config.SoloUnitTemplateID)
+	}
+	cls := r.resolvePracticeUnitClassLocked(req)
+	if cls == "" {
+		return nil
+	}
+	anchor := r.practiceGuestSpawnPosLocked()
+	r.seats[practiceGuestSeat].SpawnPos = anchor
+	r.seats[practiceGuestSeat].HasSpawnPos = true
+
+	pos := r.findNearestSafeSpawnPointLocked(anchor, 42.0, 120.0, 36.0)
+	runtimeSquadID := r.nextRuntimeGroupID()
+	u := r.spawnUnitLocked(practiceGuestSeat, cls, pos, runtimeSquadID, 1, true, "wedge", "nearest_threat", 0)
+	if u == nil {
+		return nil
+	}
+	u.PracticeSlotIdx = -1
+	u.PracticeSpawnPos = anchor
+	u.ManualControl = true
+	if r.seats[practicePlayerSeat].HasSpawnPos {
+		pAnchor := r.seats[practicePlayerSeat].SpawnPos
+		u.Angle = math.Atan2(pAnchor.Y-pos.Y, pAnchor.X-pos.X)
+	}
+	r.hydratePracticeUnitPilotLocked(u, pilotID)
+	r.refillPracticeUnitVitalsLocked(u)
+
+	g2 := &r.seats[practiceGuestSeat]
+	g2.ManualHasAim = false
+	g2.ManualFire = false
+
+	ctrl.GuestUnitClass = cls
+	ctrl.GuestPilotID = pilotID
+	return u
+}
+
+// seatPracticeGuestLocked seats a non-host human player into Seat 2 (Team 2) of an active Practice room.
+func (r *ArenaRoom) seatPracticeGuestLocked(client *arenaClient) bool {
+	if !r.IsPracticeModeLocked() || client == nil || client.authPlayerID <= 0 {
+		return false
+	}
+	ctrl := r.ensurePracticeCtrlLocked()
+	g2 := &r.seats[practiceGuestSeat]
+	if g2.Occupied && g2.Kind == SpacePiratesArena.SeatKindHuman &&
+		g2.PlayerID != client.authPlayerID && r.seatConn[practiceGuestSeat] != nil {
+		return false
+	}
+
+	g2.SeatIndex = practiceGuestSeat
+	g2.Kind = SpacePiratesArena.SeatKindHuman
+	g2.Occupied = true
+	g2.PlayerID = client.authPlayerID
+	g2.Username = client.authUsername
+	g2.TeamID = 2
+	g2.IsReady = true
+	g2.BaseAlive = true
+	g2.Eliminated = false
+	g2.ResourceMax = 5000
+	g2.ResourceCurrent = 5000
+	g2.FlagshipNavMode = SpacePiratesArena.FlagshipNavModeHold
+	anchor := r.practiceGuestSpawnPosLocked()
+	g2.SpawnPos = anchor
+	g2.HasSpawnPos = true
+	r.seatConn[practiceGuestSeat] = client
+
+	hasLiveShip := false
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == practiceGuestSeat {
+			u.ManualControl = true
+			hasLiveShip = true
+			break
+		}
+	}
+	if !hasLiveShip {
+		r.spawnPracticeGuestUnitLocked(ctrl.GuestUnitClass, ctrl.GuestPilotID)
+	}
+	r.markStaticDirtyLocked()
+	log.Printf("🤝 Practice[%s] seated guest %s (player=%d) into Seat %d",
+		r.roomID, client.authUsername, client.authPlayerID, practiceGuestSeat)
+	return true
+}
+
+// vacatePracticeGuestLocked removes Seat 2's guest ship and closes Seat 2 without affecting Host's room.
+func (r *ArenaRoom) vacatePracticeGuestLocked(client *arenaClient) {
+	if !r.IsPracticeModeLocked() || client == nil {
+		return
+	}
+	g2 := &r.seats[practiceGuestSeat]
+	if r.seatConn[practiceGuestSeat] != client && (!g2.Occupied || g2.PlayerID != client.authPlayerID) {
+		return
+	}
+	r.clearPracticeGuestUnitsLocked()
+	r.seats[practiceGuestSeat] = Seat{
+		SeatIndex: practiceGuestSeat,
+		Kind:      SpacePiratesArena.SeatKindClosed,
+	}
+	r.seatConn[practiceGuestSeat] = nil
+	if r.practiceCtrl != nil {
+		r.practiceCtrl.GuestUnitClass = ""
+		r.practiceCtrl.GuestPilotID = 0
+	}
+	r.markStaticDirtyLocked()
+	log.Printf("👋 Practice[%s] guest %s (player=%d) left Seat %d",
+		r.roomID, client.authUsername, client.authPlayerID, practiceGuestSeat)
+}
+
+// swapPracticeGuestUnitLocked replaces Seat 2's ship with unitClass/pilotID without touching Seat 0.
+func (r *ArenaRoom) swapPracticeGuestUnitLocked(unitClass string, pilotID int) {
+	if !r.IsPracticeModeLocked() || !r.seats[practiceGuestSeat].Occupied ||
+		r.seats[practiceGuestSeat].Kind != SpacePiratesArena.SeatKindHuman {
+		return
+	}
+	r.clearPracticeGuestUnitsLocked()
+	r.spawnPracticeGuestUnitLocked(unitClass, pilotID)
+	r.stateDirty = true
+}
+
+// resetPracticeGuestLocked refills Seat 2's vitals/ammo/cooldowns (or respawns immediately if destroyed) without touching Seat 0.
+func (r *ArenaRoom) resetPracticeGuestLocked() {
+	if !r.IsPracticeModeLocked() || !r.seats[practiceGuestSeat].Occupied ||
+		r.seats[practiceGuestSeat].Kind != SpacePiratesArena.SeatKindHuman {
+		return
+	}
+	refilled := false
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == practiceGuestSeat {
+			r.refillPracticeUnitVitalsLocked(u)
+			refilled = true
+		}
+	}
+	if !refilled && r.practiceCtrl != nil {
+		r.clearPracticeGuestUnitsLocked()
+		r.spawnPracticeGuestUnitLocked(r.practiceCtrl.GuestUnitClass, r.practiceCtrl.GuestPilotID)
+	}
+	r.stateDirty = true
+}
+
+// reloadPracticeGuestUnitLocked respawns Seat 2's active unit using the freshly reloaded r.config.
+func (r *ArenaRoom) reloadPracticeGuestUnitLocked() {
+	if !r.IsPracticeModeLocked() || !r.seats[practiceGuestSeat].Occupied ||
+		r.seats[practiceGuestSeat].Kind != SpacePiratesArena.SeatKindHuman ||
+		r.seatConn[practiceGuestSeat] == nil {
+		return
+	}
+	ctrl := r.ensurePracticeCtrlLocked()
+	unitClass := ctrl.GuestUnitClass
+	pilotID := ctrl.GuestPilotID
+	for _, u := range r.units {
+		if u != nil && !u.IsDestroyed && u.SeatIndex == practiceGuestSeat {
+			unitClass = u.UnitType
+			pilotID = u.Brain.PilotID
+			break
+		}
+	}
+	r.swapPracticeGuestUnitLocked(unitClass, pilotID)
 }
 
 func (r *ArenaRoom) spawnPracticeSquadLocked(
@@ -828,11 +1074,17 @@ func (r *ArenaRoom) PracticeApplySurvivalClampLocked(u *Unit) {
 	if !r.IsPracticeModeLocked() || r.practiceCtrl == nil || u == nil {
 		return
 	}
-	if r.practiceCtrl.SurvivalMode != SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR {
-		return
-	}
-	if !r.practiceCtrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, u.ManualControl) {
-		return
+	if u.SeatIndex == practiceGuestSeat {
+		if r.practiceCtrl.GuestSurvivalMode != SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR {
+			return
+		}
+	} else {
+		if r.practiceCtrl.SurvivalMode != SpacePiratesArena.PracticeSurvivalModeINVINCIBLE_FLOOR {
+			return
+		}
+		if !r.practiceCtrl.IsUnitCoveredBySurvival(u.SeatIndex, u.SeqID, u.ManualControl) {
+			return
+		}
 	}
 	floorHP := 1.0
 	if u.HullBase > 0 && u.HullBase < floorHP {
@@ -870,6 +1122,31 @@ func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
 		ctrl.RecordTargetKilled(u.SeqID, practiceTickToMs(r.tick))
 		return
 	}
+	if u.SeatIndex == practiceGuestSeat {
+		if ctrl.GuestSurvivalMode == SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN &&
+			r.seats[practiceGuestSeat].Occupied &&
+			r.seats[practiceGuestSeat].Kind == SpacePiratesArena.SeatKindHuman {
+			spawnPos := r.seats[practiceGuestSeat].SpawnPos
+			if spawnPos.X == 0 && spawnPos.Y == 0 {
+				spawnPos = r.practiceGuestSpawnPosLocked()
+			}
+			ctrl.QueueRespawn(practice.PendingRespawn{
+				SeatIndex:        practiceGuestSeat,
+				RespawnAtTick:    r.tick + practice.AutoRespawnTicks,
+				UnitClass:        u.UnitType,
+				PilotID:          u.Brain.PilotID,
+				SlotIdx:          -1,
+				SquadID:          u.SquadID,
+				BattalionID:      u.BattalionID,
+				IsLeader:         true,
+				Formation:        "wedge",
+				Doctrine:         "nearest_threat",
+				WasManualControl: true,
+				SpawnPos:         practice.Point{X: spawnPos.X, Y: spawnPos.Y},
+			})
+		}
+		return
+	}
 	if u.SeatIndex != practicePlayerSeat {
 		return
 	}
@@ -884,6 +1161,7 @@ func (r *ArenaRoom) PracticeOnUnitDestroyedLocked(u *Unit) {
 			spawnPos = r.seats[practicePlayerSeat].SpawnPos
 		}
 		ctrl.QueueRespawn(practice.PendingRespawn{
+			SeatIndex:         practicePlayerSeat,
 			RespawnAtTick:     r.tick + practice.AutoRespawnTicks,
 			UnitClass:         u.UnitType,
 			PilotID:           u.Brain.PilotID,
@@ -914,6 +1192,33 @@ func (r *ArenaRoom) StepPracticeLocked() {
 	if due := ctrl.PopDueRespawns(r.tick); len(due) > 0 {
 		rehydrateNeeded := false
 		for _, pr := range due {
+			seatIdx := pr.SeatIndex
+			if seatIdx == practiceGuestSeat {
+				if !r.seats[practiceGuestSeat].Occupied || r.seatConn[practiceGuestSeat] == nil {
+					continue
+				}
+				cls := r.resolvePracticeUnitClassLocked(pr.UnitClass)
+				if cls == "" {
+					continue
+				}
+				pos := r.findNearestSafeSpawnPointLocked(Vec2{X: pr.SpawnPos.X, Y: pr.SpawnPos.Y}, 42.0, 100.0, 28.0)
+				u := r.spawnUnitLocked(practiceGuestSeat, cls, pos, pr.SquadID, pr.BattalionID, true, "wedge", "nearest_threat", 0)
+				if u == nil {
+					continue
+				}
+				u.PracticeSlotIdx = -1
+				u.PracticeSpawnPos = Vec2{X: pr.SpawnPos.X, Y: pr.SpawnPos.Y}
+				u.ManualControl = true
+				if r.seats[practicePlayerSeat].HasSpawnPos {
+					pAnchor := r.seats[practicePlayerSeat].SpawnPos
+					u.Angle = math.Atan2(pAnchor.Y-pos.Y, pAnchor.X-pos.X)
+				}
+				r.hydratePracticeUnitPilotLocked(u, pr.PilotID)
+				r.refillPracticeUnitVitalsLocked(u)
+				r.stateDirty = true
+				continue
+			}
+
 			pos := r.findNearestSafeSpawnPointLocked(Vec2{X: pr.SpawnPos.X, Y: pr.SpawnPos.Y}, 42.0, 100.0, 28.0)
 			var u *Unit
 			if pr.IsFlagship {
@@ -1049,6 +1354,7 @@ func (r *ArenaRoom) BuildPracticeTelemetryLocked() *PracticeTelemetrySnapshot {
 		WaveLoopCountdownMs:   ctrl.WaveLoopCountdownMs(),
 		DeployScope:           ctrl.DeployScope,
 		SurvivalMode:          ctrl.SurvivalMode,
+		GuestSurvivalMode:     ctrl.GuestSurvivalMode,
 		SurvivalScope:         ctrl.SurvivalScope,
 		InfAmmo:               ctrl.InfAmmo,
 		AIFrozen:              ctrl.AIFrozen,

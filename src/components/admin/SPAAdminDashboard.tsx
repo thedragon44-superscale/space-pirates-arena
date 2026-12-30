@@ -1999,6 +1999,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   activeSection={navRoute.loreSubTab}
                   onSectionChange={(loreSubTab) => updateNavRoute({ loreSubTab })}
                   activePilotSubTab={navRoute.pilotSubTab}
+                  activeRuleset={spaAdminConfig.ruleset}
+                  onConfigChanged={refreshConfig}
                 />
               </div>
             ) : activeTab === 'store' && spaAdminConfig ? (

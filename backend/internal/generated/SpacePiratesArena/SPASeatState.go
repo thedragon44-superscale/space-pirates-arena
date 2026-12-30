@@ -530,8 +530,28 @@ func (rcv *SPASeatState) MutateTeamId(n byte) bool {
 	return rcv._tab.MutateByteSlot(86, n)
 }
 
+func (rcv *SPASeatState) DuelSlots(obj *PracticeSlotSpec, j int) bool {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(88))
+	if o != 0 {
+		x := rcv._tab.Vector(o)
+		x += flatbuffers.UOffsetT(j) * 4
+		x = rcv._tab.Indirect(x)
+		obj.Init(rcv._tab.Bytes, x)
+		return true
+	}
+	return false
+}
+
+func (rcv *SPASeatState) DuelSlotsLength() int {
+	o := flatbuffers.UOffsetT(rcv._tab.Offset(88))
+	if o != 0 {
+		return rcv._tab.VectorLen(o)
+	}
+	return 0
+}
+
 func SPASeatStateStart(builder *flatbuffers.Builder) {
-	builder.StartObject(42)
+	builder.StartObject(43)
 }
 func SPASeatStateAddSeatIndex(builder *flatbuffers.Builder, seatIndex int8) {
 	builder.PrependInt8Slot(0, seatIndex, 0)
@@ -658,6 +678,12 @@ func SPASeatStateAddFlagshipPilotId(builder *flatbuffers.Builder, flagshipPilotI
 }
 func SPASeatStateAddTeamId(builder *flatbuffers.Builder, teamId byte) {
 	builder.PrependByteSlot(41, teamId, 0)
+}
+func SPASeatStateAddDuelSlots(builder *flatbuffers.Builder, duelSlots flatbuffers.UOffsetT) {
+	builder.PrependUOffsetTSlot(42, flatbuffers.UOffsetT(duelSlots), 0)
+}
+func SPASeatStateStartDuelSlotsVector(builder *flatbuffers.Builder, numElems int) flatbuffers.UOffsetT {
+	return builder.StartVector(4, numElems, 4)
 }
 func SPASeatStateEnd(builder *flatbuffers.Builder) flatbuffers.UOffsetT {
 	return builder.EndObject()

@@ -14,6 +14,7 @@ const (
 
 	PlayerSeat int8 = 0
 	EnemySeat  int8 = 1
+	GuestSeat  int8 = 2
 
 	TickRateHz       = 60
 	AutoRespawnTicks = uint64(2 * TickRateHz) // 2000ms
@@ -62,8 +63,9 @@ type Command struct {
 	RoomConfig    *RoomConfig
 }
 
-// PendingRespawn tracks one friendly unit awaiting AUTO_RESPAWN after destruction.
+// PendingRespawn tracks one friendly or guest unit awaiting AUTO_RESPAWN after destruction.
 type PendingRespawn struct {
+	SeatIndex         int8
 	RespawnAtTick     uint64
 	UnitClass         string
 	PilotID           int
@@ -97,7 +99,10 @@ type Controller struct {
 	Config                RoomConfig
 	DeployScope           SpacePiratesArena.PracticeDeployScope
 	SurvivalMode          SpacePiratesArena.PracticeSurvivalMode
+	GuestSurvivalMode     SpacePiratesArena.PracticeSurvivalMode
 	SurvivalScope         SpacePiratesArena.PracticeSurvivalScope
+	GuestUnitClass        string
+	GuestPilotID          int
 	InfAmmo               bool
 	AIFrozen              bool
 	WaveLoopEnabled       bool
@@ -133,6 +138,7 @@ type Controller struct {
 func NewController() *Controller {
 	return &Controller{
 		SurvivalMode:        SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN,
+		GuestSurvivalMode:   SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN,
 		SurvivalScope:       SpacePiratesArena.PracticeSurvivalScopePLAYER_ONLY,
 		ActiveSquadDoctrine: "nearest_threat",
 		PendingRespawns:     make([]PendingRespawn, 0, 8),
@@ -151,7 +157,10 @@ func (c *Controller) ResetState() {
 	c.Config = RoomConfig{}
 	c.DeployScope = SpacePiratesArena.PracticeDeployScopeSOLO
 	c.SurvivalMode = SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN
+	c.GuestSurvivalMode = SpacePiratesArena.PracticeSurvivalModeAUTO_RESPAWN
 	c.SurvivalScope = SpacePiratesArena.PracticeSurvivalScopePLAYER_ONLY
+	c.GuestUnitClass = ""
+	c.GuestPilotID = 0
 	c.InfAmmo = false
 	c.AIFrozen = false
 	c.WaveLoopEnabled = false
@@ -183,6 +192,7 @@ func (c *Controller) ResetForInit(
 		return
 	}
 	prevSurvivalMode := c.SurvivalMode
+	prevGuestSurvivalMode := c.GuestSurvivalMode
 	prevSurvivalScope := c.SurvivalScope
 	prevInfAmmo := c.InfAmmo
 	prevAIFrozen := c.AIFrozen
@@ -206,6 +216,7 @@ func (c *Controller) ResetForInit(
 
 	if preserveSimToggles {
 		c.SurvivalMode = prevSurvivalMode
+		c.GuestSurvivalMode = prevGuestSurvivalMode
 		c.SurvivalScope = prevSurvivalScope
 		c.InfAmmo = prevInfAmmo
 		c.AIFrozen = prevAIFrozen
@@ -252,6 +263,14 @@ func (c *Controller) SetSurvivalMode(mode SpacePiratesArena.PracticeSurvivalMode
 		return
 	}
 	c.SurvivalMode = mode
+}
+
+// SetGuestSurvivalMode updates AUTO_RESPAWN vs INVINCIBLE_FLOOR for Seat 2 (Guest).
+func (c *Controller) SetGuestSurvivalMode(mode SpacePiratesArena.PracticeSurvivalMode) {
+	if c == nil {
+		return
+	}
+	c.GuestSurvivalMode = mode
 }
 
 // SetSurvivalScope updates PLAYER_ONLY vs ALL_FRIENDLY.
@@ -414,12 +433,26 @@ func (c *Controller) ClearDestroyedFriendly(entityID uint32, slotIdx int, manual
 	return wasManual
 }
 
-// QueueRespawn schedules a destroyed friendly unit for AUTO_RESPAWN.
+// QueueRespawn schedules a destroyed friendly or guest unit for AUTO_RESPAWN.
 func (c *Controller) QueueRespawn(pr PendingRespawn) {
 	if c == nil {
 		return
 	}
 	c.PendingRespawns = append(c.PendingRespawns, pr)
+}
+
+// ClearPendingRespawnsForSeat drops all queued respawns belonging to seatIndex.
+func (c *Controller) ClearPendingRespawnsForSeat(seatIndex int8) {
+	if c == nil || len(c.PendingRespawns) == 0 {
+		return
+	}
+	remaining := c.PendingRespawns[:0]
+	for _, pr := range c.PendingRespawns {
+		if pr.SeatIndex != seatIndex {
+			remaining = append(remaining, pr)
+		}
+	}
+	c.PendingRespawns = remaining
 }
 
 // PopDueRespawns removes and returns all PendingRespawns whose RespawnAtTick <= currentTick.

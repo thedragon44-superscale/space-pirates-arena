@@ -258,6 +258,7 @@ export interface SPASeatSnapshot {
   cosmeticKitId?: number;
   flagshipPilotId?: number;
   teamId?: number;
+  duelSlots?: Array<{ unitClass: string; pilotId: number }>;
 }
 
 export interface SPAArenaEventSnapshot {
@@ -334,6 +335,7 @@ export interface PracticeTelemetrySnapshot {
   waveLoopCountdownMs: number;
   deployScope: PracticeDeployScope;
   survivalMode: PracticeSurvivalMode;
+  guestSurvivalMode: PracticeSurvivalMode;
   survivalScope: PracticeSurvivalScope;
   infAmmo: boolean;
   aiFrozen: boolean;
@@ -514,6 +516,7 @@ const _vel = new Vec2();
 const _shields = new Shields();
 const _hull = new Hull();
 const _practiceTelemetry = new PracticeTelemetryDelta();
+const _duelSlot = new PracticeSlotSpec();
 
 function decodePracticeTelemetry(
   state: SPAServerState
@@ -536,6 +539,7 @@ function decodePracticeTelemetry(
     waveLoopCountdownMs: pt.waveLoopCountdownMs(),
     deployScope: pt.deployScope(),
     survivalMode: pt.survivalMode(),
+    guestSurvivalMode: pt.guestSurvivalMode(),
     survivalScope: pt.survivalScope(),
     infAmmo: pt.infAmmo(),
     aiFrozen: pt.aiFrozen(),
@@ -1166,6 +1170,19 @@ function decodeFullServerState(
   for (let i = 0; i < seatsLen; i++) {
     const s = state.seats(i, _seat)!;
     const anchor = s.anchorPos(_pos);
+    const duelSlotsLen = s.duelSlotsLength();
+    let duelSlots: Array<{ unitClass: string; pilotId: number }> | undefined;
+    if (duelSlotsLen > 0) {
+      duelSlots = new Array(duelSlotsLen);
+      for (let j = 0; j < duelSlotsLen; j++) {
+        const ds = s.duelSlots(j, _duelSlot)!;
+        const rawPid = ds.pilotId();
+        duelSlots[j] = {
+          unitClass: ds.unitTemplateId() || '',
+          pilotId: rawPid ? Number.parseInt(rawPid, 10) || 0 : 0,
+        };
+      }
+    }
     seats[i] = {
       seatIndex: s.seatIndex(),
       kind: s.kind(),
@@ -1209,6 +1226,7 @@ function decodeFullServerState(
       cosmeticKitId: s.cosmeticKitId(),
       flagshipPilotId: s.flagshipPilotId(),
       teamId: s.teamId(),
+      duelSlots,
     };
   }
 
@@ -1729,10 +1747,12 @@ export function encodeSPAPracticeInit(
 }
 
 export function encodeSPAPracticeCommand(
-  practiceCommand: PracticeCommandInput
+  practiceCommand: PracticeCommandInput,
+  seatIndex = -1
 ): Uint8Array<ArrayBuffer> {
   return encodeSPAClientAction({
     action: ClientActionType.PracticeCommand,
+    seatIndex,
     practiceCommand,
   });
 }

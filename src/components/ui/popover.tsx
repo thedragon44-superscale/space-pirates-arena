@@ -17,13 +17,14 @@ function PopoverContent({
   alignOffset = 0,
   side = "bottom",
   sideOffset = 6,
+  frameless = false,
   children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
     "align" | "alignOffset" | "side" | "sideOffset"
-  >) {
+  > & { frameless?: boolean }) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Positioner
@@ -36,16 +37,25 @@ function PopoverContent({
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            "relative z-[110] flex w-72 origin-(--transform-origin) flex-col text-xs text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
+            "relative z-[110] flex w-72 origin-(--transform-origin) flex-col text-xs text-[var(--spa-text-primary)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
+            !frameless && "shadow-[0_16px_42px_rgba(0,0,0,0.86)]",
             className,
-            "p-[5px] border-0 bg-transparent"
+            frameless
+              ? "p-0 border-0 bg-transparent shadow-none"
+              : "p-[5px] border-0 bg-transparent"
           )}
           {...props}
         >
-          <div className="relative z-10 flex flex-col w-full h-full spa-surface-bulkhead-fill overflow-hidden">
-            {children}
-          </div>
-          <span aria-hidden="true" className="spa-inlet-chrome" />
+          {frameless ? (
+            children
+          ) : (
+            <>
+              <div className="relative z-10 flex flex-col w-full h-full spa-surface-bulkhead-fill overflow-hidden">
+                {children}
+              </div>
+              <span aria-hidden="true" className="spa-inlet-chrome" />
+            </>
+          )}
         </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>

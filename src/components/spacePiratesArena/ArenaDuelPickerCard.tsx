@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/ArenaDuelPickerCard.tsx
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, Crosshair, RotateCcw, Swords, Trash2 } from 'lucide-react';
+import { Bot, Crosshair, Plus, RotateCcw, Swords, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
 import type { PracticeSlotSpecInput } from '../../parsers/spacePiratesArenaCodec';
@@ -10,26 +10,37 @@ import {
   type PlayerPilotInventory,
   fetchPlayerPilotInventory,
 } from '../../services/pilotFleetService';
-import type {
-  SPAConfigSnapshot,
-  SPAGameMode,
-  SPASquadComp,
-  SPAUnitConfig,
+import {
+  type SPAConfigSnapshot,
+  type SPAGameMode,
+  type SPASquadComp,
+  type SPAUnitConfig,
+  fetchSPACosmeticKits,
 } from '../../services/spaService';
 import {
   evaluateSquadSynergy,
   resolveDroneFallbackLabel,
 } from '../../utils/pilotFleetValidation';
+import { buildUnitModifierRegistryMap } from '../../utils/unitStatModifiers';
 import type { LoadoutConflictSummary } from '../common/FleetDockCard';
+import { PilotCcgCard } from '../common/PilotCcgCard';
 import {
   PilotEnlistmentModal,
   type PilotEnlistmentTarget,
 } from '../common/PilotEnlistmentModal';
+import { UnitCcgCard } from '../common/UnitCcgCard';
 import { PilotBayCard } from '../common/fleetDock/PilotBayCard';
 import { RapidDockPickerModal } from '../common/fleetDock/RapidDockPickerModal';
 import { SquadEmergencePanel } from '../common/fleetDock/SquadEmergencePanel';
 import type { PickerTarget, PilotLookups, SquadDragSlot, SquadDragState } from '../common/fleetDock/fleetDockTypes';
-import { BAY_GRID_CLASS, computeUnitDps } from '../common/fleetDock/fleetDockUtils';
+import {
+  BAY_CARD_CLIP,
+  BAY_GRID_CLASS,
+  BLUEPRINT_GRID_STYLE,
+  HANGAR_SCRIM_STYLE,
+  computeUnitDps,
+  resolveDronePilotProfile,
+} from '../common/fleetDock/fleetDockUtils';
 
 export interface DuelDraftSlot {
   unitClass: string;
@@ -103,6 +114,9 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
     ]);
 
     const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
+    useEffect(() => {
+      void fetchSPACosmeticKits();
+    }, []);
     useEffect(() => {
       if (!allowPilots || isAiTarget) {
         setInventory(null);
@@ -182,6 +196,16 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
         perksById: new Map((pilotCatalog.perks ?? []).map((p) => [p.perkId, p])),
       };
     }, [pilotCatalog]);
+
+    const dronePilotSlug = config.ruleset.tuning?.dronePilotSlug;
+    const dronePilot = useMemo(
+      () => resolveDronePilotProfile(pilotCatalog, dronePilotSlug),
+      [pilotCatalog, dronePilotSlug]
+    );
+    const unitModifierRegistryMap = useMemo(
+      () => buildUnitModifierRegistryMap(pilotCatalog?.unitModifierRegistry),
+      [pilotCatalog?.unitModifierRegistry]
+    );
 
     const unitStatMax = useMemo(() => {
       let maxShield = 1;
@@ -287,6 +311,43 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
     );
     const respawnSec = activeGameMode.rules.freeUnitRespawnSec ?? 0;
     const maxLives = activeGameMode.rules.freeRespawnMaxLives ?? 0;
+    const resolvedSeatLabel = targetSeatLabel || `S${targetSeatIndex + 1}`;
+    const isHeroSoloLayout = maxSlots === 1;
+
+    const soloSlot = slots[0];
+    const soloUnitCfg = soloSlot ? config.units[soloSlot.unitClass] ?? null : null;
+    const soloPilot =
+      soloSlot && soloSlot.pilotId > 0 ? pilotLookups?.pilotsById.get(soloSlot.pilotId) : undefined;
+    const soloDisplayPilot = soloPilot ?? dronePilot;
+    const soloDisplayRank = soloDisplayPilot
+      ? pilotLookups?.ranksBySlug.get(soloDisplayPilot.rankSlug)
+      : undefined;
+    const soloDisplayFaction = soloDisplayPilot
+      ? pilotLookups?.factionsByKey.get(soloDisplayPilot.factionSlug)
+      : undefined;
+    const soloPrefMatched = Boolean(
+      soloPilot && soloSlot && soloPilot.preferredUnitClass === soloSlot.unitClass
+    );
+    const soloDroneFallbackLabel =
+      !soloPilot && soloSlot && soloUnitCfg && !soloUnitCfg.isCommandShip && pilotCatalog
+        ? resolveDroneFallbackLabel(soloSlot.unitClass, config.units, pilotCatalog)
+        : null;
+
+    const rapidDockerTitle = isHeroSoloLayout
+      ? isAiTarget
+        ? `AI Opponent Ship (${resolvedSeatLabel})`
+        : 'Solo Duel Ship'
+      : isAiTarget
+      ? `AI Opponent (${resolvedSeatLabel})`
+      : 'Squad Duel Docker';
+
+    const enlistmentTitle = isHeroSoloLayout
+      ? isAiTarget
+        ? 'AI Opponent Pilot'
+        : 'Solo Duel Pilot'
+      : isAiTarget
+      ? `AI Opponent Pilot (${resolvedSeatLabel})`
+      : 'Squad Duel Pilot';
 
     return (
       <>
@@ -295,15 +356,31 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
           chamfer="md"
           accent={isAiTarget ? 'amber' : 'cyan'}
           className="w-full max-w-[760px] mx-auto min-w-0 h-full min-h-0"
-          contentClassName="p-3.5 gap-3 flex flex-col overflow-hidden"
+          contentClassName="relative p-3.5 gap-3 flex flex-col overflow-hidden"
         >
+          {/* z-0: Static Hangar Bay Backdrop */}
+          <img
+            src="/assets/ui/hangar_bay_backdrop.webp"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 z-0 w-full h-full object-cover object-center opacity-35"
+          />
+
+          {/* z-[1]: Smoked Dark Tactical Scrim + 3px Horizontal Scanlines */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-[1]"
+            style={HANGAR_SCRIM_STYLE}
+          />
+
           {/* Header */}
-          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
+          <div className="relative z-10 shrink-0 flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
             <div className="flex items-center gap-2 min-w-0">
               <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
                 {isAiTarget ? (
                   <Bot className="size-3.5 text-[var(--spa-amber-hot)]" />
-                ) : isSoloDuel ? (
+                ) : isHeroSoloLayout ? (
                   <Crosshair className="size-3.5" />
                 ) : (
                   <Swords className="size-3.5" />
@@ -312,13 +389,15 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
               <div className="min-w-0">
                 <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
                   {isAiTarget
-                    ? `AI Opponent Docker · ${targetSeatLabel || `S${targetSeatIndex + 1}`}`
-                    : isSoloDuel
+                    ? `AI Opponent Docker · ${resolvedSeatLabel}`
+                    : isHeroSoloLayout
                     ? 'Solo Duel Docker'
                     : 'Squad Duel Docker'}
                 </div>
                 <div className="font-mono text-[10px] text-[var(--spa-text-muted)]">
-                  Click ship sticker for Rapid Docker · Click bay for Pilot Enlistment · Drag to reorder
+                  {isHeroSoloLayout
+                    ? 'Click ship card to swap hull · Click pilot card to enlist or revert to Drone'
+                    : 'Click ship sticker for Rapid Docker · Click bay for Pilot Enlistment · Drag to reorder'}
                 </div>
               </div>
             </div>
@@ -358,7 +437,7 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
 
           {externalStatus && (
             <div
-              className={`shrink-0 px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
+              className={`relative z-10 shrink-0 px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
                 externalStatus.kind === 'err'
                   ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
                   : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
@@ -368,152 +447,321 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
             </div>
           )}
 
-          {/* Canonical 2:3 PilotBayCard Row + SquadEmergencePanel Telemetry Spine */}
-          <div className="flex-1 min-h-0 overflow-y-auto flex flex-col justify-center">
-            <div className="relative bg-[rgba(9,14,26,0.78)] pl-3 pr-2.5 py-3 border border-[var(--spa-border-dim)] flex flex-col sm:flex-row items-stretch gap-3">
-              <div
-                className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-                style={{ backgroundColor: isAiTarget ? '#ffb000' : '#00e5ff' }}
-              />
-
-              <div className={`flex-1 min-w-0 items-center ${BAY_GRID_CLASS}`}>
-                {bayIndices.map((slotIdx) => {
-                  const slot = slots[slotIdx];
-                  const unitClass = slot?.unitClass;
-                  const cfg = unitClass ? config.units[unitClass] ?? null : null;
-                  const pid = slot?.pilotId ?? 0;
-                  const pilot = pid > 0 ? pilotLookups?.pilotsById.get(pid) : undefined;
-                  const rank = pilot ? pilotLookups?.ranksBySlug.get(pilot.rankSlug) : undefined;
-                  const faction = pilot ? pilotLookups?.factionsByKey.get(pilot.factionSlug) : undefined;
-                  const prefMatched = Boolean(pilot && unitClass && pilot.preferredUnitClass === unitClass);
-
-                  const pilotDoctrines =
-                    pilot && pilotLookups
-                      ? (pilot.doctrineIds ?? [])
-                          .map((id) => pilotLookups.doctrinesById.get(id))
-                          .filter((d): d is NonNullable<typeof d> => Boolean(d))
-                      : [];
-                  const pilotSkills =
-                    pilot && pilotLookups
-                      ? (pilot.skillIds ?? [])
-                          .map((id) => pilotLookups.skillsById.get(id))
-                          .filter((s): s is NonNullable<typeof s> => Boolean(s))
-                      : [];
-                  const pilotPerks =
-                    pilot && pilotLookups
-                      ? (pilot.perkIds ?? [])
-                          .map((id) => pilotLookups.perksById.get(id))
-                          .filter((p): p is NonNullable<typeof p> => Boolean(p))
-                      : [];
-
-                  const droneFallbackLabel =
-                    !pilot && unitClass && cfg && !cfg.isCommandShip && pilotCatalog
-                      ? resolveDroneFallbackLabel(unitClass, config.units, pilotCatalog)
-                      : null;
-
-                  const unitDps = cfg ? computeUnitDps(cfg) : 0;
-                  const useCargoBar = Boolean(cfg && (cfg.isHarvester || (unitDps === 0 && cfg.cargoCapacity > 0)));
-                  const shieldBarPct = cfg ? Math.min(100, Math.round((cfg.shieldBase / unitStatMax.maxShield) * 100)) : 0;
-                  const hullBarPct = cfg ? Math.min(100, Math.round((cfg.hullBase / unitStatMax.maxHull) * 100)) : 0;
-                  const thirdBarPct = cfg
-                    ? useCargoBar
-                      ? Math.min(100, Math.round((cfg.cargoCapacity / unitStatMax.maxCargo) * 100))
-                      : Math.min(100, Math.round((unitDps / unitStatMax.maxDps) * 100))
-                    : 0;
-
-                  return (
-                    <PilotBayCard
-                      key={slotIdx}
-                      sqId={1}
-                      slotIdx={slotIdx}
-                      unitClass={unitClass}
-                      cfg={cfg}
-                      pilot={pilot}
-                      rank={rank}
-                      faction={faction}
-                      pilotDoctrines={pilotDoctrines}
-                      pilotSkills={pilotSkills}
-                      pilotPerks={pilotPerks}
-                      droneFallbackLabel={droneFallbackLabel}
-                      isSlotConflict={false}
-                      prefMatched={prefMatched}
-                      isLeaderSlot={slotIdx === 0 && Boolean(unitClass)}
-                      readOnly={false}
-                      shieldBarPct={shieldBarPct}
-                      hullBarPct={hullBarPct}
-                      thirdBarPct={thirdBarPct}
-                      useCargoBar={useCargoBar}
-                      isDraggable={Boolean(unitClass) && slots.length > 1}
-                      isDraggingSelf={dragState?.fromIdx === slotIdx}
-                      isDropTarget={dragOverSlot?.slotIdx === slotIdx}
-                      onDragStart={(e) => {
-                        setDragState({ squadId: 1, fromIdx: slotIdx });
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragOver={(e) => {
-                        if (!dragState || dragState.fromIdx === slotIdx || slotIdx >= slots.length) return;
-                        e.preventDefault();
-                        setDragOverSlot({ squadId: 1, slotIdx });
-                      }}
-                      onDragLeave={() => setDragOverSlot(null)}
-                      onDrop={(e) => {
-                        if (!dragState) return;
-                        e.preventDefault();
-                        handleDropSwap(dragState.fromIdx, slotIdx);
-                        setDragState(null);
-                        setDragOverSlot(null);
-                      }}
-                      onDragEnd={() => {
-                        setDragState(null);
-                        setDragOverSlot(null);
-                      }}
-                      onOpenEnlist={() => {
-                        if (!unitClass) {
-                          setPickerTarget({ squadId: 1, replaceSlotIdx: null });
-                          return;
-                        }
-                        if (!allowPilots) {
-                          setPickerTarget({ squadId: 1, replaceSlotIdx: slotIdx });
-                          return;
-                        }
-                        setEnlistTarget({
-                          squadId: 1,
-                          battalionIndex: 1,
-                          squadSlot: 1,
-                          shipIndex: slotIdx,
-                          unitClass,
-                        });
-                      }}
-                      onOpenHullDocker={() =>
-                        setPickerTarget({ squadId: 1, replaceSlotIdx: unitClass ? slotIdx : null })
-                      }
-                      onUndockUnit={() => handleUndockUnit(slotIdx)}
-                      onClearPilot={
-                        allowPilots && pid > 0
-                          ? () =>
-                              setSlots((prev) =>
-                                prev.map((s, i) => (i === slotIdx ? { ...s, pilotId: 0 } : s))
-                              )
-                          : undefined
-                      }
-                    />
-                  );
-                })}
-              </div>
-
-              {pilotCatalog && synergy && (
-                <SquadEmergencePanel
-                  sq={syntheticSquad}
-                  squadUnits={syntheticSquad.units}
-                  units={config.units}
-                  catalog={pilotCatalog}
-                  synergy={synergy}
-                  sqTelemetry={sqTelemetry}
-                  maxEhp={Math.max(1, sqTelemetry.ehp)}
-                  maxDps={Math.max(1, sqTelemetry.dps)}
+          {/* Main Workspace */}
+          <div className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col justify-center">
+            {isHeroSoloLayout ? (
+              /* =========================================================
+                 SOLO DUEL HERO SHOWCASE (Full-size 2:3 Unit + Pilot Cards)
+                 ========================================================= */
+              <div className="relative bg-[rgba(9,14,26,0.72)] pl-3.5 pr-3 py-3.5 border border-[var(--spa-border-dim)] flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-3.5">
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                  style={{ backgroundColor: isAiTarget ? '#ffb000' : '#00e5ff' }}
                 />
-              )}
-            </div>
+
+                {/* Side-by-side 2:3 Ship Card + Pilot/Drone Card */}
+                <div className="flex-1 min-w-0 flex items-center justify-center">
+                  <div className="grid grid-cols-2 gap-3 w-full max-w-[448px]">
+                    {/* Left: 2:3 UnitCcgCard (Ship Picker) */}
+                    <div className="flex flex-col gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-1 px-0.5">
+                        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                          Duel Ship
+                        </span>
+                        <span className="font-mono text-[8.5px] uppercase text-[var(--spa-text-muted)]">
+                          Click to Swap
+                        </span>
+                      </div>
+                      {soloUnitCfg && soloSlot ? (
+                        <UnitCcgCard
+                          unit={soloUnitCfg}
+                          cosmeticKitWireId={soloPilot?.cosmeticKitWireId}
+                          selected
+                          onClick={() =>
+                            setPickerTarget({ squadId: 1, replaceSlotIdx: 0 })
+                          }
+                          className="w-full"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPickerTarget({ squadId: 1, replaceSlotIdx: null })
+                          }
+                          style={{ clipPath: BAY_CARD_CLIP }}
+                          className="w-full aspect-[2/3] border border-dashed border-cyan-500/60 bg-[rgba(5,9,17,0.72)] flex flex-col items-center justify-center gap-2 text-cyan-300/80 hover:border-cyan-400 hover:bg-cyan-950/25 hover:text-cyan-200 cursor-pointer transition"
+                        >
+                          <Plus className="size-7" />
+                          <span className="font-mono text-[10px] font-bold uppercase tracking-wider">
+                            Select Duel Ship
+                          </span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Right: 2:3 PilotCcgCard (Enlisted Pilot or Configured Drone Pilot) */}
+                    <div className="flex flex-col gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-1 px-0.5">
+                        <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
+                          {soloPilot ? 'Enlisted Pilot' : 'Drone Pilot'}
+                        </span>
+                        {allowPilots && soloPilot ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSlots((prev) =>
+                                prev.map((s, i) => (i === 0 ? { ...s, pilotId: 0 } : s))
+                              )
+                            }
+                            className="inline-flex items-center gap-0.5 font-mono text-[8.5px] uppercase text-rose-300 hover:text-rose-200 cursor-pointer"
+                          >
+                            <X className="size-2.5" />
+                            <span>Drone</span>
+                          </button>
+                        ) : (
+                          <span className="font-mono text-[8.5px] uppercase text-[var(--spa-text-muted)]">
+                            {allowPilots ? 'Click to Enlist' : 'Locked Drone'}
+                          </span>
+                        )}
+                      </div>
+                      {soloDisplayPilot ? (
+                        <div className="relative w-full">
+                          <PilotCcgCard
+                            pilot={soloDisplayPilot}
+                            rank={soloDisplayRank}
+                            faction={soloDisplayFaction}
+                            doctrinesById={pilotLookups?.doctrinesById}
+                            skillsById={pilotLookups?.skillsById}
+                            perksById={pilotLookups?.perksById}
+                            unitModifierRegistryMap={unitModifierRegistryMap}
+                            selected={Boolean(soloPilot)}
+                            preferredMatch={soloPrefMatched}
+                            disabled={!allowPilots || !soloSlot}
+                            onClick={
+                              allowPilots && soloSlot
+                                ? () =>
+                                    setEnlistTarget({
+                                      squadId: 1,
+                                      battalionIndex: 1,
+                                      squadSlot: 1,
+                                      shipIndex: 0,
+                                      unitClass: soloSlot.unitClass,
+                                    })
+                                : undefined
+                            }
+                            className="w-full"
+                          />
+                          {!soloPilot && (
+                            <span className="pointer-events-none absolute top-[34px] left-2 z-20 px-1.5 py-0.5 rounded-sm bg-slate-950/90 border border-cyan-400/80 inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase text-cyan-200 shadow">
+                              <Bot className="size-2.5 shrink-0" />
+                              <span>DRONE</span>
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!allowPilots || !soloSlot}
+                          onClick={() => {
+                            if (!allowPilots || !soloSlot) return;
+                            setEnlistTarget({
+                              squadId: 1,
+                              battalionIndex: 1,
+                              squadSlot: 1,
+                              shipIndex: 0,
+                              unitClass: soloSlot.unitClass,
+                            });
+                          }}
+                          style={{ ...BLUEPRINT_GRID_STYLE, clipPath: BAY_CARD_CLIP }}
+                          className="w-full aspect-[2/3] border border-cyan-500/45 flex flex-col items-center justify-center gap-2 px-3 text-center text-cyan-200 hover:border-cyan-300 hover:brightness-110 disabled:opacity-55 disabled:cursor-not-allowed cursor-pointer transition"
+                        >
+                          <div className="size-11 rounded-full border border-cyan-400/60 bg-slate-950/85 flex items-center justify-center text-cyan-300">
+                            <Bot className="size-6" />
+                          </div>
+                          <span className="font-display text-xs font-bold uppercase tracking-wider text-slate-100">
+                            Autonomous Drone
+                          </span>
+                          {soloDroneFallbackLabel && (
+                            <span className="font-mono text-[9px] text-cyan-300/90 leading-snug">
+                              {soloDroneFallbackLabel}
+                            </span>
+                          )}
+                          <span className="font-mono text-[9px] text-slate-400">
+                            {allowPilots
+                              ? 'Click to enlist a ranked pilot'
+                              : 'Pilots disabled in this mode'}
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Docked Right-Hand Telemetry Spine */}
+                {pilotCatalog && synergy && (
+                  <SquadEmergencePanel
+                    sq={syntheticSquad}
+                    squadUnits={syntheticSquad.units}
+                    units={config.units}
+                    catalog={pilotCatalog}
+                    synergy={synergy}
+                    sqTelemetry={sqTelemetry}
+                    maxEhp={Math.max(1, sqTelemetry.ehp)}
+                    maxDps={Math.max(1, sqTelemetry.dps)}
+                  />
+                )}
+              </div>
+            ) : (
+              /* =========================================================
+                 SQUAD DUEL ROW (Canonical PilotBayCard Row + Emergence)
+                 ========================================================= */
+              <div className="relative bg-[rgba(9,14,26,0.78)] pl-3 pr-2.5 py-3 border border-[var(--spa-border-dim)] flex flex-col sm:flex-row items-stretch gap-3">
+                <div
+                  className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+                  style={{ backgroundColor: isAiTarget ? '#ffb000' : '#00e5ff' }}
+                />
+
+                <div className={`flex-1 min-w-0 items-center ${BAY_GRID_CLASS}`}>
+                  {bayIndices.map((slotIdx) => {
+                    const slot = slots[slotIdx];
+                    const unitClass = slot?.unitClass;
+                    const cfg = unitClass ? config.units[unitClass] ?? null : null;
+                    const pid = slot?.pilotId ?? 0;
+                    const pilot = pid > 0 ? pilotLookups?.pilotsById.get(pid) : undefined;
+                    const visualPilot = pilot ?? dronePilot;
+                    const rank = visualPilot ? pilotLookups?.ranksBySlug.get(visualPilot.rankSlug) : undefined;
+                    const faction = visualPilot ? pilotLookups?.factionsByKey.get(visualPilot.factionSlug) : undefined;
+                    const prefMatched = Boolean(pilot && unitClass && pilot.preferredUnitClass === unitClass);
+
+                    const pilotDoctrines =
+                      pilot && pilotLookups
+                        ? (pilot.doctrineIds ?? [])
+                            .map((id) => pilotLookups.doctrinesById.get(id))
+                            .filter((d): d is NonNullable<typeof d> => Boolean(d))
+                        : [];
+                    const pilotSkills =
+                      pilot && pilotLookups
+                        ? (pilot.skillIds ?? [])
+                            .map((id) => pilotLookups.skillsById.get(id))
+                            .filter((s): s is NonNullable<typeof s> => Boolean(s))
+                        : [];
+                    const pilotPerks =
+                      pilot && pilotLookups
+                        ? (pilot.perkIds ?? [])
+                            .map((id) => pilotLookups.perksById.get(id))
+                            .filter((p): p is NonNullable<typeof p> => Boolean(p))
+                        : [];
+
+                    const droneFallbackLabel =
+                      !pilot && unitClass && cfg && !cfg.isCommandShip && pilotCatalog
+                        ? resolveDroneFallbackLabel(unitClass, config.units, pilotCatalog)
+                        : null;
+
+                    const unitDps = cfg ? computeUnitDps(cfg) : 0;
+                    const useCargoBar = Boolean(cfg && (cfg.isHarvester || (unitDps === 0 && cfg.cargoCapacity > 0)));
+                    const shieldBarPct = cfg ? Math.min(100, Math.round((cfg.shieldBase / unitStatMax.maxShield) * 100)) : 0;
+                    const hullBarPct = cfg ? Math.min(100, Math.round((cfg.hullBase / unitStatMax.maxHull) * 100)) : 0;
+                    const thirdBarPct = cfg
+                      ? useCargoBar
+                        ? Math.min(100, Math.round((cfg.cargoCapacity / unitStatMax.maxCargo) * 100))
+                        : Math.min(100, Math.round((unitDps / unitStatMax.maxDps) * 100))
+                      : 0;
+
+                    return (
+                      <PilotBayCard
+                        key={slotIdx}
+                        sqId={1}
+                        slotIdx={slotIdx}
+                        unitClass={unitClass}
+                        cfg={cfg}
+                        pilot={pilot}
+                        dronePilot={dronePilot}
+                        rank={rank}
+                        faction={faction}
+                        pilotDoctrines={pilotDoctrines}
+                        pilotSkills={pilotSkills}
+                        pilotPerks={pilotPerks}
+                        droneFallbackLabel={droneFallbackLabel}
+                        isSlotConflict={false}
+                        prefMatched={prefMatched}
+                        isLeaderSlot={slotIdx === 0 && Boolean(unitClass)}
+                        readOnly={false}
+                        shieldBarPct={shieldBarPct}
+                        hullBarPct={hullBarPct}
+                        thirdBarPct={thirdBarPct}
+                        useCargoBar={useCargoBar}
+                        isDraggable={Boolean(unitClass) && slots.length > 1}
+                        isDraggingSelf={dragState?.fromIdx === slotIdx}
+                        isDropTarget={dragOverSlot?.slotIdx === slotIdx}
+                        onDragStart={(e) => {
+                          setDragState({ squadId: 1, fromIdx: slotIdx });
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          if (!dragState || dragState.fromIdx === slotIdx || slotIdx >= slots.length) return;
+                          e.preventDefault();
+                          setDragOverSlot({ squadId: 1, slotIdx });
+                        }}
+                        onDragLeave={() => setDragOverSlot(null)}
+                        onDrop={(e) => {
+                          if (!dragState) return;
+                          e.preventDefault();
+                          handleDropSwap(dragState.fromIdx, slotIdx);
+                          setDragState(null);
+                          setDragOverSlot(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragState(null);
+                          setDragOverSlot(null);
+                        }}
+                        onOpenEnlist={() => {
+                          if (!unitClass) {
+                            setPickerTarget({ squadId: 1, replaceSlotIdx: null });
+                            return;
+                          }
+                          if (!allowPilots) {
+                            setPickerTarget({ squadId: 1, replaceSlotIdx: slotIdx });
+                            return;
+                          }
+                          setEnlistTarget({
+                            squadId: 1,
+                            battalionIndex: 1,
+                            squadSlot: 1,
+                            shipIndex: slotIdx,
+                            unitClass,
+                          });
+                        }}
+                        onOpenHullDocker={() =>
+                          setPickerTarget({ squadId: 1, replaceSlotIdx: unitClass ? slotIdx : null })
+                        }
+                        onUndockUnit={() => handleUndockUnit(slotIdx)}
+                        onClearPilot={
+                          allowPilots && pid > 0
+                            ? () =>
+                                setSlots((prev) =>
+                                  prev.map((s, i) => (i === slotIdx ? { ...s, pilotId: 0 } : s))
+                                )
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
+                </div>
+
+                {pilotCatalog && synergy && (
+                  <SquadEmergencePanel
+                    sq={syntheticSquad}
+                    squadUnits={syntheticSquad.units}
+                    units={config.units}
+                    catalog={pilotCatalog}
+                    synergy={synergy}
+                    sqTelemetry={sqTelemetry}
+                    maxEhp={Math.max(1, sqTelemetry.ehp)}
+                    maxDps={Math.max(1, sqTelemetry.dps)}
+                  />
+                )}
+              </div>
+            )}
           </div>
         </TacticalFrame>
 
@@ -526,6 +774,8 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
               : null
           }
           compatiblePickerUnits={allowedUnits}
+          titleOverride={rapidDockerTitle}
+          maxSlots={maxSlots}
           onClose={() => setPickerTarget(null)}
           onDockUnit={handleDockUnit}
         />
@@ -540,6 +790,8 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
             units={config.units}
             activePilotSlots={activePilotSlots}
             inventory={isAiTarget ? null : inventory}
+            dronePilotSlug={dronePilotSlug}
+            titleOverride={enlistmentTitle}
             onAssign={handleAssignPilot}
             onRevertToDrone={(t) => handleAssignPilot(t, 0)}
             onClose={() => setEnlistTarget(null)}

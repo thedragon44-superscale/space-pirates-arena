@@ -639,6 +639,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
     return {
       catalog: pilotCatalog,
       slotErrors: validation.slotErrors,
+      dronePilotSlug: config.ruleset.tuning?.dronePilotSlug,
       flagshipPilotId: currentDraft.flagshipPilotId,
       showFlagshipBay: true,
       onOpenFlagshipEnlistment: () => {
@@ -1005,6 +1006,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
             units={config.units}
             activePilotSlots={activePilotSlots}
             inventory={inventory}
+            dronePilotSlug={config.ruleset.tuning?.dronePilotSlug}
             onAssign={handleAssignPilot}
             onRevertToDrone={(t) => {
               if (isFlagshipPilotSlot(t)) {

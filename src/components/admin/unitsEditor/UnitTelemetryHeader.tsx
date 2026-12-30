@@ -1,7 +1,17 @@
 import React from 'react';
 import { Cpu, Crosshair, Maximize2, Package, Radar, Shield, Wind } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { DeckButton, TacticalSelect } from '@/components/admin/ui';
+import {
+  DeckButton,
+  DeckIconButton,
+  type DeckButtonVariant,
+  TacticalSelect,
+} from '@/components/admin/ui';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import type { SPAUnitConfig } from '../../../services/spaService';
 import { formatUnitClassName } from '../../../utils/unitFormatting';
 import {
@@ -16,45 +26,50 @@ export const SUBSYSTEM_TABS: readonly {
   id: UnitSubTab;
   label: string;
   icon: React.ReactNode;
-  accentActive: string;
+  variant: DeckButtonVariant;
+  accentBar: string;
 }[] = [
   {
     id: 'identity',
     label: 'Identity & AI',
     icon: <Cpu className="size-3.5" />,
-    accentActive: 'border-b-[var(--spa-cyan)] text-[var(--spa-cyan)] bg-[var(--spa-cyan)]/[0.08]',
+    variant: 'cyan',
+    accentBar: 'bg-[var(--spa-cyan)]',
   },
   {
     id: 'vitals',
     label: 'Vitals & Armor',
     icon: <Shield className="size-3.5" />,
-    accentActive:
-      'border-b-[var(--spa-emerald)] text-[var(--spa-emerald)] bg-[var(--spa-emerald)]/[0.08]',
+    variant: 'emerald',
+    accentBar: 'bg-[var(--spa-emerald)]',
   },
   {
     id: 'weapons',
     label: 'Weapons & Thermal',
     icon: <Crosshair className="size-3.5" />,
-    accentActive:
-      'border-b-[var(--spa-amber)] text-[var(--spa-amber)] bg-[var(--spa-amber)]/[0.08]',
+    variant: 'amber',
+    accentBar: 'bg-[var(--spa-amber)]',
   },
   {
     id: 'flight',
     label: 'Flight & Handling',
     icon: <Wind className="size-3.5" />,
-    accentActive: 'border-b-sky-400 text-sky-300 bg-sky-500/[0.08]',
+    variant: 'cyan',
+    accentBar: 'bg-sky-400',
   },
   {
     id: 'sensors',
     label: 'Sensors & Stealth',
     icon: <Radar className="size-3.5" />,
-    accentActive: 'border-b-violet-400 text-violet-300 bg-violet-500/[0.08]',
+    variant: 'magenta',
+    accentBar: 'bg-[var(--spa-magenta)]',
   },
   {
     id: 'logistics',
     label: 'Logistics & Bays',
     icon: <Package className="size-3.5" />,
-    accentActive: 'border-b-teal-400 text-teal-300 bg-teal-500/[0.08]',
+    variant: 'emerald',
+    accentBar: 'bg-teal-400',
   },
 ];
 
@@ -358,35 +373,53 @@ export const UnitTelemetryHeader: React.FC<UnitTelemetryHeaderProps> = ({
         </div>
       </div>
 
-      {/* Row 3: 6 Unified Subsystem Tabs */}
+      {/* Row 3: 6 Unified Subsystem Tabs (Admin UI DeckIconButton + Base UI Tooltip) */}
       <nav
         aria-label="Unit subsystem categories"
-        className="mt-3 -mx-4 px-4 border-t border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex items-center gap-0.5 overflow-x-auto"
+        className="mt-3 -mx-4 px-4 py-1.5 border-t border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex items-center gap-1.5"
       >
         {SUBSYSTEM_TABS.map((tab) => {
           const active = activeSubTab === tab.id;
           const tabHasEdits = dirtyTabs.has(tab.id);
           return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onSelectSubTab(tab.id)}
-              className={cn(
-                'h-9 px-3 flex items-center gap-1.5 border-b-2 font-display text-[11px] font-bold uppercase tracking-[0.1em] shrink-0 cursor-pointer transition-colors duration-75 ease-linear',
-                active
-                  ? tab.accentActive
-                  : 'border-b-transparent text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] hover:bg-[var(--spa-surface-bulkhead)]'
-              )}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {tabHasEdits && (
-                <span
-                  title="Tab has unsaved edits"
-                  className="size-1.5 bg-[var(--spa-amber)] shrink-0"
-                />
-              )}
-            </button>
+            <Tooltip key={tab.id}>
+              <TooltipTrigger
+                render={
+                  <DeckIconButton
+                    size="md"
+                    variant={active ? tab.variant : 'outline'}
+                    active={active}
+                    ariaLabel={tab.label}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => onSelectSubTab(tab.id)}
+                    className="relative"
+                  >
+                    {tab.icon}
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className={cn('absolute inset-x-1 bottom-0.5 h-0.5', tab.accentBar)}
+                      />
+                    )}
+                    {tabHasEdits && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1 right-1 size-1.5 bg-[var(--spa-amber)]"
+                      />
+                    )}
+                  </DeckIconButton>
+                }
+              />
+              <TooltipContent
+                side="bottom"
+                className="z-[110] rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-bg-deck)] px-2 py-1 font-display text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-primary)]"
+              >
+                {tab.label}
+                {tabHasEdits && (
+                  <span className="ml-1.5 text-[var(--spa-amber)]">· UNSAVED</span>
+                )}
+              </TooltipContent>
+            </Tooltip>
           );
         })}
       </nav>

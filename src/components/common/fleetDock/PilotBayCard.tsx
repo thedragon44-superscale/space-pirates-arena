@@ -77,6 +77,7 @@ export interface PilotBayCardProps {
   unitClass?: string;
   cfg: SPAUnitConfig | null;
   pilot?: PilotProfile;
+  dronePilot?: PilotProfile;
   rank?: PilotRank;
   faction?: LoreNation;
   pilotDoctrines: CatalogDoctrine[];
@@ -116,6 +117,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
     unitClass,
     cfg,
     pilot,
+    dronePilot,
     rank,
     faction,
     pilotDoctrines,
@@ -151,8 +153,11 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
     const [bgBroken, setBgBroken] = useState(false);
     const [factionIconBroken, setFactionIconBroken] = useState(false);
 
-    const portraitUrl = pilot ? resolveNarrativeMediaUrl(pilot.portraitAssetKey) : '';
-    const bgUrl = pilot ? resolveNarrativeMediaUrl(pilot.backgroundAssetKey) : '';
+    const displayPilot = pilot ?? dronePilot;
+    const isDroneCard = !pilot && Boolean(dronePilot);
+
+    const portraitUrl = displayPilot ? resolveNarrativeMediaUrl(displayPilot.portraitAssetKey) : '';
+    const bgUrl = displayPilot ? resolveNarrativeMediaUrl(displayPilot.backgroundAssetKey) : '';
     const factionSymbolUrl = faction ? resolveNarrativeMediaUrl(faction.symbolAssetKey) : '';
 
     useEffect(() => setPortraitBroken(false), [portraitUrl]);
@@ -160,8 +165,8 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
     useEffect(() => setFactionIconBroken(false), [factionSymbolUrl]);
 
     const portraitFraming = useMemo(
-      () => mergeSpriteFraming(defaultSpriteFraming(false), pilot?.portraitFraming),
-      [pilot?.portraitFraming]
+      () => mergeSpriteFraming(defaultSpriteFraming(false), displayPilot?.portraitFraming),
+      [displayPilot?.portraitFraming]
     );
 
     const isCmdShip = Boolean(cfg?.isCommandShip);
@@ -170,29 +175,29 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
     const hullDisplayName = cfg ? cfg.displayName || formatUnitClassName(unitClass || '') : '';
     const spriteRotDeg = unitClass ? getUnitDisplayRotationDeg(unitClass) : 0;
 
-    const rankTheme = getPilotRankTheme(pilot?.rankSlug ?? 'ensign');
+    const rankTheme = getPilotRankTheme(displayPilot?.rankSlug ?? 'ensign');
     const framePrimary =
-      (pilot?.cardFrameColor || '').trim() ||
+      (displayPilot?.cardFrameColor || '').trim() ||
       (rank?.accentColor || '').trim() ||
       rankTheme.primary;
-    const frameSecondary = (pilot?.cardFrameColor || '').trim()
+    const frameSecondary = (displayPilot?.cardFrameColor || '').trim()
       ? darkenBayHex(framePrimary, 0.62)
       : (rank?.accentColorSecondary || '').trim() || rankTheme.secondary;
     const railColor =
-      (pilot?.cardRailColor || '').trim() ||
+      (displayPilot?.cardRailColor || '').trim() ||
       (faction?.accentColor || '').trim() ||
-      (pilot ? BAY_FACTION_FALLBACK[pilot.factionSlug] : undefined) ||
+      (displayPilot ? BAY_FACTION_FALLBACK[displayPilot.factionSlug] : undefined) ||
       '#38bdf8';
 
-    const resolvedFactionName = faction?.name || (pilot ? formatSnakeLabel(pilot.factionSlug) : '');
+    const resolvedFactionName = faction?.name || (displayPilot ? formatSnakeLabel(displayPilot.factionSlug) : '');
     const factionInitials = resolvedFactionName
       .split(/[\s_-]+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((w) => w[0]?.toUpperCase() ?? '')
       .join('');
-    const pilotInitials = pilot
-      ? pilot.name
+    const pilotInitials = displayPilot
+      ? displayPilot.name
           .split(/\s+/)
           .filter(Boolean)
           .slice(0, 2)
@@ -202,7 +207,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
 
     const frameBackground = hasError
       ? 'linear-gradient(155deg, #f87171 0%, #be123c 55%, #f87171 100%)'
-      : pilot
+      : displayPilot
       ? `linear-gradient(155deg, ${framePrimary} 0%, ${frameSecondary} 52%, ${framePrimary} 100%)`
       : isCmdShip
       ? 'linear-gradient(155deg, #f59e0b 0%, #b45309 100%)'
@@ -212,7 +217,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
       ? '0 0 0 1.5px rgba(248,113,113,0.95), 0 0 18px rgba(244,63,94,0.72)'
       : prefMatched
       ? '0 0 0 1px rgba(52,211,153,0.85), 0 2px 12px rgba(16,185,129,0.22)'
-      : pilot && (rank?.isAdmiralTier || rankTheme.glow || pilot.cardFrameColor)
+      : displayPilot && (rank?.isAdmiralTier || rankTheme.glow || displayPilot.cardFrameColor)
       ? `0 0 10px ${bayHexToRgba(framePrimary, 0.28)}`
       : '0 3px 10px rgba(0,0,0,0.5)';
     const effectiveKitWireId =
@@ -249,7 +254,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
               clipPath: BAY_CARD_CLIP,
               background: frameBackground,
               boxShadow: frameShadow,
-              padding: pilot || hasError ? '2px' : '1.5px',
+              padding: displayPilot || hasError ? '2px' : '1.5px',
             }}
             className={cn(
               'w-full h-full transition-transform duration-150',
@@ -260,12 +265,12 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
               className="relative w-full h-full flex flex-col overflow-hidden bg-[#070b14]"
               style={{ clipPath: BAY_CARD_CLIP }}
             >
-              {pilot ? (
+              {displayPilot ? (
                 /* =========================================================
-                   COMPACT 2:3 PILOT CARD + STICKER SHIP SPRITE OVERLAY
+                   COMPACT 2:3 PILOT (OR CONFIGURED DRONE) CARD + STICKER SHIP SPRITE
                    ========================================================= */
                 <div className="group/pbay relative flex-1 min-h-0 w-full overflow-hidden bg-[#070b14]">
-                  {/* Pilot Portrait & Card Surface (Enlistment Trigger + Pilot Tooltip) */}
+                  {/* Pilot Portrait & Card Surface (Enlistment Trigger + Pilot/Drone Tooltip) */}
                   <Tooltip>
                     <TooltipTrigger
                       render={
@@ -283,7 +288,11 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                                   }
                                 }
                           }
-                          aria-label={`${readOnly ? '' : 'Swap pilot '}${pilot.name} in Squad ${sqId} bay ${slotIdx + 1}`}
+                          aria-label={
+                            isDroneCard
+                              ? `${readOnly ? 'Drone ' : 'Enlist pilot for drone '}${hullDisplayName} in Squad ${sqId} bay ${slotIdx + 1}`
+                              : `${readOnly ? '' : 'Swap pilot '}${displayPilot.name} in Squad ${sqId} bay ${slotIdx + 1}`
+                          }
                           className={cn(
                             'absolute inset-0 overflow-hidden bg-[#070b14]',
                             readOnly ? 'cursor-default' : 'cursor-pointer'
@@ -338,7 +347,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                       {portraitUrl && !portraitBroken ? (
                         <img
                           src={portraitUrl}
-                          alt={pilot.name}
+                          alt={displayPilot.name}
                           onError={() => setPortraitBroken(true)}
                           style={buildSpriteTransformStyle(portraitFraming)}
                           className="absolute inset-x-0 bottom-0 top-[11%] w-full h-[89%] object-contain object-bottom drop-shadow-[0_4px_10px_rgba(0,0,0,0.85)] pointer-events-none"
@@ -396,14 +405,14 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               textShadow: `0 1px 4px ${bayHexToRgba(framePrimary, 0.45)}`,
                             }}
                           >
-                            {pilot.name}
+                            {displayPilot.name}
                           </div>
-                          {pilot.callsign && (
+                          {displayPilot.callsign && (
                             <div
                               className="font-mono text-[6px] uppercase tracking-[0.08em] truncate leading-none mt-[1px]"
                               style={{ color: framePrimary }}
                             >
-                              {pilot.callsign}
+                              {displayPilot.callsign}
                             </div>
                           )}
                         </div>
@@ -452,7 +461,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         >
                           <RankSymbolIcon
                             symbolKey={rank?.symbolKey}
-                            rankSlug={pilot.rankSlug}
+                            rankSlug={displayPilot.rankSlug}
                             primaryColor={framePrimary}
                             secondaryColor={frameSecondary}
                             size={12}
@@ -461,9 +470,32 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                         </div>
                       </div>
 
-                      {/* Upper-Left Status Pips (Affinity / Non-Preferred / Leader / Slot Error) */}
-                      {(prefMatched || isNonPreferredHull || isLeaderSlot || hasError) && (
+                      {/* Upper-Left Status Pips (Drone / Affinity / Non-Preferred / Leader / Slot Error) */}
+                      {(isDroneCard || prefMatched || isNonPreferredHull || isLeaderSlot || hasError) && (
                         <div className="absolute top-[26px] left-[3px] z-20 flex flex-col gap-0.5 pointer-events-none">
+                          {isDroneCard && (
+                            <span
+                              aria-label={isCmdShip ? 'Command Ship requires Admiral' : 'Drone bay'}
+                              className={cn(
+                                'px-1 py-0.5 rounded-sm border inline-flex items-center gap-0.5 text-[6px] font-mono font-bold uppercase leading-none shadow',
+                                isCmdShip
+                                  ? 'bg-amber-950/95 border-amber-400/90 text-amber-200'
+                                  : 'bg-slate-950/90 border-cyan-400/75 text-cyan-200'
+                              )}
+                            >
+                              {isCmdShip ? (
+                                <>
+                                  <Lock className="size-2 shrink-0" />
+                                  <span>ADM REQ</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Bot className="size-2 shrink-0" />
+                                  <span>DRONE</span>
+                                </>
+                              )}
+                            </span>
+                          )}
                           {hasError && (
                             <span
                               aria-label="Slot validation error"
@@ -473,7 +505,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               <span>ERR</span>
                             </span>
                           )}
-                          {prefMatched && (
+                          {!isDroneCard && prefMatched && (
                             <span
                               aria-hidden="true"
                               className="size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
@@ -481,7 +513,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               ★
                             </span>
                           )}
-                          {isNonPreferredHull && (
+                          {!isDroneCard && isNonPreferredHull && (
                             <span
                               aria-label="Non-preferred hull: skills and perks inactive"
                               className="px-1 py-0.5 rounded-sm bg-amber-950/95 border border-amber-400/80 text-[6px] font-mono font-bold uppercase text-amber-200 leading-none shadow"
@@ -489,7 +521,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                               OFF-HULL
                             </span>
                           )}
-                          {isLeaderSlot && (
+                          {!isDroneCard && isLeaderSlot && (
                             <span
                               aria-hidden="true"
                               className="size-3.5 rounded-full bg-amber-950/95 border border-amber-400/90 flex items-center justify-center text-amber-300 shadow"
@@ -512,6 +544,29 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           {slotErr}
                         </div>
                       )}
+                      {isDroneCard ? (
+                        <div className="flex flex-col gap-1">
+                          <div className="font-semibold text-cyan-200">
+                            {isCmdShip
+                              ? 'Command Ship (Admiral Required)'
+                              : `Drone Bay · ${hullDisplayName}`}
+                          </div>
+                          {!isCmdShip && droneFallbackLabel && (
+                            <div className="font-mono text-[10px] text-cyan-300/90 leading-snug">
+                              {droneFallbackLabel}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-slate-300 leading-snug">
+                            {isCmdShip
+                              ? readOnly
+                                ? 'Command Ships require an Admiral-tier pilot (configure in Barracks).'
+                                : 'Command Ships require an Admiral-tier pilot. Click to enlist.'
+                              : readOnly
+                              ? 'Unpiloted drones fall back to squad officer AI behavior (or class drone protocol if unled).'
+                              : 'Click card to enlist a pilot · Click ship sprite to swap hull · Drag bay to reorder.'}
+                          </div>
+                        </div>
+                      ) : pilot ? (
                       <div className="flex flex-col gap-1.5">
                         <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
                           <div className="min-w-0">
@@ -614,11 +669,12 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           </div>
                         )}
                       </div>
+                      ) : null}
                     </TooltipContent>
                   </Tooltip>
 
                   {/* Upper-Right Hover Inspect / Clear Pilot Micro-Actions (Sibling, non-nested) */}
-                  {!readOnly && (onInspectPilot || onClearPilot) && (
+                  {!readOnly && pilot && (onInspectPilot || onClearPilot) && (
                     <div className="absolute top-[26px] right-[3px] z-30 flex flex-col gap-0.5 opacity-0 group-hover/pbay:opacity-100 focus-within:opacity-100 transition-opacity">
                       {onInspectPilot && (
                         <button

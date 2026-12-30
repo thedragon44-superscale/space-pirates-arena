@@ -8,8 +8,10 @@ import {
   Search,
   SlidersHorizontal,
   Swords,
+  Users,
   X,
 } from 'lucide-react';
+import type { SPASeatSnapshot } from '../../../parsers/spacePiratesArenaCodec';
 import type { SPAConfigSnapshot, SPAUnitConfig } from '../../../services/spaService';
 import { UnitCcgCard } from '../../common/UnitCcgCard';
 import { computeUnitDps } from '../../common/FleetDockCard';
@@ -29,10 +31,16 @@ export interface PracticeUnitLibraryPanelProps {
   allUnits?: Record<string, SPAUnitConfig> | null;
   /** Currently piloted/selected unit class (if known) */
   activeUnitClass?: string | null;
+  /** Whether current player is room Host */
+  isHost?: boolean;
+  /** Connected Guest in Seat 2 (if any) */
+  guestSeat?: SPASeatSnapshot | null;
   /** Pilot this ship solo immediately in Practice Mode */
   onPilotSoloUnit: (unitClass: string, resumeAfter?: boolean) => void;
-  /** Spawn a hostile wave of this ship immediately in Practice Mode */
-  onSpawnEnemyUnit: (unitClass: string, count: number) => void;
+  /** Spawn a hostile wave of this ship immediately in Practice Mode (Host only) */
+  onSpawnEnemyUnit?: (unitClass: string, count: number) => void;
+  /** Host only: assign/force this ship onto Seat 2 (Guest) */
+  onSetGuestUnit?: (unitClass: string) => void;
   /** Admin Lab only: open this hull directly inside the Unit Config editor tab */
   onEditUnitConfig?: (unitClass: string) => void;
 }
@@ -41,8 +49,11 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
   config,
   allUnits,
   activeUnitClass = null,
+  isHost = true,
+  guestSeat = null,
   onPilotSoloUnit,
   onSpawnEnemyUnit,
+  onSetGuestUnit,
   onEditUnitConfig,
 }) => {
   const [search, setSearch] = useState('');
@@ -192,23 +203,40 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
               size="xs"
               disabled={!selectedPlayable}
               onClick={() => onPilotSoloUnit(selectedUnit.unitClass, true)}
-              className="h-8"
+              className="h-7 w-fit"
             >
               <Crosshair className="size-3" />
               <span>Pilot Solo &amp; Go</span>
             </ChamferButton>
 
-            <ChamferButton
-              type="button"
-              variant="telemetry"
-              size="xs"
-              disabled={!selectedPlayable}
-              onClick={() => onSpawnEnemyUnit(selectedUnit.unitClass, 3)}
-              className="h-8"
-            >
-              <Swords className="size-3 text-[var(--spa-amber-hot)]" />
-              <span>Spawn 3× Hostile</span>
-            </ChamferButton>
+            {isHost && guestSeat && onSetGuestUnit && (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                disabled={!selectedPlayable}
+                onClick={() => onSetGuestUnit(selectedUnit.unitClass)}
+                className="h-7 w-fit"
+                title={`Assign ship to Guest (${guestSeat.username || `Player #${guestSeat.playerId}`})`}
+              >
+                <Users className="size-3 text-[var(--spa-emerald)]" />
+                <span>Set Guest Ship</span>
+              </ChamferButton>
+            )}
+
+            {onSpawnEnemyUnit && (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                disabled={!selectedPlayable}
+                onClick={() => onSpawnEnemyUnit(selectedUnit.unitClass, 3)}
+                className="h-7 w-fit"
+              >
+                <Swords className="size-3 text-[var(--spa-amber-hot)]" />
+                <span>Spawn 3× Hostile</span>
+              </ChamferButton>
+            )}
 
             {onEditUnitConfig && (
               <ChamferButton
@@ -216,7 +244,7 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
                 variant="telemetry"
                 size="xs"
                 onClick={() => onEditUnitConfig(selectedUnit.unitClass)}
-                className="h-8"
+                className="h-7 w-fit"
               >
                 <SlidersHorizontal className="size-3 text-[var(--spa-cyan)]" />
                 <span>Configure Unit</span>
@@ -267,18 +295,34 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
                         >
                           Pilot
                         </button>
-                        <button
-                          type="button"
-                          disabled={!canTest}
-                          onClick={() => {
-                            setSelectedClass(u.unitClass);
-                            onSpawnEnemyUnit(u.unitClass, 3);
-                          }}
-                          className="h-6 px-1.5 spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan)] hover:text-[#05070d] text-[var(--spa-cyan)] font-mono text-[9px] font-extrabold uppercase tracking-wider disabled:opacity-35 cursor-pointer spa-snap"
-                          title="Spawn 3 hostile units"
-                        >
-                          +3 AI
-                        </button>
+                        {isHost && guestSeat && onSetGuestUnit && (
+                          <button
+                            type="button"
+                            disabled={!canTest}
+                            onClick={() => {
+                              setSelectedClass(u.unitClass);
+                              onSetGuestUnit(u.unitClass);
+                            }}
+                            className="h-6 px-1.5 w-fit spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-emerald)]/70 hover:bg-[var(--spa-emerald)] hover:text-[#05070d] text-[var(--spa-emerald)] font-mono text-[9px] font-extrabold uppercase tracking-wider disabled:opacity-35 cursor-pointer spa-snap shrink-0"
+                            title={`Set Guest Ship (${guestSeat.username || `Player #${guestSeat.playerId}`})`}
+                          >
+                            Guest
+                          </button>
+                        )}
+                        {onSpawnEnemyUnit && (
+                          <button
+                            type="button"
+                            disabled={!canTest}
+                            onClick={() => {
+                              setSelectedClass(u.unitClass);
+                              onSpawnEnemyUnit(u.unitClass, 3);
+                            }}
+                            className="h-6 px-1.5 spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] hover:bg-[var(--spa-cyan)] hover:text-[#05070d] text-[var(--spa-cyan)] font-mono text-[9px] font-extrabold uppercase tracking-wider disabled:opacity-35 cursor-pointer spa-snap"
+                            title="Spawn 3 hostile units"
+                          >
+                            +3 AI
+                          </button>
+                        )}
                         {onEditUnitConfig && (
                           <button
                             type="button"

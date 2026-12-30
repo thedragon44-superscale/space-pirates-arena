@@ -71,6 +71,13 @@ export interface NarrativeCharacter {
   expressions: NarrativeExpression[];
 }
 
+export interface SpriteAuraStyle {
+  mode: 'none' | 'outline' | 'aura' | 'both';
+  color?: string;      // hex color; defaults to character faction accent
+  thickness?: number;  // outline px (1..4, default 2)
+  glowRadius?: number; // aura blur px (8..32, default 16)
+}
+
 export interface CutsceneStageCue {
   mood?: string;
   radioFilter?: boolean;
@@ -79,6 +86,8 @@ export interface CutsceneStageCue {
   backdropOverride?: string;
   leftFraming?: Partial<SpriteFraming>;
   rightFraming?: Partial<SpriteFraming>;
+  leftAura?: SpriteAuraStyle;
+  rightAura?: SpriteAuraStyle;
 }
 
 export interface CutsceneBeat {

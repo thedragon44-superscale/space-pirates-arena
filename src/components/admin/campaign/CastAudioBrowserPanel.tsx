@@ -12,7 +12,9 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
 import {
   CampaignAdminSnapshot,
@@ -30,15 +32,18 @@ import {
   NarrativeExpression,
   SpriteFraming,
 } from '../../../services/campaignService';
-import { LoreNation } from '../../../services/spaService';
+import { PilotProfile, fetchAdminPilotCatalog } from '../../../services/pilotAdminService';
+import { LoreNation, SPAAICommander } from '../../../services/spaService';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
   FACTION_FRAME_THEMES,
   buildSpriteTransformStyle,
   defaultSpriteFraming,
   getFactionTheme,
   mergeSpriteFraming,
+  resolveBackdropStyle,
   resolvePortraitPath,
 } from '../../campaign/factionStyles';
 import {
@@ -61,6 +66,7 @@ export interface CastAudioBrowserPanelProps {
   snapshot: CampaignAdminSnapshot;
   media: StudioMediaListing;
   nations: LoreNation[];
+  commanders?: SPAAICommander[];
   refreshNonce?: number;
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh: () => void;
@@ -75,10 +81,28 @@ const FRAMING_VIEWPORT_OPTIONS = [
   { value: 'stage' as const, label: 'Full-Stage Default' },
 ];
 
+function slugifyCastToken(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function inferFrameStyleFromFaction(raw?: string | null): string {
+  const s = (raw || '').toLowerCase();
+  if (s.includes('iun') || s.includes('peace')) return 'iun';
+  if (s.includes('voss') || s.includes('syndicate')) return 'voss';
+  if (s.includes('cloud') || s.includes('league')) return 'cloud';
+  if (s.includes('vesper') || s.includes('royal')) return 'vesper';
+  return 'corsair';
+}
+
 export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   snapshot,
   media,
   nations,
+  commanders = [],
   refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
@@ -92,6 +116,17 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   const [pendingSelectChar, setPendingSelectChar] = useState<
     null | { kind: 'char'; char: NarrativeCharacter | null }
   >(null);
+
+  // Import from Pilot / Commander popover state
+  const [importOpen, setImportOpen] = useState<boolean>(false);
+  const [importQuery, setImportQuery] = useState<string>('');
+  const [pilotCatalog, setPilotCatalog] = useState<PilotProfile[]>([]);
+  const [loadingPilots, setLoadingPilots] = useState<boolean>(false);
+  const [pendingSeedPortrait, setPendingSeedPortrait] = useState<{
+    spritePath: string;
+    framing?: Partial<SpriteFraming>;
+    sourceLabel: string;
+  } | null>(null);
 
   const selectedChar = useMemo<NarrativeCharacter | null>(
     () => snapshot.characters.find((c) => c.id === selectedCharId) || null,
@@ -238,6 +273,102 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     void loadRegistryAssets();
   }, [loadRegistryAssets]);
 
+  useEffect(() => {
+    if (!importOpen || pilotCatalog.length > 0 || loadingPilots) return;
+    let active = true;
+    setLoadingPilots(true);
+    void fetchAdminPilotCatalog()
+      .then((res) => {
+        if (!active) return;
+        setPilotCatalog(Array.isArray(res.pilots) ? res.pilots : []);
+      })
+      .catch(() => {
+        // non-fatal
+      })
+      .finally(() => {
+        if (active) setLoadingPilots(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [importOpen, pilotCatalog.length, loadingPilots]);
+
+  const applyImportedCastSource = (opts: {
+    slug: string;
+    name: string;
+    factionId: string;
+    frameStyle: string;
+    portraitPath: string;
+    framing?: Partial<SpriteFraming>;
+    sourceLabel: string;
+  }) => {
+    setSelectedCharId(0);
+    setSlug(opts.slug);
+    setName(opts.name);
+    setFactionId(opts.factionId);
+    setFrameStyle(opts.frameStyle);
+    setVoiceProfile('standard_radio');
+    setPortraitBasePath(opts.portraitPath);
+    setExprTag('neutral');
+    setExprPath(opts.portraitPath);
+    setStageFraming(mergeSpriteFraming(defaultSpriteFraming(false), opts.framing));
+    setCommsFraming(mergeSpriteFraming(defaultSpriteFraming(false), opts.framing));
+    setPendingSeedPortrait(
+      opts.portraitPath
+        ? {
+            spritePath: opts.portraitPath,
+            framing: opts.framing,
+            sourceLabel: opts.sourceLabel,
+          }
+        : null
+    );
+    setImportOpen(false);
+    setImportQuery('');
+    setErr(null);
+    setMsg(
+      opts.portraitPath
+        ? `Pre-filled from ${opts.sourceLabel}. Click Save Character to create and seed the "neutral" expression.`
+        : `Pre-filled from ${opts.sourceLabel}. Click Save Character to create.`
+    );
+  };
+
+  const handleImportPilot = (pilot: PilotProfile) => {
+    const matchedNation = nations.find(
+      (n) =>
+        n.nationKey.toLowerCase() === (pilot.factionSlug || '').toLowerCase() ||
+        n.name.toLowerCase() === (pilot.factionSlug || '').toLowerCase()
+    );
+    const derivedSlug = slugifyCastToken(pilot.slug || pilot.callsign || pilot.name);
+    applyImportedCastSource({
+      slug: derivedSlug,
+      name: pilot.name || pilot.callsign,
+      factionId: matchedNation ? String(matchedNation.nationId) : '',
+      frameStyle: inferFrameStyleFromFaction(pilot.factionSlug || matchedNation?.nationKey || matchedNation?.name),
+      portraitPath: (pilot.portraitAssetKey || '').trim(),
+      framing: pilot.portraitFraming,
+      sourceLabel: `Pilot "${pilot.name}"`,
+    });
+  };
+
+  const handleImportCommander = (cmd: SPAAICommander) => {
+    const matchedNation =
+      (cmd.nationId ? nations.find((n) => n.nationId === cmd.nationId) : null) ||
+      nations.find(
+        (n) => n.name.toLowerCase() === (cmd.nationName || '').toLowerCase()
+      ) ||
+      null;
+    const derivedSlug = slugifyCastToken(cmd.callsign || cmd.name);
+    applyImportedCastSource({
+      slug: derivedSlug,
+      name: cmd.name,
+      factionId: matchedNation ? String(matchedNation.nationId) : cmd.nationId ? String(cmd.nationId) : '',
+      frameStyle: inferFrameStyleFromFaction(matchedNation?.nationKey || cmd.nationName || cmd.navyName),
+      portraitPath: (cmd.portraitPath || '').trim(),
+      framing: cmd.portraitFraming,
+      sourceLabel: `Commander "${cmd.name}"`,
+    });
+  };
+
   const loadExpressionIntoEditor = (ex: NarrativeExpression | null) => {
     if (!ex) {
       setExprTag('neutral');
@@ -254,6 +385,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
   };
 
   const selectCharacter = (c: NarrativeCharacter | null) => {
+    setPendingSeedPortrait(null);
     if (!c) {
       setSelectedCharId(0);
       setSlug('');
@@ -301,9 +433,47 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
         voiceProfile: voiceProfile.trim() || 'standard_radio',
         portraitBasePath: portraitBasePath.trim(),
       });
-      onSnapshotUpdated(res.snapshot);
+      let finalSnapshot = res.snapshot;
+      let seededNeutral = false;
+      if (selectedCharId <= 0 && pendingSeedPortrait?.spritePath) {
+        try {
+          const seededFraming = mergeSpriteFraming(
+            defaultSpriteFraming(false),
+            pendingSeedPortrait.framing
+          );
+          const exprRes = await adminSaveExpression({
+            characterId: res.id,
+            expressionTag: 'neutral',
+            spritePath: pendingSeedPortrait.spritePath,
+            framingJson: {
+              stage: {
+                scale: Number(seededFraming.scale.toFixed(2)),
+                offsetX: Math.round(seededFraming.offsetX),
+                offsetY: Math.round(seededFraming.offsetY),
+                flipX: Boolean(seededFraming.flipX),
+              },
+              comms: {
+                scale: Number(seededFraming.scale.toFixed(2)),
+                offsetX: Math.round(seededFraming.offsetX),
+                offsetY: Math.round(seededFraming.offsetY),
+                flipX: Boolean(seededFraming.flipX),
+              },
+            },
+          });
+          finalSnapshot = exprRes.snapshot;
+          seededNeutral = true;
+        } catch {
+          // Character saved cleanly even if optional neutral seed fails
+        }
+      }
+      setPendingSeedPortrait(null);
+      onSnapshotUpdated(finalSnapshot);
       setSelectedCharId(res.id);
-      setMsg(`Saved character "${name.trim()}".`);
+      setMsg(
+        seededNeutral
+          ? `Saved character "${name.trim()}" and seeded "neutral" portrait.`
+          : `Saved character "${name.trim()}".`
+      );
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to save character');
     } finally {
@@ -473,23 +643,192 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
     return media.audioFiles.filter((f) => !uploadedPaths.has(f));
   }, [voiceAssets, media.audioFiles]);
 
+  const filteredImportPilots = useMemo(() => {
+    const q = importQuery.trim().toLowerCase();
+    if (!q) return pilotCatalog;
+    return pilotCatalog.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.callsign.toLowerCase().includes(q) ||
+        p.slug.toLowerCase().includes(q) ||
+        p.factionSlug.toLowerCase().includes(q)
+    );
+  }, [pilotCatalog, importQuery]);
+
+  const filteredImportCommanders = useMemo(() => {
+    const q = importQuery.trim().toLowerCase();
+    if (!q) return commanders;
+    return commanders.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.callsign.toLowerCase().includes(q) ||
+        (c.nationName || '').toLowerCase().includes(q) ||
+        (c.navyName || '').toLowerCase().includes(q)
+    );
+  }, [commanders, importQuery]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
       {/* Left: Cast Roster (Independent Scroll) */}
       <div className="lg:col-span-4 min-h-0 bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3 overflow-hidden">
-        <div className="shrink-0 flex items-center justify-between border-b-2 border-[var(--spa-border-dim)] pb-2">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
+          <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)] truncate">
             Narrative Cast ({snapshot.characters.length})
           </h3>
-          <DeckButton
-            type="button"
-            size="sm"
-            variant="emerald"
-            onClick={() => requestSelectCharacter(null)}
-          >
-            <Plus className="size-3" />
-            <span>New</span>
-          </DeckButton>
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <Popover open={importOpen} onOpenChange={setImportOpen}>
+              <PopoverTrigger
+                render={
+                  <DeckButton
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    title="Import from existing Pilot or Lore AI Commander"
+                  />
+                }
+              >
+                <UserPlus className="size-3 text-[var(--spa-cyan)]" />
+                <span>Import</span>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80">
+                <div className="p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-1.5">
+                    <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                      Import Pilot / Commander
+                    </span>
+                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
+                      {pilotCatalog.length}P · {commanders.length}C
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <Search className="size-3 text-[var(--spa-text-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={importQuery}
+                      onChange={(e) => setImportQuery(e.target.value)}
+                      placeholder="Search pilots or commanders..."
+                      className="spa-input-deck h-7 w-full pl-7 pr-2 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto pr-0.5 flex flex-col gap-2 menu-scroll">
+                    {/* Lore AI Commanders */}
+                    <div className="flex flex-col gap-1">
+                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                        Lore AI Commanders ({filteredImportCommanders.length})
+                      </span>
+                      {filteredImportCommanders.length === 0 ? (
+                        <span className="text-[10px] font-mono text-[var(--spa-text-muted)] px-1">
+                          No matching commanders
+                        </span>
+                      ) : (
+                        filteredImportCommanders.map((cmd) => {
+                          const thumb = cmd.portraitPath
+                            ? resolveNarrativeMediaUrl(cmd.portraitPath)
+                            : '';
+                          return (
+                            <button
+                              key={`cmd-${cmd.commanderId}`}
+                              type="button"
+                              onClick={() => handleImportCommander(cmd)}
+                              className="p-1.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-amber)] text-left flex items-center gap-2 spa-snap cursor-pointer"
+                            >
+                              <div className="w-7 h-8 bg-[#06070a] border border-[var(--spa-border-dim)] shrink-0 overflow-hidden flex items-end justify-center">
+                                {thumb ? (
+                                  <img
+                                    src={thumb}
+                                    alt={cmd.name}
+                                    className="w-full h-full object-contain object-bottom"
+                                  />
+                                ) : (
+                                  <span className="text-[9px] font-mono text-[var(--spa-text-muted)] self-center">
+                                    AI
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
+                                  {cmd.name}
+                                </div>
+                                <div className="font-mono text-[9px] text-[var(--spa-text-secondary)] truncate">
+                                  {cmd.callsign || cmd.rankTitle || 'Commander'}
+                                  {cmd.nationName ? ` · ${cmd.nationName}` : ''}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {/* Pilots */}
+                    <div className="flex flex-col gap-1 pt-1 border-t border-[var(--spa-border-dim)]">
+                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
+                        Pilots ({filteredImportPilots.length})
+                      </span>
+                      {loadingPilots ? (
+                        <span className="text-[10px] font-mono text-[var(--spa-text-muted)] px-1">
+                          Loading pilot catalog...
+                        </span>
+                      ) : filteredImportPilots.length === 0 ? (
+                        <span className="text-[10px] font-mono text-[var(--spa-text-muted)] px-1">
+                          No matching pilots
+                        </span>
+                      ) : (
+                        filteredImportPilots.map((pilot) => {
+                          const thumb = pilot.portraitAssetKey
+                            ? resolveNarrativeMediaUrl(pilot.portraitAssetKey)
+                            : '';
+                          return (
+                            <button
+                              key={`pilot-${pilot.pilotId}`}
+                              type="button"
+                              onClick={() => handleImportPilot(pilot)}
+                              className="p-1.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-emerald)] text-left flex items-center gap-2 spa-snap cursor-pointer"
+                            >
+                              <div className="w-7 h-8 bg-[#06070a] border border-[var(--spa-border-dim)] shrink-0 overflow-hidden flex items-end justify-center">
+                                {thumb ? (
+                                  <img
+                                    src={thumb}
+                                    alt={pilot.name}
+                                    className="w-full h-full object-contain object-bottom"
+                                  />
+                                ) : (
+                                  <span className="text-[9px] font-mono text-[var(--spa-text-muted)] self-center">
+                                    PL
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)] truncate">
+                                  {pilot.name}
+                                </div>
+                                <div className="font-mono text-[9px] text-[var(--spa-text-secondary)] truncate">
+                                  {pilot.callsign || pilot.slug}
+                                  {pilot.factionSlug ? ` · ${pilot.factionSlug}` : ''}
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            <DeckButton
+              type="button"
+              size="sm"
+              variant="emerald"
+              onClick={() => requestSelectCharacter(null)}
+            >
+              <Plus className="size-3" />
+              <span>New</span>
+            </DeckButton>
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
@@ -990,11 +1329,14 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                     >
                       <div
                         className={cn(
-                          'w-28 h-36 rounded-none overflow-hidden border bg-[#06070a]',
-                          previewImgErrorUrl
-                            ? 'border-[var(--spa-danger)] bg-[var(--spa-danger-dim)]'
-                            : getFactionTheme(frameStyle).borderClass
+                          'w-28 h-36 rounded-none overflow-hidden border-0 flex items-end justify-center',
+                          previewImgErrorUrl ? 'bg-[var(--spa-danger-dim)]' : 'bg-transparent'
                         )}
+                        style={
+                          previewImgErrorUrl
+                            ? undefined
+                            : { background: resolveBackdropStyle('nebula_cyan') }
+                        }
                       >
                         {exprPath && previewImgErrorUrl ? (
                           <div className="w-full h-full p-2 flex flex-col items-center justify-center text-center gap-1 text-[var(--spa-danger)]">
@@ -1012,7 +1354,7 @@ export const CastAudioBrowserPanel: React.FC<CastAudioBrowserPanelProps> = ({
                               setPreviewImgErrorUrl(resolveNarrativeMediaUrl(exprPath) || exprPath)
                             }
                             style={buildSpriteTransformStyle(stageFraming)}
-                            className="w-full h-full object-cover object-top"
+                            className="w-full h-full object-contain object-bottom bg-transparent border-0"
                           />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-[9px] font-mono text-[var(--spa-text-muted)]">

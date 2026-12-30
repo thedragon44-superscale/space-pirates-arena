@@ -62,6 +62,7 @@ export interface GlobalNavHeaderProps {
   activeDeckOpsSuite: DeckOpsSuiteId | null;
   onNavigateHome: () => void;
   onSelectPlay: () => void;
+  onOpenPlayModal?: () => void;
   onSelectFleet: () => void;
   onSelectArmory: () => void;
   onToggleComms: () => void;
@@ -78,6 +79,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   activeDeckOpsSuite,
   onNavigateHome,
   onSelectPlay,
+  onOpenPlayModal,
   onSelectFleet,
   onSelectArmory,
   onToggleComms,
@@ -158,7 +160,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           {/* 1. PLAY (Cyan) */}
           <button
             type="button"
-            onClick={onSelectPlay}
+            onClick={onOpenPlayModal ?? onSelectPlay}
             aria-current={activeMode === 'play' && !commsDrawerOpen ? 'page' : undefined}
             className={cn(
               'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',

@@ -43,6 +43,7 @@ type PracticeTelemetrySnapshot struct {
 	WaveLoopCountdownMs   uint16
 	DeployScope           SpacePiratesArena.PracticeDeployScope
 	SurvivalMode          SpacePiratesArena.PracticeSurvivalMode
+	GuestSurvivalMode     SpacePiratesArena.PracticeSurvivalMode
 	SurvivalScope         SpacePiratesArena.PracticeSurvivalScope
 	InfAmmo               bool
 	AIFrozen              bool
@@ -1021,6 +1022,34 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		presetOff := b.CreateString(s.AIPresetKey)
 		loadoutOff := b.CreateString(s.Loadout.Name)
 		basePresetOff := b.CreateString(snap.World.SeatVisualPreset(int8(i)))
+		var duelSlotsVec flatbuffers.UOffsetT
+		if len(s.DuelSlots) > 0 {
+			slotOffsets := make([]flatbuffers.UOffsetT, 0, len(s.DuelSlots))
+			for slotIdx, ds := range s.DuelSlots {
+				var unitOff flatbuffers.UOffsetT
+				if ds.UnitClass != "" {
+					unitOff = b.CreateString(ds.UnitClass)
+				}
+				var pilotOff flatbuffers.UOffsetT
+				if ds.PilotID > 0 {
+					pilotOff = b.CreateString(strconv.Itoa(ds.PilotID))
+				}
+				SpacePiratesArena.PracticeSlotSpecStart(b)
+				if unitOff != 0 {
+					SpacePiratesArena.PracticeSlotSpecAddUnitTemplateId(b, unitOff)
+				}
+				if pilotOff != 0 {
+					SpacePiratesArena.PracticeSlotSpecAddPilotId(b, pilotOff)
+				}
+				SpacePiratesArena.PracticeSlotSpecAddSlotIndex(b, byte(slotIdx))
+				slotOffsets = append(slotOffsets, SpacePiratesArena.PracticeSlotSpecEnd(b))
+			}
+			SpacePiratesArena.SPASeatStateStartDuelSlotsVector(b, len(slotOffsets))
+			for j := len(slotOffsets) - 1; j >= 0; j-- {
+				b.PrependUOffsetT(slotOffsets[j])
+			}
+			duelSlotsVec = b.EndVector(len(slotOffsets))
+		}
 
 		SpacePiratesArena.SPASeatStateStart(b)
 		SpacePiratesArena.SPASeatStateAddSeatIndex(b, int8(i))
@@ -1090,6 +1119,9 @@ func (c *Codec) encodeFullState(snap ServerStateSnapshot) []byte {
 		}
 		if s.TeamID > 0 {
 			SpacePiratesArena.SPASeatStateAddTeamId(b, s.TeamID)
+		}
+		if duelSlotsVec != 0 {
+			SpacePiratesArena.SPASeatStateAddDuelSlots(b, duelSlotsVec)
 		}
 		c.seatOffsets[i] = SpacePiratesArena.SPASeatStateEnd(b)
 	}
@@ -1278,6 +1310,7 @@ func (c *Codec) encodePracticeTelemetry(b *flatbuffers.Builder, pt *PracticeTele
 	if slotVec != 0 {
 		SpacePiratesArena.PracticeTelemetryDeltaAddSquadSlotEntityIds(b, slotVec)
 	}
+	SpacePiratesArena.PracticeTelemetryDeltaAddGuestSurvivalMode(b, pt.GuestSurvivalMode)
 	return SpacePiratesArena.PracticeTelemetryDeltaEnd(b)
 }
 

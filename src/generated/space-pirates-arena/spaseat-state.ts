@@ -7,6 +7,7 @@ import * as flatbuffers from 'flatbuffers';
 import { AIDifficulty } from '../space-pirates-arena/aidifficulty.js';
 import { EliminationReason } from '../space-pirates-arena/elimination-reason.js';
 import { FlagshipNavMode } from '../space-pirates-arena/flagship-nav-mode.js';
+import { PracticeSlotSpec } from '../space-pirates-arena/practice-slot-spec.js';
 import { SeatKind } from '../space-pirates-arena/seat-kind.js';
 import { Vec2 } from '../space-pirates-arena/vec2.js';
 
@@ -247,8 +248,18 @@ teamId():number {
   return offset ? this.bb!.readUint8(this.bb_pos + offset) : 0;
 }
 
+duelSlots(index: number, obj?:PracticeSlotSpec):PracticeSlotSpec|null {
+  const offset = this.bb!.__offset(this.bb_pos, 88);
+  return offset ? (obj || new PracticeSlotSpec()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+duelSlotsLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 88);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startSPASeatState(builder:flatbuffers.Builder) {
-  builder.startObject(42);
+  builder.startObject(43);
 }
 
 static addSeatIndex(builder:flatbuffers.Builder, seatIndex:number) {
@@ -417,6 +428,22 @@ static addFlagshipPilotId(builder:flatbuffers.Builder, flagshipPilotId:number) {
 
 static addTeamId(builder:flatbuffers.Builder, teamId:number) {
   builder.addFieldInt8(41, teamId, 0);
+}
+
+static addDuelSlots(builder:flatbuffers.Builder, duelSlotsOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(42, duelSlotsOffset, 0);
+}
+
+static createDuelSlotsVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startDuelSlotsVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
 }
 
 static endSPASeatState(builder:flatbuffers.Builder):flatbuffers.Offset {

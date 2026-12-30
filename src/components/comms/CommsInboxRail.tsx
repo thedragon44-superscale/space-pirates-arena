@@ -9,11 +9,14 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Hash,
   Lock,
   MessageSquare,
   Plus,
+  Rocket,
   Search,
+  Unlock,
   UserPlus,
   Users,
   X,
@@ -78,6 +81,8 @@ export interface CommsInboxRailProps {
   onRefreshSocial: () => void;
   onPartyCreated: (party: CommsChannelSummary) => void;
   onGroupCreated: (group: CommsChannelSummary) => void;
+  onInvitePeerToRoom?: (peerId: number) => Promise<void>;
+  onInvitePartyToRoom?: () => Promise<void>;
 }
 
 type UnifiedFeedItem =
@@ -132,6 +137,8 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
   onRefreshSocial,
   onPartyCreated,
   onGroupCreated,
+  onInvitePeerToRoom,
+  onInvitePartyToRoom,
 }) => {
   const activeTarget = useCommsUiStore((s) => s.activeTarget);
   const inboxFilter = useCommsUiStore((s) => s.inboxFilter);
@@ -139,6 +146,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
   const leftPaneMode = useCommsUiStore((s) => s.leftPaneMode);
   const setLeftPaneMode = useCommsUiStore((s) => s.setLeftPaneMode);
   const searchFocusNonce = useCommsUiStore((s) => s.searchFocusNonce);
+  const activeRoom = useCommsUiStore((s) => s.activeRoom);
 
   const presenceMap = useCommsRealtimeStore((s) => s.presenceByPlayerId);
 
@@ -149,6 +157,8 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
   const [requestsExpanded, setRequestsExpanded] = useState(false);
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
   const [railError, setRailError] = useState<string | null>(null);
+  const [copiedRoomId, setCopiedRoomId] = useState(false);
+  const [partyPulledSent, setPartyPulledSent] = useState(false);
 
   // Create menu + dialogs
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
@@ -408,6 +418,29 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
     }
   };
 
+  const handleCopyActiveRoomId = () => {
+    if (!activeRoom?.roomId) return;
+    void navigator.clipboard?.writeText(activeRoom.roomId).catch(() => {});
+    setCopiedRoomId(true);
+    setTimeout(() => setCopiedRoomId(false), 1400);
+  };
+
+  const handlePullPartyToRoom = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!onInvitePartyToRoom || busyActionKey === 'pull-party') return;
+    setBusyActionKey('pull-party');
+    setRailError(null);
+    try {
+      await onInvitePartyToRoom();
+      setPartyPulledSent(true);
+      setTimeout(() => setPartyPulledSent(false), 1600);
+    } catch (err) {
+      setRailError(err instanceof Error ? err.message : 'Failed to invite party to room.');
+    } finally {
+      setBusyActionKey(null);
+    }
+  };
+
   return (
     <aside className="w-[310px] shrink-0 border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex flex-col min-h-0">
       {/* Top Utility Bar */}
@@ -504,6 +537,7 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
           <CommsFriendsPanel
             compact
             activePartyId={activeParty?.id ?? null}
+            onInvitePeerToRoom={onInvitePeerToRoom}
             onStartStandardDM={(peer) => {
               setLeftPaneMode('inbox');
               onSelectPeerDM({ ...peer, preferredMode: 'standard' });
@@ -554,43 +588,163 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
             </div>
           )}
 
+          {/* Compact Active Room Strip (above Pinned Party when inside any room) */}
+          {activeRoom && (
+            <div className="shrink-0 p-2 spa-comms-rail-divider bg-[var(--spa-bg-obsidian)]">
+              <div
+                className={cn(
+                  'spa-surface-well spa-chamfer-sm border px-2.5 py-1.5 flex flex-col gap-1',
+                  activeRoom.matchMode === 'practice'
+                    ? 'border-[var(--spa-border-amber)] spa-comms-signal-amber'
+                    : 'border-[var(--spa-border-cyan)] spa-comms-signal-cyan'
+                )}
+              >
+                <div className="flex items-center justify-between gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className={cn(
+                        'spa-comms-chip px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider shrink-0',
+                        activeRoom.matchMode === 'practice'
+                          ? 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                          : 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan-hot)]'
+                      )}
+                    >
+                      {activeRoom.matchMode === 'practice' ? 'PRACTICE' : 'ARENA'}
+                    </span>
+                    <span className="font-mono text-[10px] font-bold text-[var(--spa-text-primary)] truncate spa-tabular">
+                      {activeRoom.roomId}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[9px] text-[var(--spa-text-secondary)] spa-tabular shrink-0">
+                    {activeRoom.occupiedSeats}/{activeRoom.maxSeats}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                    {activeRoom.modeName || activeRoom.matchMode.toUpperCase()}
+                    {activeRoom.mapName ? ` · ${activeRoom.mapName}` : ''}
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleCopyActiveRoomId}
+                      title={copiedRoomId ? 'Room code copied' : 'Copy room code'}
+                      aria-label="Copy room code"
+                      className={cn(
+                        'inline-flex items-center justify-center size-5 spa-chamfer-sm border spa-snap cursor-pointer',
+                        copiedRoomId
+                          ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                          : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-cyan)] hover:text-[var(--spa-cyan-hot)]'
+                      )}
+                    >
+                      {copiedRoomId ? (
+                        <Check className="size-2.5" />
+                      ) : (
+                        <Copy className="size-2.5" />
+                      )}
+                    </button>
+
+                    {activeRoom.isHost && activeRoom.onSetRoomOpen && (
+                      <button
+                        type="button"
+                        onClick={() => activeRoom.onSetRoomOpen?.(!activeRoom.roomOpen)}
+                        title={
+                          activeRoom.roomOpen
+                            ? 'Room is open — click to lock'
+                            : 'Room is locked — click to open'
+                        }
+                        className={cn(
+                          'inline-flex items-center gap-1 w-fit h-5 px-1.5 spa-chamfer-sm border font-mono text-[9px] font-bold uppercase tracking-wider spa-snap cursor-pointer',
+                          activeRoom.roomOpen
+                            ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] hover:bg-[rgba(34,245,158,0.24)]'
+                            : 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] hover:bg-[rgba(255,176,0,0.24)]'
+                        )}
+                      >
+                        {activeRoom.roomOpen ? (
+                          <Unlock className="size-2.5 shrink-0" />
+                        ) : (
+                          <Lock className="size-2.5 shrink-0" />
+                        )}
+                        <span>{activeRoom.roomOpen ? 'Open' : 'Locked'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Squad-First Hierarchy: Pinned Battle Party Card */}
           {showPinnedParty && activeParty && (
             <div className="shrink-0 p-2 spa-comms-rail-divider bg-[var(--spa-bg-obsidian)]">
-              <button
-                type="button"
+              <div
+                role="button"
+                tabIndex={0}
                 onClick={() => onSelectChannel('party', activeParty)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectChannel('party', activeParty);
+                  }
+                }}
                 className={cn(
-                  'w-full text-left px-2.5 py-2 spa-chamfer-sm spa-comms-row spa-comms-signal-amber border flex items-center gap-2.5 cursor-pointer',
+                  'w-full text-left px-2.5 py-2 spa-chamfer-sm spa-comms-row spa-comms-signal-amber border flex flex-col gap-1.5 cursor-pointer',
                   activeTarget?.kind === 'party' && activeTarget.channelId === activeParty.id
                     ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-text-primary)]'
                     : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-amber)] hover:bg-[var(--spa-amber-dim)] text-[var(--spa-text-primary)]'
                 )}
               >
-                <div className="size-8 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] flex items-center justify-center text-[var(--spa-amber)] shrink-0">
-                  <Users className="size-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] truncate">
-                      {activeParty.name}
-                    </span>
-                    <span className="spa-comms-chip px-1.5 py-0.5 border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[9px] font-bold text-[var(--spa-emerald)] shrink-0">
-                      {partyReadyCount}/{partyTotalCount} RDY
-                    </span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="size-8 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] flex items-center justify-center text-[var(--spa-amber)] shrink-0">
+                    <Users className="size-4" />
                   </div>
-                  <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--spa-amber)]/85 truncate">
-                      Pinned Squad · Party
-                    </span>
-                    {activeParty.unreadCount > 0 && (
-                      <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-amber)] text-[#05070d] text-[9px] leading-none shrink-0">
-                        {activeParty.unreadCount}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)] truncate">
+                        {activeParty.name}
                       </span>
-                    )}
+                      <span className="spa-comms-chip px-1.5 py-0.5 border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[9px] font-bold text-[var(--spa-emerald)] shrink-0">
+                        {partyReadyCount}/{partyTotalCount} RDY
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--spa-amber)]/85 truncate">
+                        Pinned Squad · Party
+                      </span>
+                      {activeParty.unreadCount > 0 && (
+                        <span className="px-1.5 py-0.5 spa-comms-unread-pill spa-comms-alert-pulse bg-[var(--spa-amber)] text-[#05070d] text-[9px] leading-none shrink-0">
+                          {activeParty.unreadCount}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </button>
+
+                {activeRoom && onInvitePartyToRoom && (
+                  <div className="flex items-center justify-end pt-1 border-t border-[var(--spa-border-amber)]/40">
+                    <button
+                      type="button"
+                      disabled={busyActionKey === 'pull-party'}
+                      onClick={(e) => void handlePullPartyToRoom(e)}
+                      title={`Send room invite (${activeRoom.roomId}) to Battle Party`}
+                      className={cn(
+                        'inline-flex items-center gap-1 h-6 px-2 w-fit spa-chamfer-sm border font-mono text-[9px] font-bold uppercase tracking-wider spa-snap cursor-pointer disabled:opacity-50',
+                        partyPulledSent
+                          ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                          : 'border-[var(--spa-border-amber)] bg-[var(--spa-bg-deck)] hover:bg-[rgba(255,176,0,0.22)] text-[var(--spa-amber-hot)]'
+                      )}
+                    >
+                      {partyPulledSent ? (
+                        <Check className="size-2.5 shrink-0" />
+                      ) : (
+                        <Rocket className="size-2.5 shrink-0" />
+                      )}
+                      <span>{partyPulledSent ? 'Invited' : 'Pull to Room'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

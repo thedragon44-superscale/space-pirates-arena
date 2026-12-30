@@ -20,6 +20,19 @@ export interface DockedThread {
 export type InboxFilter = 'all' | 'unread' | 'party' | 'groups';
 export type LeftPaneMode = 'inbox' | 'directory';
 
+export interface ActiveCommsRoom {
+  roomId: string;
+  matchMode: 'pve' | 'pvp' | 'practice';
+  gameModeKey?: string;
+  modeName?: string;
+  mapName?: string;
+  isHost: boolean;
+  roomOpen: boolean;
+  occupiedSeats: number;
+  maxSeats: number;
+  onSetRoomOpen?: (open: boolean) => void;
+}
+
 export function getCommsTargetDockId(target: CommsThreadTarget): string {
   if (target.kind === 'dm') return `dm:${target.peerId}`;
   if (target.kind === 'party') return `party:${target.channelId}`;
@@ -34,6 +47,7 @@ export interface CommsUiState {
   inspectorOpen: boolean;
   dockedThreads: DockedThread[]; // max length: 2 (evicts oldest non-party first, else FIFO)
   searchFocusNonce: number;
+  activeRoom: ActiveCommsRoom | null;
 
   openModal: (target?: CommsThreadTarget) => void;
   closeModal: () => void;
@@ -44,6 +58,7 @@ export interface CommsUiState {
   setLeftPaneMode: (mode: LeftPaneMode) => void;
   toggleInspector: () => void;
   requestSearchFocus: () => void;
+  setActiveRoom: (room: ActiveCommsRoom | null) => void;
 
   popOutToDock: (target: CommsThreadTarget, title: string) => void;
   expandFromDock: (dockId: string) => void;
@@ -63,6 +78,7 @@ export const useCommsUiStore = create<CommsUiState>((set) => ({
   inspectorOpen: true,
   dockedThreads: [],
   searchFocusNonce: 0,
+  activeRoom: null,
 
   openModal: (target) =>
     set((state) => ({
@@ -102,6 +118,8 @@ export const useCommsUiStore = create<CommsUiState>((set) => ({
 
   requestSearchFocus: () =>
     set((state) => ({ searchFocusNonce: state.searchFocusNonce + 1 })),
+
+  setActiveRoom: (activeRoom) => set({ activeRoom }),
 
   popOutToDock: (target, title) =>
     set((state) => {
@@ -175,5 +193,6 @@ export const useCommsUiStore = create<CommsUiState>((set) => ({
       leftPaneMode: 'inbox',
       inspectorOpen: true,
       dockedThreads: [],
+      activeRoom: null,
     }),
 }));

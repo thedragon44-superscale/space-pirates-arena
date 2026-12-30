@@ -1,7 +1,7 @@
 // src/components/common/FloatingWindow.tsx
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { GripVertical, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, GripVertical, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Tooltip,
@@ -15,6 +15,7 @@ export interface FloatingWindowProps {
   title: string;
   subtitle?: string;
   badge?: React.ReactNode;
+  headerActions?: React.ReactNode;
   accentColor?: string;
   isOpen: boolean;
   onClose: () => void;
@@ -26,6 +27,18 @@ export interface FloatingWindowProps {
   widthClass?: string;
   maxHeightClass?: string;
   portalToBody?: boolean;
+  collapsible?: boolean;
+  collapsed?: boolean;
+  onCollapsedChange?: (collapsed: boolean) => void;
+  resizable?: boolean;
+  minWidth?: number;
+  minHeight?: number;
+  maxWidth?: number;
+  maxHeight?: number;
+  position?: { x: number; y: number } | null;
+  onPositionChange?: (pos: { x: number; y: number }) => void;
+  size?: { width: number; height: number } | null;
+  onSizeChange?: (size: { width: number; height: number }) => void;
   footer?: React.ReactNode;
   children: React.ReactNode;
 }
@@ -37,6 +50,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   title,
   subtitle,
   badge,
+  headerActions,
   accentColor = '#38bdf8',
   isOpen,
   onClose,
@@ -48,18 +62,86 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   widthClass = 'w-80',
   maxHeightClass = 'max-h-[calc(100%-32px)]',
   portalToBody = false,
+  collapsible = false,
+  collapsed: controlledCollapsed,
+  onCollapsedChange,
+  resizable = false,
+  minWidth = 320,
+  minHeight = 220,
+  maxWidth = 960,
+  maxHeight = 820,
+  position: controlledPos,
+  onPositionChange,
+  size: controlledSize,
+  onSizeChange,
   footer,
   children,
 }) => {
   const winRef = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const hasDraggedRef = useRef<boolean>(false);
+  const [internalPos, setInternalPos] = useState<{ x: number; y: number } | null>(
+    controlledPos ?? null
+  );
+  const [internalSize, setInternalSize] = useState<{ width: number; height: number } | null>(
+    controlledSize ?? null
+  );
+  const [internalCollapsed, setInternalCollapsed] = useState<boolean>(false);
+
+  const isCollapsed = controlledCollapsed ?? internalCollapsed;
+  const pos = controlledPos !== undefined ? controlledPos : internalPos;
+  const size = controlledSize !== undefined ? controlledSize : internalSize;
+
+  const setPos = useCallback(
+    (updater: (prev: { x: number; y: number } | null) => { x: number; y: number } | null) => {
+      if (controlledPos !== undefined) {
+        const next = updater(controlledPos);
+        if (next && (!controlledPos || controlledPos.x !== next.x || controlledPos.y !== next.y)) {
+          onPositionChange?.(next);
+        }
+      } else {
+        setInternalPos((prev) => {
+          const next = updater(prev);
+          if (next && (!prev || prev.x !== next.x || prev.y !== next.y)) {
+            onPositionChange?.(next);
+          }
+          return next;
+        });
+      }
+    },
+    [controlledPos, onPositionChange]
+  );
+
+  const setSize = useCallback(
+    (next: { width: number; height: number }) => {
+      if (controlledSize === undefined) {
+        setInternalSize(next);
+      }
+      onSizeChange?.(next);
+    },
+    [controlledSize, onSizeChange]
+  );
+
+  const toggleCollapsed = () => {
+    const next = !isCollapsed;
+    if (controlledCollapsed === undefined) {
+      setInternalCollapsed(next);
+    }
+    onCollapsedChange?.(next);
+  };
+
+  const hasDraggedRef = useRef<boolean>(Boolean(controlledPos));
   const dragStateRef = useRef<{
     pointerId: number;
     startClientX: number;
     startClientY: number;
     originX: number;
     originY: number;
+  } | null>(null);
+  const resizeStateRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originW: number;
+    originH: number;
   } | null>(null);
 
   const resolveBounds = useCallback((): HTMLElement | null => {
@@ -182,13 +264,55 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
     if (!st || st.pointerId !== e.pointerId) return;
     const dx = e.clientX - st.startClientX;
     const dy = e.clientY - st.startClientY;
-    setPos(clampPosition(st.originX + dx, st.originY + dy));
+    setPos(() => clampPosition(st.originX + dx, st.originY + dy));
   };
 
   const handleHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = dragStateRef.current;
     if (!st || st.pointerId !== e.pointerId) return;
     dragStateRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !resizable) return;
+    e.stopPropagation();
+    onFocus?.();
+    const win = winRef.current;
+    const originW = size?.width ?? win?.offsetWidth ?? minWidth;
+    const originH = size?.height ?? win?.offsetHeight ?? minHeight;
+    hasDraggedRef.current = true;
+    resizeStateRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originW,
+      originH,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = resizeStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    const bounds = resolveBounds();
+    const bw = bounds ? Math.max(minWidth, bounds.clientWidth - PAD * 2) : maxWidth;
+    const bh = bounds ? Math.max(minHeight, bounds.clientHeight - PAD * 2) : maxHeight;
+    const nextW = Math.round(
+      Math.max(minWidth, Math.min(Math.min(maxWidth, bw), st.originW + (e.clientX - st.startClientX)))
+    );
+    const nextH = Math.round(
+      Math.max(minHeight, Math.min(Math.min(maxHeight, bh), st.originH + (e.clientY - st.startClientY)))
+    );
+    setSize({ width: nextW, height: nextH });
+  };
+
+  const handleResizePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const st = resizeStateRef.current;
+    if (!st || st.pointerId !== e.pointerId) return;
+    resizeStateRef.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -202,6 +326,8 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       style={{
         left: pos ? `${pos.x}px` : undefined,
         top: pos ? `${pos.y}px` : undefined,
+        width: size ? `${size.width}px` : undefined,
+        height: size && !isCollapsed ? `${size.height}px` : undefined,
         zIndex,
         visibility: pos ? 'visible' : 'hidden',
         contain: 'layout paint style',
@@ -215,8 +341,8 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
       className={cn(
         'pointer-events-auto flex flex-col p-[12px] shadow-[0_24px_64px_rgba(0,0,0,0.88)] text-[var(--spa-text-primary)] select-none',
         portalToBody ? 'fixed' : 'absolute',
-        widthClass,
-        maxHeightClass
+        !size && widthClass,
+        !size && !isCollapsed && maxHeightClass
       )}
     >
       <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden spa-surface-bulkhead-fill">
@@ -226,7 +352,10 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
-          className="shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+          className={cn(
+            'shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing',
+            !isCollapsed && 'border-b border-[var(--spa-border-dim)]'
+          )}
           style={{ borderTop: `2px solid ${accentColor}` }}
           title="Drag to move window"
         >
@@ -242,7 +371,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
                 </h3>
                 {badge}
               </div>
-              {subtitle && (
+              {subtitle && !isCollapsed && (
                 <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 truncate">
                   {subtitle}
                 </p>
@@ -250,32 +379,79 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
             </div>
           </div>
 
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label={`Close ${title}`}
-                  className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer shrink-0"
-                />
-              }
-            >
-              <X className="size-3" />
-            </TooltipTrigger>
-            <TooltipContent side="left" className="font-mono text-[10px]">
-              Close {title}
-            </TooltipContent>
-          </Tooltip>
+          <div className="flex items-center gap-1 shrink-0">
+            {headerActions}
+
+            {collapsible && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <button
+                      type="button"
+                      onClick={toggleCollapsed}
+                      aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
+                      className="size-6 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
+                    />
+                  }
+                >
+                  {isCollapsed ? (
+                    <ChevronDown className="size-3.5" />
+                  ) : (
+                    <ChevronUp className="size-3.5" />
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="bottom" className="font-mono text-[10px]">
+                  {isCollapsed ? 'Expand window' : 'Collapse to title bar'}
+                </TooltipContent>
+              </Tooltip>
+            )}
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={`Close ${title}`}
+                    className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer shrink-0"
+                  />
+                }
+              >
+                <X className="size-3" />
+              </TooltipTrigger>
+              <TooltipContent side="left" className="font-mono text-[10px]">
+                Close {title}
+              </TooltipContent>
+            </Tooltip>
+          </div>
         </div>
 
-        {/* Scrollable Body (native overflow-y-auto preserves accurate offsetHeight for anchored auto-sizing) */}
-        <div className="flex-1 min-h-0 overflow-y-auto menu-scroll">{children}</div>
+        {/* Scrollable Body (hidden when collapsed) */}
+        {!isCollapsed && (
+          <div className="flex-1 min-h-0 overflow-y-auto menu-scroll">{children}</div>
+        )}
 
-        {/* Optional Pinned Footer */}
-        {footer && (
-          <div className="shrink-0 px-3.5 py-2.5 border-t border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.96)]">
+        {/* Optional Pinned Footer (hidden when collapsed) */}
+        {!isCollapsed && footer && (
+          <div className="shrink-0 px-3 py-2 border-t border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.96)]">
             {footer}
+          </div>
+        )}
+
+        {/* Bottom-Right Resize Grip */}
+        {resizable && !isCollapsed && (
+          <div
+            onPointerDown={handleResizePointerDown}
+            onPointerMove={handleResizePointerMove}
+            onPointerUp={handleResizePointerUp}
+            onPointerCancel={handleResizePointerUp}
+            title="Drag to resize"
+            aria-label="Resize window"
+            className="absolute right-0 bottom-0 z-20 size-4 cursor-nwse-resize flex items-end justify-end p-0.5 text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)]"
+          >
+            <svg viewBox="0 0 10 10" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M2 9 L9 2 M6 9 L9 6" />
+            </svg>
           </div>
         )}
       </div>

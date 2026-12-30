@@ -18,6 +18,8 @@ export interface RapidDockPickerModalProps {
   pickerSquadUnits: string[];
   replacingUnitClass: string | null;
   compatiblePickerUnits: SPAUnitConfig[];
+  titleOverride?: string;
+  maxSlots?: number;
   onClose: () => void;
   onDockUnit: (unitClass: string) => void;
 }
@@ -27,6 +29,8 @@ export const RapidDockPickerModal: React.FC<RapidDockPickerModalProps> = ({
   pickerSquadUnits,
   replacingUnitClass,
   compatiblePickerUnits,
+  titleOverride,
+  maxSlots = 5,
   onClose,
   onDockUnit,
 }) => {
@@ -58,7 +62,7 @@ export const RapidDockPickerModal: React.FC<RapidDockPickerModalProps> = ({
                     : 'Rapid Dock · Click ships to fill squad'}
                 </DialogDescription>
                 <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)]">
-                  Squad [{pickerTarget?.squadId ?? 1}] ({pickerSquadUnits.length}/5)
+                  {titleOverride ?? `Squad [${pickerTarget?.squadId ?? 1}]`} ({pickerSquadUnits.length}/{maxSlots})
                 </DialogTitle>
                 <p className="text-[9px] font-mono uppercase text-[var(--spa-text-muted)] mt-0.5">
                   All deployable chassis ({compatiblePickerUnits.length} available — AI behavior

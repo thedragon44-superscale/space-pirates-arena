@@ -44,6 +44,9 @@ export interface PilotEnlistmentModalProps {
   units: Record<string, SPAUnitConfig>;
   activePilotSlots: PlayerFleetPilotSlot[];
   inventory?: PlayerPilotInventory | null;
+  dronePilotSlug?: string | null;
+  titleOverride?: string;
+  subtitleOverride?: string;
   onAssign: (target: PilotEnlistmentTarget, pilotId: number) => void;
   onRevertToDrone: (target: PilotEnlistmentTarget) => void;
   onClose: () => void;
@@ -56,6 +59,9 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   units,
   activePilotSlots,
   inventory,
+  dronePilotSlug,
+  titleOverride,
+  subtitleOverride,
   onAssign,
   onRevertToDrone,
   onClose,
@@ -121,8 +127,10 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
   const candidates = useMemo(() => {
     if (!catalog || !target) return [];
     const q = search.trim().toLowerCase();
+    const normalizedDroneSlug = (dronePilotSlug || '').trim();
     return catalog.pilots
       .filter((p) => {
+        if (normalizedDroneSlug && p.slug === normalizedDroneSlug) return false;
         const rk = ranksBySlug.get(p.rankSlug);
         const isGadm = isRankFlagshipOnly(rk);
         if (isFlagshipTarget && !isGadm) return false;
@@ -181,7 +189,7 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
         if (ra !== rb) return rb - ra;
         return a.pilot.name.localeCompare(b.pilot.name);
       });
-  }, [catalog, target, search, rankFilter, ownedOnly, preferredOnly, isFlagshipTarget, activePilotSlots, units, ranksBySlug, inventory]);
+  }, [catalog, target, search, rankFilter, ownedOnly, preferredOnly, isFlagshipTarget, activePilotSlots, units, ranksBySlug, inventory, dronePilotSlug]);
 
   if (!target || !catalog) return null;
 
@@ -211,11 +219,16 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
               ) : (
                 <Shield className="size-4 text-[var(--spa-cyan)]" />
               )}
-              {isFlagshipTarget
-                ? 'Grand Admiral Enlistment — Flagship Pilot Bay'
-                : `Pilot Enlistment — B${target.battalionIndex}·S${target.squadSlot}·Bay #${target.shipIndex + 1} (${formatUnitClassName(target.unitClass)})`}
+              {titleOverride ??
+                (isFlagshipTarget
+                  ? 'Grand Admiral Enlistment — Flagship Pilot Bay'
+                  : `Pilot Enlistment — B${target.battalionIndex}·S${target.squadSlot}·Bay #${target.shipIndex + 1} (${formatUnitClassName(target.unitClass)})`)}
             </DialogTitle>
-            {isFlagshipTarget ? (
+            {subtitleOverride ? (
+              <DialogDescription className="text-xs text-[var(--spa-text-secondary)] mt-0.5">
+                {subtitleOverride}
+              </DialogDescription>
+            ) : isFlagshipTarget ? (
               <DialogDescription className="text-xs text-[var(--spa-amber-hot)] mt-0.5">
                 Flagship Pilot Bay: Assign a Grand Admiral for Flagship perks, fleet cosmetic override, and Arena seat portrait.
               </DialogDescription>

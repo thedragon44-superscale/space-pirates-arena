@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import {
   AdminConfirmDialog,
   DeckButton,
+  TacticalSelect,
   UnsavedChangesGuardDialog,
   WorkbenchCommitBar,
 } from '@/components/admin/ui';
@@ -18,6 +19,9 @@ import { useNavigationGuard, useWorkspaceDirty } from '../../../config/shellStor
 import {
   type LoreNation,
   type SPACosmeticKit,
+  type SPARuleset,
+  adminFetchSPAConfig,
+  adminUpdateSPARuleset,
   fetchSPACosmeticKits,
 } from '../../../services/spaService';
 import { normalizeSPACosmeticKitExtendedFX } from '../../../renderer/webgl2/cosmeticKitLut';
@@ -97,17 +101,25 @@ type PendingCatalogNav =
 export interface SPAPilotCreatorPanelProps {
   activeSubTab: PilotCreatorSubTab;
   loreNations?: LoreNation[];
+  activeRuleset?: SPARuleset;
+  onConfigChanged?: () => void | Promise<void>;
   onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
 }
+
+const DRONE_PILOT_NONE_VALUE = '__none__';
 
 export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   activeSubTab,
   loreNations = [],
+  activeRuleset,
+  onConfigChanged,
   onCatalogChanged,
 }) => {
   const [catalog, setCatalog] = useState<PilotAdminCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [savingDronePilot, setSavingDronePilot] = useState(false);
+  const [localRuleset, setLocalRuleset] = useState<SPARuleset | null>(activeRuleset ?? null);
   const [statusMsg, setStatusMsg] = useState<StatusBanner | null>(null);
 
   const subTab = activeSubTab;
@@ -132,6 +144,89 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const [pendingCatalogNav, setPendingCatalogNav] = useState<PendingCatalogNav | null>(null);
   const busyRef = useRef(busy);
   busyRef.current = busy;
+
+  useEffect(() => {
+    if (activeRuleset) {
+      setLocalRuleset(activeRuleset);
+    }
+  }, [activeRuleset]);
+
+  useEffect(() => {
+    if (activeRuleset) return;
+    let active = true;
+    void adminFetchSPAConfig()
+      .then((cfg) => {
+        if (active) setLocalRuleset(cfg.ruleset);
+      })
+      .catch(() => {
+        // Non-fatal: selector stays disabled until ruleset is loaded
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeRuleset]);
+
+  const effectiveRuleset = activeRuleset ?? localRuleset;
+  const currentDronePilotSlug = (effectiveRuleset?.tuning?.dronePilotSlug ?? '').trim();
+
+  const dronePilotOptions = useMemo(() => {
+    const pilots = [...(catalog?.pilots ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+    const opts = [
+      { value: DRONE_PILOT_NONE_VALUE, label: '(None — Blueprint Fallback)' },
+      ...pilots.map((p) => ({
+        value: p.slug,
+        label: `${p.name} (${p.slug})`,
+      })),
+    ];
+    if (currentDronePilotSlug && !pilots.some((p) => p.slug === currentDronePilotSlug)) {
+      opts.push({
+        value: currentDronePilotSlug,
+        label: `(Missing: ${currentDronePilotSlug})`,
+      });
+    }
+    return opts;
+  }, [catalog?.pilots, currentDronePilotSlug]);
+
+  const handleDronePilotSlugChange = useCallback(
+    async (rawVal: string) => {
+      const nextSlug = rawVal === DRONE_PILOT_NONE_VALUE ? '' : rawVal.trim();
+      if (nextSlug === currentDronePilotSlug) return;
+      let targetRuleset = effectiveRuleset;
+      setSavingDronePilot(true);
+      setStatusMsg(null);
+      try {
+        if (!targetRuleset) {
+          const cfg = await adminFetchSPAConfig();
+          targetRuleset = cfg.ruleset;
+        }
+        const updatedRuleset: SPARuleset = {
+          ...targetRuleset,
+          tuning: {
+            ...targetRuleset.tuning,
+            dronePilotSlug: nextSlug,
+          },
+        };
+        const res = await adminUpdateSPARuleset(updatedRuleset, false);
+        setLocalRuleset(res.ruleset ?? updatedRuleset);
+        await onConfigChanged?.();
+        window.dispatchEvent(new CustomEvent('spa:config-updated'));
+        setStatusMsg({
+          kind: 'ok',
+          text: nextSlug
+            ? `Generic Drone Pilot card set to "${nextSlug}".`
+            : 'Generic Drone Pilot card cleared (Blueprint fallback).',
+        });
+      } catch (err) {
+        setStatusMsg({
+          kind: 'err',
+          text: err instanceof Error ? err.message : 'Failed to update Generic Drone Pilot',
+        });
+      } finally {
+        setSavingDronePilot(false);
+      }
+    },
+    [currentDronePilotSlug, effectiveRuleset, onConfigChanged]
+  );
 
   useEffect(() => {
     let active = true;
@@ -1022,16 +1117,36 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
           </p>
         </div>
 
-        <DeckButton
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          title="Reload catalog from server"
-          onClick={() => void loadCatalog()}
-        >
-          <RefreshCw className="size-3.5" />
-          <span>Reload Catalog</span>
-        </DeckButton>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 w-fit max-w-[360px]">
+            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-text-secondary)] whitespace-nowrap">
+              Generic Drone Pilot
+            </span>
+            <div className="w-fit min-w-[180px] max-w-[260px]">
+              <TacticalSelect
+                compact
+                accent="amber"
+                ariaLabel="Generic Drone Pilot"
+                disabled={busy || savingDronePilot || !catalog}
+                value={currentDronePilotSlug || DRONE_PILOT_NONE_VALUE}
+                onValueChange={(val) => void handleDronePilotSlugChange(val)}
+                options={dronePilotOptions}
+                triggerClassName="w-fit max-w-[260px]"
+              />
+            </div>
+          </div>
+
+          <DeckButton
+            size="sm"
+            variant="outline"
+            disabled={busy || savingDronePilot}
+            title="Reload catalog from server"
+            onClick={() => void loadCatalog()}
+          >
+            <RefreshCw className="size-3.5" />
+            <span>Reload Catalog</span>
+          </DeckButton>
+        </div>
       </div>
 
       {statusMsg && (subTab !== 'editor' || !catalog) && (

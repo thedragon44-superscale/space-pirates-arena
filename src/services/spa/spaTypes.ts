@@ -178,6 +178,7 @@ export interface SPATuningConfig {
   baseRaidDamagePerDrop: number;
   baseRaidCargoValue: number;
   cargoBoxColorHex: string;
+  dronePilotSlug?: string;
 }
 
 export function defaultSPATuningConfig(): SPATuningConfig {
@@ -207,6 +208,7 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     baseRaidDamagePerDrop: 1500,
     baseRaidCargoValue: 250,
     cargoBoxColorHex: '#22c55e',
+    dronePilotSlug: '',
   };
 }
 
