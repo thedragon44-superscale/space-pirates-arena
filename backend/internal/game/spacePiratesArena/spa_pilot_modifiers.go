@@ -153,8 +153,11 @@ func applyUnitStatModifierToUnit(u *Unit, base *UnitChassisBase, m models.UnitSt
 	case "healRatePerSec":
 		applyFloatMod(&u.HealRatePerSec, base.HealRatePerSec, m)
 	case "maxHealSupply":
-		applyFloatMod(&u.MaxHealSupply, base.MaxHealSupply, m)
 		if u.MaxHealSupply > 0 {
+			applyFloatMod(&u.MaxHealSupply, base.MaxHealSupply, m)
+			if u.MaxHealSupply < 1 {
+				u.MaxHealSupply = 1
+			}
 			u.RepairSupplyMax = u.MaxHealSupply
 		}
 	// --- Vitals & Armor (Extended — wired in 60Hz sim) ---
@@ -313,7 +316,9 @@ func clampUnitTuningBounds(u *Unit) {
 	if u.HealRatePerSec < 0 {
 		u.HealRatePerSec = 0
 	}
-	if u.MaxHealSupply < 0 {
+	if u.ChassisBase.MaxHealSupply < 0 {
+		u.MaxHealSupply = -1
+	} else if u.MaxHealSupply < 0 {
 		u.MaxHealSupply = 0
 	}
 	if u.HarvestRatePerSec < 0 {

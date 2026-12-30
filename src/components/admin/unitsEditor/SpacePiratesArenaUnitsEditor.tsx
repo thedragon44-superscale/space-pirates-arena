@@ -46,7 +46,10 @@ export interface SpacePiratesArenaUnitsEditorProps {
   units: Record<string, SPAUnitConfig>;
   resources?: Record<string, SPAResource>;
   defaultArenaMapId?: number;
+  /** Set true when an external modal covers this editor to pause Ctrl+S commit hotkeys */
   dialogOpen?: boolean;
+  /** Optional host container visibility (e.g. Practice Pause Dialog) used to re-sync initialSelectedUnitClass on reopen without blocking Ctrl+S */
+  panelOpen?: boolean;
   initialSelectedUnitClass?: string | null;
   onSelectedUnitClassChange?: (unitClass: string | null) => void;
   onDirtyCountChange?: (count: number) => void;
@@ -59,6 +62,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
   resources,
   defaultArenaMapId = 0,
   dialogOpen = false,
+  panelOpen,
   initialSelectedUnitClass = null,
   onSelectedUnitClassChange,
   onDirtyCountChange,
@@ -195,12 +199,13 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
     });
   }, [units]);
 
-  // Sync external initialSelectedUnitClass whenever it changes or the Practice Pause Dialog reopens
+  // Sync external initialSelectedUnitClass whenever it changes or the host panel reopens
+  const effectivePanelOpen = panelOpen ?? dialogOpen;
   const lastInitialUnitRef = useRef<string | null>(null);
-  const prevDialogOpenRef = useRef<boolean>(dialogOpen);
+  const prevPanelOpenRef = useRef<boolean>(effectivePanelOpen);
   useEffect(() => {
-    const justOpened = dialogOpen && !prevDialogOpenRef.current;
-    prevDialogOpenRef.current = dialogOpen;
+    const justOpened = effectivePanelOpen && !prevPanelOpenRef.current;
+    prevPanelOpenRef.current = effectivePanelOpen;
     if (!initialSelectedUnitClass) {
       lastInitialUnitRef.current = null;
       return;
@@ -214,7 +219,7 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
       setRosterFilter('all');
       setRosterSearch('');
     }
-  }, [initialSelectedUnitClass, dialogOpen, units]);
+  }, [initialSelectedUnitClass, effectivePanelOpen, units]);
 
   // Keep a valid unit selected whenever the roster loads or changes
   useEffect(() => {
@@ -876,6 +881,14 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
         onApplyAndSave={async (nextPx) => {
           if (!sizeModalUnitClass || !units[sizeModalUnitClass]) return false;
           const baseUnit = units[sizeModalUnitClass];
+          if (
+            invalidJsonMap[baseUnit.unitClass] &&
+            Object.keys(invalidJsonMap[baseUnit.unitClass]).length > 0
+          ) {
+            const msg = 'Fix invalid JSON on Logistics tab before saving.';
+            setErrorMsg(msg);
+            throw new Error(msg);
+          }
           const nextUnit: SPAUnitConfig = { ...getDraft(baseUnit), unitSizePx: nextPx };
           setBusyKey(baseUnit.unitClass);
           setErrorMsg(null);
@@ -883,6 +896,12 @@ export const SpacePiratesArenaUnitsEditor: React.FC<SpacePiratesArenaUnitsEditor
           try {
             await adminSaveSPAUnit(nextUnit);
             setDrafts((prev) => {
+              const copy = { ...prev };
+              delete copy[baseUnit.unitClass];
+              return copy;
+            });
+            setInvalidJsonMap((prev) => {
+              if (!(baseUnit.unitClass in prev)) return prev;
               const copy = { ...prev };
               delete copy[baseUnit.unitClass];
               return copy;

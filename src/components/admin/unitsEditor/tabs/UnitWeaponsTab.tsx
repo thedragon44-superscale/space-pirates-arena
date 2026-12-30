@@ -6,6 +6,9 @@ import {
   PROJ_TYPE_OPTIONS,
   WEAPON_DELIVERY_OPTIONS,
   WEAPON_PAYLOAD_OPTIONS,
+  computeUnitWeaponTelemetry,
+  readPayloadNum,
+  resolveNormalizedPayloadType,
 } from '../unitsEditorUtils';
 import {
   StatGenericBox,
@@ -23,17 +26,18 @@ export interface UnitWeaponsTabProps {
   patchExtDraft: (u: SPAUnitConfig, extPatch: Partial<SPAUnitExtendedStats>) => void;
 }
 
-function readNum(cfg: Record<string, unknown> | undefined, key: string, fallback: number): number {
-  const raw = cfg?.[key];
-  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-  return fallback;
-}
-
-function resolveNormalizedPayloadType(draft: SPAUnitConfig, ext: SPAUnitExtendedStats): string {
-  const raw = (ext.weaponPayloadType || '').trim().toLowerCase();
-  if (raw && raw !== 'kinetic_laser') return raw;
-  if (draft.projType === 'cryo') return 'cryo_field';
-  return '';
+function resolvePayloadParamFallback(
+  unit: SPAUnitConfig,
+  payloadType: string,
+  key: string,
+  schemaDefault: number
+): number {
+  if (payloadType === 'cryo_field') {
+    if (key === 'fieldRadius' && unit.cryoRadius > 0) return unit.cryoRadius;
+    if (key === 'fieldDurationSec' && unit.cryoDurationSeconds > 0) return unit.cryoDurationSeconds;
+    if (key === 'fieldStrength' && unit.cryoSlowFactor > 0) return unit.cryoSlowFactor;
+  }
+  return schemaDefault;
 }
 
 export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
@@ -62,51 +66,46 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
     }
   };
 
-  const telemetry = useMemo(() => {
-    if (!activeDraft.canFire || activeDraft.damagePerShot <= 0) {
-      return { burstDmg: 0, sustainedDps: 0, shieldDps: 0, effectiveRange: 0 };
-    }
-    const cdSec = Math.max(1, activeDraft.maxCooldown) / 60;
-    const salvoCount =
-      deliveryType === 'burst_salvo' || deliveryType === 'spread_fan'
-        ? Math.max(2, Math.round(readNum(activeCfg, 'salvoCount', 3)))
-        : 1;
-
-    let burstDmg = activeDraft.damagePerShot * salvoCount;
-    let rawDps = 0;
-
-    if (deliveryType === 'raycast_beam') {
-      const beamDur = Math.max(0.2, activeExt.beamRaycastDuration ?? 2.0);
-      const rampMax = Math.max(1.0, readNum(activeCfg, 'beamRampMaxMult', 1.0));
-      const avgMult = (1.0 + rampMax) * 0.5;
-      const ticksPerCycle = Math.max(1, Math.floor((beamDur * 60) / 6));
-      burstDmg = activeDraft.damagePerShot * rampMax;
-      rawDps = (ticksPerCycle * activeDraft.damagePerShot * avgMult) / (beamDur + cdSec);
-    } else if (deliveryType === 'burst_salvo') {
-      const gapSec = Math.max(1 / 60, activeExt.burstSalvoCooldown ?? 4 / 60);
-      const cycleSec = cdSec + Math.max(0, salvoCount - 1) * gapSec;
-      rawDps = burstDmg / Math.max(0.05, cycleSec);
+  const revertPayloadParam = (key: string) => {
+    const nextCfg = { ...activeCfg };
+    if (key in savedCfg && savedCfg[key] !== undefined) {
+      nextCfg[key] = savedCfg[key];
     } else {
-      rawDps = burstDmg / Math.max(1 / 60, cdSec);
+      delete nextCfg[key];
     }
+    patchExtDraft(selectedUnit, { payloadConfig: nextCfg });
+    if (payloadType === 'cryo_field') {
+      if (key === 'fieldRadius') patchDraft(selectedUnit, { cryoRadius: selectedUnit.cryoRadius });
+      if (key === 'fieldDurationSec') {
+        patchDraft(selectedUnit, { cryoDurationSeconds: selectedUnit.cryoDurationSeconds });
+      }
+      if (key === 'fieldStrength') {
+        patchDraft(selectedUnit, { cryoSlowFactor: selectedUnit.cryoSlowFactor });
+      }
+    }
+  };
 
-    // Factor sustained fire thermal overheat / barrel cooling duty cycle
-    const fireLim = activeExt.sustainedFireLimitSeconds || 0;
-    const coolDur = activeExt.barrelCoolingDurationSeconds || 0;
-    const dutyCycle = fireLim > 0 && coolDur > 0 ? fireLim / (fireLim + coolDur) : 1.0;
+  const telemetry = useMemo(
+    () => computeUnitWeaponTelemetry(activeDraft, activeExt),
+    [activeDraft, activeExt]
+  );
 
-    // Add steady-state DoT contribution if configured
-    const dotDps = readNum(activeCfg, 'dotDps', 0);
-    const sustainedDps = rawDps * dutyCycle + (dotDps > 0 ? dotDps : 0);
-
-    const shieldPen = Math.max(0, Math.min(1, activeExt.shieldPenetrationFactor || 0));
-    const drainMult =
-      payloadType === 'emp_drain' ? Math.max(1.0, readNum(activeCfg, 'shieldDrainMult', 1.75)) : 1.0;
-    const shieldDps = rawDps * dutyCycle * (1 - shieldPen) * drainMult;
-
-    const effectiveRange = Math.max(activeDraft.optimalRange, activeDraft.projectileRange);
-    return { burstDmg, sustainedDps, shieldDps, effectiveRange };
-  }, [activeDraft, activeExt, activeCfg, deliveryType, payloadType]);
+  const activeSalvoCooldown =
+    activeExt.burstSalvoCooldown && activeExt.burstSalvoCooldown > 0
+      ? activeExt.burstSalvoCooldown
+      : 0.08;
+  const savedSalvoCooldown =
+    savedExt.burstSalvoCooldown && savedExt.burstSalvoCooldown > 0
+      ? savedExt.burstSalvoCooldown
+      : 0.08;
+  const activeBeamDuration =
+    activeExt.beamRaycastDuration && activeExt.beamRaycastDuration > 0
+      ? activeExt.beamRaycastDuration
+      : 2.0;
+  const savedBeamDuration =
+    savedExt.beamRaycastDuration && savedExt.beamRaycastDuration > 0
+      ? savedExt.beamRaycastDuration
+      : 2.0;
 
   return (
     <>
@@ -240,9 +239,19 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
             label="Payload Effect"
             labelClassName="text-cyan-300"
             isDirty={payloadType !== savedPayloadType}
-            onRevert={() =>
-              patchExtDraft(selectedUnit, { weaponPayloadType: savedExt.weaponPayloadType })
-            }
+            onRevert={() => {
+              patchExtDraft(selectedUnit, {
+                weaponPayloadType: savedExt.weaponPayloadType ?? '',
+                payloadConfig: { ...savedCfg },
+              });
+              if (payloadType === 'cryo_field' || savedPayloadType === 'cryo_field') {
+                patchDraft(selectedUnit, {
+                  cryoRadius: selectedUnit.cryoRadius,
+                  cryoDurationSeconds: selectedUnit.cryoDurationSeconds,
+                  cryoSlowFactor: selectedUnit.cryoSlowFactor,
+                });
+              }
+            }}
           >
             <TacticalSelect
               compact
@@ -370,16 +379,14 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                 fieldId="units.ext.payloadConfig"
                 label={deliveryType === 'spread_fan' ? 'Fan Pellet Count' : 'Salvo Round Count'}
                 labelClassName="text-amber-300"
-                value={readNum(activeCfg, 'salvoCount', 3)}
-                savedValue={readNum(savedCfg, 'salvoCount', 3)}
+                value={readPayloadNum(activeCfg, 'salvoCount', 3)}
+                savedValue={readPayloadNum(savedCfg, 'salvoCount', 3)}
                 min={2}
                 max={12}
                 step={1}
                 integer
                 onChange={(v) => patchPayloadParam('salvoCount', Math.round(v))}
-                onRevert={() =>
-                  patchPayloadParam('salvoCount', readNum(savedCfg, 'salvoCount', 3))
-                }
+                onRevert={() => revertPayloadParam('salvoCount')}
               />
             )}
 
@@ -388,8 +395,8 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                 fieldId="units.ext.burstSalvoCooldown"
                 label="Intra-Salvo Interval"
                 labelClassName="text-amber-300"
-                value={activeExt.burstSalvoCooldown ?? 0.08}
-                savedValue={savedExt.burstSalvoCooldown ?? 0.08}
+                value={activeSalvoCooldown}
+                savedValue={savedSalvoCooldown}
                 min={0.02}
                 max={1.0}
                 step={0.02}
@@ -397,7 +404,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                 onChange={(v) => patchExtDraft(selectedUnit, { burstSalvoCooldown: v })}
                 onRevert={() =>
                   patchExtDraft(selectedUnit, {
-                    burstSalvoCooldown: savedExt.burstSalvoCooldown,
+                    burstSalvoCooldown: savedExt.burstSalvoCooldown ?? 0,
                   })
                 }
               />
@@ -408,8 +415,8 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                 fieldId="units.ext.beamRaycastDuration"
                 label="Beam Channel Duration"
                 labelClassName="text-rose-300"
-                value={activeExt.beamRaycastDuration ?? 2.0}
-                savedValue={savedExt.beamRaycastDuration ?? 2.0}
+                value={activeBeamDuration}
+                savedValue={savedBeamDuration}
                 min={0.3}
                 max={10.0}
                 step={0.1}
@@ -417,7 +424,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                 onChange={(v) => patchExtDraft(selectedUnit, { beamRaycastDuration: v })}
                 onRevert={() =>
                   patchExtDraft(selectedUnit, {
-                    beamRaycastDuration: savedExt.beamRaycastDuration,
+                    beamRaycastDuration: savedExt.beamRaycastDuration ?? 0,
                   })
                 }
               />
@@ -444,8 +451,16 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
             )}
 
             {payloadSchema.map((param) => {
-              const curVal = readNum(activeCfg, param.key, param.default);
-              const savVal = readNum(savedCfg, param.key, param.default);
+              const curVal = readPayloadNum(
+                activeCfg,
+                param.key,
+                resolvePayloadParamFallback(activeDraft, payloadType, param.key, param.default)
+              );
+              const savVal = readPayloadNum(
+                savedCfg,
+                param.key,
+                resolvePayloadParamFallback(selectedUnit, savedPayloadType, param.key, param.default)
+              );
               return (
                 <StatSliderField
                   key={param.key}
@@ -461,7 +476,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
                   isPercent={param.isPercent}
                   unit={param.unit}
                   onChange={(v) => patchPayloadParam(param.key, v)}
-                  onRevert={() => patchPayloadParam(param.key, savVal)}
+                  onRevert={() => revertPayloadParam(param.key)}
                 />
               );
             })}

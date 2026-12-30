@@ -440,7 +440,11 @@ export function defaultSPAUnitExtendedStats(): SPAUnitExtendedStats {
     shieldPenetrationFactor: 0,
     sustainedFireLimitSeconds: 0,
     barrelCoolingDurationSeconds: 0,
+    burstSalvoCooldown: 0,
+    beamRaycastDuration: 0,
     weaponDeliveryType: 'single',
+    weaponPayloadType: '',
+    payloadConfig: {},
 
     visionRange: 600,
     sensorRange: 500,
@@ -750,9 +754,11 @@ export function hydrateUnitMapDefaults(
       shieldRegenDelaySec: u.shieldRegenDelaySec ?? 6,
       healRatePerSec: u.healRatePerSec ?? 0,
       maxHealSupply: u.maxHealSupply ?? 0,
+      defaultBaseLoopSlug: u.defaultBaseLoopSlug ?? '',
       extendedStats: {
         ...defaultSPAUnitExtendedStats(),
         ...(u.extendedStats || {}),
+        payloadConfig: { ...(u.extendedStats?.payloadConfig || {}) },
       },
     };
   }

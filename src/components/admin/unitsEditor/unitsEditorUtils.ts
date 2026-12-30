@@ -267,6 +267,16 @@ export const WEAPON_ONLY_FIELDS = new Set([
   'units.projectileSpeed',
   'units.projectileRange',
   'units.optimalRange',
+  'units.ext.weaponDeliveryType',
+  'units.ext.weaponPayloadType',
+  'units.ext.payloadConfig',
+  'units.ext.burstSalvoCooldown',
+  'units.ext.beamRaycastDuration',
+  'units.ext.shieldPenetrationFactor',
+  'units.ext.weaponDispersionBloom',
+  'units.ext.projectileTrackingCapability',
+  'units.ext.sustainedFireLimitSeconds',
+  'units.ext.barrelCoolingDurationSeconds',
 ]);
 export const NON_BASE_ONLY_FIELDS = new Set([
   'units.resourceCost',
@@ -339,12 +349,119 @@ export function mergeExtStats(ext?: Partial<SPAUnitExtendedStats>): SPAUnitExten
   };
 }
 
+export function resolveNormalizedPayloadType(
+  draft: Pick<SPAUnitConfig, 'projType'>,
+  ext: Pick<SPAUnitExtendedStats, 'weaponPayloadType'>
+): string {
+  const raw = (ext.weaponPayloadType || '').trim().toLowerCase();
+  if (raw && raw !== 'kinetic_laser') return raw;
+  if (draft.projType === 'cryo') return 'cryo_field';
+  return '';
+}
+
+export function readPayloadNum(
+  cfg: Record<string, unknown> | undefined,
+  key: string,
+  fallback: number
+): number {
+  const raw = cfg?.[key];
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return fallback;
+}
+
+export interface UnitWeaponTelemetry {
+  burstDmg: number;
+  burstDps: number;
+  sustainedDps: number;
+  shieldDps: number;
+  effectiveRange: number;
+}
+
+export function computeUnitWeaponTelemetry(
+  u: SPAUnitConfig,
+  extInput?: SPAUnitExtendedStats
+): UnitWeaponTelemetry {
+  if (!u.canFire || u.damagePerShot <= 0) {
+    return { burstDmg: 0, burstDps: 0, sustainedDps: 0, shieldDps: 0, effectiveRange: 0 };
+  }
+  const ext = extInput ?? mergeExtStats(u.extendedStats);
+  const deliveryType = ext.weaponDeliveryType || 'single';
+  const payloadType = resolveNormalizedPayloadType(u, ext);
+  const cfg = (ext.payloadConfig ?? {}) as Record<string, unknown>;
+  const cdSec = Math.max(1, u.maxCooldown) / 60;
+  const salvoCount =
+    deliveryType === 'burst_salvo' || deliveryType === 'spread_fan'
+      ? Math.max(2, Math.round(readPayloadNum(cfg, 'salvoCount', 3)))
+      : 1;
+
+  let burstDmg = u.damagePerShot * salvoCount;
+  let rawDps = 0;
+
+  if (deliveryType === 'raycast_beam') {
+    const beamDur =
+      ext.beamRaycastDuration && ext.beamRaycastDuration > 0
+        ? Math.max(0.2, ext.beamRaycastDuration)
+        : 2.0;
+    const rampMax = Math.max(1.0, readPayloadNum(cfg, 'beamRampMaxMult', 1.0));
+    const avgMult = (1.0 + rampMax) * 0.5;
+    const ticksPerCycle = Math.max(1, Math.floor((beamDur * 60) / 6));
+    burstDmg = u.damagePerShot * rampMax;
+    rawDps = (ticksPerCycle * u.damagePerShot * avgMult) / (beamDur + cdSec);
+  } else if (deliveryType === 'burst_salvo') {
+    const gapSec =
+      ext.burstSalvoCooldown && ext.burstSalvoCooldown > 0
+        ? Math.max(1 / 60, ext.burstSalvoCooldown)
+        : 4 / 60;
+    const cycleSec = cdSec + Math.max(0, salvoCount - 1) * gapSec;
+    rawDps = burstDmg / Math.max(0.05, cycleSec);
+  } else {
+    rawDps = burstDmg / Math.max(1 / 60, cdSec);
+  }
+
+  const fireLim = Math.max(0, ext.sustainedFireLimitSeconds || 0);
+  const coolDur = Math.max(0, ext.barrelCoolingDurationSeconds || 0);
+  const dutyCycle = fireLim > 0 && coolDur > 0 ? fireLim / (fireLim + coolDur) : 1.0;
+
+  const dotDps = readPayloadNum(cfg, 'dotDps', 0);
+  const burstDps = rawDps + (dotDps > 0 ? dotDps : 0);
+  const sustainedDps = rawDps * dutyCycle + (dotDps > 0 ? dotDps : 0);
+
+  const shieldPen = Math.max(0, Math.min(1, ext.shieldPenetrationFactor || 0));
+  const drainMult =
+    payloadType === 'emp_drain'
+      ? Math.max(1.0, readPayloadNum(cfg, 'shieldDrainMult', 1.75))
+      : 1.0;
+  const shieldDps = rawDps * dutyCycle * (1 - shieldPen) * drainMult;
+
+  const effectiveRange = Math.max(u.optimalRange || 0, u.projectileRange || 0);
+  return { burstDmg, burstDps, sustainedDps, shieldDps, effectiveRange };
+}
+
 export function valuesDiffer(a: unknown, b: unknown): boolean {
+  if (a === b) return false;
   if (typeof a === 'number' && typeof b === 'number') {
     return Math.abs(a - b) > 1e-6;
   }
-  if (typeof a === 'object' || typeof b === 'object') {
-    return JSON.stringify(a || {}) !== JSON.stringify(b || {});
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return true;
+    for (let i = 0; i < a.length; i++) {
+      if (valuesDiffer(a[i], b[i])) return true;
+    }
+    return false;
+  }
+  if (
+    (typeof a === 'object' && a !== null) ||
+    (typeof b === 'object' && b !== null)
+  ) {
+    const objA = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>;
+    const objB = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
+    const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+    const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+    if (keysA.length !== keysB.length) return true;
+    for (const k of keysA) {
+      if (!(k in objB) || valuesDiffer(objA[k], objB[k])) return true;
+    }
+    return false;
   }
   return a !== b;
 }
@@ -366,6 +483,12 @@ export function getDirtyFieldIds(draft: SPAUnitConfig, saved: SPAUnitConfig): Se
         saved.weightClass
       );
       if (dPx !== sPx) dirty.add('units.unitSizePx');
+      continue;
+    }
+    if (key === 'defaultBaseLoopSlug') {
+      if ((draft.defaultBaseLoopSlug || '') !== (saved.defaultBaseLoopSlug || '')) {
+        dirty.add('units.defaultBaseLoopSlug');
+      }
       continue;
     }
     if (valuesDiffer(draft[key], saved[key])) {
@@ -404,14 +527,9 @@ export function computeUnitMetrics(u: SPAUnitConfig): UnitDerivedMetrics {
   const ablative = Math.max(0, ext.ablativePlatingDurability || 0);
   const ehp = Math.round(shield + hull / (1 - armorMit) + ablative);
 
-  const burstDps =
-    u.canFire && u.maxCooldown > 0 && u.damagePerShot > 0
-      ? (u.damagePerShot * 60) / u.maxCooldown
-      : 0;
-  const sustainLim = Math.max(0, ext.sustainedFireLimitSeconds || 0);
-  const coolDur = Math.max(0, ext.barrelCoolingDurationSeconds || 0);
-  const sustainedDps =
-    sustainLim > 0 && coolDur > 0 ? burstDps * (sustainLim / (sustainLim + coolDur)) : burstDps;
+  const weaponTel = computeUnitWeaponTelemetry(u, ext);
+  const burstDps = weaponTel.burstDps;
+  const sustainedDps = weaponTel.sustainedDps;
 
   const cost = Math.max(0, u.resourceCost || 0);
   const ehpPerDollar = !u.isBase && cost > 0 ? ehp / cost : 0;

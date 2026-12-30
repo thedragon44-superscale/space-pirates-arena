@@ -71,6 +71,18 @@ export const UNITS_DOCS: readonly VariableDoc[] = [
     impact:
       'Combines shield and hull behavior into a unified citadel/flagship vital pool rather than standard directional ship vitals.',
   },
+  {
+    id: 'units.defaultBaseLoopSlug',
+    key: 'defaultBaseLoopSlug',
+    label: 'Unpiloted Drone Fallback',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Identity & AI',
+    range: 'Doctrine Slug (or System Default)',
+    impact:
+      'Optional base-loop combat doctrine slug used when this hull is deployed unpiloted (empty falls back to the Ensign Default Base Loop).',
+    keywords: ['drone', 'fallback', 'doctrine', 'base loop', 'unpiloted', 'ai'],
+  },
 
   // 3.2 Economy, Role & Autonomous AI
   {
@@ -103,7 +115,7 @@ export const UNITS_DOCS: readonly VariableDoc[] = [
     section: 'Identity & AI',
     range: 'Pixels (16–320 px)',
     impact:
-      'Authoritative world-pixel diameter on the Arena map. Drives both rendered sprite/overlay size and 1:1 backend collision hitbox radius (0.39× for ships, 0.475× for procedural Command Bases). Click to preview and size live against a ratio-scaled Arena map.',
+      'Authoritative world-pixel diameter on the Arena map. Drives both rendered sprite/overlay size and 1:1 backend collision hitbox radius (0.48× diameter + faction ring pad: 4px ships, 7px squad leaders, 12px Command Bases). Click Map to preview and size live against a ratio-scaled Arena map.',
   },
   {
     id: 'units.rallyAuraRadius',
@@ -259,9 +271,10 @@ export const UNITS_DOCS: readonly VariableDoc[] = [
     tab: 'units',
     tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
     section: 'Weapons & Thermal',
-    range: 'laser | rotary | ion | railgun | torpedo | cryo | none',
+    range:
+      'laser | rotary | ion | railgun | torpedo | cryo | plasma | flak | vortex_mine | phase_dart | nanite_pod | none',
     impact:
-      'Single authoritative weapon archetype governing FlatBuffers projectile kind, visuals, audio, and special mechanics (such as Cryo AoE clouds).',
+      'Authoritative projectile archetype governing FlatBuffers ProjKind visuals, audio cues, and legacy Cryo fallback behavior.',
   },
   {
     id: 'units.damagePerShot',
@@ -505,6 +518,67 @@ export const UNITS_DOCS: readonly VariableDoc[] = [
   },
 
   // 3.7 Extended Weapons, Ballistics & Thermal (extendedStats)
+  {
+    id: 'units.ext.weaponDeliveryType',
+    key: 'extendedStats.weaponDeliveryType',
+    label: 'Delivery Pattern',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Weapons & Thermal',
+    range: 'single | burst_salvo | spread_fan | raycast_beam | deployable_field | hitscan_lance',
+    impact:
+      'Controls how the weapon fires: single projectile, timed burst salvo, multi-pellet spread fan, continuous raycast beam, deployable tactical field, or instant hitscan lance.',
+    keywords: ['delivery', 'burst', 'salvo', 'spread', 'fan', 'beam', 'raycast', 'hitscan', 'field'],
+  },
+  {
+    id: 'units.ext.weaponPayloadType',
+    key: 'extendedStats.weaponPayloadType',
+    label: 'Payload Effect',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Weapons & Thermal',
+    range:
+      'none | kinetic_shred | thermal_burn | emp_drain | overpen_pierce | concussion_splash | cryo_field | corrosive_pool | ramp_thermal_beam | graviton_well | sensor_decloak | shrapnel_burst | nanite_cloud',
+    impact:
+      'On-impact or field payload behavior compiled onto the unit for zero-allocation 60Hz dispatch (shred, burn DoT, shield drain, pierce, splash, vortex, decloak, or allied nanite heal cloud).',
+    keywords: ['payload', 'shred', 'burn', 'emp', 'pierce', 'splash', 'cryo', 'corrosive', 'graviton', 'decloak', 'nanite'],
+  },
+  {
+    id: 'units.ext.payloadConfig',
+    key: 'extendedStats.payloadConfig',
+    label: 'Payload Parameters',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Weapons & Thermal',
+    range: 'Payload-specific numeric map (JSONB)',
+    impact:
+      'Per-payload tuning parameters (e.g., salvoCount, armorShredPct, dotDps, splashRadius, pierceCount, fieldRadius, fieldDurationSec, fieldStrength, beamRampMaxMult, decloakSec) compiled into CompiledPayloadSpec on cache load.',
+    keywords: ['payload', 'salvo', 'dot', 'splash', 'pierce', 'radius', 'shred', 'ramp', 'vortex', 'decloak'],
+  },
+  {
+    id: 'units.ext.burstSalvoCooldown',
+    key: 'extendedStats.burstSalvoCooldown',
+    label: 'Intra-Salvo Interval',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Weapons & Thermal',
+    range: 'Float (0.02–1.00 s, step 0.02)',
+    impact:
+      '(Burst Salvo delivery) Time in seconds between consecutive rounds within a single burst salvo before the main fire cooldown begins.',
+    keywords: ['burst', 'salvo', 'interval', 'cooldown'],
+  },
+  {
+    id: 'units.ext.beamRaycastDuration',
+    key: 'extendedStats.beamRaycastDuration',
+    label: 'Beam Channel Duration',
+    tab: 'units',
+    tabLabel: ADMIN_CONFIG_TAB_LABELS.units,
+    section: 'Weapons & Thermal',
+    range: 'Float (0.3–10.0 s, step 0.1)',
+    impact:
+      '(Raycast Beam delivery) Continuous channeling duration in seconds before entering main cooldown; governs thermal ramp-up progression.',
+    keywords: ['beam', 'raycast', 'channel', 'duration', 'ramp'],
+  },
   {
     id: 'units.ext.weaponDispersionBloom',
     key: 'extendedStats.weaponDispersionBloom',
