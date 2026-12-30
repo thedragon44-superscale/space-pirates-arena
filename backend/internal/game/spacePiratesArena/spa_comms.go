@@ -3,6 +3,7 @@ package spacePiratesArena
 import (
 	"log"
 	"math/rand"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -63,15 +64,81 @@ func NewBarkArbiter(
 	characters []models.NarrativeCharacter,
 	commanders []models.SPAAICommander,
 ) *BarkArbiter {
+	return NewBarkArbiterWithFleetCommanders(barks, characters, commanders, models.PilotCatalogSnapshot{}, nil)
+}
+
+// NewBarkArbiterWithFleetCommanders builds a match-local BarkArbiter hydrated with Unified Fleet
+// Commanders (spa_pilots where is_fleet_commander = true) plus any legacy SPAAICommander entries.
+func NewBarkArbiterWithFleetCommanders(
+	barks []models.TelemetryBark,
+	characters []models.NarrativeCharacter,
+	legacyCommanders []models.SPAAICommander,
+	pilotCat models.PilotCatalogSnapshot,
+	nations []models.LoreNation,
+) *BarkArbiter {
+	nationIDByKey := make(map[string]int, len(nations))
+	for _, n := range nations {
+		key := strings.ToLower(strings.TrimSpace(n.NationKey))
+		if key != "" && n.NationID > 0 {
+			nationIDByKey[key] = n.NationID
+		}
+	}
+
+	// Collect Unified Fleet Commanders deterministically by PilotID; append legacy commanders if not shadowed.
+	type commanderEntry struct {
+		cmd  models.SPAAICommander
+		slug string
+	}
+	entries := make([]commanderEntry, 0, len(legacyCommanders)+8)
+	seenCmdIDs := make(map[int]bool, len(legacyCommanders)+8)
+
+	fcPilots := make([]models.PilotProfile, 0, 8)
+	for _, p := range pilotCat.PilotsByID {
+		if p.IsEnabled && p.IsFleetCommander {
+			fcPilots = append(fcPilots, p)
+		}
+	}
+	sort.Slice(fcPilots, func(i, j int) bool {
+		return fcPilots[i].PilotID < fcPilots[j].PilotID
+	})
+	for _, p := range fcPilots {
+		rank := pilotCat.RanksBySlug[p.RankSlug]
+		nationID := nationIDByKey[strings.ToLower(strings.TrimSpace(p.FactionSlug))]
+		cmd := models.SPAAICommander{
+			CommanderID:     p.PilotID,
+			Name:            p.Name,
+			Callsign:        p.Callsign,
+			Bio:             p.Bio,
+			PortraitPath:    p.PortraitAssetKey,
+			PortraitFraming: p.PortraitFraming,
+			IsEnabled:       true,
+			RankOrder:       int(rank.RankOrder),
+			RankTitle:       rank.DisplayName,
+			RankAbbr:        rank.Abbreviation,
+			NationID:        nationID,
+			CosmeticKitID:   p.CosmeticKitID,
+			CosmeticKitWireID: p.CosmeticKitWireID,
+		}
+		entries = append(entries, commanderEntry{cmd: cmd, slug: strings.ToLower(strings.TrimSpace(p.Slug))})
+		seenCmdIDs[p.PilotID] = true
+	}
+	for _, cmd := range legacyCommanders {
+		if seenCmdIDs[cmd.CommanderID] {
+			continue
+		}
+		entries = append(entries, commanderEntry{cmd: cmd})
+		seenCmdIDs[cmd.CommanderID] = true
+	}
+
 	a := &BarkArbiter{
-		barks:             append([]models.TelemetryBark(nil), barks...),
-		charsByID:         make(map[int]models.NarrativeCharacter, len(characters)),
-		charsBySlug:       make(map[string]models.NarrativeCharacter, len(characters)),
-		charsByFaction:    make(map[int]models.NarrativeCharacter, len(characters)),
-		cmdToCharID:       make(map[int]int, len(commanders)),
-		charToCmdID:       make(map[int]int, len(characters)),
-		cmdToFactionID:    make(map[int]int, len(commanders)),
-		cmdsByID:              make(map[int]models.SPAAICommander, len(commanders)),
+		barks:                 append([]models.TelemetryBark(nil), barks...),
+		charsByID:             make(map[int]models.NarrativeCharacter, len(characters)),
+		charsBySlug:           make(map[string]models.NarrativeCharacter, len(characters)),
+		charsByFaction:        make(map[int]models.NarrativeCharacter, len(characters)),
+		cmdToCharID:           make(map[int]int, len(entries)),
+		charToCmdID:           make(map[int]int, len(characters)),
+		cmdToFactionID:        make(map[int]int, len(entries)),
+		cmdsByID:              make(map[int]models.SPAAICommander, len(entries)),
 		lastCommanderTick:     make(map[int]uint64),
 		lastCommanderPriority: make(map[int]int16),
 		lastBarkTick:          make(map[int]uint64),
@@ -92,11 +159,21 @@ func NewBarkArbiter(
 		}
 	}
 
-	// Link AI commanders to matching NarrativeCharacters by name / slug / faction
-	for _, cmd := range commanders {
+	// Link Unified Fleet Commanders (and legacy AI commanders) to matching NarrativeCharacters by slug / name
+	for _, entry := range entries {
+		cmd := entry.cmd
 		a.cmdsByID[cmd.CommanderID] = cmd
 		if cmd.NationID > 0 {
 			a.cmdToFactionID[cmd.CommanderID] = cmd.NationID
+		}
+		if entry.slug != "" {
+			if ch, ok := a.charsBySlug[entry.slug]; ok {
+				a.cmdToCharID[cmd.CommanderID] = ch.ID
+				if _, exists := a.charToCmdID[ch.ID]; !exists {
+					a.charToCmdID[ch.ID] = cmd.CommanderID
+				}
+				continue
+			}
 		}
 		cmdNorm := strings.ToLower(strings.TrimSpace(cmd.Name))
 		if cmdNorm == "" {
@@ -247,7 +324,7 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		specificity int // 3 = exact commander/character match, 2 = faction match, 1 = generic/ally XO
 	}
 	candidates := make([]scoredCand, 0, 8)
-	hasExplicitIdentity := explicitChar != nil
+	hasExplicitIdentity := explicitChar != nil || commanderID > 0
 
 	for _, bk := range a.barks {
 		if bk.TriggerKey != triggerKey {
@@ -367,8 +444,15 @@ func (a *BarkArbiter) EvaluateForIdentity(
 		side = "ally"
 		if explicitChar != nil {
 			ch = explicitChar
+		} else if chosen.CommanderID != nil {
+			if cid, ok := a.cmdToCharID[*chosen.CommanderID]; ok {
+				if found, ok2 := a.charsByID[cid]; ok2 {
+					cp := found
+					ch = &cp
+				}
+			}
 		}
-		if ch == nil && a.defaultAllyChar != nil {
+		if ch == nil && chosen.CommanderID == nil && a.defaultAllyChar != nil {
 			ch = a.defaultAllyChar
 		}
 	} else {

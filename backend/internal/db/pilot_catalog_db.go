@@ -243,12 +243,10 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		} else {
 			p.PortraitFraming = json.RawMessage(`{}`)
 		}
-		if len(fcConfigRaw) > 0 {
+		if p.IsFleetCommander && len(fcConfigRaw) > 0 {
 			var cfg models.FleetCommanderConfig
 			if err := json.Unmarshal(fcConfigRaw, &cfg); err == nil {
-				if p.IsFleetCommander || cfg.FlagshipOverrides != nil || cfg.DeployProfile != nil || cfg.FlagshipNavConfig != nil || len(cfg.Squads) > 0 {
-					p.FleetCommanderConfig = &cfg
-				}
+				p.FleetCommanderConfig = &cfg
 			}
 		} else if p.IsFleetCommander {
 			p.FleetCommanderConfig = &models.FleetCommanderConfig{}

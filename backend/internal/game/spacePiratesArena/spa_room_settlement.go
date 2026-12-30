@@ -56,10 +56,16 @@ func (r *ArenaRoom) handleRematch(client *arenaClient) {
 	}
 	r.mu.Unlock()
 
-	// 1. Optionally reload latest DB config snapshot so admin changes take effect immediately on rematch
+	// 1. Optionally reload latest DB config snapshot so admin changes take effect immediately on rematch;
+	// always sync PilotCatalog so newly created/edited Fleet Commanders hydrate even when ReloadConfigOnRematch is false.
 	nextCfg := curCfg
 	if reloadCfg && db.IsSPACacheLoaded() {
 		nextCfg = db.SnapshotSPAConfig()
+	} else if db.IsSPACacheLoaded() {
+		liveCat := db.SnapshotPilotCatalog()
+		if len(liveCat.PilotsByID) > 0 || len(liveCat.RanksOrdered) > 0 {
+			nextCfg.PilotCatalog = liveCat
+		}
 	}
 	nextCfg.Ruleset.Tuning = models.NormalizeSPATuningConfig(nextCfg.Ruleset.Tuning)
 

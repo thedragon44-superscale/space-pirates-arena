@@ -900,7 +900,7 @@ func SavePlayerSPALoadout(req models.SaveSPALoadoutRequest) (models.SPAPlayerLoa
 	}
 	if len(embeddedPilotIDs) > 0 {
 		if err := VerifyPlayerOwnsPilots(req.PlayerID, embeddedPilotIDs); err != nil {
-			return models.SPAPlayerLoadout{}, err
+			return models.SPAPlayerLoadout{}, fmt.Errorf("%w: %v", ErrInvalidSPALoadout, err)
 		}
 	}
 

@@ -190,6 +190,7 @@ function seatsChangedStructurally(
       a.aiDifficulty !== b.aiDifficulty ||
       a.aiPresetKey !== b.aiPresetKey ||
       a.aiCommanderId !== b.aiCommanderId ||
+      (a.flagshipPilotId ?? 0) !== (b.flagshipPilotId ?? 0) ||
       a.characterId !== b.characterId ||
       a.username !== b.username ||
       a.loadoutSlot !== b.loadoutSlot ||

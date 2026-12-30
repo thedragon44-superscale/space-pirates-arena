@@ -281,8 +281,9 @@ func (r *ArenaRoom) spawnPracticeWaveLocked(spec *PracticeWaveSpec) int {
 	var presetClasses []string
 	var commanderID int
 	if strings.TrimSpace(spec.PresetID) != "" {
+		r.refreshLivePilotCatalogLocked()
 		lore := db.SnapshotLoreAI(false)
-		if preset, ok := practice.ResolveWavePreset(spec.PresetID, lore.Commanders, r.config.AIPresets, r.resolvePracticeUnitClassLocked); ok {
+		if preset, ok := practice.ResolveWavePresetWithCatalog(spec.PresetID, r.config.PilotCatalog, lore.Commanders, r.config.AIPresets, r.resolvePracticeUnitClassLocked); ok {
 			presetClasses = preset.UnitClasses
 			commanderID = preset.CommanderID
 		}

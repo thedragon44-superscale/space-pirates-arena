@@ -4,6 +4,7 @@ import (
 	"log"
 	"math"
 	"math/rand"
+	"sort"
 
 	"space-pirates-arena-server/internal/db"
 	SpacePiratesArena "space-pirates-arena-server/internal/generated/SpacePiratesArena"
@@ -24,6 +25,7 @@ func (r *ArenaRoom) startMatchLocked() {
 }
 
 func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
+	r.refreshLivePilotCatalogLocked()
 	active := 0
 	for i := 0; i < MaxSeats; i++ {
 		if r.seats[i].Occupied {
@@ -63,7 +65,11 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	r.first5WDeployed = false
 	r.flagshipCritSent = [MaxSeats]bool{}
 	r.timerMilestoneIdx = 0
-	if r.barkArbiter != nil {
+	if db.IsCampaignCacheLoaded() {
+		campSnap := db.SnapshotCampaignAdmin()
+		loreSnap := db.SnapshotLoreAI(false)
+		r.barkArbiter = NewBarkArbiterWithFleetCommanders(campSnap.Barks, campSnap.Characters, loreSnap.Commanders, r.config.PilotCatalog, loreSnap.Nations)
+	} else if r.barkArbiter != nil {
 		r.barkArbiter.Reset()
 	}
 	r.matchStartTick = 0
@@ -239,6 +245,29 @@ func (r *ArenaRoom) beginRoundLocked(countdownSec int) bool {
 	return true
 }
 
+func (r *ArenaRoom) pickDefaultEnabledFleetCommanderLocked(seatIdx int8) (models.PilotProfile, bool) {
+	if len(r.config.PilotCatalog.PilotsByID) == 0 {
+		return models.PilotProfile{}, false
+	}
+	candidates := make([]models.PilotProfile, 0, 8)
+	for _, p := range r.config.PilotCatalog.PilotsByID {
+		if p.IsEnabled && p.IsFleetCommander {
+			candidates = append(candidates, p)
+		}
+	}
+	if len(candidates) == 0 {
+		return models.PilotProfile{}, false
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].PilotID < candidates[j].PilotID
+	})
+	idx := int(seatIdx)
+	if idx < 0 {
+		idx = 0
+	}
+	return candidates[idx%len(candidates)], true
+}
+
 func (r *ArenaRoom) spawnFlagshipForSeatLocked(seatIdx int8, pos Vec2, rules models.SPAGameModeRules) *Unit {
 	if seatIdx < 0 || int(seatIdx) >= MaxSeats {
 		return nil
@@ -267,6 +296,32 @@ func (r *ArenaRoom) spawnFlagshipForSeatLocked(seatIdx int8, pos Vec2, rules mod
 	if fcPilotID <= 0 && s.Kind == SpacePiratesArena.SeatKindAI && s.AICommanderID > 0 {
 		fcPilotID = s.AICommanderID
 	}
+	// Guarantee every non-player Flagship is piloted by an enabled AI Fleet Commander.
+	if s.Kind != SpacePiratesArena.SeatKindHuman {
+		validFC := false
+		if fcPilotID > 0 {
+			if p, ok := r.config.PilotCatalog.PilotsByID[fcPilotID]; ok && p.IsEnabled && p.IsFleetCommander {
+				validFC = true
+			}
+		}
+		if !validFC {
+			if fallbackFC, ok := r.pickDefaultEnabledFleetCommanderLocked(seatIdx); ok {
+				fcPilotID = fallbackFC.PilotID
+				s.FlagshipPilotID = fallbackFC.PilotID
+				if s.AICommanderID <= 0 {
+					s.AICommanderID = fallbackFC.PilotID
+				}
+				if s.AIDeployProfile == nil && fallbackFC.FleetCommanderConfig != nil && fallbackFC.FleetCommanderConfig.DeployProfile != nil {
+					prof := models.NormalizeAIDeployProfile(*fallbackFC.FleetCommanderConfig.DeployProfile)
+					s.AIDeployProfile = &prof
+				}
+				if s.AIFlagshipNavConfig == nil && fallbackFC.FleetCommanderConfig != nil && fallbackFC.FleetCommanderConfig.FlagshipNavConfig != nil {
+					nav := models.NormalizeAIFlagshipNavConfig(*fallbackFC.FleetCommanderConfig.FlagshipNavConfig)
+					s.AIFlagshipNavConfig = &nav
+				}
+			}
+		}
+	}
 	if fcPilotID > 0 {
 		flag.Brain.PilotID = fcPilotID
 		flag.CosmeticResolved = false
@@ -282,6 +337,10 @@ func (r *ArenaRoom) spawnFlagshipForSeatLocked(seatIdx int8, pos Vec2, rules mod
 					flag.Speed *= rules.SpeedMult
 				}
 				CaptureChassisBase(flag)
+			}
+			// Clamp initial shot cooldown to post-override MaxCooldown
+			if flag.MaxCooldown > 0 && flag.Cooldown > flag.MaxCooldown {
+				flag.Cooldown = rand.Intn(flag.MaxCooldown + 1)
 			}
 		}
 		resolveUnitCosmeticsCached(flag, &r.seats)
@@ -363,17 +422,6 @@ func firstPopulatedSquadSlots(loadout models.SPAPlayerLoadout) []models.SPAModeU
 
 func (r *ArenaRoom) rehydrateSeatUnitsWithFleetCommanderCheckLocked(seatIdx int8) {
 	r.rehydrateSeatEchelonsLocked(seatIdx)
-	for _, u := range r.units {
-		if u == nil || u.IsDestroyed || u.IsBase || u.SeatIndex != seatIdx || u.Brain.PilotID <= 0 {
-			continue
-		}
-		if pilot, ok := r.config.PilotCatalog.PilotsByID[u.Brain.PilotID]; ok {
-			if rank, hasRank := r.config.PilotCatalog.RanksBySlug[pilot.RankSlug]; hasRank && isFlagshipOnlyRank(rank) {
-				HydrateFlagshipFleetCommander(u, &r.config.PilotCatalog)
-				resolveUnitCosmeticsCached(u, &r.seats)
-			}
-		}
-	}
 }
 
 func (r *ArenaRoom) spawnInitialDuelForcesLocked(seatIdx int8, anchor Vec2, rules models.SPAGameModeRules) {

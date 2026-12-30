@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/practice/PracticeSandboxPanel.tsx
 // Tactical Sandbox controls housed inside the Universal Practice Pause Menu.
 // Pure FlatBuffers mutations via onSendCommand; 100% DB-driven units & encounter presets.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Crosshair,
@@ -29,6 +29,10 @@ import {
   type PracticeTelemetrySnapshot,
   type SPASeatSnapshot,
 } from '../../../parsers/spacePiratesArenaCodec';
+import {
+  type PlayerPilotCatalogResponse,
+  fetchPlayerPilotCatalog,
+} from '../../../services/pilotFleetService';
 import type { LoreAISnapshot, SPAConfigSnapshot } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
 import { Label } from '@/components/ui/label';
@@ -113,6 +117,20 @@ export const PracticeSandboxPanel: React.FC<PracticeSandboxPanelProps> = ({
   roomOpen = true,
   onSetRoomOpen,
 }) => {
+  const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPlayerPilotCatalog(true)
+      .then((cat) => {
+        if (active) setPilotCatalog(cat);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const playableUnits = useMemo(
     () =>
       Object.values(config.units || {})
@@ -136,8 +154,30 @@ export const PracticeSandboxPanel: React.FC<PracticeSandboxPanelProps> = ({
 
   const presetOptions = useMemo<TacticalSelectOption[]>(() => {
     const items: TacticalSelectOption[] = [];
+    const seenCmdIds = new Set<number>();
+    const rankBySlug = new Map((pilotCatalog?.ranks ?? []).map((r) => [r.rankSlug, r]));
+    const factionByKey = new Map((pilotCatalog?.factions ?? []).map((f) => [f.nationKey, f]));
+
+    for (const pilot of pilotCatalog?.pilots ?? []) {
+      if (!pilot.isEnabled || !pilot.isFleetCommander) continue;
+      const squads = pilot.fleetCommanderConfig?.squads ?? [];
+      const unitCount = squads.reduce((acc, sq) => acc + (sq.units?.length ?? 0), 0);
+      const total = Math.min(20, unitCount);
+      if (total === 0) continue;
+      seenCmdIds.add(pilot.pilotId);
+      const rank = rankBySlug.get(pilot.rankSlug);
+      const faction = factionByKey.get(pilot.factionSlug);
+      items.push({
+        value: `commander:${pilot.pilotId}`,
+        label: rank?.abbreviation ? `${rank.abbreviation}. ${pilot.name}` : pilot.name,
+        badge: faction?.name || 'FC',
+        badgeColor: pilot.cardFrameColor || rank?.accentColor || '#ffb000',
+        metaRight: `${total}u`,
+        searchText: `${pilot.name} ${pilot.callsign || ''} ${faction?.name || ''}`,
+      });
+    }
     for (const cmd of loreAI?.commanders ?? []) {
-      if (!cmd.isEnabled) continue;
+      if (!cmd.isEnabled || seenCmdIds.has(cmd.commanderId)) continue;
       const unitCount = (cmd.squads ?? []).reduce((acc, sq) => acc + sq.units.length, 0);
       const total = Math.min(20, unitCount || cmd.individualUnits?.length || 0);
       if (total === 0) continue;
@@ -168,7 +208,7 @@ export const PracticeSandboxPanel: React.FC<PracticeSandboxPanelProps> = ({
       });
     }
     return items;
-  }, [loreAI, config.aiPresets]);
+  }, [pilotCatalog, loreAI, config.aiPresets]);
 
   const effectiveUnitClass = waveState.enemyUnitClass || playableUnits[0]?.unitClass || '';
   const selectedEnemyUnit = effectiveUnitClass ? config.units[effectiveUnitClass] : undefined;

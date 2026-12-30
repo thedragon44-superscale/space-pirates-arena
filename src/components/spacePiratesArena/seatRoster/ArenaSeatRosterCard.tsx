@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
 import { getSeatPaletteColors, useSettingsStore } from '@/config/settingsStore';
 import { SPASeatSnapshot, SeatKind } from '@/parsers/spacePiratesArenaCodec';
-import type { NarrativeCharacter } from '@/services/campaignService';
 import type { PilotProfile, PilotRank } from '@/services/pilotAdminService';
 import {
   type PlayerPilotCatalogResponse,
@@ -13,17 +12,14 @@ import {
 import type {
   LoreAISnapshot,
   LoreNation,
-  SPAAICommander,
   SPAGameMode,
   SPAUnitConfig,
 } from '@/services/spaService';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
 import { PilotCardThumbnail } from '@/components/common/PilotCardThumbnail';
 import {
-  buildSpriteTransformStyle,
   defaultSpriteFraming,
   mergeSpriteFraming,
-  resolveExpressionFraming,
 } from '@/utils/factionStyles';
 import { TacticalFrame } from '@/components/ui/tactical';
 import {
@@ -34,10 +30,6 @@ import {
 import {
   type RosterCharacterOption,
   TEAM_STYLES,
-  getCharacterPortraitUrl,
-  getCommanderPortraitFraming,
-  getCommanderPortraitUrl,
-  matchCharacterForCommander,
 } from './portraitHelpers';
 import {
   FleetCommanderTooltipBody,
@@ -47,6 +39,7 @@ import { SoldierSelectModal } from './SoldierSelectModal';
 
 export interface ArenaSeatRosterCardProps {
   playerId: number;
+  isAdmin?: boolean;
   matchMode?: 'pve' | 'pvp';
   hostSeatIndex?: number;
   activeGameMode?: SPAGameMode | null;
@@ -69,11 +62,14 @@ export interface ArenaSeatRosterCardProps {
     aiCommanderId?: number,
     characterId?: number
   ) => void;
+  onSwapMyFlagshipCommander?: (pilotId: number) => void | Promise<void>;
+  onRefreshRoster?: () => void;
   onSetSeatTeam?: (seatIndex: number, teamId: number) => void;
 }
 
 export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.memo(({
   playerId,
+  isAdmin = false,
   matchMode = 'pve',
   hostSeatIndex = -1,
   activeGameMode,
@@ -90,6 +86,8 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
   onJoinSeat,
   onLeaveSeat,
   onConfigureSeat,
+  onSwapMyFlagshipCommander,
+  onRefreshRoster,
   onSetSeatTeam,
 }) => {
   const [pickerSeatIndex, setPickerSeatIndex] = useState<number | null>(null);
@@ -113,45 +111,31 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     return () => {
       active = false;
     };
-  }, [ownedCountsProp, playerId]);
+  }, [ownedCountsProp, playerId, pickerSeatIndex]);
 
   const effectiveOwnedCounts = ownedCountsProp ?? fetchedOwnedCounts;
 
   useEffect(() => {
     setBrokenPortraitUrls({});
-  }, [loreAI]);
+  }, [pilotCatalog]);
 
   const markPortraitBroken = useCallback((url: string) => {
     if (!url) return;
     setBrokenPortraitUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
   }, []);
 
+  const openPickerForSeat = useCallback(
+    (seatIdx: number) => {
+      onRefreshRoster?.();
+      setPickerSeatIndex(seatIdx);
+    },
+    [onRefreshRoster]
+  );
+
   const availableSeats = useMemo(
     () => mapSeats.filter((s) => Boolean(s) && s.anchorAvailable),
     [mapSeats]
   );
-
-  const enabledCommanders = useMemo<SPAAICommander[]>(
-    () => (loreAI?.commanders || []).filter((c) => c.isEnabled),
-    [loreAI]
-  );
-
-  const narrativeCharacters = useMemo<NarrativeCharacter[]>(
-    () => loreAI?.characters || [],
-    [loreAI]
-  );
-
-  const commanderById = useMemo(() => {
-    const map = new Map<number, SPAAICommander>();
-    for (const c of enabledCommanders) map.set(c.commanderId, c);
-    return map;
-  }, [enabledCommanders]);
-
-  const characterById = useMemo(() => {
-    const map = new Map<number, NarrativeCharacter>();
-    for (const c of narrativeCharacters) map.set(c.id, c);
-    return map;
-  }, [narrativeCharacters]);
 
   const pilotLookups = useMemo(() => {
     const pilotsById = new Map<number, PilotProfile>();
@@ -170,25 +154,15 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     };
   }, [pilotCatalog, loreAI?.nations]);
 
-  // Owned-only Unified Fleet Commanders for AI Bot seats
-  const aiRosterOptions = useMemo<RosterCharacterOption[]>(() => {
+  // All enabled Unified Fleet Commanders (zero narrative-only cast options)
+  const allFleetCommanderOptions = useMemo<RosterCharacterOption[]>(() => {
     return (pilotCatalog?.pilots ?? [])
-      .filter(
-        (p) =>
-          p.isFleetCommander &&
-          p.isEnabled &&
-          (effectiveOwnedCounts[String(p.pilotId)] ?? 0) > 0
-      )
+      .filter((p) => p.isFleetCommander && p.isEnabled)
       .map((pilot) => {
         const rank = pilotLookups.ranksBySlug.get(pilot.rankSlug);
         const faction = pilotLookups.factionsByKey.get(pilot.factionSlug);
+        const owned = (effectiveOwnedCounts[String(pilot.pilotId)] ?? 0) > 0;
         const displayName = `${rank?.abbreviation ? `${rank.abbreviation} ` : ''}${pilot.name}`;
-        const matchedChar =
-          narrativeCharacters.find(
-            (ch) =>
-              ch.slug.toLowerCase() === pilot.slug.toLowerCase() ||
-              ch.name.toLowerCase() === pilot.name.toLowerCase()
-          ) ?? null;
         return {
           key: `fc-${pilot.pilotId}`,
           displayName,
@@ -201,43 +175,37 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
             pilot.cardFrameColor || rank?.accentColor || faction?.accentColor || '#f59e0b',
           portraitUrl: pilot.portraitAssetKey
             ? resolveNarrativeMediaUrl(pilot.portraitAssetKey)
-            : getCharacterPortraitUrl(matchedChar),
+            : '',
           portraitFraming: mergeSpriteFraming(defaultSpriteFraming(false), pilot.portraitFraming),
-          characterId: matchedChar?.id ?? 0,
+          characterId: 0,
           commanderId: pilot.pilotId,
           commander: null,
           pilot,
           rank,
           faction,
+          owned,
         };
+      })
+      .sort((a, b) => {
+        if (Boolean(a.owned) !== Boolean(b.owned)) return a.owned ? -1 : 1;
+        const ra = a.rank?.rankOrder ?? 0;
+        const rb = b.rank?.rankOrder ?? 0;
+        if (ra !== rb) return rb - ra;
+        return a.displayName.localeCompare(b.displayName);
       });
-  }, [pilotCatalog?.pilots, effectiveOwnedCounts, pilotLookups, narrativeCharacters]);
+  }, [pilotCatalog?.pilots, effectiveOwnedCounts, pilotLookups]);
 
-  // Unified roster: owned Fleet Commanders + narrative-only cast (Host-selectable)
-  const rosterOptions = useMemo<RosterCharacterOption[]>(() => {
-    const out: RosterCharacterOption[] = [...aiRosterOptions];
-    const usedCharIds = new Set(aiRosterOptions.map((o) => o.characterId).filter((id) => id > 0));
+  // Owned Fleet Commanders (used for Human seat swapping and non-admin AI seats)
+  const ownedFleetCommanderOptions = useMemo<RosterCharacterOption[]>(
+    () => allFleetCommanderOptions.filter((opt) => opt.owned),
+    [allFleetCommanderOptions]
+  );
 
-    for (const ch of narrativeCharacters) {
-      if (!usedCharIds.has(ch.id)) {
-        out.push({
-          key: `char-${ch.id}`,
-          displayName: ch.name,
-          shortName: ch.name.split(/\s+/).slice(-1)[0] || ch.name,
-          subtitle: `${ch.frameStyle.toUpperCase()} · Narrative Cast`,
-          bio: 'Selectable as your Host Soldier for live match dialogue & comms.',
-          accentColor: '#22d3ee',
-          portraitUrl: getCharacterPortraitUrl(ch),
-          portraitFraming: resolveExpressionFraming(ch, 'neutral', 'comms', false),
-          characterId: ch.id,
-          commanderId: 0,
-          commander: null,
-        });
-      }
-    }
-
-    return out;
-  }, [narrativeCharacters, aiRosterOptions]);
+  // AI Bot seats: owned-only for players; House Admins get full enabled Fleet Commander bypass
+  const aiRosterOptions = useMemo<RosterCharacterOption[]>(
+    () => (isAdmin ? allFleetCommanderOptions : ownedFleetCommanderOptions),
+    [isAdmin, allFleetCommanderOptions, ownedFleetCommanderOptions]
+  );
 
   const canEditSlot = useCallback(
     (seat: SPASeatSnapshot): boolean => {
@@ -261,37 +229,28 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
       pickerSeat.playerId === playerId
   );
 
-  // Bot Restriction Rule: AI/Bot seats strictly allow commanderId > 0 only; Host seat allows all
+  // Human seat: owned Fleet Commanders only; AI Bot seats: owned (or all enabled for House Admin)
   const pickerCandidates = useMemo<RosterCharacterOption[]>(() => {
-    return pickerIsMyHumanSeat ? rosterOptions : aiRosterOptions;
-  }, [pickerIsMyHumanSeat, rosterOptions, aiRosterOptions]);
+    return pickerIsMyHumanSeat ? ownedFleetCommanderOptions : aiRosterOptions;
+  }, [pickerIsMyHumanSeat, ownedFleetCommanderOptions, aiRosterOptions]);
 
   const handleAssignFromModal = (opt: RosterCharacterOption) => {
-    if (!pickerSeat) return;
+    if (!pickerSeat || opt.commanderId <= 0) return;
 
     if (pickerIsMyHumanSeat) {
-      onConfigureSeat(
-        pickerSeat.seatIndex,
-        SeatKind.Human,
-        '',
-        opt.commanderId,
-        opt.characterId
-      );
+      if (onSwapMyFlagshipCommander) {
+        void onSwapMyFlagshipCommander(opt.commanderId);
+      } else {
+        onConfigureSeat(pickerSeat.seatIndex, SeatKind.Human, '', opt.commanderId, 0);
+      }
     } else {
-      if (!canManageSeats || opt.commanderId <= 0) return;
-      onConfigureSeat(
-        pickerSeat.seatIndex,
-        SeatKind.AI,
-        '',
-        opt.commanderId,
-        opt.characterId
-      );
+      if (!canManageSeats) return;
+      onConfigureSeat(pickerSeat.seatIndex, SeatKind.AI, '', opt.commanderId, 0);
     }
     setPickerSeatIndex(null);
   };
 
-  // Switch Host control to an existing AI seat while preserving its assigned Soldier.
-  // Converts previous Host seat to AI only if it has a commanderId > 0; otherwise clears it.
+  // Switch Host control to an existing AI seat while preserving the vacated seat's Fleet Commander as AI.
   const handleSwitchHostToSeat = (targetSeat: SPASeatSnapshot) => {
     if (!canManageSeats) return;
     if (
@@ -303,40 +262,28 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
     }
 
     const targetIdx = targetSeat.seatIndex;
-    const targetCmdId = targetSeat.aiCommanderId;
-    const targetCharId = targetSeat.characterId;
+    const oldHostCmdId = mySeat
+      ? (myActiveFlagshipPilotId && myActiveFlagshipPilotId > 0
+          ? myActiveFlagshipPilotId
+          : (mySeat.flagshipPilotId ?? 0) > 0
+          ? mySeat.flagshipPilotId ?? 0
+          : mySeat.aiCommanderId)
+      : 0;
 
     // 1. Open target seat for human join while still Host
     onConfigureSeat(targetIdx, SeatKind.Human, '', 0, 0);
 
-    // 2. Atomically vacate old Host seat -> AI (if commander) or Closed (if narrative-only)
+    // 2. Vacate old Host seat -> AI with its Fleet Commander (if assigned), else Closed
     if (mySeat && mySeat.seatIndex !== targetIdx) {
-      if (mySeat.aiCommanderId > 0) {
-        onConfigureSeat(
-          mySeat.seatIndex,
-          SeatKind.AI,
-          '',
-          mySeat.aiCommanderId,
-          mySeat.characterId
-        );
+      if (oldHostCmdId > 0) {
+        onConfigureSeat(mySeat.seatIndex, SeatKind.AI, '', oldHostCmdId, 0);
       } else {
         onConfigureSeat(mySeat.seatIndex, SeatKind.Closed, '', 0, 0);
       }
     }
 
-    // 3. Join the target seat as Host
+    // 3. Join the target seat as Host (attaches our active loadout & Flagship Commander)
     onJoinSeat(targetIdx);
-
-    // 4. Restore the target seat's Soldier persona on our newly claimed Human seat
-    if (targetCmdId > 0 || targetCharId > 0) {
-      onConfigureSeat(
-        targetIdx,
-        SeatKind.Human,
-        '',
-        targetCmdId,
-        targetCharId
-      );
-    }
   };
 
   const handleClearSeat = (seat: SPASeatSnapshot, isMe: boolean) => {
@@ -533,7 +480,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       if (directJoinOnClick) {
                         onJoinSeat(idx);
                       } else if (editable) {
-                        setPickerSeatIndex(idx);
+                        openPickerForSeat(idx);
                       }
                     }}
                     className={`relative w-full h-full overflow-hidden spa-chamfer-sm bg-[rgba(4,7,13,0.75)] border border-dashed flex flex-col items-center justify-center gap-1 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
@@ -620,18 +567,8 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               );
             }
 
-            const assignedCmd =
-              seat.aiCommanderId > 0
-                ? commanderById.get(seat.aiCommanderId) || null
-                : null;
-            const assignedChar =
-              (seat.characterId > 0 ? characterById.get(seat.characterId) : null) ||
-              (assignedCmd
-                ? matchCharacterForCommander(assignedCmd, narrativeCharacters)
-                : null);
-
-            // Resolve Fleet Commander PilotProfile for BOTH Human seats (active loadout flagshipPilotId)
-            // and AI seats (aiCommanderId / flagshipPilotId) so Human & AI seats share identical 2:3 card geometry.
+            // Resolve Unified Fleet Commander PilotProfile for BOTH Human seats (active loadout flagshipPilotId)
+            // and AI seats (aiCommanderId / flagshipPilotId) — zero legacy loreAI commander/character lookups.
             let effectiveFlagshipPilotId = 0;
             if (seat.kind === SeatKind.Human && seat.occupied) {
               if (isMe && myActiveFlagshipPilotId !== undefined) {
@@ -641,20 +578,29 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                   mySelectedLoadoutSlot !== undefined &&
                   mySelectedLoadoutSlot !== seat.loadoutSlot
                 ) {
-                  effectiveFlagshipPilotId = 0;
+                  effectiveFlagshipPilotId = seat.aiCommanderId > 0 ? seat.aiCommanderId : 0;
                 } else {
-                  effectiveFlagshipPilotId = seat.flagshipPilotId ?? 0;
+                  effectiveFlagshipPilotId =
+                    (seat.flagshipPilotId ?? 0) > 0
+                      ? seat.flagshipPilotId ?? 0
+                      : seat.aiCommanderId;
                 }
               } else {
-                effectiveFlagshipPilotId = seat.flagshipPilotId ?? 0;
+                effectiveFlagshipPilotId =
+                  (seat.flagshipPilotId ?? 0) > 0
+                    ? seat.flagshipPilotId ?? 0
+                    : seat.aiCommanderId;
               }
             } else if (seat.kind === SeatKind.AI && seat.occupied) {
-              effectiveFlagshipPilotId = seat.aiCommanderId > 0 ? seat.aiCommanderId : seat.flagshipPilotId ?? 0;
+              effectiveFlagshipPilotId =
+                seat.aiCommanderId > 0 ? seat.aiCommanderId : seat.flagshipPilotId ?? 0;
             }
-            const fleetCommanderPilot =
+            const rawPilot =
               effectiveFlagshipPilotId > 0
                 ? pilotLookups.pilotsById.get(effectiveFlagshipPilotId) ?? null
                 : null;
+            const fleetCommanderPilot =
+              rawPilot && rawPilot.isFleetCommander ? rawPilot : null;
             const fleetCommanderRank = fleetCommanderPilot
               ? pilotLookups.ranksBySlug.get(fleetCommanderPilot.rankSlug)
               : undefined;
@@ -662,47 +608,29 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               ? pilotLookups.factionsByKey.get(fleetCommanderPilot.factionSlug)
               : undefined;
 
-            const portraitUrl = getCommanderPortraitUrl(assignedCmd, assignedChar);
-            const portraitFraming = getCommanderPortraitFraming(assignedCmd, assignedChar);
-
             const displayName = fleetCommanderPilot
               ? fleetCommanderPilot.name
-              : assignedCmd
-              ? `${assignedCmd.rankAbbr ? `${assignedCmd.rankAbbr} ` : ''}${assignedCmd.name}`
-              : assignedChar
-              ? assignedChar.name
               : seat.username || `Seat ${idx + 1}`;
             const monogram = (
               fleetCommanderPilot?.name.split(/\s+/).slice(-1)[0] ||
-              assignedCmd?.name.split(/\s+/).slice(-1)[0] ||
-              assignedChar?.name.split(/\s+/).slice(-1)[0] ||
               seat.username ||
               `S${idx + 1}`
             )
               .slice(0, 2)
               .toUpperCase();
 
-            const tooltipSubtitle = assignedCmd
-              ? [
-                  assignedCmd.navyName || 'Independent Fleet',
-                  assignedCmd.nationName,
-                  assignedCmd.planetName,
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : assignedChar
-              ? `${assignedChar.frameStyle.toUpperCase()} · Narrative Cast`
-              : isMe
+            const tooltipSubtitle = isMe
               ? isHost
-                ? 'Host Player · Click to pick a Soldier'
-                : 'Player Seat · Click to pick a Soldier'
+                ? 'Host Player · Click to assign an owned Fleet Commander'
+                : 'Player Seat · Click to assign an owned Fleet Commander'
+              : seat.kind === SeatKind.AI
+              ? 'AI Fleet Commander'
               : 'Human Commander';
 
-            const tooltipAccent = assignedCmd?.navyAccentColor || color;
+            const tooltipAccent = color;
             const stripColor =
               fleetCommanderPilot?.cardFrameColor ||
               fleetCommanderRank?.accentColor ||
-              assignedCmd?.navyAccentColor ||
               color;
             const canSwitchHostHere =
               canManageSeats && !isMe && !isOtherHuman && seat.kind === SeatKind.AI;
@@ -717,17 +645,17 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       tabIndex={editable ? 0 : undefined}
                       aria-label={
                         editable
-                          ? `Swap Soldier in seat S${idx + 1} (${displayName})`
+                          ? `Swap Fleet Commander in seat S${idx + 1} (${displayName})`
                           : `Seat S${idx + 1}: ${displayName}`
                       }
                       onClick={() => {
-                        if (editable) setPickerSeatIndex(idx);
+                        if (editable) openPickerForSeat(idx);
                       }}
                       onKeyDown={(e) => {
                         if (e.target !== e.currentTarget) return;
                         if (editable && (e.key === 'Enter' || e.key === ' ')) {
                           e.preventDefault();
-                          setPickerSeatIndex(idx);
+                          openPickerForSeat(idx);
                         }
                       }}
                       className={`group/seat relative w-full aspect-[2/3] overflow-hidden spa-chamfer-sm spa-surface-well border spa-snap ${
@@ -749,7 +677,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     style={{ backgroundColor: stripColor }}
                   />
 
-                  {/* Full-Bleed Fleet Commander 2:3 Pilot Card Thumbnail (Human & AI), Portrait, or Monogram Fallback */}
+                  {/* Full-Bleed Fleet Commander 2:3 Pilot Card Thumbnail (Human & AI) or Monogram Fallback */}
                   {fleetCommanderPilot ? (
                     <PilotCardThumbnail
                       pilot={fleetCommanderPilot}
@@ -758,15 +686,6 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       chamfered={false}
                       framePaddingPx={2}
                       className="w-full h-full"
-                    />
-                  ) : portraitUrl && !brokenPortraitUrls[portraitUrl] ? (
-                    <img
-                      src={portraitUrl}
-                      alt={displayName}
-                      onError={() => markPortraitBroken(portraitUrl)}
-                      style={buildSpriteTransformStyle(portraitFraming)}
-                      className="w-full h-full object-cover object-top"
-                      draggable={false}
                     />
                   ) : (
                     <div
@@ -929,11 +848,9 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                   ) : (
                     <SoldierTelemetryTooltipBody
                       displayName={displayName}
-                      callsign={assignedCmd?.callsign}
                       subtitle={tooltipSubtitle}
                       accentColor={tooltipAccent}
-                      bio={assignedCmd?.bio}
-                      commander={assignedCmd}
+                      commander={null}
                       footerFallback={
                         isMe
                           ? `Seat S${idx + 1} · ${isHost ? 'Host' : 'You'} (${seat.username})`
@@ -958,8 +875,10 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
         pickerCandidates={pickerCandidates}
         availableSeats={availableSeats}
         mySeat={mySeat}
+        myActiveFlagshipPilotId={myActiveFlagshipPilotId}
         playerId={playerId}
         isHost={isHost}
+        isAdmin={isAdmin}
         canManageSeats={canManageSeats}
         matchMode={matchMode}
         seatColors={seatColors}

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -207,9 +208,33 @@ func DeleteCutscene(id int) error {
 	return LoadCampaignCache()
 }
 
+func validateFleetCommanderPilotID(commanderID *int) error {
+	if commanderID == nil || *commanderID <= 0 {
+		return nil
+	}
+	var isFC bool
+	err := Conn.QueryRow(
+		`SELECT is_fleet_commander FROM public.spa_pilots WHERE pilot_id = $1`,
+		*commanderID,
+	).Scan(&isFC)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("commander pilot %d does not exist", *commanderID)
+	}
+	if err != nil {
+		return err
+	}
+	if !isFC {
+		return fmt.Errorf("pilot %d is not a Fleet Commander (is_fleet_commander = false)", *commanderID)
+	}
+	return nil
+}
+
 func UpsertTelemetryBark(bk *models.TelemetryBark) (int, error) {
 	if Conn == nil {
 		return 0, errors.New("database connection is nil")
+	}
+	if err := validateFleetCommanderPilotID(bk.CommanderID); err != nil {
+		return 0, err
 	}
 	bk.TriggerKey = strings.TrimSpace(bk.TriggerKey)
 	bk.LineText = strings.TrimSpace(bk.LineText)
@@ -354,6 +379,9 @@ func UpsertCampaignMission(m *models.CampaignMission) (int, error) {
 		overridesStr = "{}"
 	}
 
+	if err := validateFleetCommanderPilotID(m.EnemyCommanderID); err != nil {
+		return 0, err
+	}
 	tx, err := Conn.Begin()
 	if err != nil {
 		return 0, err

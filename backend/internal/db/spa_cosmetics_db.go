@@ -506,12 +506,15 @@ func ResolveUnitCosmeticKitWireID(pilotID int, aiCommanderID int) uint16 {
 	return ResolveFleetUnitCosmeticKitWireID(0, pilotID, aiCommanderID)
 }
 
-func resolvePilotCosmeticKitWireIDLocked(pilotID int) uint16 {
+func resolvePilotCosmeticKitWireIDLocked(pilotID int, requireFleetCommander bool) uint16 {
 	if pilotID <= 0 {
 		return 0
 	}
 	p, ok := SPACache.PilotCatalog.PilotsByID[pilotID]
-	if !ok {
+	if !ok || !p.IsEnabled {
+		return 0
+	}
+	if requireFleetCommander && !p.IsFleetCommander {
 		return 0
 	}
 	if p.CosmeticKitID > 0 {
@@ -535,19 +538,19 @@ func ResolveFleetUnitCosmeticKitWireID(flagshipPilotID int, pilotID int, aiComma
 	if flagshipPilotID > 0 || pilotID > 0 || aiCommanderID > 0 {
 		SPACache.Mu.RLock()
 		if flagshipPilotID > 0 {
-			if wireID := resolvePilotCosmeticKitWireIDLocked(flagshipPilotID); wireID != 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(flagshipPilotID, true); wireID != 0 {
 				SPACache.Mu.RUnlock()
 				return wireID
 			}
 		}
 		if pilotID > 0 {
-			if wireID := resolvePilotCosmeticKitWireIDLocked(pilotID); wireID != 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(pilotID, false); wireID != 0 {
 				SPACache.Mu.RUnlock()
 				return wireID
 			}
 		}
 		if aiCommanderID > 0 {
-			if wireID := resolvePilotCosmeticKitWireIDLocked(aiCommanderID); wireID != 0 {
+			if wireID := resolvePilotCosmeticKitWireIDLocked(aiCommanderID, true); wireID != 0 {
 				SPACache.Mu.RUnlock()
 				return wireID
 			}

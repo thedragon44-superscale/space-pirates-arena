@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"space-pirates-arena-server/internal/models"
@@ -26,14 +27,67 @@ func normalizeFleetCommanderConfigForSave(src *models.FleetCommanderConfig) stri
 		cp.FlagshipNavConfig = &nav
 	}
 	if len(cp.Squads) > 0 {
-		for i := range cp.Squads {
-			if !models.IsValidSPASquadFormation(cp.Squads[i].Formation) {
-				cp.Squads[i].Formation = "none"
+		cleaned := make([]models.SPASquadComp, 0, len(cp.Squads))
+		usedIDs := make(map[int]bool, 8)
+		for _, sq := range cp.Squads {
+			units := make([]string, 0, len(sq.Units))
+			var pilots []int
+			for idx, u := range sq.Units {
+				cls := strings.TrimSpace(u)
+				if cls == "" {
+					continue
+				}
+				units = append(units, cls)
+				if len(sq.PilotIDs) > 0 {
+					pid := 0
+					if idx < len(sq.PilotIDs) && sq.PilotIDs[idx] > 0 {
+						pid = sq.PilotIDs[idx]
+					}
+					pilots = append(pilots, pid)
+				}
+				if len(units) >= 5 {
+					break
+				}
 			}
-			doc, ref := models.NormalizeSPASquadDoctrine(cp.Squads[i].Doctrine, cp.Squads[i].DoctrineTargetRef)
-			cp.Squads[i].Doctrine = doc
-			cp.Squads[i].DoctrineTargetRef = ref
+			if len(units) == 0 {
+				continue
+			}
+			sq.Units = units
+			sq.PilotIDs = pilots
+			if sq.ID < 1 || sq.ID > 8 || usedIDs[sq.ID] {
+				assigned := 0
+				for cand := 1; cand <= 8; cand++ {
+					if !usedIDs[cand] {
+						assigned = cand
+						break
+					}
+				}
+				if assigned == 0 {
+					break
+				}
+				sq.ID = assigned
+			}
+			usedIDs[sq.ID] = true
+			sq.Name = strings.TrimSpace(sq.Name)
+			if sq.Name == "" {
+				sq.Name = fmt.Sprintf("Squad %d", sq.ID)
+			}
+			if !models.IsValidSPASquadFormation(sq.Formation) {
+				sq.Formation = "none"
+			}
+			doc, ref := models.NormalizeSPASquadDoctrine(sq.Doctrine, sq.DoctrineTargetRef)
+			sq.Doctrine = doc
+			sq.DoctrineTargetRef = ref
+			if sq.LeaderSlot < 0 || sq.LeaderSlot >= len(sq.Units) {
+				sq.LeaderSlot = 0
+			}
+			cleaned = append(cleaned, sq)
+			if len(cleaned) >= 8 {
+				break
+			}
 		}
+		sort.Slice(cleaned, func(i, j int) bool { return cleaned[i].ID < cleaned[j].ID })
+		cp.Squads = cleaned
 	}
 	raw, err := json.Marshal(cp)
 	if err != nil || len(raw) == 0 || !json.Valid(raw) {

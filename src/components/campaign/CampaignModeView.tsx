@@ -16,6 +16,10 @@ import {
 } from '../../services/campaignService';
 import { type MapDefinition, fetchMaps } from '../../services/mapService';
 import {
+  type PlayerPilotCatalogResponse,
+  fetchPlayerPilotCatalog,
+} from '../../services/pilotFleetService';
+import {
   type LoreAISnapshot,
   type SPAConfigSnapshot,
   type SPAPlayerLoadout,
@@ -65,6 +69,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   const [config, setConfig] = useState<SPAConfigSnapshot | null>(null);
   const [arenaMaps, setArenaMaps] = useState<MapDefinition[]>([]);
   const [loreAI, setLoreAI] = useState<LoreAISnapshot | null>(null);
+  const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -93,16 +98,18 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const [rt, cfg, maps, lore] = await Promise.all([
+      const [rt, cfg, maps, lore, cat] = await Promise.all([
         fetchCampaignRuntime(),
         fetchSPAConfig(),
         fetchMaps('arena').catch(() => [] as MapDefinition[]),
         fetchSPALoreAI(false).catch(() => null),
+        fetchPlayerPilotCatalog(true).catch(() => null),
       ]);
       setRuntime(rt);
       setConfig(cfg);
       setArenaMaps(maps);
       setLoreAI(lore);
+      setPilotCatalog(cat);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load Campaign Mode');
     } finally {
@@ -358,8 +365,29 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
   // STAGE 3: MISSION SETUP & CAMPAIGN LOADOUT SELECTOR
   if (stage === 'curated-loadout' && currentMission) {
     const currentMapMeta = arenaMaps.find((mp) => mp.id === currentMission.mapId) || null;
-    const currentEnemyCmd =
-      loreAI?.commanders.find((c) => c.commanderId === currentMission.enemyCommanderId) || null;
+    const fcPilot = currentMission.enemyCommanderId
+      ? pilotCatalog?.pilots.find(
+          (p) => p.pilotId === currentMission.enemyCommanderId && p.isFleetCommander
+        ) ?? null
+      : null;
+    const fcRank = fcPilot
+      ? pilotCatalog?.ranks.find((r) => r.rankSlug === fcPilot.rankSlug)
+      : undefined;
+    const fcFaction = fcPilot
+      ? pilotCatalog?.factions?.find((f) => f.nationKey === fcPilot.factionSlug)
+      : undefined;
+    const legacyEnemyCmd =
+      !fcPilot && currentMission.enemyCommanderId
+        ? loreAI?.commanders.find((c) => c.commanderId === currentMission.enemyCommanderId) || null
+        : null;
+    const currentEnemyCmd = fcPilot
+      ? {
+          name: fcPilot.name,
+          rankAbbr: fcRank?.abbreviation,
+          navyAccentColor:
+            fcPilot.cardFrameColor || fcRank?.accentColor || fcFaction?.accentColor || '#f59e0b',
+        }
+      : legacyEnemyCmd;
     return (
       <CuratedLoadoutOverlay
         mission={currentMission}
@@ -554,6 +582,7 @@ export const CampaignModeView: React.FC<CampaignModeViewProps> = ({
                 isAdmin={isAdmin}
                 arenaMaps={arenaMaps}
                 loreAI={loreAI}
+                pilotCatalog={pilotCatalog}
                 config={config}
                 onLaunchMission={beginMissionFlow}
               />

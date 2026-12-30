@@ -2,6 +2,7 @@ package practice
 
 import (
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -65,6 +66,18 @@ func ResolveWavePreset(
 	presets []models.SPAAIPreset,
 	resolveUnitClass func(string) string,
 ) (WavePreset, bool) {
+	return ResolveWavePresetWithCatalog(presetID, models.PilotCatalogSnapshot{}, commanders, presets, resolveUnitClass)
+}
+
+// ResolveWavePresetWithCatalog resolves a preset_id against Unified Fleet Commanders in PilotCatalog first,
+// falling back to legacy spa_ai_commanders and spa_ai_presets. Returns 1..20 resolved unit classes.
+func ResolveWavePresetWithCatalog(
+	presetID string,
+	pilotCat models.PilotCatalogSnapshot,
+	commanders []models.SPAAICommander,
+	presets []models.SPAAIPreset,
+	resolveUnitClass func(string) string,
+) (WavePreset, bool) {
 	key := strings.TrimSpace(presetID)
 	if key == "" {
 		return WavePreset{}, false
@@ -76,7 +89,6 @@ func ResolveWavePreset(
 		return strings.TrimSpace(raw)
 	}
 
-	// 1. Check spa_ai_commanders ("commander:<id>", "<id>", or case-insensitive name/callsign)
 	cmdNumID := 0
 	if strings.HasPrefix(strings.ToLower(key), "commander:") {
 		if id, err := strconv.Atoi(strings.TrimSpace(key[len("commander:"):])); err == nil && id > 0 {
@@ -86,6 +98,37 @@ func ResolveWavePreset(
 		cmdNumID = id
 	}
 
+	// 1a. Check Unified Fleet Commanders in spa_pilots ("commander:<pilotId>", "<pilotId>", or name/callsign/slug)
+	if len(pilotCat.PilotsByID) > 0 {
+		fcIDs := make([]int, 0, len(pilotCat.PilotsByID))
+		for id, p := range pilotCat.PilotsByID {
+			if p.IsEnabled && p.IsFleetCommander && p.FleetCommanderConfig != nil && len(p.FleetCommanderConfig.Squads) > 0 {
+				fcIDs = append(fcIDs, id)
+			}
+		}
+		sort.Ints(fcIDs)
+		for _, id := range fcIDs {
+			p := pilotCat.PilotsByID[id]
+			matched := (cmdNumID > 0 && p.PilotID == cmdNumID) ||
+				strings.EqualFold(p.Name, key) ||
+				strings.EqualFold(p.Slug, key) ||
+				(p.Callsign != "" && strings.EqualFold(p.Callsign, key))
+			if !matched {
+				continue
+			}
+			classes := flattenBoundedUnits(p.FleetCommanderConfig.Squads, nil, resolve)
+			if len(classes) > 0 {
+				return WavePreset{
+					PresetID:    key,
+					CommanderID: p.PilotID,
+					Units:       summarizeWaveUnits(classes),
+					UnitClasses: classes,
+				}, true
+			}
+		}
+	}
+
+	// 1b. Check legacy spa_ai_commanders ("commander:<id>", "<id>", or case-insensitive name/callsign)
 	for _, cmd := range commanders {
 		if !cmd.IsEnabled {
 			continue

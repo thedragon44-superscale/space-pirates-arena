@@ -36,8 +36,10 @@ export interface SoldierSelectModalProps {
   pickerCandidates: RosterCharacterOption[];
   availableSeats: SPASeatSnapshot[];
   mySeat: SPASeatSnapshot | null;
+  myActiveFlagshipPilotId?: number;
   playerId: number;
   isHost: boolean;
+  isAdmin?: boolean;
   canManageSeats: boolean;
   matchMode: 'pve' | 'pvp';
   seatColors: readonly string[];
@@ -63,8 +65,10 @@ export const SoldierSelectModal: React.FC<SoldierSelectModalProps> = ({
   pickerCandidates,
   availableSeats,
   mySeat,
+  myActiveFlagshipPilotId,
   playerId,
   isHost,
+  isAdmin = false,
   canManageSeats,
   matchMode,
   seatColors,
@@ -108,12 +112,14 @@ export const SoldierSelectModal: React.FC<SoldierSelectModalProps> = ({
               )}
               <div className="min-w-0">
                 <DialogTitle className="font-display text-base font-bold uppercase tracking-wider text-[var(--spa-text-primary)] leading-tight">
-                  Select Soldier
+                  Select Fleet Commander
                 </DialogTitle>
                 <DialogDescription className="text-[10px] font-mono text-[var(--spa-text-secondary)] truncate">
                   {pickerIsMyHumanSeat
-                    ? 'Choose an owned Fleet Commander or Narrative Cast persona for your seat'
-                    : 'AI Bot seats require a Fleet Commander owned by the host'}
+                    ? 'Swap your active Flagship Fleet Commander (owned Fleet Commanders only)'
+                    : isAdmin
+                    ? 'Assign an AI Fleet Commander (Admin Bypass: all enabled Fleet Commanders unlocked)'
+                    : 'AI Bot seats require an owned Fleet Commander'}
                 </DialogDescription>
               </div>
             </div>
@@ -178,15 +184,21 @@ export const SoldierSelectModal: React.FC<SoldierSelectModalProps> = ({
               <div className="grid grid-cols-4 sm:grid-cols-5 gap-2 p-3">
                 {pickerCandidates.map((opt) => {
                   const claimingSeats = availableSeats.filter((s) => {
-                    if (s.kind === SeatKind.Closed) return false;
+                    if (s.kind === SeatKind.Closed || opt.commanderId <= 0) return false;
                     if (s.kind === SeatKind.Human && s.occupied) {
-                      return (
-                        (opt.characterId > 0 && s.characterId === opt.characterId) ||
-                        (opt.commanderId > 0 && s.aiCommanderId === opt.commanderId)
-                      );
+                      const isMeSeat = s.playerId === playerId;
+                      const effectiveId =
+                        isMeSeat && myActiveFlagshipPilotId && myActiveFlagshipPilotId > 0
+                          ? myActiveFlagshipPilotId
+                          : (s.flagshipPilotId ?? 0) > 0
+                          ? s.flagshipPilotId ?? 0
+                          : s.aiCommanderId;
+                      return effectiveId === opt.commanderId;
                     }
                     if (s.kind === SeatKind.AI) {
-                      return opt.commanderId > 0 && s.aiCommanderId === opt.commanderId;
+                      const effectiveId =
+                        s.aiCommanderId > 0 ? s.aiCommanderId : s.flagshipPilotId ?? 0;
+                      return effectiveId === opt.commanderId;
                     }
                     return false;
                   });
@@ -194,6 +206,7 @@ export const SoldierSelectModal: React.FC<SoldierSelectModalProps> = ({
                   const isCurrentForTarget =
                     pickerSeat !== null &&
                     claimingSeats.some((s) => s.seatIndex === pickerSeat.seatIndex);
+                  const isAdminBypassPick = !pickerIsMyHumanSeat && isAdmin && opt.owned === false;
 
                   return (
                     <Tooltip key={opt.key}>
@@ -263,6 +276,15 @@ export const SoldierSelectModal: React.FC<SoldierSelectModalProps> = ({
                               );
                             })}
                           </div>
+                        )}
+
+                        {isAdminBypassPick && (
+                          <span
+                            title="Unlocked via House Admin bypass (unowned)"
+                            className="pointer-events-none absolute top-1 right-1 z-20 px-1 py-0.5 text-[7px] font-mono font-extrabold uppercase leading-none bg-amber-500/90 text-[#05070d]"
+                          >
+                            ADMIN
+                          </span>
                         )}
 
                         {!opt.pilot && (

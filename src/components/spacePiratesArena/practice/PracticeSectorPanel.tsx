@@ -167,7 +167,7 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
   useEffect(() => {
     let active = true;
     Promise.all([
-      externalCatalog ? Promise.resolve(externalCatalog) : fetchPlayerPilotCatalog().catch(() => null),
+      externalCatalog ? Promise.resolve(externalCatalog) : fetchPlayerPilotCatalog(true).catch(() => null),
       externalInventory ? Promise.resolve(externalInventory) : fetchPlayerPilotInventory().catch(() => null),
       fetchMaps('arena', true).catch(() => initialArenaMaps),
       fetchMaps('theatre', true).catch(() => [] as MapDefinition[]),

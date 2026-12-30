@@ -49,6 +49,7 @@ import {
 } from './services/walletService';
 import { getApiBaseUrl, subscribeServerConfig } from './config';
 import { invalidateMapsCache } from './services/mapService';
+import { invalidatePlayerPilotCatalogCache } from './services/pilotFleetService';
 import {
   type SPAConfigSnapshot,
   fetchSPAConfig,
@@ -177,6 +178,7 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      invalidatePlayerPilotCatalogCache();
       useDisplayConfigStore.getState().setAdminConfig(null);
       void exitFullscreen();
       clearFsError();
@@ -207,6 +209,7 @@ export default function App() {
       invalidateMapsCache();
       invalidateSPAConfigCache();
       invalidateSPALoreAICache();
+      invalidatePlayerPilotCatalogCache();
       useDisplayConfigStore.getState().setAdminConfig(null);
       void exitFullscreen();
       clearFsError();
@@ -315,6 +318,7 @@ export default function App() {
     setReadySession(null);
     setAuthToken(user.token || null);
     invalidateMapsCache();
+    invalidatePlayerPilotCatalogCache();
     setPlayer(user);
     void useStoreCartStore.getState().hydrateForPlayer();
     void useCommsBadgeStore.getState().refreshUnreadCount();
@@ -333,6 +337,7 @@ export default function App() {
     setReadySession(null);
     setAuthToken(verified.token || null);
     invalidateMapsCache();
+    invalidatePlayerPilotCatalogCache();
     setPlayer(verified);
     void useStoreCartStore.getState().hydrateForPlayer(balanceCents);
     void useCommsBadgeStore.getState().refreshUnreadCount();
@@ -364,6 +369,7 @@ export default function App() {
       useCommsBadgeStore.getState().reset();
       useStoreCartStore.getState().resetOnLogout();
       invalidateMapsCache();
+      invalidatePlayerPilotCatalogCache();
       setAuthExpiredNotice(null);
       setReadySession(null);
       setPlayer(null);

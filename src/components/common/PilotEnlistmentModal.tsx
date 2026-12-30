@@ -132,9 +132,11 @@ export const PilotEnlistmentModal: React.FC<PilotEnlistmentModalProps> = ({
       .filter((p) => {
         if (normalizedDroneSlug && p.slug === normalizedDroneSlug) return false;
         const rk = ranksBySlug.get(p.rankSlug);
-        const isGadm = isRankFlagshipOnly(rk);
-        if (isFlagshipTarget && !isGadm) return false;
-        if (!isFlagshipTarget && isGadm) return false;
+        if (isFlagshipTarget) {
+          if (!p.isFleetCommander) return false;
+        } else if (isRankFlagshipOnly(rk)) {
+          return false;
+        }
         if (!isFlagshipTarget) {
           if (rankFilter === 'admiral_tier') {
             if (!rk?.canPilotCommandShip) return false;

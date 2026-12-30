@@ -30,7 +30,6 @@ import { HANGAR_SCRIM_STYLE, computeUnitDps, resolveDronePilotProfile } from './
 import { FlagshipPilotBay } from './FlagshipPilotBay';
 import { RapidDockPickerModal } from './RapidDockPickerModal';
 import { SquadDockRow } from './SquadDockRow';
-import { isRankFlagshipOnly } from '../../../utils/pilotFleetValidation';
 
 export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
   ({
@@ -196,9 +195,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
       const pid = pilotDock.flagshipPilotId ?? 0;
       if (pid <= 0) return 0;
       const pilot = pilotLookups.pilotsById.get(pid);
-      if (!pilot) return 0;
-      const rank = pilotLookups.ranksBySlug.get(pilot.rankSlug);
-      if (!isRankFlagshipOnly(rank)) return 0;
+      if (!pilot || !pilot.isFleetCommander) return 0;
       return pilot.cosmeticKitWireId && pilot.cosmeticKitWireId > 0
         ? pilot.cosmeticKitWireId
         : 0;

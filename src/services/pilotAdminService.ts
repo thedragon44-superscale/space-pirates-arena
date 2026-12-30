@@ -2,18 +2,20 @@
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
 import type { SpriteFraming } from './campaignService';
-import type {
-  AIDeployProfile,
-  AIFlagshipNavConfig,
-  LoreNation,
-  SPACosmeticKit,
-  SPASquadComp,
-  SPAUnitConfig,
+import {
+  type AIDeployProfile,
+  type AIFlagshipNavConfig,
+  type LoreNation,
+  type SPACosmeticKit,
+  type SPASquadComp,
+  type SPAUnitConfig,
+  invalidateSPALoreAICache,
 } from './spaService';
-import type {
-  PilotDismantleYield,
-  PilotPackConfig,
-  PlayerPilotInventory,
+import {
+  type PilotDismantleYield,
+  type PilotPackConfig,
+  type PlayerPilotInventory,
+  invalidatePlayerPilotCatalogCache,
 } from './pilotFleetService';
 
 export type PilotBrainLayer = 'base_loop' | 'formation' | 'targeting' | 'tactical' | 'macro';
@@ -315,7 +317,16 @@ export async function saveAdminPilot(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(payload),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    pilotId: number;
+    catalog: PilotAdminCatalogResponse;
+    cosmeticKit?: SPACosmeticKit;
+    cosmeticCatalogVersion?: number;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  invalidateSPALoreAICache();
+  return data;
 }
 
 export async function deleteAdminPilot(
@@ -325,7 +336,10 @@ export async function deleteAdminPilot(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  invalidateSPALoreAICache();
+  return data;
 }
 
 export async function saveAdminPilotBatch(
@@ -337,7 +351,15 @@ export async function saveAdminPilotBatch(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify({ pilots, evoEdges }),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    pilotIds: number[];
+    evoIds: number[];
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  invalidateSPALoreAICache();
+  return data;
 }
 
 export async function saveAdminPilotRank(
@@ -348,7 +370,9 @@ export async function saveAdminPilotRank(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(rank),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminDoctrine(
@@ -359,7 +383,13 @@ export async function saveAdminDoctrine(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(doctrine),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    doctrineId: number;
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function deleteAdminDoctrine(
@@ -369,7 +399,9 @@ export async function deleteAdminDoctrine(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminSkill(
@@ -380,7 +412,13 @@ export async function saveAdminSkill(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(skill),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    skillId: number;
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function deleteAdminSkill(
@@ -390,7 +428,9 @@ export async function deleteAdminSkill(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminPerk(
@@ -401,7 +441,13 @@ export async function saveAdminPerk(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(perk),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    perkId: number;
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function deleteAdminPerk(
@@ -411,7 +457,9 @@ export async function deleteAdminPerk(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminEvoEdge(
@@ -422,7 +470,13 @@ export async function saveAdminEvoEdge(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(edge),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    evoId: number;
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function deleteAdminEvoEdge(
@@ -432,7 +486,9 @@ export async function deleteAdminEvoEdge(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminPilotPack(
@@ -443,7 +499,13 @@ export async function saveAdminPilotPack(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(pack),
   });
-  return handleJson(res);
+  const data = await handleJson<{
+    success: boolean;
+    packSlug: string;
+    catalog: PilotAdminCatalogResponse;
+  }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function deleteAdminPilotPack(
@@ -453,7 +515,9 @@ export async function deleteAdminPilotPack(
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function saveAdminDismantleYield(
@@ -464,7 +528,9 @@ export async function saveAdminDismantleYield(
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(yieldCfg),
   });
-  return handleJson(res);
+  const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  return data;
 }
 
 export async function fetchAdminPlayerPilotInventory(

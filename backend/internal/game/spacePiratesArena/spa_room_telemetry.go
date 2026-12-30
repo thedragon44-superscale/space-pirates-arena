@@ -207,8 +207,14 @@ func (r *ArenaRoom) primaryHumanSeatLocked() int8 {
 
 func (r *ArenaRoom) primaryEnemyCommanderLocked() (int, int) {
 	for i := 0; i < MaxSeats; i++ {
-		if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindAI && (r.seats[i].AICommanderID > 0 || r.seats[i].CharacterID > 0) {
-			return r.seats[i].AICommanderID, r.seats[i].CharacterID
+		if r.seats[i].Occupied && r.seats[i].Kind == SpacePiratesArena.SeatKindAI {
+			cmdID := r.seats[i].AICommanderID
+			if cmdID <= 0 {
+				cmdID = r.seats[i].FlagshipPilotID
+			}
+			if cmdID > 0 || r.seats[i].CharacterID > 0 {
+				return cmdID, r.seats[i].CharacterID
+			}
 		}
 	}
 	return 0, 0
@@ -228,7 +234,10 @@ func (r *ArenaRoom) emitSemanticTelemetryLocked(triggerKey string, subjectSeat i
 			allySeat = humanIdx
 		}
 		if allySeat >= 0 && int(allySeat) < MaxSeats && r.seats[allySeat].Occupied {
-			cmdID = r.seats[allySeat].AICommanderID
+			cmdID = r.seats[allySeat].FlagshipPilotID
+			if cmdID <= 0 {
+				cmdID = r.seats[allySeat].AICommanderID
+			}
 			charID = r.seats[allySeat].CharacterID
 		} else {
 			// All-bot showcase match: fall back to an active AI commander
@@ -239,6 +248,9 @@ func (r *ArenaRoom) emitSemanticTelemetryLocked(triggerKey string, subjectSeat i
 	if !preferAlly {
 		if subjectSeat >= 0 && int(subjectSeat) < MaxSeats && r.seats[subjectSeat].Kind == SpacePiratesArena.SeatKindAI {
 			cmdID = r.seats[subjectSeat].AICommanderID
+			if cmdID <= 0 {
+				cmdID = r.seats[subjectSeat].FlagshipPilotID
+			}
 			charID = r.seats[subjectSeat].CharacterID
 		}
 		if cmdID <= 0 && charID <= 0 {

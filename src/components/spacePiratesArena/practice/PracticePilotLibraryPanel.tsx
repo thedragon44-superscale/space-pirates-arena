@@ -42,7 +42,7 @@ export const PracticePilotLibraryPanel: React.FC<PracticePilotLibraryPanelProps>
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetchPlayerPilotCatalog().catch(() => null),
+      fetchPlayerPilotCatalog(true).catch(() => null),
       fetchPlayerPilotInventory().catch(() => null),
     ]).then(([cat, inv]) => {
       if (!active) return;

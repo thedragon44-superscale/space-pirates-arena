@@ -620,7 +620,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 	if db.IsCampaignCacheLoaded() {
 		campSnap := db.SnapshotCampaignAdmin()
 		loreSnap := db.SnapshotLoreAI(false)
-		arbiter = NewBarkArbiter(campSnap.Barks, campSnap.Characters, loreSnap.Commanders)
+		arbiter = NewBarkArbiterWithFleetCommanders(campSnap.Barks, campSnap.Characters, loreSnap.Commanders, cfg.PilotCatalog, loreSnap.Nations)
 	}
 	initialModeKey := "base_defense"
 	initialSkirmish := SpacePiratesArena.SkirmishModeBaseDefense

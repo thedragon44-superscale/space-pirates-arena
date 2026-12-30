@@ -845,8 +845,12 @@ func EvolvePilotTx(playerID int, sourcePilotID int) (models.PilotEvolutionResult
 		return res, err
 	}
 
+	effectiveTargetRank := targetRank
+	if targetPilot.IsFleetCommander {
+		effectiveTargetRank.CanEvolveInto = true
+	}
 	remainingSource, consumedRes, nextStock, err := ComputeEvolutionResult(
-		sourceOwned, isSlotted, edge, targetRank, curRes,
+		sourceOwned, isSlotted, edge, effectiveTargetRank, curRes,
 	)
 	if err != nil {
 		return res, err

@@ -249,8 +249,8 @@ func (r *ArenaRoom) hydratePracticeUnitPilotLocked(u *Unit, pilotID int) {
 	u.Brain.PilotID = pilotID
 	u.CosmeticResolved = false
 	if pilotID > 0 {
-		if pilot, ok := r.config.PilotCatalog.PilotsByID[pilotID]; ok {
-			if rank, hasRank := r.config.PilotCatalog.RanksBySlug[pilot.RankSlug]; hasRank && isFlagshipOnlyRank(rank) {
+		if u.IsBase {
+			if pilot, ok := r.config.PilotCatalog.PilotsByID[pilotID]; ok && pilot.IsEnabled && pilot.IsFleetCommander {
 				HydrateFlagshipFleetCommander(u, &r.config.PilotCatalog)
 				resolveUnitCosmeticsCached(u, &r.seats)
 				return
@@ -584,13 +584,6 @@ func (r *ArenaRoom) spawnPracticeSquadLocked(
 	if len(spawned) > 0 {
 		r.rehydrateSeatEchelonsLocked(practicePlayerSeat)
 		for _, u := range spawned {
-			if u.Brain.PilotID > 0 {
-				if pilot, ok := r.config.PilotCatalog.PilotsByID[u.Brain.PilotID]; ok {
-					if rank, hasRank := r.config.PilotCatalog.RanksBySlug[pilot.RankSlug]; hasRank && isFlagshipOnlyRank(rank) {
-						HydrateFlagshipFleetCommander(u, &r.config.PilotCatalog)
-					}
-				}
-			}
 			resolveUnitCosmeticsCached(u, &r.seats)
 			r.refillPracticeUnitVitalsLocked(u)
 		}

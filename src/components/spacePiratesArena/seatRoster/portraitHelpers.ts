@@ -36,6 +36,7 @@ export interface RosterCharacterOption {
   pilot?: PilotProfile | null;
   rank?: PilotRank;
   faction?: LoreNation;
+  owned?: boolean;
 }
 
 export function getCharacterPortraitUrl(

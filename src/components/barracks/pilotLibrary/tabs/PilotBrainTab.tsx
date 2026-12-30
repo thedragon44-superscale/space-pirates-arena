@@ -1,6 +1,6 @@
 // src/components/barracks/pilotLibrary/tabs/PilotBrainTab.tsx
 import React from 'react';
-import { Shield, Sparkles } from 'lucide-react';
+import { Crown, Shield, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { TelemetryWell } from '@/components/ui/tactical';
 import { cn } from '@/lib/utils';
@@ -82,6 +82,15 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
               />
               <span>{selectedRank?.displayName ?? selectedPilot.rankSlug}</span>
             </Badge>
+            {selectedPilot.isFleetCommander && (
+              <Badge
+                variant="outline"
+                className="rounded-none text-[10px] border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] inline-flex items-center gap-1"
+              >
+                <Crown className="size-3 shrink-0" />
+                <span>Fleet Commander</span>
+              </Badge>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -268,7 +277,9 @@ export const PilotBrainTab: React.FC<PilotBrainTabProps> = ({
         >
           {(selectedPilot.perkIds ?? []).length === 0 ? (
             <div className="text-[11px] text-[var(--spa-text-muted)]">
-              No passive perks assigned.
+              {selectedPilot.isFleetCommander
+                ? 'Fleet Commander — uses Flagship Moveset overrides instead of passive perks.'
+                : 'No passive perks assigned.'}
             </div>
           ) : (
             selectedPilot.perkIds.map((id) => {

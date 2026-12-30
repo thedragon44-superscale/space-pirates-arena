@@ -37,6 +37,7 @@ import { MapDefinition } from '../../services/mapService';
 import {
   type PlayerPilotCatalogResponse,
   fetchPlayerPilotCatalog,
+  fetchPlayerPilotInventory,
 } from '../../services/pilotFleetService';
 import {
   LoreAISnapshot,
@@ -44,6 +45,7 @@ import {
   SPAPlayerLoadout,
   SPARoomSummary,
   fetchSPARooms,
+  saveSPALoadout,
 } from '../../services/spaService';
 import { ArenaRoomBrowserDialog } from './lobby';
 import {
@@ -70,6 +72,8 @@ import { ArenaSeatRosterCard } from './ArenaSeatRosterCard';
 
 export interface ArenaLobbyViewProps {
   playerId: number;
+  isAdmin?: boolean;
+  refreshNonce?: number;
   config: SPAConfigSnapshot;
   loadouts: SPAPlayerLoadout[];
   arenaMaps: MapDefinition[];
@@ -119,6 +123,8 @@ export interface ArenaLobbyViewProps {
 
 export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
   playerId,
+  isAdmin = false,
+  refreshNonce = 0,
   config,
   loadouts,
   arenaMaps,
@@ -177,6 +183,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     nonce: number;
   } | null>(null);
   const [pilotCatalog, setPilotCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+  const [ownedCounts, setOwnedCounts] = useState<Record<string, number>>({});
+  const [rosterRefreshNonce, setRosterRefreshNonce] = useState<number>(0);
   const [editingDuelSeatIndex, setEditingDuelSeatIndex] = useState<number>(-1);
   const [duelSlotsBySeat, setDuelSlotsBySeat] = useState<Record<number, DuelDraftSlot[]>>({});
 
@@ -188,21 +196,91 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
     setEditingDuelSeatIndex(-1);
   }, []);
 
+  const handleRefreshRoster = useCallback(() => {
+    setRosterRefreshNonce((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    fetchPlayerPilotCatalog()
-      .then((cat) => {
-        if (active) setPilotCatalog(cat);
-      })
-      .catch(() => {});
+    const force = refreshNonce > 0 || rosterRefreshNonce > 0;
+    Promise.all([
+      fetchPlayerPilotCatalog(force).catch(() => null),
+      playerId > 0 ? fetchPlayerPilotInventory().catch(() => null) : Promise.resolve(null),
+    ]).then(([cat, inv]) => {
+      if (!active) return;
+      if (cat) setPilotCatalog(cat);
+      if (inv?.ownedCounts) setOwnedCounts(inv.ownedCounts);
+    });
     return () => {
       active = false;
     };
-  }, [loadouts]);
+  }, [loadouts, refreshNonce, rosterRefreshNonce, playerId]);
 
   const activeLoadout = useMemo(
     () => loadouts.find((l) => l.slotIndex === selectedLoadoutSlot) ?? null,
     [loadouts, selectedLoadoutSlot]
+  );
+
+  const handleSwapMyFlagshipCommander = useCallback(
+    async (pilotId: number) => {
+      if (pilotId <= 0) return;
+      const pilotName =
+        pilotCatalog?.pilots.find((p) => p.pilotId === pilotId)?.name || 'Fleet Commander';
+      if (activeLoadout && activeLoadout.squads.some((sq) => sq.units.length > 0)) {
+        // Clear this Fleet Commander from any battalion bay if flex-slotted so fleet uniqueness passes
+        const cleanedSquads = activeLoadout.squads.map((sq) => {
+          if (!sq.pilotIds || !sq.pilotIds.includes(pilotId)) return sq;
+          return {
+            ...sq,
+            pilotIds: sq.pilotIds.map((pid) => (pid === pilotId ? 0 : pid)),
+          };
+        });
+        try {
+          const res = await saveSPALoadout({
+            slotIndex: activeLoadout.slotIndex,
+            name: activeLoadout.name,
+            flagshipPilotId: pilotId,
+            individualUnits: activeLoadout.individualUnits,
+            squads: cleanedSquads,
+            battalions: activeLoadout.battalions,
+          });
+          onLoadoutSaved(res.loadout);
+          if (mySeat && mySeat.kind === SeatKind.Human) {
+            onConfigureSeat(mySeat.seatIndex, SeatKind.Human, undefined, '', pilotId, 0);
+          }
+          setDockStatusMsg({
+            kind: 'ok',
+            text: `Flagship Commander set to ${pilotName} (Slot ${res.loadout.slotIndex}).`,
+            nonce: Date.now(),
+          });
+        } catch (err) {
+          setDockStatusMsg({
+            kind: 'err',
+            text: err instanceof Error ? err.message : 'Failed to swap Flagship Commander.',
+            nonce: Date.now(),
+          });
+        }
+        return;
+      }
+
+      // Unsaved/empty loadout slot: still set Human seat identity and guide player to Barracks
+      if (mySeat && mySeat.kind === SeatKind.Human) {
+        onConfigureSeat(mySeat.seatIndex, SeatKind.Human, undefined, '', pilotId, 0);
+      }
+      setDockStatusMsg({
+        kind: 'ok',
+        text: `Selected ${pilotName}. Dock squads in Barracks to save this Fleet Commander to Slot ${selectedLoadoutSlot}.`,
+        nonce: Date.now(),
+      });
+    },
+    [
+      activeLoadout,
+      mySeat,
+      onConfigureSeat,
+      onLoadoutSaved,
+      pilotCatalog?.pilots,
+      selectedLoadoutSlot,
+    ]
   );
 
   const audioMuted = useSettingsStore((s) => s.audioMuted);
@@ -770,11 +848,13 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
               ) : (
                 <ArenaSeatRosterCard
                   playerId={playerId}
+                  isAdmin={isAdmin}
                   matchMode={matchMode}
                   hostSeatIndex={hud.hostSeatIndex}
                   activeGameMode={activeGameMode}
                   loreAI={loreAI}
                   pilotCatalog={pilotCatalog}
+                  ownedCounts={ownedCounts}
                   stockFlagship={config?.units?.['flagship'] ?? null}
                   mySelectedLoadoutSlot={selectedLoadoutSlot}
                   myActiveFlagshipPilotId={
@@ -789,6 +869,8 @@ export const ArenaLobbyView: React.FC<ArenaLobbyViewProps> = ({
                   onConfigureSeat={(seatIndex, kind, presetKey, aiCommanderId, characterId) =>
                     onConfigureSeat(seatIndex, kind, undefined, presetKey, aiCommanderId, characterId)
                   }
+                  onSwapMyFlagshipCommander={handleSwapMyFlagshipCommander}
+                  onRefreshRoster={handleRefreshRoster}
                   onSetSeatTeam={onSetSeatTeam}
                 />
               )}

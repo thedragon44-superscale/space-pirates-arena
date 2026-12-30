@@ -26,6 +26,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		// Warm player's cosmetic entitlements & loadouts off-tick so 60Hz snapshots stay zero-SQL
 		_, _ = db.WarmPlayerCosmeticsCache(client.authPlayerID)
 		r.mu.Lock()
+		r.refreshLivePilotCatalogLocked()
 		if r.handleJoinSeatLocked(client, act.SeatIndex, act.LoadoutSlot, loadout) {
 			if r.phase == SpacePiratesArena.MatchPhaseLobby {
 				r.resetLobbyReadyLocked()
@@ -144,6 +145,7 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 		r.mu.Unlock()
 		loadout, _, fetchFailed := r.resolvePlayerLoadoutForConfig(client.authPlayerID, act.LoadoutSlot, cfgSnap)
 		r.mu.Lock()
+		r.refreshLivePilotCatalogLocked()
 		if idx := r.findSeatByClientLocked(client); idx >= 0 &&
 			(r.phase == SpacePiratesArena.MatchPhaseLobby || r.phase == SpacePiratesArena.MatchPhaseFinished) {
 			if !fetchFailed || len(r.seats[idx].Loadout.Squads) == 0 {
@@ -178,12 +180,16 @@ func (r *ArenaRoom) handleAction(client *arenaClient, act DecodedClientAction) {
 				return
 			}
 			if inv.OwnedCounts[act.AICommanderID] <= 0 {
-				log.Printf("🚫 Arena[%s] rejected unowned AI Fleet Commander %d from host %d", r.roomID, act.AICommanderID, client.authPlayerID)
-				return
+				// House Admin bypass: allow admins to test/assign any enabled Fleet Commander in AI seats
+				if adminErr := db.VerifyHouseAdmin(client.authPlayerID); adminErr != nil {
+					log.Printf("🚫 Arena[%s] rejected unowned AI Fleet Commander %d from host %d", r.roomID, act.AICommanderID, client.authPlayerID)
+					return
+				}
 			}
 		}
 
 		r.mu.Lock()
+		r.refreshLivePilotCatalogLocked()
 		if r.phase == SpacePiratesArena.MatchPhaseLobby {
 			myIdx := r.findSeatByClientLocked(client)
 			isSelfHumanCharPick := myIdx >= 0 && myIdx == act.SeatIndex && act.SeatKind == SpacePiratesArena.SeatKindHuman

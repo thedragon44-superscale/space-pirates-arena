@@ -3,6 +3,7 @@ import React from 'react';
 import { ArrowRight, Check, Lock, Map as MapIcon, Shield, Star } from 'lucide-react';
 import type { CampaignMission } from '../../services/campaignService';
 import type { MapDefinition } from '../../services/mapService';
+import type { PlayerPilotCatalogResponse } from '../../services/pilotFleetService';
 import type { LoreAISnapshot, SPAConfigSnapshot } from '../../services/spaService';
 import { formatUnitClassName } from '../../utils/unitFormatting';
 import { ChamferButton, TacticalFrame, UnitSpriteShowcase } from '@/components/ui/tactical';
@@ -15,6 +16,7 @@ export interface CampaignMissionListProps {
   isAdmin: boolean;
   arenaMaps: MapDefinition[];
   loreAI: LoreAISnapshot | null;
+  pilotCatalog?: PlayerPilotCatalogResponse | null;
   config: SPAConfigSnapshot;
   onLaunchMission: (mission: CampaignMission) => void;
 }
@@ -25,6 +27,7 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
   isAdmin,
   arenaMaps,
   loreAI,
+  pilotCatalog,
   config,
   onLaunchMission,
 }) => {
@@ -41,8 +44,29 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
         const missionCode = String(m.missionOrder).padStart(2, '0');
         const prevMissionCode = String(Math.max(0, m.missionOrder - 1)).padStart(2, '0');
         const mapMeta = arenaMaps.find((mp) => mp.id === m.mapId) || null;
-        const enemyCmd =
-          loreAI?.commanders.find((c) => c.commanderId === m.enemyCommanderId) || null;
+        const fcPilot = m.enemyCommanderId
+          ? pilotCatalog?.pilots.find(
+              (p) => p.pilotId === m.enemyCommanderId && p.isFleetCommander
+            ) ?? null
+          : null;
+        const fcRank = fcPilot
+          ? pilotCatalog?.ranks.find((r) => r.rankSlug === fcPilot.rankSlug)
+          : undefined;
+        const fcFaction = fcPilot
+          ? pilotCatalog?.factions?.find((f) => f.nationKey === fcPilot.factionSlug)
+          : undefined;
+        const legacyCmd =
+          !fcPilot && m.enemyCommanderId
+            ? loreAI?.commanders.find((c) => c.commanderId === m.enemyCommanderId) || null
+            : null;
+        const enemyCmd = fcPilot
+          ? {
+              name: fcPilot.name,
+              rankAbbr: fcRank?.abbreviation,
+              navyAccentColor:
+                fcPilot.cardFrameColor || fcRank?.accentColor || fcFaction?.accentColor || '#f59e0b',
+            }
+          : legacyCmd;
         const showcaseUnits = (
           m.rewardUnitClassIds.length > 0
             ? m.rewardUnitClassIds.slice(0, 2)

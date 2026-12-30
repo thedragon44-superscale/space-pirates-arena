@@ -799,6 +799,16 @@ func fleetCommanderDisplayLabel(p models.PilotProfile, cat models.PilotCatalogSn
 	return p.Name
 }
 
+func (r *ArenaRoom) refreshLivePilotCatalogLocked() {
+	if !db.IsSPACacheLoaded() {
+		return
+	}
+	liveCat := db.SnapshotPilotCatalog()
+	if len(liveCat.PilotsByID) > 0 || len(liveCat.RanksOrdered) > 0 {
+		r.config.PilotCatalog = liveCat
+	}
+}
+
 func (r *ArenaRoom) fleetCommanderPilotToLoadoutLocked(idx int8, p models.PilotProfile) models.SPAPlayerLoadout {
 	loadout := models.SPAPlayerLoadout{
 		Name:            p.Name,
@@ -808,18 +818,26 @@ func (r *ArenaRoom) fleetCommanderPilotToLoadoutLocked(idx int8, p models.PilotP
 		Battalions:      []models.SPABattalionComp{},
 	}
 	if p.FleetCommanderConfig != nil && len(p.FleetCommanderConfig.Squads) > 0 {
-		loadout.Squads = make([]models.SPASquadComp, len(p.FleetCommanderConfig.Squads))
-		for i, sq := range p.FleetCommanderConfig.Squads {
-			cp := sq
-			if sq.Units != nil {
-				cp.Units = append([]string(nil), sq.Units...)
+		populated := make([]models.SPASquadComp, 0, len(p.FleetCommanderConfig.Squads))
+		for _, sq := range p.FleetCommanderConfig.Squads {
+			if len(sq.Units) == 0 {
+				continue
 			}
+			cp := sq
+			if sq.DoctrineTargetRef != nil {
+				refCopy := *sq.DoctrineTargetRef
+				cp.DoctrineTargetRef = &refCopy
+			}
+			cp.Units = append([]string(nil), sq.Units...)
 			if sq.PilotIDs != nil {
 				cp.PilotIDs = append([]int(nil), sq.PilotIDs...)
 			}
-			loadout.Squads[i] = cp
+			populated = append(populated, cp)
 		}
-		return loadout
+		if len(populated) > 0 {
+			loadout.Squads = populated
+			return loadout
+		}
 	}
 	// Fallback to a default AI preset's squads if this Fleet Commander has no squads authored yet
 	if len(r.config.AIPresets) > 0 {
@@ -833,13 +851,10 @@ func (r *ArenaRoom) fleetCommanderPilotToLoadoutLocked(idx int8, p models.PilotP
 }
 
 func (r *ArenaRoom) configureAISeatWithCharacterLocked(idx int8, presetKey string, commanderID int, characterID int) {
+	r.refreshLivePilotCatalogLocked()
 	if commanderID > 0 {
-		// Primary resolution: Unified Fleet Commander pilot from PilotCatalog (is_fleet_commander = true)
+		// Primary resolution: Unified Fleet Commander pilot from freshly synced PilotCatalog (is_fleet_commander = true)
 		pilot, ok := r.config.PilotCatalog.PilotsByID[commanderID]
-		if !ok {
-			liveCat := db.SnapshotPilotCatalog()
-			pilot, ok = liveCat.PilotsByID[commanderID]
-		}
 		if ok && pilot.IsEnabled && pilot.IsFleetCommander {
 			prof := models.DefaultAIDeployProfile()
 			navCfg := models.DefaultAIFlagshipNavConfig()

@@ -110,7 +110,7 @@ export const BarracksView: React.FC<BarracksViewProps> = ({
       const [cfg, loadoutsRes, cat, fleetRes, inv] = await Promise.all([
         fetchSPAConfig(),
         fetchSPALoadouts(),
-        fetchPlayerPilotCatalog(),
+        fetchPlayerPilotCatalog(true),
         fetchMyFleetPilots().catch(() => ({ playerId: 0, slots: [] as PlayerFleetPilotSlot[] })),
         fetchPlayerPilotInventory().catch(() => null),
       ]);

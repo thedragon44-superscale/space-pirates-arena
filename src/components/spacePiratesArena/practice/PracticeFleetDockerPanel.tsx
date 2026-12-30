@@ -151,7 +151,7 @@ export const PracticeFleetDockerPanel: React.FC<PracticeFleetDockerPanelProps> =
   useEffect(() => {
     let active = true;
     Promise.all([
-      externalCatalog ? Promise.resolve(externalCatalog) : fetchPlayerPilotCatalog().catch(() => null),
+      externalCatalog ? Promise.resolve(externalCatalog) : fetchPlayerPilotCatalog(true).catch(() => null),
       externalInventory ? Promise.resolve(externalInventory) : fetchPlayerPilotInventory().catch(() => null),
       fetchMyFleetPilots().catch(() => ({ playerId: 0, slots: [] as PlayerFleetPilotSlot[] })),
     ]).then(([cat, inv, fleet]) => {

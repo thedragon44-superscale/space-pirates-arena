@@ -533,6 +533,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       <>
         <ArenaLobbyView
           playerId={player.id}
+          isAdmin={isHouseAdminRole(player.role)}
+          refreshNonce={refreshNonce}
           config={config}
           loadouts={loadouts}
           arenaMaps={effectiveArenaMaps}
