@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS public.spa_one_shot_migrations (
 
 DO $$
 DECLARE
-    v_starter_fc_id INTEGER;
+    v_starter_fc_id   INTEGER;
+    v_gadm_order      SMALLINT;
+    v_max_other_order SMALLINT;
 BEGIN
     IF NOT EXISTS (
         SELECT 1
@@ -91,7 +93,13 @@ BEGIN
                SELECT pilot_id FROM public.spa_pilots WHERE rank_slug = 'grand_admiral'
          );
 
-        -- Delete legacy grand_admiral pilots (cascades to kits, inventory, fleet slots, evo edges)
+        -- Unslot legacy grand_admiral pilots from spa_player_fleet_pilots (ON DELETE RESTRICT)
+        DELETE FROM public.spa_player_fleet_pilots
+         WHERE pilot_id IN (
+               SELECT pilot_id FROM public.spa_pilots WHERE rank_slug = 'grand_admiral'
+         );
+
+        -- Delete legacy grand_admiral pilots (cascades to kits, inventory, evo edges)
         DELETE FROM public.spa_pilots
          WHERE rank_slug = 'grand_admiral';
 
@@ -100,6 +108,32 @@ BEGIN
            SET rank_weights_json = rank_weights_json - 'grand_admiral',
                updated_at        = NOW()
          WHERE rank_weights_json ? 'grand_admiral';
+
+        -- Re-tier any catalog doctrines/skills/perks referencing grand_admiral's rank_order (ON DELETE RESTRICT)
+        SELECT rank_order INTO v_gadm_order
+          FROM public.spa_pilot_ranks
+         WHERE rank_slug = 'grand_admiral';
+
+        IF v_gadm_order IS NOT NULL THEN
+            SELECT COALESCE(MAX(rank_order), 5) INTO v_max_other_order
+              FROM public.spa_pilot_ranks
+             WHERE rank_slug <> 'grand_admiral';
+
+            UPDATE public.spa_catalog_doctrines
+               SET min_rank_order = v_max_other_order,
+                   updated_at     = NOW()
+             WHERE min_rank_order = v_gadm_order;
+
+            UPDATE public.spa_catalog_skills
+               SET min_rank_order = v_max_other_order,
+                   updated_at     = NOW()
+             WHERE min_rank_order = v_gadm_order;
+
+            UPDATE public.spa_catalog_perks
+               SET min_rank_order = v_max_other_order,
+                   updated_at     = NOW()
+             WHERE min_rank_order = v_gadm_order;
+        END IF;
 
         -- Remove legacy grand_admiral rank (cascades to dismantle yields; sets pack guaranteed_rank_slug NULL)
         DELETE FROM public.spa_pilot_ranks
