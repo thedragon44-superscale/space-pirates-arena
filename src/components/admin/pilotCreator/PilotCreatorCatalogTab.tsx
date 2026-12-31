@@ -1,9 +1,10 @@
 // src/components/admin/pilotCreator/PilotCreatorCatalogTab.tsx
 // Sub-tab 4 of SPAPilotCreatorPanel: Ranks, Doctrines, Skills & Perks view switcher + editors.
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useVariableInfoStore } from '../../common/VariableInfoModal';
 import type {
   CatalogDoctrine,
   CatalogPerk,
@@ -82,6 +83,30 @@ export const PilotCreatorCatalogTab: React.FC<PilotCreatorCatalogTabProps> = ({
   onCatalogUpdated,
   onStatus,
 }) => {
+  const highlightedFieldId = useVariableInfoStore((s) => s.highlightedFieldId);
+  const lastHandledHighlightRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedFieldId) {
+      lastHandledHighlightRef.current = null;
+      return;
+    }
+    if (lastHandledHighlightRef.current === highlightedFieldId) return;
+
+    let targetView: CatalogViewKey | null = null;
+    if (highlightedFieldId.startsWith('pilot.rank.')) targetView = 'ranks';
+    else if (highlightedFieldId.startsWith('pilot.doctrine.')) targetView = 'doctrines';
+    else if (highlightedFieldId.startsWith('pilot.skill.')) targetView = 'skills';
+    else if (highlightedFieldId.startsWith('pilot.perk.')) targetView = 'perks';
+
+    if (targetView) {
+      lastHandledHighlightRef.current = highlightedFieldId;
+      if (catalogView !== targetView) {
+        onRequestViewChange(targetView);
+      }
+    }
+  }, [highlightedFieldId, catalogView, onRequestViewChange]);
+
   return (
     <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
       <div className="shrink-0 flex flex-wrap items-center gap-2">

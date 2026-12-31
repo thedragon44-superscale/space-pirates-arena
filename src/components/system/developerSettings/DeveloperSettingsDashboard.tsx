@@ -1,9 +1,9 @@
 // src/components/system/developerSettings/DeveloperSettingsDashboard.tsx
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
 import { SEAT_PALETTE_LABELS, useSettingsStore } from '../../../config/settingsStore';
-import { useSubmodeTag } from '../../../config/shellStore';
+import { useShellStore, useSubmodeTag } from '../../../config/shellStore';
 import type { PlayerSession } from '../../../services/walletService';
 import type { DeckOpsSuiteId } from '../../common/DeckOpsSwitcher';
 import {
@@ -47,6 +47,24 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
 
   const [filterQuery, setFilterQuery] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  // Bridge shell-mounted VariableInfoModal "Locate & Highlight / Jump to Tab" into Developer Settings
+  useEffect(() => {
+    if (!isAdmin) return;
+    useShellStore.getState().setAdminTabBridge('dev-tuning', (next) => {
+      if (next === 'dev-tuning') {
+        setFilterQuery('');
+        return;
+      }
+      if (onSelectSuite) {
+        useShellStore.getState().setPendingAdminTab(next);
+        onSelectSuite('spa-admin');
+      }
+    });
+    return () => {
+      useShellStore.getState().setAdminTabBridge(undefined, null);
+    };
+  }, [isAdmin, onSelectSuite]);
 
   const videoPreset = useSettingsStore((s) => s.videoPreset);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);

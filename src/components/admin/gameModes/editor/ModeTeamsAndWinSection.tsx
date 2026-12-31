@@ -27,6 +27,8 @@ export const ModeTeamsAndWinSection: React.FC<ModeEditorSectionProps> = ({
         </h4>
 
         <TacticalField
+          fieldId="mode.teamFormat"
+          helpKey="mode.teamFormat"
           label="Allowed Team Format"
           dirty={isRuleDirty('teamFormat')}
           delta="MOD"
@@ -63,6 +65,8 @@ export const ModeTeamsAndWinSection: React.FC<ModeEditorSectionProps> = ({
           ).map(([key, label]) => (
             <TacticalSwitchRow
               key={key}
+              fieldId={`mode.${key}`}
+              helpKey={`mode.${key}`}
               label={label}
               size="sm"
               accent={key === 'friendlyFireEnabled' ? 'amber' : 'cyan'}
@@ -90,7 +94,7 @@ export const ModeTeamsAndWinSection: React.FC<ModeEditorSectionProps> = ({
           {(
             [
               ['enableBaseDestructionVictory', 'Base Destruction Victory', 'enableBaseDestructionVictory'],
-              ['enableFlagshipEliminationVictory', 'Flagship Kill Eliminates', undefined],
+              ['enableFlagshipEliminationVictory', 'Flagship Kill Eliminates', 'mode.enableFlagshipEliminationVictory'],
               ['enableCapitalVictory', 'Capital Goal Victory', 'enableCapitalVictory'],
               ['enableBankruptcyElimination', 'Bankruptcy Elimination', 'enableBankruptcyElimination'],
             ] as const
@@ -117,6 +121,8 @@ export const ModeTeamsAndWinSection: React.FC<ModeEditorSectionProps> = ({
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
           <TacticalField
+            fieldId="mode.killScoreVictoryTarget"
+            helpKey="mode.killScoreVictoryTarget"
             label="Kill Target (0 = Off)"
             dirty={isWinDirty('killScoreVictoryTarget')}
             delta={fmtNumDelta(

@@ -1,4 +1,4 @@
-// src/components/admin/ui/TacticalField.tsx
+// src/components/shared/deckUi/TacticalField.tsx
 // Canonical Broadcast Deck field plate replacing ConfigFieldBox, FieldBox,
 // HighlightedModeField, LoreFieldBox, and PoolFieldBox.
 import React from 'react';
@@ -18,7 +18,7 @@ export interface TacticalFieldProps {
   label: string;
   /** Variable ID matching SPA_CONFIG_DOCS for Ctrl+K jump highlighting */
   fieldId?: string;
-  /** Optional VariableDoc key/id for inline `?` help tooltip + modal */
+  /** Optional VariableDoc key/id for inline `?` help tooltip + modal (defaults to fieldId) */
   helpKey?: string;
   dirty?: boolean;
   /** Numeric delta (positive = emerald, negative = danger) or preformatted badge string */
@@ -76,6 +76,7 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
 }) => {
   const { isHighlighted } = useConfigFieldHighlight(fieldId ?? '__none__');
   const deltaBadge = formatDeltaBadge(delta);
+  const resolvedHelpKey = helpKey ?? fieldId;
 
   return (
     <div
@@ -111,7 +112,10 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
               </TooltipContent>
             </Tooltip>
           )}
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] truncate">
+          <span
+            title={label}
+            className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] truncate"
+          >
             [{label}]
           </span>
         </div>
@@ -155,7 +159,7 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
 
           {headerRight}
 
-          {helpKey && <ConfigHelpTrigger fieldKey={helpKey} />}
+          {resolvedHelpKey && <ConfigHelpTrigger fieldKey={resolvedHelpKey} />}
         </div>
       </div>
 

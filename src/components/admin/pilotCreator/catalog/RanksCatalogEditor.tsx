@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type PilotAdminCatalogResponse,
@@ -205,16 +206,22 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <Label className={fieldLabelCls}>Display Name</Label>
+            <div data-config-field="pilot.rank.displayName">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Display Name</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.displayName" />
+              </div>
               <Input
                 value={rankDraft.displayName}
                 onChange={(e) => onChangeRankDraft({ ...rankDraft, displayName: e.target.value })}
                 className={inputCls}
               />
             </div>
-            <div>
-              <Label className={fieldLabelCls}>Rank Symbol SVG</Label>
+            <div data-config-field="pilot.rank.symbolKey">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Rank Symbol SVG</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.symbolKey" />
+              </div>
               <TacticalSelect
                 accent="amber"
                 ariaLabel="Rank symbol SVG"
@@ -272,8 +279,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
               </div>
             </div>
 
-            <div>
-              <Label className={fieldLabelCls}>Command Scope</Label>
+            <div data-config-field="pilot.rank.commandScope">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Command Scope</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.commandScope" />
+              </div>
               <TacticalSelect
                 accent="amber"
                 ariaLabel="Command scope"
@@ -291,8 +301,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
               />
             </div>
 
-            <div>
-              <Label className={fieldLabelCls}>Max / Squad (0 = ∞)</Label>
+            <div data-config-field="pilot.rank.maxPerSquad">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Max / Squad (0 = ∞)</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.maxPerSquad" />
+              </div>
               <TacticalNumberInput
                 value={rankDraft.maxPerSquad}
                 min={0}
@@ -305,8 +318,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
               />
             </div>
 
-            <div className="sm:col-span-2">
-              <Label className={fieldLabelCls}>Allowed Doctrine Categories</Label>
+            <div className="sm:col-span-2" data-config-field="pilot.rank.allowedDoctrineLayers">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Allowed Doctrine Categories</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.allowedDoctrineLayers" />
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {BRAIN_LAYERS.map((layer: PilotBrainLayer) => {
                   const cur = rankDraft.allowedDoctrineLayers ?? [];
@@ -342,8 +358,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                 )}
               </div>
             </div>
-            <div>
-              <Label className={fieldLabelCls}>Max / Battalion (blank = ∞)</Label>
+            <div data-config-field="pilot.rank.maxPerBattalion">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Max / Battalion (blank = ∞)</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.maxPerBattalion" />
+              </div>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -361,8 +380,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                 className={monoInputCls}
               />
             </div>
-            <div>
-              <Label className={fieldLabelCls}>Max / Fleet (blank = ∞)</Label>
+            <div data-config-field="pilot.rank.maxPerFleet">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Max / Fleet (blank = ∞)</Label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.maxPerFleet" />
+              </div>
               <Input
                 type="text"
                 inputMode="numeric"
@@ -381,40 +403,52 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
               />
             </div>
             <div className="sm:col-span-2 flex flex-wrap gap-5 items-center">
-              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                <Switch
-                  checked={rankDraft.canPilotCommandShip}
-                  onCheckedChange={(v) =>
-                    onChangeRankDraft({ ...rankDraft, canPilotCommandShip: v })
-                  }
-                />
-                Can Pilot Command Ship
-              </label>
-              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                <Switch
-                  checked={rankDraft.isAdmiralTier}
-                  onCheckedChange={(v) =>
-                    onChangeRankDraft({ ...rankDraft, isAdmiralTier: v })
-                  }
-                />
-                AI Admiral Echelon (Fleet Perks / CoC)
-              </label>
-              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                <Switch
-                  checked={Boolean(rankDraft.isFlagshipOnly)}
-                  onCheckedChange={(v) =>
-                    onChangeRankDraft({ ...rankDraft, isFlagshipOnly: v })
-                  }
-                />
-                Flagship-Only (Dedicated Slot)
-              </label>
-              <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-                <Switch
-                  checked={rankDraft.canEvolveInto}
-                  onCheckedChange={(v) => onChangeRankDraft({ ...rankDraft, canEvolveInto: v })}
-                />
-                Can Evolve Into
-              </label>
+              <div data-config-field="pilot.rank.canPilotCommandShip" className="flex items-center gap-1.5">
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                  <Switch
+                    checked={rankDraft.canPilotCommandShip}
+                    onCheckedChange={(v) =>
+                      onChangeRankDraft({ ...rankDraft, canPilotCommandShip: v })
+                    }
+                  />
+                  Can Pilot Command Ship
+                </label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.canPilotCommandShip" />
+              </div>
+              <div data-config-field="pilot.rank.isAdmiralTier" className="flex items-center gap-1.5">
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                  <Switch
+                    checked={rankDraft.isAdmiralTier}
+                    onCheckedChange={(v) =>
+                      onChangeRankDraft({ ...rankDraft, isAdmiralTier: v })
+                    }
+                  />
+                  AI Admiral Echelon (Fleet Perks / CoC)
+                </label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.isAdmiralTier" />
+              </div>
+              <div data-config-field="pilot.rank.isFlagshipOnly" className="flex items-center gap-1.5">
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                  <Switch
+                    checked={Boolean(rankDraft.isFlagshipOnly)}
+                    onCheckedChange={(v) =>
+                      onChangeRankDraft({ ...rankDraft, isFlagshipOnly: v })
+                    }
+                  />
+                  Flagship-Only (Dedicated Slot)
+                </label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.isFlagshipOnly" />
+              </div>
+              <div data-config-field="pilot.rank.canEvolveInto" className="flex items-center gap-1.5">
+                <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+                  <Switch
+                    checked={rankDraft.canEvolveInto}
+                    onCheckedChange={(v) => onChangeRankDraft({ ...rankDraft, canEvolveInto: v })}
+                  />
+                  Can Evolve Into
+                </label>
+                <ConfigHelpTrigger fieldKey="pilot.rank.canEvolveInto" />
+              </div>
             </div>
           </div>
 

@@ -166,6 +166,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.unitCostMult"
+            helpKey="mode.unitCostMult"
             label="Unit Cost Mult"
             dirty={isRuleDirty('unitCostMult')}
             delta={fmtNumDelta(savedSelected?.rules.unitCostMult, draft.rules.unitCostMult)}
@@ -188,6 +190,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.harvestYieldMult"
+            helpKey="mode.harvestYieldMult"
             label="Harvest Yield Mult"
             dirty={isRuleDirty('harvestYieldMult')}
             delta={fmtNumDelta(
@@ -214,6 +218,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.damageMult"
+            helpKey="mode.damageMult"
             label="Weapon Dmg Mult"
             dirty={isRuleDirty('damageMult')}
             delta={fmtNumDelta(savedSelected?.rules.damageMult, draft.rules.damageMult)}
@@ -236,6 +242,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.speedMult"
+            helpKey="mode.speedMult"
             label="Ship Speed Mult"
             dirty={isRuleDirty('speedMult')}
             delta={fmtNumDelta(savedSelected?.rules.speedMult, draft.rules.speedMult)}
@@ -258,6 +266,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.flagshipHpMult"
+            helpKey="mode.flagshipHpMult"
             label="Flagship HP Mult"
             dirty={isRuleDirty('flagshipHpMult')}
             delta={fmtNumDelta(
@@ -283,6 +293,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.baseHpMult"
+            helpKey="mode.baseHpMult"
             label="Base HP Mult"
             dirty={isRuleDirty('baseHpMult')}
             delta={fmtNumDelta(savedSelected?.rules.baseHpMult, draft.rules.baseHpMult)}
@@ -305,6 +317,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.deployCooldownMult"
+            helpKey="mode.deployCooldownMult"
             label="Deploy CD Mult"
             dirty={isRuleDirty('deployCooldownMult')}
             delta={fmtNumDelta(
@@ -333,6 +347,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.cargoDropPctOverride"
+            helpKey="mode.cargoDropPctOverride"
             label="Cargo Drop Override"
             dirty={isRuleDirty('cargoDropPctOverride')}
             delta={fmtNumDelta(
@@ -488,6 +504,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
             6. Starting Escort Fleet &amp; Unit Roster Rules
           </h4>
           <TacticalSwitchRow
+            fieldId="mode.enableHarvesters"
+            helpKey="mode.enableHarvesters"
             label="Allow Harvesters"
             size="sm"
             accent="emerald"
@@ -508,6 +526,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
 
         {/* Starting Escort Fleet Builder */}
         <TacticalField
+          fieldId="mode.startingEscortUnits"
+          helpKey="mode.startingEscortUnits"
           label={`Free Starting Escort Ships (${(draft.rules.startingEscortUnits ?? []).length}/10)`}
           dirty={isRuleDirty('startingEscortUnits')}
           delta="MOD"
@@ -587,6 +607,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
           <TacticalField
+            fieldId="mode.allowedUnitClasses"
+            helpKey="mode.allowedUnitClasses"
             label={`Allowed Units Only (${(draft.rules.allowedUnitClasses ?? []).length === 0 ? 'All Enabled' : `${draft.rules.allowedUnitClasses?.length} Allowlisted`})`}
             dirty={isRuleDirty('allowedUnitClasses')}
             delta="MOD"
@@ -611,6 +633,8 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.bannedUnitClasses"
+            helpKey="mode.bannedUnitClasses"
             label={`Banned Units (${(draft.rules.bannedUnitClasses ?? []).length} Banned)`}
             dirty={isRuleDirty('bannedUnitClasses')}
             delta="MOD"

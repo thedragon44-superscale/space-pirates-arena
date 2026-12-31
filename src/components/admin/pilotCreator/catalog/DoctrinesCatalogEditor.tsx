@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import {
   DeckButton,
   TacticalNumberInput,
@@ -191,24 +192,33 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
         </div>
 
         <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
-          <div>
-            <Label className={fieldLabelCls}>Slug</Label>
+          <div data-config-field="pilot.doctrine.slug">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Slug</Label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.slug" />
+            </div>
             <Input
               value={doctrineDraft.slug}
               onChange={(e) => onChangeDraft({ ...doctrineDraft, slug: e.target.value })}
               className={monoInputCls}
             />
           </div>
-          <div>
-            <Label className={fieldLabelCls}>Display Name</Label>
+          <div data-config-field="pilot.doctrine.displayName">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Display Name</Label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.displayName" />
+            </div>
             <Input
               value={doctrineDraft.displayName}
               onChange={(e) => onChangeDraft({ ...doctrineDraft, displayName: e.target.value })}
               className={inputCls}
             />
           </div>
-          <div className="sm:col-span-2">
-            <Label className={fieldLabelCls}>Description</Label>
+          <div className="sm:col-span-2" data-config-field="pilot.doctrine.description">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Description</Label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.description" />
+            </div>
             <Textarea
               rows={2}
               value={doctrineDraft.description}
@@ -217,8 +227,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               className="w-full rounded-md bg-slate-950/90 border border-slate-700/90 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400/40"
             />
           </div>
-          <div>
-            <Label className={fieldLabelCls}>Doctrine Category</Label>
+          <div data-config-field="pilot.doctrine.brainLayer">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Doctrine Category</Label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.brainLayer" />
+            </div>
             <TacticalSelect
               accent="amber"
               ariaLabel="Doctrine category"
@@ -239,8 +252,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               }))}
             />
           </div>
-          <div>
-            <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+          <div data-config-field="pilot.doctrine.minRankOrder">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.minRankOrder" />
+            </div>
             <TacticalNumberInput
               value={doctrineDraft.minRankOrder}
               min={1}
@@ -261,8 +277,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
           {/* Layer-Scoped Controls (strictly filtered to the selected brainLayer) */}
           {(activeLayer === 'targeting' || activeLayer === 'base_loop') && (
-            <div>
-              <Label className={fieldLabelCls}>Target Priority</Label>
+            <div data-config-field="pilot.doctrine.targetPriority">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Target Priority</Label>
+                <ConfigHelpTrigger fieldKey="pilot.doctrine.targetPriority" />
+              </div>
               <TacticalSelect
                 accent="amber"
                 ariaLabel="Target priority"
@@ -277,8 +296,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           )}
 
           {(activeLayer === 'tactical' || activeLayer === 'base_loop') && (
-            <div>
-              <Label className={fieldLabelCls}>Approach Tactic</Label>
+            <div data-config-field="pilot.doctrine.tacticalManeuver">
+              <div className="flex items-center justify-between gap-1.5 mb-1">
+                <Label className={`${fieldLabelCls} mb-0`}>Approach Tactic</Label>
+                <ConfigHelpTrigger fieldKey="pilot.doctrine.tacticalManeuver" />
+              </div>
               <TacticalSelect
                 accent="amber"
                 ariaLabel="Approach tactic"
@@ -294,8 +316,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
           {(activeLayer === 'macro' || activeLayer === 'base_loop') && (
             <>
-              <div>
-                <Label className={fieldLabelCls}>Macro Objective</Label>
+              <div data-config-field="pilot.doctrine.macroObjective">
+                <div className="flex items-center justify-between gap-1.5 mb-1">
+                  <Label className={`${fieldLabelCls} mb-0`}>Macro Objective</Label>
+                  <ConfigHelpTrigger fieldKey="pilot.doctrine.macroObjective" />
+                </div>
                 <TacticalSelect
                   accent="amber"
                   ariaLabel="Macro objective"
@@ -317,8 +342,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 />
               </div>
               {activeLayer === 'macro' && doctrineDraft.macroObjective === 'gatekeep_resource_node' && (
-                <div>
-                  <Label className={fieldLabelCls}>Resource Tier Filter</Label>
+                <div data-config-field="pilot.doctrine.macroResourceTier">
+                  <div className="flex items-center justify-between gap-1.5 mb-1">
+                    <Label className={`${fieldLabelCls} mb-0`}>Resource Tier Filter</Label>
+                    <ConfigHelpTrigger fieldKey="pilot.doctrine.macroResourceTier" />
+                  </div>
                   <TacticalSelect
                     accent="cyan"
                     ariaLabel="Macro resource tier"
@@ -341,8 +369,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
           {activeLayer === 'formation' && (
             <>
-              <div>
-                <Label className={fieldLabelCls}>Formation Shape</Label>
+              <div data-config-field="pilot.doctrine.formationShape">
+                <div className="flex items-center justify-between gap-1.5 mb-1">
+                  <Label className={`${fieldLabelCls} mb-0`}>Formation Shape</Label>
+                  <ConfigHelpTrigger fieldKey="pilot.doctrine.formationShape" />
+                </div>
                 <TacticalSelect
                   accent="amber"
                   ariaLabel="Formation shape"
@@ -354,8 +385,11 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                   }))}
                 />
               </div>
-              <div>
-                <Label className={fieldLabelCls}>Formation Placement</Label>
+              <div data-config-field="pilot.doctrine.formationPlacement">
+                <div className="flex items-center justify-between gap-1.5 mb-1">
+                  <Label className={`${fieldLabelCls} mb-0`}>Formation Placement</Label>
+                  <ConfigHelpTrigger fieldKey="pilot.doctrine.formationPlacement" />
+                </div>
                 <TacticalSelect
                   accent="amber"
                   ariaLabel="Formation placement"
@@ -373,6 +407,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 />
               </div>
               <TacticalSliderField
+                fieldId="pilot.doctrine.spacingPx"
+                helpKey="pilot.doctrine.spacingPx"
                 label="Spacing"
                 value={doctrineDraft.spacingPx}
                 onChange={(spacingPx) => onChangeDraft({ ...doctrineDraft, spacingPx })}
@@ -388,6 +424,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
 
           {activeLayer === 'tactical' && (
             <TacticalSliderField
+              fieldId="pilot.doctrine.flankAngleDeg"
+              helpKey="pilot.doctrine.flankAngleDeg"
               label="Flank Angle"
               value={doctrineDraft.flankAngleDeg}
               onChange={(flankAngleDeg) => onChangeDraft({ ...doctrineDraft, flankAngleDeg })}
@@ -403,6 +441,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           {(activeLayer === 'base_loop' || activeLayer === 'tactical') && (
             <>
               <TacticalSliderField
+                fieldId="pilot.doctrine.disengageHpPct"
+                helpKey="pilot.doctrine.disengageHpPct"
                 label="Disengage HP %"
                 value={doctrineDraft.disengageHpPct}
                 onChange={(disengageHpPct) => onChangeDraft({ ...doctrineDraft, disengageHpPct })}
@@ -412,6 +452,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 accent="magenta"
               />
               <TacticalSliderField
+                fieldId="pilot.doctrine.engagementRangeMult"
+                helpKey="pilot.doctrine.engagementRangeMult"
                 label="Engagement Range Mult"
                 value={doctrineDraft.engagementRangeMult}
                 onChange={(engagementRangeMult) =>
@@ -431,6 +473,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             Squad-Local Behavioral Weights (Active on Commander / Base Loop Baseline)
           </div>
           <TacticalSliderField
+            fieldId="pilot.doctrine.aggression"
+            helpKey="pilot.doctrine.aggression"
             label="Aggression"
             value={doctrineDraft.aggression}
             onChange={(aggression) => onChangeDraft({ ...doctrineDraft, aggression })}
@@ -440,6 +484,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             accent="amber"
           />
           <TacticalSliderField
+            fieldId="pilot.doctrine.caution"
+            helpKey="pilot.doctrine.caution"
             label="Caution"
             value={doctrineDraft.caution}
             onChange={(caution) => onChangeDraft({ ...doctrineDraft, caution })}
@@ -449,6 +495,8 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             accent="cyan"
           />
           <TacticalSliderField
+            fieldId="pilot.doctrine.cohesionWeight"
+            helpKey="pilot.doctrine.cohesionWeight"
             label="Cohesion Weight"
             value={doctrineDraft.cohesionWeight}
             onChange={(cohesionWeight) => onChangeDraft({ ...doctrineDraft, cohesionWeight })}
@@ -458,14 +506,20 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
             accent="emerald"
           />
 
-          <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center justify-between gap-4">
-            <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
-              <Switch
-                checked={doctrineDraft.isEnabled}
-                onCheckedChange={(v) => onChangeDraft({ ...doctrineDraft, isEnabled: v })}
-              />
-              Enabled In Game
-            </label>
+          <div
+            data-config-field="pilot.doctrine.isEnabled"
+            className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/55 p-3 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
+                <Switch
+                  checked={doctrineDraft.isEnabled}
+                  onCheckedChange={(v) => onChangeDraft({ ...doctrineDraft, isEnabled: v })}
+                />
+                Enabled In Game
+              </label>
+              <ConfigHelpTrigger fieldKey="pilot.doctrine.isEnabled" />
+            </div>
             {isProtectedCore && (
               <span className="text-[11px] font-mono text-amber-200/90">
                 Core Echelon Doctrine (protected from deletion)

@@ -42,7 +42,7 @@
   - `stores/`: `useAdminAudioStore.ts`, `useCommsUiStore.ts`, `useMediaLibraryStore.ts`
 - **Hooks, Parsers, Constants & Types:**
   - `hooks/`: `index.ts`, `useSpacePiratesArenaSocket.ts`, `useMatchTelemetryStream.ts`, `useServerConfig.ts`, `useFullscreenGate.ts`
-  - `parsers/spacePiratesArenaCodec.ts`, `constants/cosmeticKitPresets.ts`, `constants/variableDocs.ts` *(shim -> `variableDocs/`: `types`, `rulesetsDocs`, `resourcesDocs`, `unitsDocs`, `spawnPoolsDocs`, `loreAiDocs`)*
+  - `parsers/spacePiratesArenaCodec.ts`, `constants/cosmeticKitPresets.ts`, `constants/variableDocs.ts` *(shim -> `variableDocs/`: `types`, `rulesetsDocs`, `gameModesDocs`, `resourcesDocs`, `unitsDocs`, `spawnPoolsDocs`, `loreAiDocs`, `pilotCreatorDocs`, `devTuningDocs`)*
   - `generated/`: FlatBuffers TS bindings (`space-pirates-arena/`, `space_pirates_arena*.ts`)
 - **Utilities (`utils/`):** `assetAlphaProcessor.ts` *(shim -> `assetAlpha/`: `index.ts`, `assetAlphaTypes`, `solidBgKey`, `aiCutoutAndDefringe`, `trimEncodePipeline`)*, `colorUtils.ts`, `envRenderer.ts`, `factionStyles/` (`index.ts`, `factionThemes.ts`, `portraitFraming.ts`), `fullscreen.ts`, `groupingColors.ts`, `imageOptimize.ts`, `mediaUrl.ts`, `pilotFleetValidation.ts` *(shim -> `pilotFleet/`: `index.ts`, `rankEchelons`, `fleetValidator`, `squadSynergy`)*, `unitFormatting.ts`, `unitStatModifiers.ts`
 

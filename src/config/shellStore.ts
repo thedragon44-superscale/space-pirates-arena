@@ -16,6 +16,7 @@ interface ShellStoreState {
   dirtyWorkspaces: Record<string, number>;
   activeAdminTab: AdminConfigTab | undefined;
   onNavigateAdminTab: ((tab: AdminConfigTab) => void) | null;
+  pendingAdminTab: AdminConfigTab | null;
 
   setSubmodeTag: (tag: string | null, owner?: symbol) => void;
   clearSubmodeTag: (owner: symbol) => void;
@@ -31,6 +32,7 @@ interface ShellStoreState {
     activeAdminTab: AdminConfigTab | undefined,
     onNavigateAdminTab: ((tab: AdminConfigTab) => void) | null
   ) => void;
+  setPendingAdminTab: (tab: AdminConfigTab | null) => void;
 }
 
 export const useShellStore = create<ShellStoreState>((set, get) => ({
@@ -42,6 +44,7 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
   dirtyWorkspaces: {},
   activeAdminTab: undefined,
   onNavigateAdminTab: null,
+  pendingAdminTab: null,
 
   setSubmodeTag: (tag, owner) =>
     set({
@@ -112,6 +115,8 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
 
   setAdminTabBridge: (activeAdminTab, onNavigateAdminTab) =>
     set({ activeAdminTab, onNavigateAdminTab }),
+
+  setPendingAdminTab: (pendingAdminTab) => set({ pendingAdminTab }),
 }));
 
 /**

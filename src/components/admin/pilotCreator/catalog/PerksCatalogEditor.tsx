@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type CatalogPerk,
@@ -116,24 +117,33 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
       </div>
 
       <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
-        <div>
-          <Label className={fieldLabelCls}>Slug</Label>
+        <div data-config-field="pilot.perk.slug">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Slug</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.slug" />
+          </div>
           <Input
             value={perkDraft.slug}
             onChange={(e) => onChangeDraft({ ...perkDraft, slug: e.target.value })}
             className={monoInputCls}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Display Name</Label>
+        <div data-config-field="pilot.perk.displayName">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Display Name</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.displayName" />
+          </div>
           <Input
             value={perkDraft.displayName}
             onChange={(e) => onChangeDraft({ ...perkDraft, displayName: e.target.value })}
             className={inputCls}
           />
         </div>
-        <div className="sm:col-span-2">
-          <Label className={fieldLabelCls}>Description</Label>
+        <div className="sm:col-span-2" data-config-field="pilot.perk.description">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Description</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.description" />
+          </div>
           <Input
             value={perkDraft.description}
             onChange={(e) => onChangeDraft({ ...perkDraft, description: e.target.value })}
@@ -141,8 +151,11 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             className={inputCls}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Category</Label>
+        <div data-config-field="pilot.perk.perkCategory">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Category</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.perkCategory" />
+          </div>
           <TacticalSelect
             accent="amber"
             ariaLabel="Perk category"
@@ -159,8 +172,11 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             }))}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+        <div data-config-field="pilot.perk.minRankOrder">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.minRankOrder" />
+          </div>
           <TacticalNumberInput
             value={perkDraft.minRankOrder}
             min={1}
@@ -175,8 +191,11 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
         <div className="sm:col-span-2 rounded-md border border-purple-500/35 bg-purple-950/25 px-3 py-2 text-[11px] font-mono text-purple-200 leading-snug">
           Echelon Rule: All Perks are passive, require the emitting/owning pilot to fly their Preferred Unit Class (Fleet Commanders use Flagship Moveset overrides instead of perks), and NEVER affect unpiloted drones.
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Scope Type</Label>
+        <div data-config-field="pilot.perk.scopeType">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Scope Type</Label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.scopeType" />
+          </div>
           <TacticalSelect
             accent="amber"
             ariaLabel="Perk scope"
@@ -208,20 +227,26 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
             />
             Preferred Hull Gate (Always Active)
           </label>
-          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-            <Switch
-              checked={perkDraft.requiresFullChain}
-              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresFullChain: v })}
-            />
-            Requires Fleet Chain of Command (Admiral + ≥1 Captain)
-          </label>
-          <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
-            <Switch
-              checked={perkDraft.isEnabled}
-              onCheckedChange={(v) => onChangeDraft({ ...perkDraft, isEnabled: v })}
-            />
-            Enabled In Game
-          </label>
+          <div data-config-field="pilot.perk.requiresFullChain" className="flex items-center gap-2">
+            <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+              <Switch
+                checked={perkDraft.requiresFullChain}
+                onCheckedChange={(v) => onChangeDraft({ ...perkDraft, requiresFullChain: v })}
+              />
+              Requires Fleet Chain of Command (Admiral + ≥1 Captain)
+            </label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.requiresFullChain" />
+          </div>
+          <div data-config-field="pilot.perk.isEnabled" className="flex items-center gap-2">
+            <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
+              <Switch
+                checked={perkDraft.isEnabled}
+                onCheckedChange={(v) => onChangeDraft({ ...perkDraft, isEnabled: v })}
+              />
+              Enabled In Game
+            </label>
+            <ConfigHelpTrigger fieldKey="pilot.perk.isEnabled" />
+          </div>
         </div>
         <UnitStatModifiersEditor
           key={perkDraft.perkId || 'new'}

@@ -376,7 +376,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
 
             {(deliveryType === 'burst_salvo' || deliveryType === 'spread_fan') && (
               <StatSliderField
-                fieldId="units.ext.payloadConfig"
+                fieldId="units.ext.payload.salvoCount"
                 label={deliveryType === 'spread_fan' ? 'Fan Pellet Count' : 'Salvo Round Count'}
                 labelClassName="text-amber-300"
                 value={readPayloadNum(activeCfg, 'salvoCount', 3)}
@@ -464,7 +464,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
               return (
                 <StatSliderField
                   key={param.key}
-                  fieldId="units.ext.payloadConfig"
+                  fieldId={`units.ext.payload.${param.key}`}
                   label={param.label}
                   labelClassName="text-cyan-300"
                   value={curVal}

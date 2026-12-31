@@ -161,6 +161,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <TacticalField
+            helpKey="units.speed"
             label={`Max Speed (stock ${baseSpeed})`}
             dirty={overrides.speed != null}
             delta={formatNumDelta(baseSpeed, overrides.speed) ?? undefined}
@@ -180,6 +181,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.turnRate"
             label={`Turn Rate (stock ${baseTurnRate})`}
             dirty={overrides.turnRate != null}
             delta={formatNumDelta(baseTurnRate, overrides.turnRate) ?? undefined}
@@ -199,6 +201,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.accelerationCurve"
             label={`Acceleration Curve (stock ${baseAccel})`}
             dirty={overrides.acceleration != null}
             delta={formatNumDelta(baseAccel, overrides.acceleration) ?? undefined}
@@ -228,6 +231,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
         </div>
 
         <TacticalSwitchRow
+          helpKey="units.canFire"
           label={
             effCanFire ? 'Weapons Active (canFire: Armed)' : 'Weapons Disabled (canFire: Unarmed)'
           }
@@ -238,6 +242,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
         {/* 3-Axis Weapon Selector: Delivery Pattern | Projectile Archetype | Payload Effect */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <TacticalField
+            helpKey="units.ext.weaponDeliveryType"
             label={`Delivery Pattern (stock ${baseDeliveryType.replace(/_/g, ' ')})`}
             dirty={overrides.weaponDeliveryType != null}
             delta={
@@ -279,6 +284,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.projType"
             label={`Projectile Archetype (stock ${baseProjType})`}
             dirty={overrides.projType != null}
             delta={overrides.projType != null ? overrides.projType.toUpperCase() : undefined}
@@ -299,6 +305,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.weaponPayloadType"
             label={`Payload Effect (stock ${basePayloadType ? basePayloadType.replace(/_/g, ' ') : 'none'})`}
             dirty={overrides.weaponPayloadType != null}
             delta={
@@ -366,6 +373,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
               return (
                 <TacticalField
                   key={param.key}
+                  helpKey={`units.ext.payload.${param.key}`}
                   label={param.label}
                   dirty={isOverridden}
                   delta={
@@ -398,6 +406,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
           {effDeliveryType === 'raycast_beam' && (
             <TacticalField
+              helpKey="units.ext.beamRaycastDuration"
               label={`Beam Duration (stock ${baseBeamDuration}s)`}
               dirty={overrides.beamRaycastDuration != null}
               delta={
@@ -424,6 +433,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           )}
 
           <TacticalField
+            helpKey="units.damagePerShot"
             label={`Damage / Shot (stock ${baseDamage})`}
             dirty={overrides.damagePerShot != null}
             delta={formatNumDelta(baseDamage, overrides.damagePerShot) ?? undefined}
@@ -445,6 +455,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.maxCooldown"
             label={`Fire Cooldown Ticks (stock ${baseCooldown})`}
             dirty={overrides.maxCooldown != null}
             delta={formatNumDelta(baseCooldown, overrides.maxCooldown, 't') ?? undefined}
@@ -467,6 +478,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.projectileRange"
             label={`Range (stock ${baseRange}px)`}
             dirty={overrides.projectileRange != null}
             delta={formatNumDelta(baseRange, overrides.projectileRange, 'px') ?? undefined}
@@ -489,6 +501,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.projectileSpeed"
             label={`Proj Speed (stock ${baseProjSpeed})`}
             dirty={overrides.projectileSpeed != null}
             delta={formatNumDelta(baseProjSpeed, overrides.projectileSpeed) ?? undefined}
@@ -510,6 +523,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.payload.salvoCount"
             label={`Burst Count (stock ${baseBurstCount})`}
             dirty={overrides.burstCount != null}
             delta={formatNumDelta(baseBurstCount, overrides.burstCount) ?? undefined}
@@ -531,6 +545,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.burstSalvoCooldown"
             label={`Burst Interval Ticks (stock ${baseBurstInterval})`}
             dirty={overrides.burstIntervalTicks != null}
             delta={
@@ -557,6 +572,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.weaponDispersionBloom"
             label={`Spread / Bloom (stock ${baseSpreadDeg})`}
             dirty={overrides.spreadDeg != null}
             delta={formatNumDelta(baseSpreadDeg, overrides.spreadDeg, '°') ?? undefined}
@@ -577,6 +593,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </TacticalField>
 
           <TacticalField
+            helpKey="units.ext.shieldPenetrationFactor"
             label={`Shield Penetration (stock ${Math.round(baseShieldPen * 100)}%)`}
             dirty={overrides.shieldPenetration != null}
             delta={
@@ -607,6 +624,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
         {showCryoFields && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-cyan-500/30 pt-3 mt-1">
             <TacticalField
+              helpKey="units.cryoRadius"
               label={`Cryo Radius (stock ${baseCryoRadius}px)`}
               dirty={overrides.cryoRadius != null}
               delta={formatNumDelta(baseCryoRadius, overrides.cryoRadius, 'px') ?? undefined}
@@ -629,6 +647,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
             </TacticalField>
 
             <TacticalField
+              helpKey="units.cryoSlowFactor"
               label={`Cryo Slow Factor (stock ${baseCryoSlow})`}
               dirty={overrides.cryoSlowFactor != null}
               delta={formatNumDelta(baseCryoSlow, overrides.cryoSlowFactor) ?? undefined}
@@ -650,6 +669,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
             </TacticalField>
 
             <TacticalField
+              helpKey="units.cryoDurationSeconds"
               label={`Cryo Duration (stock ${baseCryoDur}s)`}
               dirty={overrides.cryoDurationSeconds != null}
               delta={

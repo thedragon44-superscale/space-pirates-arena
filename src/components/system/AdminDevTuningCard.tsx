@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { DeckButton, TacticalSliderField } from '@/components/shared/deckUi';
 
 const ALLOWED_FPS_CAPS = [0, 30, 45, 60, 120] as const;
@@ -26,22 +27,31 @@ function ToggleMini({
   label,
   checked,
   onChange,
+  helpKey,
   className,
 }: {
   label: string;
   checked: boolean;
   onChange: (next: boolean) => void;
+  helpKey?: string;
   className?: string;
 }) {
   return (
     <div
+      data-config-field={helpKey}
       className={`flex items-center justify-between gap-2 px-2.5 py-2 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] min-w-0 ${
         className ?? ''
       }`}
     >
-      <span className="text-[11px] font-mono text-[var(--spa-text-primary)] truncate">
-        {label}
-      </span>
+      <div className="flex items-center gap-1.5 min-w-0">
+        <span
+          title={label}
+          className="text-[11px] font-mono text-[var(--spa-text-primary)] truncate"
+        >
+          {label}
+        </span>
+        {helpKey && <ConfigHelpTrigger fieldKey={helpKey} />}
+      </div>
       <Switch checked={checked} onCheckedChange={onChange} className="shrink-0" />
     </div>
   );
@@ -161,6 +171,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               Display Defaults
             </div>
             <TacticalSliderField
+              fieldId="dev.display.resolutionScale"
+              helpKey="dev.display.resolutionScale"
               label="Default Resolution Scale"
               accent="cyan"
               min={0.5}
@@ -176,6 +188,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               }
             />
             <TacticalSliderField
+              fieldId="dev.display.dprCap"
+              helpKey="dev.display.dprCap"
               label="Default DPR Cap"
               accent="cyan"
               min={0.75}
@@ -191,6 +205,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               }
             />
             <TacticalSliderField
+              fieldId="dev.display.maxCanvasPixels"
+              helpKey="dev.display.maxCanvasPixels"
               label="Max Canvas Pixels"
               accent="cyan"
               min={921600}
@@ -208,6 +224,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             />
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
+                fieldId="dev.display.upscaleSharpen"
+                helpKey="dev.display.upscaleSharpen"
                 label="Upscale Sharpen"
                 accent="cyan"
                 min={0.0}
@@ -222,6 +240,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.display.uiScale"
+                helpKey="dev.display.uiScale"
                 label="UI Scale"
                 accent="cyan"
                 min={0.8}
@@ -237,10 +257,13 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
             </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
-                Target FPS Cap (0 = Uncapped)
-              </span>
+            <div className="flex flex-col gap-1.5" data-config-field="dev.display.targetFpsCap">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
+                  Target FPS Cap (0 = Uncapped)
+                </span>
+                <ConfigHelpTrigger fieldKey="dev.display.targetFpsCap" />
+              </div>
               <ToggleGroup
                 multiple={false}
                 spacing={1}
@@ -267,6 +290,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <ToggleMini
+                helpKey="dev.display.autoResolutionScale"
                 label="Auto Res Scale"
                 checked={draft.displayDefaults.autoResolutionScale}
                 onChange={(v) =>
@@ -277,6 +301,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.display.vsyncHint"
                 label="VSync Hint"
                 checked={draft.displayDefaults.vsyncHint}
                 onChange={(v) =>
@@ -295,11 +320,14 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               Dynamic Resolution (DRS)
             </div>
             <ToggleMini
+              helpKey="dev.drs.enabled"
               label="DRS Enabled"
               checked={draft.drs.enabled}
               onChange={(v) => setDraft((d) => ({ ...d, drs: { ...d.drs, enabled: v } }))}
             />
             <TacticalSliderField
+              fieldId="dev.drs.targetFrameMs"
+              helpKey="dev.drs.targetFrameMs"
               label="Target Frame Time"
               accent="amber"
               min={8}
@@ -311,6 +339,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             />
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
+                fieldId="dev.drs.minScale"
+                helpKey="dev.drs.minScale"
                 label="Min Scale"
                 accent="amber"
                 min={0.5}
@@ -330,6 +360,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.drs.maxScale"
+                helpKey="dev.drs.maxScale"
                 label="Max Scale"
                 accent="amber"
                 min={0.5}
@@ -350,6 +382,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
+                fieldId="dev.drs.stepDown"
+                helpKey="dev.drs.stepDown"
                 label="Step Down"
                 accent="amber"
                 min={0.02}
@@ -361,6 +395,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.drs.stepUp"
+                helpKey="dev.drs.stepUp"
                 label="Step Up"
                 accent="amber"
                 min={0.02}
@@ -373,6 +409,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               />
             </div>
             <TacticalSliderField
+              fieldId="dev.drs.cooldownMs"
+              helpKey="dev.drs.cooldownMs"
               label="Cooldown"
               accent="amber"
               min={250}
@@ -394,6 +432,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <ToggleMini
+                helpKey="dev.render.pbrNormalMaps"
                 label="PBR Normal Maps"
                 checked={draft.renderPasses.pbrNormalMaps}
                 onChange={(v) =>
@@ -401,6 +440,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.pbrOrmMaps"
                 label="PBR ORM Maps"
                 checked={draft.renderPasses.pbrOrmMaps}
                 onChange={(v) =>
@@ -408,6 +448,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.bloomEnabled"
                 label="HDR Bloom"
                 checked={draft.renderPasses.bloomEnabled}
                 onChange={(v) =>
@@ -415,6 +456,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.starfieldLayer"
                 label="Starfield Layer"
                 checked={draft.renderPasses.starfieldLayer}
                 onChange={(v) =>
@@ -422,6 +464,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.nebulaLayer"
                 label="Nebula Layer"
                 checked={draft.renderPasses.nebulaLayer}
                 onChange={(v) =>
@@ -429,6 +472,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.projectileTrails"
                 label="Projectile Trails"
                 checked={draft.renderPasses.projectileTrails}
                 onChange={(v) =>
@@ -439,6 +483,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <ToggleMini
+                helpKey="dev.render.screenShake"
                 label="Screen Shake"
                 checked={draft.renderPasses.screenShake}
                 onChange={(v) =>
@@ -448,6 +493,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               />
             </div>
             <TacticalSliderField
+              fieldId="dev.render.particleDensity"
+              helpKey="dev.render.particleDensity"
               label="Default Particle Density"
               accent="emerald"
               min={0.0}
@@ -463,6 +510,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               }
             />
             <TacticalSliderField
+              fieldId="dev.render.decalLimit"
+              helpKey="dev.render.decalLimit"
               label="Decal Limit"
               accent="emerald"
               min={0}
@@ -486,6 +535,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
+                fieldId="dev.netcode.renderDelayMs"
+                helpKey="dev.netcode.renderDelayMs"
                 label="Default Render Delay"
                 accent="cyan"
                 min={40}
@@ -502,6 +553,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.netcode.maxExtrapolationMs"
+                helpKey="dev.netcode.maxExtrapolationMs"
                 label="Max Extrapolation"
                 accent="cyan"
                 min={0}
@@ -518,6 +571,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.netcode.minRenderDelayMs"
+                helpKey="dev.netcode.minRenderDelayMs"
                 label="Min Delay Bound"
                 accent="cyan"
                 min={40}
@@ -538,6 +593,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.netcode.maxRenderDelayMs"
+                helpKey="dev.netcode.maxRenderDelayMs"
                 label="Max Delay Bound"
                 accent="cyan"
                 min={40}
@@ -558,16 +615,20 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               />
             </div>
             <ToggleMini
+              helpKey="dev.netcode.adaptiveRenderDelay"
               label="Default Adaptive Render Delay"
               checked={draft.netcode.adaptiveRenderDelay}
               onChange={(v) =>
                 setDraft((d) => ({ ...d, netcode: { ...d.netcode, adaptiveRenderDelay: v } }))
               }
             />
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
-                Max Texture Dim (Power of 2)
-              </span>
+            <div className="flex flex-col gap-1.5" data-config-field="dev.textures.maxTextureDim">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
+                  Max Texture Dim (Power of 2)
+                </span>
+                <ConfigHelpTrigger fieldKey="dev.textures.maxTextureDim" />
+              </div>
               <ToggleGroup
                 multiple={false}
                 spacing={1}
@@ -594,6 +655,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
               <TacticalSliderField
+                fieldId="dev.room.maxUnitsPerRoom"
+                helpKey="dev.room.maxUnitsPerRoom"
                 label="Max Units/Room"
                 accent="magenta"
                 min={4}
@@ -609,6 +672,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.room.maxProjectilesPerRoom"
+                helpKey="dev.room.maxProjectilesPerRoom"
                 label="Max Proj/Room"
                 accent="magenta"
                 min={8}
@@ -627,6 +692,8 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 }
               />
               <TacticalSliderField
+                fieldId="dev.room.broadcastHzOverride"
+                helpKey="dev.room.broadcastHzOverride"
                 label="Broadcast Hz"
                 accent="magenta"
                 min={10}
@@ -647,10 +714,13 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
                 className="xl:col-span-2"
               />
             </div>
-            <div className="flex flex-col gap-1">
-              <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
-                Telemetry Preset Label
-              </span>
+            <div className="flex flex-col gap-1" data-config-field="dev.telemetry.presetLabel">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
+                  Telemetry Preset Label
+                </span>
+                <ConfigHelpTrigger fieldKey="dev.telemetry.presetLabel" />
+              </div>
               <Input
                 value={draft.telemetry.presetLabel}
                 onChange={(e) =>

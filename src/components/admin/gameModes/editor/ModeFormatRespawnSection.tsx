@@ -75,6 +75,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
       {/* Match Format & Loadout Source */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
         <TacticalField
+          fieldId="mode.matchFormat"
+          helpKey="mode.matchFormat"
           label="Match Format"
           className="md:col-span-5"
           dirty={isRuleDirty('matchFormat')}
@@ -102,6 +104,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.playerLoadoutMode"
+          helpKey="mode.playerLoadoutMode"
           label="Player Loadout Source"
           className="md:col-span-5"
           dirty={isRuleDirty('playerLoadoutMode')}
@@ -127,6 +131,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.duelMaxSquadSize"
+          helpKey="mode.duelMaxSquadSize"
           label="Duel Max Squad"
           className="md:col-span-2"
           dirty={isRuleDirty('duelMaxSquadSize')}
@@ -180,6 +186,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         ).map(([key, label, accent, disabled]) => (
           <TacticalSwitchRow
             key={key}
+            fieldId={`mode.${key}`}
+            helpKey={`mode.${key}`}
             label={label}
             size="sm"
             accent={accent}
@@ -202,6 +210,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
       {/* Dual Deploy Caps + Free Unit Respawns */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1 items-start">
         <TacticalField
+          fieldId="mode.maxTotalUnitsDeployedPerSeat"
+          helpKey="mode.maxTotalUnitsDeployedPerSeat"
           label="Max Total Ships (0=∞)"
           dirty={isRuleDirty('maxTotalUnitsDeployedPerSeat')}
           delta={fmtNumDelta(
@@ -232,6 +242,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.maxTotalSquadsDeployedPerSeat"
+          helpKey="mode.maxTotalSquadsDeployedPerSeat"
           label="Max Total Squads (0=∞)"
           dirty={isRuleDirty('maxTotalSquadsDeployedPerSeat')}
           delta={fmtNumDelta(
@@ -262,6 +274,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.freeUnitRespawnSec"
+          helpKey="mode.freeUnitRespawnSec"
           label="Free Respawn (0=Off)"
           dirty={isRuleDirty('freeUnitRespawnSec')}
           delta={fmtNumDelta(
@@ -291,6 +305,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.freeRespawnMaxLives"
+          helpKey="mode.freeRespawnMaxLives"
           label="Stock Lives (0=∞)"
           dirty={isRuleDirty('freeRespawnMaxLives')}
           delta={fmtNumDelta(
@@ -321,6 +337,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         </TacticalField>
 
         <TacticalField
+          fieldId="mode.freeRespawnGranularity"
+          helpKey="mode.freeRespawnGranularity"
           label="Respawn Granularity"
           dirty={isRuleDirty('freeRespawnGranularity')}
           delta="MOD"
@@ -348,6 +366,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
 
         <div className="pt-5">
           <TacticalSwitchRow
+            fieldId="mode.respawnPreservesPilots"
+            helpKey="mode.respawnPreservesPilots"
             label="Preserve Pilots"
             size="sm"
             accent="magenta"
@@ -400,6 +420,8 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
             return (
               <TacticalField
                 key={field}
+                fieldId={`mode.${field}`}
+                helpKey={`mode.${field}`}
                 label={title}
                 dirty={isRuleDirty(field)}
                 delta="MOD"

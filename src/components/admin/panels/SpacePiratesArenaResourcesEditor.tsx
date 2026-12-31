@@ -477,7 +477,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                 <div className="flex-1 min-w-0 flex flex-col gap-3">
                   {/* Aligned Tabular Grid */}
                   <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
-                    <TacticalField label="Display Name" className="col-span-2">
+                    <TacticalField label="Display Name" helpKey="res.displayName" className="col-span-2">
                       <input
                         type="text"
                         maxLength={64}
@@ -498,7 +498,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Resource Key" className="col-span-2">
+                    <TacticalField label="Resource Key" helpKey="res.resourceKey" className="col-span-2">
                       <input
                         type="text"
                         maxLength={32}
@@ -516,7 +516,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Color">
+                    <TacticalField label="Color" helpKey="res.colorHex">
                       <ColorSwatchPicker
                         value={newDraft.colorHex || '#00e5ff'}
                         onChange={(hex) => setNewDraft((p) => ({ ...p, colorHex: hex }))}
@@ -527,7 +527,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Tier Rank">
+                    <TacticalField label="Tier Rank" helpKey="res.tierRank">
                       <TacticalNumberInput
                         min={1}
                         max={99}
@@ -540,7 +540,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Rarity Tier" className="col-span-2">
+                    <TacticalField label="Rarity Tier" helpKey="res.tier" className="col-span-2">
                       <TacticalSegmentedControl
                         value={newDraft.tier}
                         onValueChange={(v) => setNewDraft((p) => ({ ...p, tier: v }))}
@@ -552,7 +552,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Value / Unit">
+                    <TacticalField label="Value / Unit" helpKey="res.dollarValuePerUnit">
                       <TacticalNumberInput
                         min={1}
                         step={5}
@@ -564,7 +564,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Yield Rate">
+                    <TacticalField label="Yield Rate" helpKey="res.yieldPerSec">
                       <TacticalNumberInput
                         min={1}
                         step={5}
@@ -576,7 +576,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Max Cargo">
+                    <TacticalField label="Max Cargo" helpKey="res.maxCargoValue">
                       <TacticalNumberInput
                         min={10}
                         step={10}
@@ -588,7 +588,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Spawn Weight">
+                    <TacticalField label="Spawn Weight" helpKey="res.spawnWeight">
                       <TacticalNumberInput
                         min={1}
                         max={500}
@@ -601,7 +601,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       />
                     </TacticalField>
 
-                    <TacticalField label="Required Harvester" className="col-span-2">
+                    <TacticalField label="Required Harvester" helpKey="res.harvesterUnitClass" className="col-span-2">
                       <TacticalSelect
                         size="sm"
                         accent="cyan"
@@ -615,40 +615,44 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                     </TacticalField>
                   </div>
 
-                  <TacticalChipMatrix
-                    label="ALLOWED CELESTIAL ARCHETYPES"
-                    options={ENV_CHIP_OPTIONS}
-                    selectedValues={newDraft.allowedObjectTypes || []}
-                    onChange={(next) => {
-                      setNewDraft((p) => ({
-                        ...p,
-                        allowedObjectTypes: next as EnvObjectType[],
-                      }));
-                      setResErr(null);
-                    }}
-                    accent="emerald"
-                    columnsClassName="grid-cols-2 sm:grid-cols-3 xl:grid-cols-5"
-                  />
+                  <TacticalField label="Allowed Celestial Archetypes" helpKey="res.allowedObjectTypes">
+                    <TacticalChipMatrix
+                      label="ALLOWED CELESTIAL ARCHETYPES"
+                      options={ENV_CHIP_OPTIONS}
+                      selectedValues={newDraft.allowedObjectTypes || []}
+                      onChange={(next) => {
+                        setNewDraft((p) => ({
+                          ...p,
+                          allowedObjectTypes: next as EnvObjectType[],
+                        }));
+                        setResErr(null);
+                      }}
+                      accent="emerald"
+                      columnsClassName="grid-cols-2 sm:grid-cols-3 xl:grid-cols-5"
+                    />
+                  </TacticalField>
                 </div>
 
                 {/* MinIO Image Upload Slot */}
                 <div className="w-full lg:w-64 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[var(--spa-border-dim)] pt-3 lg:pt-0 lg:pl-4">
-                  <TacticalMediaSlot
-                    variant="portrait"
-                    category="portrait"
-                    label="Resource Image (MinIO)"
-                    helperText="Auto WebP + 256px thumb · alpha cutout ready"
-                    value={newDraft.imageAssetKey || ''}
-                    tags={['resource_icon', newDraft.resourceKey || 'resource']}
-                    fit="contain"
-                    disabled={creating}
-                    pickerTitle="Select or Upload Resource Image"
-                    alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
-                    onChange={(nextPath) =>
-                      setNewDraft((p) => ({ ...p, imageAssetKey: nextPath }))
-                    }
-                    onError={(msg) => setResErr(msg)}
-                  />
+                  <TacticalField label="Resource Image (MinIO)" helpKey="res.imageAssetKey">
+                    <TacticalMediaSlot
+                      variant="portrait"
+                      category="portrait"
+                      label="Resource Image (MinIO)"
+                      helperText="Auto WebP + 256px thumb · alpha cutout ready"
+                      value={newDraft.imageAssetKey || ''}
+                      tags={['resource_icon', newDraft.resourceKey || 'resource']}
+                      fit="contain"
+                      disabled={creating}
+                      pickerTitle="Select or Upload Resource Image"
+                      alphaCutout={{ defaultMode: 'solid_key', defaultAspect: 'square_1_1', maxDim: 512 }}
+                      onChange={(nextPath) =>
+                        setNewDraft((p) => ({ ...p, imageAssetKey: nextPath }))
+                      }
+                      onError={(msg) => setResErr(msg)}
+                    />
+                  </TacticalField>
                 </div>
               </div>
             </div>
@@ -746,7 +750,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.displayName' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.displayName' : undefined}
+                          helpKey="res.displayName"
                           label="Display Name"
                           className="col-span-2"
                           dirty={draft.displayName !== r.displayName}
@@ -768,7 +772,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.tier' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.tier' : undefined}
+                          helpKey="res.tier"
                           label="Rarity Tier"
                           className="col-span-2"
                           dirty={draft.tier !== r.tier}
@@ -788,7 +792,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.colorHex' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.colorHex' : undefined}
+                          helpKey="res.colorHex"
                           label="Color"
                           dirty={colorDirty}
                           delta={colorDirty ? 'MOD' : undefined}
@@ -816,7 +820,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.tierRank' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.tierRank' : undefined}
+                          helpKey="res.tierRank"
                           label="Tier Rank"
                           dirty={(draft.tierRank || 1) !== (r.tierRank || 1)}
                           delta={`${r.tierRank || 1}→${draft.tierRank || 1}`}
@@ -837,7 +841,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.dollarValuePerUnit' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.dollarValuePerUnit' : undefined}
+                          helpKey="res.dollarValuePerUnit"
                           label="Value / Unit"
                           dirty={draft.dollarValuePerUnit !== r.dollarValuePerUnit}
                           delta={`${r.dollarValuePerUnit}→${draft.dollarValuePerUnit}`}
@@ -859,7 +863,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.yieldPerSec' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.yieldPerSec' : undefined}
+                          helpKey="res.yieldPerSec"
                           label="Yield Rate"
                           dirty={draft.yieldPerSec !== r.yieldPerSec}
                           delta={`${r.yieldPerSec}→${draft.yieldPerSec}`}
@@ -879,7 +883,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.maxCargoValue' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.maxCargoValue' : undefined}
+                          helpKey="res.maxCargoValue"
                           label="Max Cargo"
                           dirty={draft.maxCargoValue !== r.maxCargoValue}
                           delta={`${r.maxCargoValue}→${draft.maxCargoValue}`}
@@ -899,7 +903,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.spawnWeight' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.spawnWeight' : undefined}
+                          helpKey="res.spawnWeight"
                           label="Spawn Weight"
                           dirty={draft.spawnWeight !== r.spawnWeight}
                           delta={`${r.spawnWeight}→${draft.spawnWeight}`}
@@ -920,7 +924,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                         <TacticalField
                           fieldId={rowIdx === 0 ? 'res.harvesterUnitClass' : undefined}
-                          helpKey={rowIdx === 0 ? 'res.harvesterUnitClass' : undefined}
+                          helpKey="res.harvesterUnitClass"
                           label="Required Harvester"
                           className="col-span-2"
                           dirty={draft.harvesterUnitClass !== r.harvesterUnitClass}
@@ -945,7 +949,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
 
                       <TacticalField
                         fieldId={rowIdx === 0 ? 'res.allowedObjectTypes' : undefined}
-                        helpKey={rowIdx === 0 ? 'res.allowedObjectTypes' : undefined}
+                        helpKey="res.allowedObjectTypes"
                         label="Allowed Celestial Archetypes"
                         dirty={archetypesDirty}
                         delta={archetypesDirty ? 'MOD' : undefined}
@@ -977,7 +981,7 @@ export const SpacePiratesArenaResourcesEditor: React.FC<SpacePiratesArenaResourc
                     <div className="w-full lg:w-60 shrink-0 border-t-2 lg:border-t-0 lg:border-l-2 border-[var(--spa-border-dim)] pt-3 lg:pt-0 lg:pl-3.5">
                       <TacticalField
                         fieldId={rowIdx === 0 ? 'res.imageAssetKey' : undefined}
-                        helpKey={rowIdx === 0 ? 'res.imageAssetKey' : undefined}
+                        helpKey="res.imageAssetKey"
                         label="Resource Image (MinIO)"
                         dirty={(draft.imageAssetKey || '') !== (r.imageAssetKey || '')}
                         delta="MOD"

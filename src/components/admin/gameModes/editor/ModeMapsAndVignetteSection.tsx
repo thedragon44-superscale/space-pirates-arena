@@ -50,6 +50,8 @@ export const ModeMapsAndVignetteSection: React.FC<ModeMapsAndVignetteSectionProp
 
           <div className="flex flex-wrap items-center gap-3">
             <TacticalSwitchRow
+              fieldId="mode.requiresBaseAnchors"
+              helpKey="mode.requiresBaseAnchors"
               label="Requires Base Anchors"
               size="sm"
               accent="magenta"
@@ -96,6 +98,8 @@ export const ModeMapsAndVignetteSection: React.FC<ModeMapsAndVignetteSectionProp
               </TacticalField>
 
               <TacticalField
+                fieldId="mode.maxSeats"
+                helpKey="mode.maxSeats"
                 label="Max Seats"
                 className="w-24"
                 dirty={isTopDirty('maxSeats')}
@@ -126,6 +130,8 @@ export const ModeMapsAndVignetteSection: React.FC<ModeMapsAndVignetteSectionProp
         </p>
 
         <TacticalField
+          fieldId="mode.compatibleMapIds"
+          helpKey="mode.compatibleMapIds"
           label="Arena Map Allowlist"
           dirty={mapsDirty}
           delta="MOD"
@@ -160,6 +166,8 @@ export const ModeMapsAndVignetteSection: React.FC<ModeMapsAndVignetteSectionProp
             8. Lobby Mode Card Vignette
           </h4>
           <TacticalField
+            fieldId="mode.showcaseScene"
+            helpKey="mode.showcaseScene"
             label="Showcase Scene"
             dirty={isTopDirty('showcaseScene')}
             delta={
@@ -187,6 +195,8 @@ export const ModeMapsAndVignetteSection: React.FC<ModeMapsAndVignetteSectionProp
         </div>
 
         <TacticalField
+          fieldId="mode.showcaseUnits"
+          helpKey="mode.showcaseUnits"
           label="Showcase Fleet Units"
           dirty={showcaseUnitsDirty}
           delta="MOD"

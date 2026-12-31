@@ -206,22 +206,37 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
     close,
   } = useVariableInfoStore();
 
-  // Auto-scroll highlighted field into view after tab switch / modal close
+  // Auto-scroll highlighted field into view after tab/suite switch & async mount
   useEffect(() => {
     if (!highlightedFieldId || open) return;
+    let cancelled = false;
     let raf1 = 0;
     let raf2 = 0;
+    let retryTimer = 0;
+    let attempts = 0;
+    const selector = `[data-config-field="${CSS.escape(highlightedFieldId)}"]`;
+
+    const tryScroll = () => {
+      if (cancelled) return;
+      const target = document.querySelector<HTMLElement>(selector);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (attempts < 8) {
+        attempts++;
+        retryTimer = window.setTimeout(tryScroll, 100);
+      }
+    };
+
     raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        const target = document.querySelector<HTMLElement>(
-          `[data-config-field="${CSS.escape(highlightedFieldId)}"]`
-        );
-        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      });
+      raf2 = window.requestAnimationFrame(tryScroll);
     });
     return () => {
+      cancelled = true;
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
+      window.clearTimeout(retryTimer);
     };
   }, [highlightedFieldId, activeAdminTab, open]);
 

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
 import {
   type CatalogSkill,
@@ -125,24 +126,33 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
       </div>
 
       <div className="lg:col-span-7 h-full min-h-0 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950/75 p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 content-start">
-        <div>
-          <Label className={fieldLabelCls}>Slug</Label>
+        <div data-config-field="pilot.skill.slug">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Slug</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.slug" />
+          </div>
           <Input
             value={skillDraft.slug}
             onChange={(e) => onChangeDraft({ ...skillDraft, slug: e.target.value })}
             className={monoInputCls}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Display Name</Label>
+        <div data-config-field="pilot.skill.displayName">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Display Name</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.displayName" />
+          </div>
           <Input
             value={skillDraft.displayName}
             onChange={(e) => onChangeDraft({ ...skillDraft, displayName: e.target.value })}
             className={inputCls}
           />
         </div>
-        <div className="sm:col-span-2">
-          <Label className={fieldLabelCls}>Description</Label>
+        <div className="sm:col-span-2" data-config-field="pilot.skill.description">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Description</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.description" />
+          </div>
           <Input
             value={skillDraft.description}
             onChange={(e) => onChangeDraft({ ...skillDraft, description: e.target.value })}
@@ -153,8 +163,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
         <div className="sm:col-span-2 rounded-md border border-cyan-500/35 bg-cyan-950/25 px-3 py-2 text-[11px] font-mono text-cyan-200">
           Echelon Rule: Skills are strictly trigger-dependent (max 4/pilot) and activate ONLY when the pilot flies their Preferred Unit Class (inactive while piloting the player Flagship).
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Min Rank Order (1..6)</Label>
+        <div data-config-field="pilot.skill.minRankOrder">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.minRankOrder" />
+          </div>
           <TacticalNumberInput
             value={skillDraft.minRankOrder}
             min={1}
@@ -166,8 +179,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             onCommit={(minRankOrder) => onChangeDraft({ ...skillDraft, minRankOrder })}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Trigger Type (19 Server-Authoritative)</Label>
+        <div data-config-field="pilot.skill.triggerType">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Trigger Type (19 Server-Authoritative)</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.triggerType" />
+          </div>
           <TacticalSelect
             accent="amber"
             searchable
@@ -194,8 +210,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             </div>
           )}
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Scope Type</Label>
+        <div data-config-field="pilot.skill.scopeType">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Scope Type</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.scopeType" />
+          </div>
           <TacticalSelect
             accent="amber"
             ariaLabel="Skill scope type"
@@ -220,8 +239,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             }))}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Cooldown (sec)</Label>
+        <div data-config-field="pilot.skill.cooldownSec">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Cooldown (sec)</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.cooldownSec" />
+          </div>
           <TacticalNumberInput
             value={skillDraft.cooldownSec}
             min={0}
@@ -233,8 +255,11 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             onCommit={(cooldownSec) => onChangeDraft({ ...skillDraft, cooldownSec })}
           />
         </div>
-        <div>
-          <Label className={fieldLabelCls}>Duration (sec)</Label>
+        <div data-config-field="pilot.skill.durationSec">
+          <div className="flex items-center justify-between gap-1.5 mb-1">
+            <Label className={`${fieldLabelCls} mb-0`}>Duration (sec)</Label>
+            <ConfigHelpTrigger fieldKey="pilot.skill.durationSec" />
+          </div>
           <TacticalNumberInput
             value={skillDraft.durationSec}
             min={0}
@@ -246,44 +271,46 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             onCommit={(durationSec) => onChangeDraft({ ...skillDraft, durationSec })}
           />
         </div>
-        {(showRadiusField || showThresholdField) && (
-          <div>
-            <Label className={fieldLabelCls}>
-              {showRadiusField && showThresholdField
-                ? 'Radius (px) / Threshold %'
-                : showRadiusField
-                ? 'Effect Radius (px)'
-                : 'Trigger Threshold (0..1)'}
-            </Label>
-            <div className={showRadiusField && showThresholdField ? 'grid grid-cols-2 gap-2' : ''}>
-              {showRadiusField && (
-                <TacticalNumberInput
-                  value={skillDraft.radius}
-                  min={0}
-                  step={10}
-                  fallback={0}
-                  unit="PX"
-                  disabled={busy}
-                  ariaLabel="Skill radius pixels"
-                  onCommit={(radius) => onChangeDraft({ ...skillDraft, radius })}
-                />
-              )}
-              {showThresholdField && (
-                <TacticalNumberInput
-                  value={skillDraft.thresholdPct}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  fallback={0.35}
-                  disabled={busy}
-                  ariaLabel="Skill threshold fraction"
-                  onCommit={(thresholdPct) => onChangeDraft({ ...skillDraft, thresholdPct })}
-                />
-              )}
+        {showRadiusField && (
+          <div data-config-field="pilot.skill.radius">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Effect Radius (px)</Label>
+              <ConfigHelpTrigger fieldKey="pilot.skill.radius" />
             </div>
+            <TacticalNumberInput
+              value={skillDraft.radius}
+              min={0}
+              step={10}
+              fallback={0}
+              unit="PX"
+              disabled={busy}
+              ariaLabel="Skill radius pixels"
+              onCommit={(radius) => onChangeDraft({ ...skillDraft, radius })}
+            />
           </div>
         )}
-        <div className="sm:col-span-2 flex items-center gap-4">
+        {showThresholdField && (
+          <div data-config-field="pilot.skill.thresholdPct">
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <Label className={`${fieldLabelCls} mb-0`}>Trigger Threshold (0..1)</Label>
+              <ConfigHelpTrigger fieldKey="pilot.skill.thresholdPct" />
+            </div>
+            <TacticalNumberInput
+              value={skillDraft.thresholdPct}
+              min={0}
+              max={1}
+              step={0.05}
+              fallback={0.35}
+              disabled={busy}
+              ariaLabel="Skill threshold fraction"
+              onCommit={(thresholdPct) => onChangeDraft({ ...skillDraft, thresholdPct })}
+            />
+          </div>
+        )}
+        <div
+          data-config-field="pilot.skill.isEnabled"
+          className="sm:col-span-2 flex items-center gap-2"
+        >
           <label className="flex items-center gap-2 text-xs text-slate-200 cursor-pointer">
             <Switch
               checked={skillDraft.isEnabled}
@@ -291,6 +318,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
             />
             Enabled In Game
           </label>
+          <ConfigHelpTrigger fieldKey="pilot.skill.isEnabled" />
         </div>
         <UnitStatModifiersEditor
           key={skillDraft.skillId || 'new'}

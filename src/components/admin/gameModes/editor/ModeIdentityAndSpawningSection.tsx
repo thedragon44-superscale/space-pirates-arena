@@ -52,6 +52,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
           <TacticalField
+            fieldId="mode.displayName"
+            helpKey="mode.displayName"
             label="Display Name"
             className="md:col-span-4"
             dirty={isTopDirty('displayName')}
@@ -75,6 +77,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.modeKey"
+            helpKey="mode.modeKey"
             label="Mode Key (Slug)"
             className="md:col-span-3"
             locked={!isCreatingNew}
@@ -95,6 +99,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.accentColor"
+            helpKey="mode.accentColor"
             label="Accent Color"
             className="md:col-span-2"
             dirty={isTopDirty('accentColor')}
@@ -125,6 +131,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.displayOrder"
+            helpKey="mode.displayOrder"
             label="Sort Order"
             className="md:col-span-1"
             dirty={isTopDirty('displayOrder')}
@@ -149,6 +157,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
 
           <div className="md:col-span-2 pt-5">
             <TacticalSwitchRow
+              fieldId="mode.isEnabled"
+              helpKey="mode.isEnabled"
               label={isLastEnabledMode ? 'Enabled (Last)' : 'Enabled'}
               size="sm"
               accent="emerald"
@@ -167,6 +177,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
         </div>
 
         <TacticalField
+          fieldId="mode.description"
+          helpKey="mode.description"
           label="Lobby Description"
           dirty={isTopDirty('description')}
           delta="MOD"
@@ -205,13 +217,13 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {(
             [
-              ['spawnBase', 'Spawn Command Base', undefined, false],
-              ['spawnFlagship', 'Spawn Mobile Flagship', undefined, false],
-              ['baseHealthIsResource', 'Base Health = Held Capital', undefined, !draft.rules.spawnBase],
+              ['spawnBase', 'Spawn Command Base', 'mode.spawnBase', false],
+              ['spawnFlagship', 'Spawn Mobile Flagship', 'mode.spawnFlagship', false],
+              ['baseHealthIsResource', 'Base Health = Held Capital', 'mode.baseHealthIsResource', !draft.rules.spawnBase],
               ['basePointDefenseEnabled', 'Base Point-Defense', 'basePointDefenseEnabled', !draft.rules.spawnBase],
-              ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss', undefined, !draft.rules.spawnFlagship],
-              ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss', undefined, !draft.rules.spawnBase],
-              ['keepDerelictBaseOnElim', 'Keep Derelict Base to Raid', undefined, !draft.rules.spawnBase || !draft.rules.baseHealthIsResource],
+              ['flagshipLossLocksDeploy', 'Lock Deploy on Flagship Loss', 'mode.flagshipLossLocksDeploy', !draft.rules.spawnFlagship],
+              ['flagshipLossDefersToBase', 'Defer Fleet to Base on Loss', 'mode.flagshipLossDefersToBase', !draft.rules.spawnBase],
+              ['keepDerelictBaseOnElim', 'Keep Derelict Base to Raid', 'mode.keepDerelictBaseOnElim', !draft.rules.spawnBase || !draft.rules.baseHealthIsResource],
             ] as const
           ).map(([key, label, helpKey, disabled]) => (
             <TacticalSwitchRow
@@ -237,6 +249,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-1">
           <TacticalField
+            fieldId="mode.flagshipSpawnMode"
+            helpKey="mode.flagshipSpawnMode"
             label="Flagship Spawn Pattern"
             className="md:col-span-7"
             dirty={isRuleDirty('flagshipSpawnMode')}
@@ -266,6 +280,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.deployOrigin"
+            helpKey="mode.deployOrigin"
             label="Deploy Launch Origin"
             className="md:col-span-5"
             dirty={isRuleDirty('deployOrigin')}
@@ -288,6 +304,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.seatAvailabilityMode"
+            helpKey="mode.seatAvailabilityMode"
             label="Seat Availability"
             className="md:col-span-4"
             locked={draft.rules.spawnBase}
@@ -320,6 +338,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.resourceHolder"
+            helpKey="mode.resourceHolder"
             label="Resource Holder"
             className="md:col-span-2"
             dirty={isRuleDirty('resourceHolder')}
@@ -343,6 +363,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.harvesterDeliveryTarget"
+            helpKey="mode.harvesterDeliveryTarget"
             label="Harvester Delivery"
             className="md:col-span-2"
             dirty={isRuleDirty('harvesterDeliveryTarget')}
@@ -369,6 +391,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.baseSpawnMode"
+            helpKey="mode.baseSpawnMode"
             label="Base Spawn Mode"
             className="md:col-span-4"
             dirty={isRuleDirty('baseSpawnMode')}
@@ -394,6 +418,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
           <TacticalField
+            fieldId="mode.minSpawnSeparationPx"
+            helpKey="mode.minSpawnSeparationPx"
             label="Min Spawn Separation"
             dirty={isRuleDirty('minSpawnSeparationPx')}
             delta={fmtNumDelta(
@@ -423,6 +449,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.spawnEdgeMarginPx"
+            helpKey="mode.spawnEdgeMarginPx"
             label="Arena Edge Margin"
             dirty={isRuleDirty('spawnEdgeMarginPx')}
             delta={fmtNumDelta(
@@ -452,6 +480,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.spawnObstacleClearancePx"
+            helpKey="mode.spawnObstacleClearancePx"
             label="Obstacle Clearance"
             dirty={isRuleDirty('spawnObstacleClearancePx')}
             delta={fmtNumDelta(
@@ -482,6 +512,8 @@ export const ModeIdentityAndSpawningSection: React.FC<ModeIdentityAndSpawningSec
           </TacticalField>
 
           <TacticalField
+            fieldId="mode.flagshipRespawnSec"
+            helpKey="mode.flagshipRespawnSec"
             label="Flagship Respawn (0=Off)"
             dirty={isRuleDirty('flagshipRespawnSec')}
             delta={fmtNumDelta(

@@ -149,6 +149,45 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   useSubmodeTag(getAdminSubmodeLabel(navRoute));
 
+  const applyAdminConfigTabRoute = useCallback(
+    (next: AdminConfigTab) => {
+      if (next === 'dev-tuning') {
+        onSelectSuite?.('developer-settings');
+        return;
+      }
+      if (next === 'game-modes') {
+        setNavRoute((prev) => ({ ...prev, tab: 'rulesets', arenaConfigSubTab: 'modes' as const }));
+        return;
+      }
+      if (next === 'pilot-creator') {
+        setNavRoute((prev) => ({
+          ...prev,
+          tab: 'lore-ai',
+          loreSubTab: 'pilots' as const,
+          pilotSubTab: 'catalog' as const,
+        }));
+        return;
+      }
+      setNavRoute((prev) => ({
+        ...prev,
+        tab: next,
+        ...(next === 'rulesets' ? { arenaConfigSubTab: 'rulesets' as const } : {}),
+        ...(next === 'lore-ai' ? { loreSubTab: 'lore' as const } : {}),
+      }));
+    },
+    [onSelectSuite]
+  );
+
+  // Consume cross-suite Jump-to-Tab intent (e.g. from DeveloperSettingsDashboard -> SPAAdminDashboard)
+  const pendingAdminTab = useShellStore((s) => s.pendingAdminTab);
+  useEffect(() => {
+    if (!pendingAdminTab) return;
+    useShellStore.getState().setPendingAdminTab(null);
+    if (pendingAdminTab !== 'dev-tuning') {
+      applyAdminConfigTabRoute(pendingAdminTab);
+    }
+  }, [pendingAdminTab, applyAdminConfigTabRoute]);
+
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   useEffect(() => {
     const configTab: AdminConfigTab | undefined =
@@ -156,22 +195,14 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         ? undefined
         : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
           ? 'game-modes'
-          : activeTab;
-    useShellStore.getState().setAdminTabBridge(configTab, (next) => {
-      setNavRoute((prev) =>
-        next === 'game-modes'
-          ? { ...prev, tab: 'rulesets', arenaConfigSubTab: 'modes' as const }
-          : {
-              ...prev,
-              tab: next,
-              ...(next === 'rulesets' ? { arenaConfigSubTab: 'rulesets' as const } : {}),
-            }
-      );
-    });
+          : activeTab === 'lore-ai' && navRoute.loreSubTab === 'pilots'
+            ? 'pilot-creator'
+            : activeTab;
+    useShellStore.getState().setAdminTabBridge(configTab, applyAdminConfigTabRoute);
     return () => {
       useShellStore.getState().setAdminTabBridge(undefined, null);
     };
-  }, [activeTab, arenaConfigSubTab]);
+  }, [activeTab, arenaConfigSubTab, navRoute.loreSubTab, applyAdminConfigTabRoute]);
 
   // Warn via GlobalNavHeader guard if Ruleset, Resource, or Unit drafts have unsaved edits
   useNavigationGuard('spa-admin', () => {
