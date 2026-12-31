@@ -111,7 +111,7 @@ export const BlueprintToolbar: React.FC<BlueprintToolbarProps> = ({
   const meta = blueprint ? ENV_OBJECT_TYPE_META[blueprint.objectType] : null;
 
   return (
-    <div className="relative shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 sm:px-7 py-2 bg-[var(--spa-bg-obsidian)] text-xs text-[var(--spa-text-secondary)] z-20 overflow-hidden">
+    <div className="relative shrink-0 flex flex-wrap items-center justify-between gap-2 px-5 sm:px-7 py-2 bg-transparent text-xs text-[var(--spa-ink-dark)] z-20 overflow-hidden">
       <span aria-hidden="true" className="spa-rail-top-bg" />
       {/* Left: Primary Blueprint Actions & Active Object Identity */}
       <div className="relative z-10 flex flex-wrap items-center gap-2 min-w-0">
@@ -139,24 +139,25 @@ export const BlueprintToolbar: React.FC<BlueprintToolbarProps> = ({
 
         {blueprint && meta && (
           <>
-            <div className="h-4 w-px bg-[var(--spa-border-dim)] mx-0.5 hidden sm:block" />
+            <div className="h-4 w-px bg-[var(--spa-ink-dark)]/25 mx-0.5 hidden sm:block" />
 
             <div className="flex items-center gap-2 min-w-0">
               <span
                 className="size-2 rounded-none shrink-0"
                 style={{ backgroundColor: meta.color }}
               />
-              <span className="font-display text-sm font-bold text-[var(--spa-text-primary)] truncate max-w-[200px]">
+              <span className="font-display text-sm font-bold text-[var(--spa-ink-dark)] [text-shadow:none] truncate max-w-[200px]">
                 {blueprint.name || 'Untitled Blueprint'}
               </span>
               <Badge
-                variant="outline"
-                className="h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] shrink-0"
+                size="xs"
+                variant="default"
+                className="shrink-0"
                 style={{ color: meta.color }}
               >
                 {meta.short}
               </Badge>
-              <span className="text-[10px] text-[var(--spa-text-secondary)] hidden lg:inline shrink-0 tabular-nums">
+              <span className="text-[10px] font-semibold text-[var(--spa-ink-dark-muted)] [text-shadow:none] hidden lg:inline shrink-0 tabular-nums">
                 {blueprint.components.length} parts
                 {nodeCount > 0 ? ` · ${nodeCount} nodes` : ''} · R:{boundingRadius}px
               </span>

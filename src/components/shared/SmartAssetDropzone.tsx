@@ -36,6 +36,7 @@ import {
 } from '@/utils/assetAlphaProcessor';
 import { formatCompactBytes } from '@/utils/imageOptimize';
 import { cn } from '@/lib/utils';
+import { Slider } from '@/components/ui/slider';
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export type { AssetAspectPreset, CutoutMode };
@@ -738,60 +739,63 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 })}
               </div>
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Tolerance</span>
                   <span className="text-cyan-300 tabular-nums">{tolerance}</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
+                  aria-label="Color Key Tolerance"
                   min={0}
                   max={80}
                   step={1}
                   value={tolerance}
                   disabled={disabled || confirming}
-                  onChange={(e) => setTolerance(Number(e.target.value))}
-                  className="w-full accent-cyan-400 cursor-pointer"
+                  onValueChange={(val) =>
+                    setTolerance(Math.round(Array.isArray(val) ? val[0] : val))
+                  }
                 />
-              </label>
+              </div>
 
               {solidScope === 'smart_pockets' && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="text-slate-300">Gap Purity</span>
                     <span className="text-cyan-300 tabular-nums">
                       {Math.min(interiorTolerance, Math.max(24, tolerance))}
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
+                    aria-label="Solid Key Gap Purity"
                     min={0}
                     max={Math.max(24, tolerance)}
                     step={1}
                     value={Math.min(interiorTolerance, Math.max(24, tolerance))}
                     disabled={disabled || confirming}
-                    onChange={(e) => setInteriorTolerance(Number(e.target.value))}
-                    className="w-full accent-cyan-400 cursor-pointer"
+                    onValueChange={(val) =>
+                      setInteriorTolerance(Math.round(Array.isArray(val) ? val[0] : val))
+                    }
                   />
-                </label>
+                </div>
               )}
 
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Edge Feather</span>
                   <span className="text-cyan-300 tabular-nums">{feather}px</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
+                  aria-label="Edge Feather"
                   min={0}
                   max={12}
                   step={1}
                   value={feather}
                   disabled={disabled || confirming}
-                  onChange={(e) => setFeather(Number(e.target.value))}
-                  className="w-full accent-cyan-400 cursor-pointer"
+                  onValueChange={(val) =>
+                    setFeather(Math.round(Array.isArray(val) ? val[0] : val))
+                  }
                 />
-              </label>
+              </div>
             </div>
           )}
 
@@ -812,24 +816,25 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                 <span>Punch Trapped White Gaps (limbs/gear)</span>
               </label>
               {aiCleanWhitePockets && (
-                <label className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="text-slate-300">Gap Purity</span>
                     <span className="text-cyan-300 tabular-nums">
                       {Math.min(interiorTolerance, Math.max(24, tolerance))}
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
+                    aria-label="AI White Gap Purity"
                     min={0}
                     max={Math.max(24, tolerance)}
                     step={1}
                     value={Math.min(interiorTolerance, Math.max(24, tolerance))}
                     disabled={disabled || confirming}
-                    onChange={(e) => setInteriorTolerance(Number(e.target.value))}
-                    className="w-full accent-cyan-400 cursor-pointer"
+                    onValueChange={(val) =>
+                      setInteriorTolerance(Math.round(Array.isArray(val) ? val[0] : val))
+                    }
                   />
-                </label>
+                </div>
               )}
             </div>
           )}
@@ -887,22 +892,23 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
               <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
                 [EDGE DEFRINGE &amp; TRIM]
               </span>
-              <label className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between text-[10px]">
                   <span className="text-slate-300">Defringe Erode</span>
                   <span className="text-cyan-300 tabular-nums">{erodePx}px</span>
                 </div>
-                <input
-                  type="range"
+                <Slider
+                  aria-label="Defringe Erode"
                   min={0}
                   max={3}
                   step={1}
                   value={erodePx}
                   disabled={disabled || confirming}
-                  onChange={(e) => setErodePx(Number(e.target.value))}
-                  className="w-full accent-cyan-400 cursor-pointer"
+                  onValueChange={(val) =>
+                    setErodePx(Math.round(Array.isArray(val) ? val[0] : val))
+                  }
                 />
-              </label>
+              </div>
 
               <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                 <label className="flex items-center gap-1.5 text-[10px] text-slate-300 cursor-pointer select-none">

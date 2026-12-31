@@ -50,8 +50,10 @@ import { useStoreCartStore } from '../../config/storeCartStore';
 import { formatSpaceBucks } from '../../services/storeService';
 import { isHouseAdminRole, type PlayerSession } from '../../services/walletService';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ChamferButton, SkinChrome, TelemetryWell } from '@/components/ui/tactical';
@@ -311,23 +313,23 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
             className="inset-y-0 left-0 right-auto w-[12px] z-20"
           />
 
-          {/* Account Header */}
-          <div className="relative z-10 shrink-0 px-4 py-3 bg-[var(--spa-bg-obsidian)] flex items-start justify-between gap-3 overflow-hidden">
+          {/* Account Header (Bright White-Leather header_bar -> Obsidian Dark Ink) */}
+          <div className="relative z-10 shrink-0 px-4 py-3 bg-transparent flex items-start justify-between gap-3 overflow-hidden">
             <span aria-hidden="true" className="spa-rail-top-bg" />
             <div className="relative z-10 min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="size-2 bg-[var(--spa-emerald)] shrink-0" />
-                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
+                <span className="size-2 bg-[var(--spa-emerald)] shrink-0 shadow-[0_0_4px_rgba(6,7,10,0.45)]" />
+                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.08em] text-[var(--spa-ink-dark)] truncate [text-shadow:none]">
                   {player.username}
                 </DialogPrimitive.Title>
                 {isAdmin && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.18)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.1em] shrink-0">
+                  <Badge size="xs" variant="amber" className="shrink-0">
                     <Crown className="size-2.5" />
                     <span>Admin</span>
-                  </span>
+                  </Badge>
                 )}
               </div>
-              <DialogPrimitive.Description className="font-mono text-[10px] text-[var(--spa-text-secondary)] mt-1">
+              <DialogPrimitive.Description className="font-mono text-[10px] font-medium text-[var(--spa-ink-dark-muted)] [text-shadow:none] mt-1">
                 Account &amp; Per-Device Client Settings (Local Storage)
               </DialogPrimitive.Description>
 
@@ -351,6 +353,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     type="button"
                     variant="danger"
                     size="xs"
+                    className="[&>.spa-btn-plate-danger]:brightness-[0.44] [&>.spa-btn-plate-danger]:contrast-125"
                     onClick={() => {
                       closeSidebar();
                       onLogout();
@@ -365,7 +368,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
 
             <DialogPrimitive.Close
               aria-label="Close Settings Sidebar"
-              className="relative z-10 size-8 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
+              className="relative z-10 size-8 spa-icon-bezel-btn border-0 outline-none text-[#f4f5f0] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
             >
               <X className="size-4" />
             </DialogPrimitive.Close>
@@ -375,23 +378,19 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
           <ScrollArea className="flex-1 min-h-0">
             <div className="p-4 flex flex-col gap-4">
               {/* Section Heading */}
-              <div className="flex items-center justify-between border-b border-[var(--spa-border-dim)] pb-2">
-                <div className="flex items-center gap-2">
-                  <Monitor className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-                  <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
-                    Graphics &amp; Pacing
-                  </h3>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Monitor className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                      Graphics &amp; Pacing
+                    </h3>
+                  </div>
+                  <Badge size="xs" variant={isCustomProfile ? 'amber' : 'cyan'}>
+                    {activePresetLabel}
+                  </Badge>
                 </div>
-                <span
-                  className={cn(
-                    'px-1.5 py-0.5 spa-chamfer-sm border font-mono text-[9px] font-bold uppercase',
-                    isCustomProfile
-                      ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                      : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
-                  )}
-                >
-                  {activePresetLabel}
-                </span>
+                <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
               </div>
 
               {/* Unified Quality & Display Preset Selector */}
@@ -400,13 +399,15 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   <span className="font-semibold text-[var(--spa-text-primary)]">
                     Quality &amp; Display Preset
                   </span>
-                  <button
+                  <ChamferButton
                     type="button"
+                    variant="telemetry"
+                    size="xs"
                     onClick={handleResetToAdminDefault}
-                    className="px-1.5 py-0.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase cursor-pointer shrink-0"
+                    className="shrink-0"
                   >
                     Reset to Admin Default
-                  </button>
+                  </ChamferButton>
                 </div>
                 {detectedGpuRenderer && (
                   <span
@@ -418,7 +419,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 )}
                 <ToggleGroup
                   multiple={false}
-                  spacing={1}
                   value={isCustomProfile ? [] : [config.preset]}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
@@ -428,14 +428,15 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     }
                   }}
                   aria-label="Unified Quality and Display Preset"
-                  className="w-full grid grid-cols-4 gap-1.5"
+                  className="w-full grid grid-cols-4"
                 >
                   {UNIFIED_PRESET_OPTIONS.map((opt) => (
                     <ToggleGroupItem
                       key={opt.id}
                       value={opt.id}
+                      tone="cyan"
                       title={opt.description}
-                      className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                      className="h-8 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                     >
                       {opt.label}
                     </ToggleGroupItem>
@@ -448,7 +449,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 )}
               </div>
 
-              {/* Arena Render Scale (0.05-step slider) */}
+              {/* Arena Render Scale (0.05-step skinned slider) */}
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)]">
@@ -469,20 +470,16 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     )}
                   </span>
                 </div>
-                <input
-                  type="range"
+                <Slider
                   aria-label="Arena Resolution Scale"
                   min={0.5}
                   max={2.0}
                   step={0.05}
                   value={effectiveDisplay.values.display.resolutionScale}
-                  onChange={(e) =>
-                    setUserDisplaySetting(
-                      'resolutionScale',
-                      Number(Number(e.target.value).toFixed(2))
-                    )
-                  }
-                  className="w-full accent-[#00e5ff] cursor-pointer"
+                  onValueChange={(val) => {
+                    const next = Array.isArray(val) ? val[0] : val;
+                    setUserDisplaySetting('resolutionScale', Number(next.toFixed(2)));
+                  }}
                 />
                 <div className="flex items-center justify-between font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
                   <span>0.50x</span>
@@ -508,7 +505,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </div>
                 <ToggleGroup
                   multiple={false}
-                  spacing={1}
                   value={[config.pbrQuality]}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
@@ -518,13 +514,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     }
                   }}
                   aria-label="PBR Detail"
-                  className="w-full grid grid-cols-3 gap-1.5"
+                  className="w-full grid grid-cols-3"
                 >
                   {PBR_OPTIONS.map((opt) => (
                     <ToggleGroupItem
                       key={opt.id}
                       value={opt.id}
-                      className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-[var(--spa-emerald)] spa-snap cursor-pointer"
+                      tone="emerald"
+                      className="h-8 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                     >
                       {opt.label}
                     </ToggleGroupItem>
@@ -542,7 +539,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </div>
                 <ToggleGroup
                   multiple={false}
-                  spacing={1}
                   value={matchedParticleOption !== undefined ? [String(matchedParticleOption)] : []}
                   onValueChange={(nextValues) => {
                     if (nextValues.length === 0) return;
@@ -553,13 +549,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     }
                   }}
                   aria-label="Particle Budget"
-                  className="w-full grid grid-cols-3 gap-1.5"
+                  className="w-full grid grid-cols-3"
                 >
                   {PARTICLE_BUDGET_OPTIONS.map((budget) => (
                     <ToggleGroupItem
                       key={budget}
                       value={String(budget)}
-                      className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-[var(--spa-emerald)] spa-snap cursor-pointer spa-tabular"
+                      tone="emerald"
+                      className="h-8 font-mono text-[10px] font-bold text-[var(--spa-text-secondary)] hover:text-white spa-tabular"
                     >
                       {Math.round(budget * 100)}%
                     </ToggleGroupItem>
@@ -577,7 +574,6 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </div>
                 <ToggleGroup
                   multiple={false}
-                  spacing={1}
                   value={
                     activeFrameCap === 'vsync' || activeFrameCap === 60 || activeFrameCap === 30
                       ? [String(activeFrameCap)]
@@ -593,13 +589,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     }
                   }}
                   aria-label="Frame Cap"
-                  className="w-full grid grid-cols-3 gap-1.5"
+                  className="w-full grid grid-cols-3"
                 >
                   {FRAME_CAP_OPTIONS.map((cap) => (
                     <ToggleGroupItem
                       key={String(cap)}
                       value={String(cap)}
-                      className="h-8 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                      tone="cyan"
+                      className="h-8 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                     >
                       {cap === 'vsync' ? 'VSync' : `${cap} FPS`}
                     </ToggleGroupItem>
@@ -639,9 +636,9 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     <span className="text-xs font-semibold text-[var(--spa-text-primary)] flex items-center gap-1.5 flex-wrap">
                       <span>Antialiasing (MSAA)</span>
                       {aaNeedsReload && (
-                        <span className="px-1.5 py-0.5 spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase">
+                        <Badge size="xs" variant="amber">
                           Reload to apply
-                        </span>
+                        </Badge>
                       )}
                     </span>
                     <span className="text-[10px] font-normal text-[var(--spa-text-secondary)]">
@@ -656,8 +653,10 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </TelemetryWell>
               </div>
 
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+
               {/* Network Smoothing */}
-              <div className="flex flex-col gap-1.5 pt-1 border-t border-[var(--spa-border-dim)]">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-semibold text-[var(--spa-text-primary)] flex items-center gap-1.5">
                     <Wifi className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
@@ -667,55 +666,62 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     {fixedDelayDisplay}
                   </span>
                 </div>
-                <ToggleGroup
-                  multiple={false}
-                  spacing={1}
-                  value={[activeNetSmoothingValue]}
-                  onValueChange={(nextValues) => {
-                    if (nextValues.length === 0) return;
-                    const v = nextValues[0];
-                    if (
-                      v === 'tight' ||
-                      v === 'balanced' ||
-                      v === 'high_jitter' ||
-                      v === 'adaptive'
-                    ) {
-                      setKnob('netSmoothing', v);
-                      setUserDisplaySetting('adaptiveRenderDelay', v === 'adaptive');
-                      if (v !== 'adaptive') {
-                        setUserDisplaySetting(
-                          'renderDelay',
-                          clampClientRenderDelayMs(NET_SMOOTHING_DELAY_MS[v], activeNetBounds)
-                        );
+                <TelemetryWell compact contentClassName="p-1.5">
+                  <ToggleGroup
+                    multiple={false}
+                    spacing={1}
+                    value={[activeNetSmoothingValue]}
+                    onValueChange={(nextValues) => {
+                      if (nextValues.length === 0) return;
+                      const v = nextValues[0];
+                      if (
+                        v === 'tight' ||
+                        v === 'balanced' ||
+                        v === 'high_jitter' ||
+                        v === 'adaptive'
+                      ) {
+                        setKnob('netSmoothing', v);
+                        setUserDisplaySetting('adaptiveRenderDelay', v === 'adaptive');
+                        if (v !== 'adaptive') {
+                          setUserDisplaySetting(
+                            'renderDelay',
+                            clampClientRenderDelayMs(NET_SMOOTHING_DELAY_MS[v], activeNetBounds)
+                          );
+                        }
                       }
-                    }
-                  }}
-                  aria-label="Network Smoothing"
-                  className="w-full grid grid-cols-2 gap-1.5"
-                >
-                  {netSmoothingOptions.map((opt) => (
-                    <ToggleGroupItem
-                      key={opt.id}
-                      value={opt.id}
-                      className="h-auto py-1.5 px-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col items-start justify-center text-left text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-white spa-snap cursor-pointer"
-                    >
-                      <span className="font-mono text-[10px] font-bold uppercase leading-tight">
-                        {opt.label}
-                      </span>
-                      <span className="font-mono text-[9px] text-[var(--spa-text-muted)] leading-tight spa-tabular">
-                        {opt.sublabel}
-                      </span>
-                    </ToggleGroupItem>
-                  ))}
-                </ToggleGroup>
+                    }}
+                    aria-label="Network Smoothing"
+                    className="w-full grid grid-cols-2 gap-1.5"
+                  >
+                    {netSmoothingOptions.map((opt) => (
+                      <ToggleGroupItem
+                        key={opt.id}
+                        value={opt.id}
+                        tone="cyan"
+                        className="group/net h-11 px-3 bg-[var(--spa-bg-deck)]/75 hover:bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-secondary)] hover:text-white"
+                      >
+                        <span className="flex flex-col items-start justify-center gap-0.5 text-left w-full min-w-0">
+                          <span className="font-mono text-[10px] font-bold uppercase leading-tight truncate w-full">
+                            {opt.label}
+                          </span>
+                          <span className="font-mono text-[9px] text-[var(--spa-text-muted)] group-data-pressed/net:text-[var(--spa-ink-dark-muted)] leading-tight spa-tabular truncate w-full">
+                            {opt.sublabel}
+                          </span>
+                        </span>
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </TelemetryWell>
                 <span className="font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
                   Server ruleset bounds: {activeNetcode.minRenderDelayMs}–
                   {activeNetcode.maxRenderDelayMs}ms (updates live without reconnect)
                 </span>
               </div>
 
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+
               {/* Audio Controls */}
-              <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--spa-border-dim)]">
+              <div className="flex flex-col gap-2.5">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {audioMuted ? (
@@ -727,9 +733,9 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       Audio
                     </h3>
                   </div>
-                  <span className="font-mono text-[9px] uppercase text-[var(--spa-text-muted)]">
+                  <Badge size="xs" variant={audioMuted ? 'amber' : 'emerald'}>
                     {audioMuted ? 'Muted' : 'Active'}
-                  </span>
+                  </Badge>
                 </div>
 
                 <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
@@ -758,17 +764,16 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       {Math.round(sfxVolume * 100)}%
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     aria-label="SFX Volume"
                     min={0}
                     max={1}
                     step={0.05}
                     value={sfxVolume}
-                    onChange={(e) =>
-                      setAppSetting('sfxVolume', Number(Number(e.target.value).toFixed(2)))
-                    }
-                    className="w-full accent-[#00e5ff] cursor-pointer"
+                    onValueChange={(val) => {
+                      const next = Array.isArray(val) ? val[0] : val;
+                      setAppSetting('sfxVolume', Number(next.toFixed(2)));
+                    }}
                   />
                 </div>
 
@@ -781,23 +786,24 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       {Math.round(musicVolume * 100)}%
                     </span>
                   </div>
-                  <input
-                    type="range"
+                  <Slider
                     aria-label="Music Volume"
                     min={0}
                     max={1}
                     step={0.05}
                     value={musicVolume}
-                    onChange={(e) =>
-                      setAppSetting('musicVolume', Number(Number(e.target.value).toFixed(2)))
-                    }
-                    className="w-full accent-[#00e5ff] cursor-pointer"
+                    onValueChange={(val) => {
+                      const next = Array.isArray(val) ? val[0] : val;
+                      setAppSetting('musicVolume', Number(next.toFixed(2)));
+                    }}
                   />
                 </div>
               </div>
 
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+
               {/* HUD & Accessibility Controls */}
-              <div className="flex flex-col gap-2.5 pt-2 border-t border-[var(--spa-border-dim)]">
+              <div className="flex flex-col gap-2.5">
                 <div className="flex items-center gap-2">
                   <Eye className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
                   <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
@@ -836,45 +842,50 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       4-Seat Colors
                     </span>
                   </div>
-                  <ToggleGroup
-                    multiple={false}
-                    spacing={1}
-                    value={[seatColorPalette]}
-                    onValueChange={(nextValues) => {
-                      if (nextValues.length === 0) return;
-                      const v = nextValues[0] as SeatColorPalette;
-                      if (v in SEAT_COLOR_PALETTES) {
-                        setAppSetting('seatColorPalette', v);
-                      }
-                    }}
-                    aria-label="Colorblind Seat Palette"
-                    className="w-full flex flex-col gap-1"
-                  >
-                    {SEAT_PALETTE_ORDER.map((paletteId) => {
-                      const swatches = SEAT_COLOR_PALETTES[paletteId];
-                      return (
-                        <ToggleGroupItem
-                          key={paletteId}
-                          value={paletteId}
-                          className="h-8 px-2.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex items-center justify-between gap-2 text-left text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-white spa-snap cursor-pointer"
-                        >
-                          <span className="font-mono text-[10px] font-bold truncate">
-                            {SEAT_PALETTE_LABELS[paletteId]}
-                          </span>
-                          <span className="inline-flex items-center gap-1 shrink-0">
-                            {swatches.map((hex, idx) => (
-                              <span
-                                key={idx}
-                                aria-hidden="true"
-                                className="size-2.5 rounded-[1px] border border-black/50"
-                                style={{ backgroundColor: hex }}
-                              />
-                            ))}
-                          </span>
-                        </ToggleGroupItem>
-                      );
-                    })}
-                  </ToggleGroup>
+                  <TelemetryWell compact contentClassName="p-1.5">
+                    <ToggleGroup
+                      multiple={false}
+                      spacing={1}
+                      value={[seatColorPalette]}
+                      onValueChange={(nextValues) => {
+                        if (nextValues.length === 0) return;
+                        const v = nextValues[0] as SeatColorPalette;
+                        if (v in SEAT_COLOR_PALETTES) {
+                          setAppSetting('seatColorPalette', v);
+                        }
+                      }}
+                      aria-label="Colorblind Seat Palette"
+                      className="w-full flex flex-col gap-1"
+                    >
+                      {SEAT_PALETTE_ORDER.map((paletteId) => {
+                        const swatches = SEAT_COLOR_PALETTES[paletteId];
+                        return (
+                          <ToggleGroupItem
+                            key={paletteId}
+                            value={paletteId}
+                            tone="emerald"
+                            className="h-8 w-full px-3 bg-[var(--spa-bg-deck)]/75 hover:bg-[var(--spa-surface-bulkhead)] text-[var(--spa-text-secondary)] hover:text-white"
+                          >
+                            <span className="flex w-full items-center justify-between gap-2 min-w-0">
+                              <span className="font-mono text-[10px] font-bold truncate">
+                                {SEAT_PALETTE_LABELS[paletteId]}
+                              </span>
+                              <span className="inline-flex items-center gap-1 shrink-0">
+                                {swatches.map((hex, idx) => (
+                                  <span
+                                    key={idx}
+                                    aria-hidden="true"
+                                    className="size-2.5 rounded-[1px] border border-black/50"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                ))}
+                              </span>
+                            </span>
+                          </ToggleGroupItem>
+                        );
+                      })}
+                    </ToggleGroup>
+                  </TelemetryWell>
                 </div>
               </div>
 
@@ -899,8 +910,10 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 />
               </TelemetryWell>
 
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+
               {/* Auto-Tune (3s Benchmark) */}
-              <div className="pt-1 border-t border-[var(--spa-border-dim)] flex flex-col gap-2">
+              <div className="flex flex-col gap-2">
                 <ChamferButton
                   type="button"
                   variant="telemetry"
