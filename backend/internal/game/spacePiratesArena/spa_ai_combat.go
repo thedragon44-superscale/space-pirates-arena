@@ -88,11 +88,15 @@ func stepCombatUnitAIWithSquad(
 	combatCtx *combatFieldContext,
 ) {
 	u.IsFiring = false
+	if tuning.AITargeting.RetaliationWindowSec <= 0 || tuning.AIManeuver.KiteFracDefault <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
+	aiM := tuning.AIManeuver
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	// Universal retaliation: any combat ship hit recently can fight back at its attacker,
 	// bounded below so stray hits do not pull escorts or reforming wingmen off duty.
-	retal := resolveRetaliationTarget(u, units, seats, currentTick)
+	retal := resolveRetaliationTarget(u, units, seats, currentTick, tuning.AITargeting)
 
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
 		u.AIState = "EVADE"
@@ -132,15 +136,15 @@ func stepCombatUnitAIWithSquad(
 			hullHealth := math.Min(averageHullRatio(u), minHullRatio(u))
 			distToBase := math.Hypot(myBase.Pos.X-u.Pos.X, myBase.Pos.Y-u.Pos.Y)
 			if !u.Retreating {
-				recoveredSinceHit := u.ShieldBase > 0 && averageShieldRatio(u) >= 0.75 &&
+				recoveredSinceHit := u.ShieldBase > 0 && averageShieldRatio(u) >= aiM.DisengageShieldRecoveryPct &&
 					u.LastDamagedTick > 0 && currentTick > u.LastDamagedTick+6*TickRateHz
 				if hullHealth <= disengageThreshold && !recoveredSinceHit &&
-					(u.ShieldBase <= 0 || averageShieldRatio(u) < 0.75 || distToBase > 260.0) {
+					(u.ShieldBase <= 0 || averageShieldRatio(u) < aiM.DisengageShieldRecoveryPct || distToBase > 260.0) {
 					u.Retreating = true
 				}
 			} else {
-				hullHealed := hullHealth > math.Min(0.95, disengageThreshold+0.15)
-				shieldsRecoveredAtAnchor := distToBase <= 220.0 && (u.ShieldBase <= 0 || averageShieldRatio(u) >= 0.75)
+				hullHealed := hullHealth > math.Min(0.95, disengageThreshold+aiM.DisengageHullHysteresis)
+				shieldsRecoveredAtAnchor := distToBase <= 220.0 && (u.ShieldBase <= 0 || averageShieldRatio(u) >= aiM.DisengageShieldRecoveryPct)
 				if hullHealed || shieldsRecoveredAtAnchor {
 					u.Retreating = false
 				}
@@ -193,7 +197,7 @@ func stepCombatUnitAIWithSquad(
 	if u.Brain.Hydrated {
 		peelScale = 0.75 + 0.55*u.Brain.EffectiveAggression
 	}
-	escortPeelRange := 460.0 * peelScale
+	escortPeelRange := aiM.EscortPeelBase * peelScale
 	escortOrbitR := 95.0
 	var mapObjPos Vec2
 	mapObjOrbitR := 140.0
@@ -229,22 +233,22 @@ func stepCombatUnitAIWithSquad(
 		if isBrainFlagshipEscort(u) && !isBrainEnemyBaseSiege(u) && !isBrainEnemyFlagshipHunt(u) {
 			if myFlagship := findSeatMobileFlagship(u.SeatIndex, unitsBySeat); myFlagship != nil {
 				escortVIP = myFlagship
-				escortPeelRange = 580.0 * peelScale
+				escortPeelRange = aiM.EscortPeelAnchor * peelScale
 				escortOrbitR = math.Max(165.0, UnitHitboxRadius(myFlagship)+UnitHitboxRadius(u)+85.0)
 			} else if myStationaryBase := findSeatStationaryBase(u.SeatIndex, unitsBySeat); myStationaryBase != nil {
 				escortVIP = myStationaryBase
-				escortPeelRange = 580.0 * peelScale
+				escortPeelRange = aiM.EscortPeelAnchor * peelScale
 				escortOrbitR = math.Max(185.0, UnitHitboxRadius(myStationaryBase)+UnitHitboxRadius(u)+95.0)
 			} else {
-				setAnchorFallback(580.0)
+				setAnchorFallback(aiM.EscortPeelAnchor)
 			}
 		} else if isBrainHomeDefense(u) && !isBrainEnemyBaseSiege(u) && !isBrainEnemyFlagshipHunt(u) {
 			if myStationaryBase := findSeatStationaryBase(u.SeatIndex, unitsBySeat); myStationaryBase != nil {
 				escortVIP = myStationaryBase
-				escortPeelRange = 580.0 * peelScale
+				escortPeelRange = aiM.EscortPeelAnchor * peelScale
 				escortOrbitR = math.Max(185.0, UnitHitboxRadius(myStationaryBase)+UnitHitboxRadius(u)+95.0)
 			} else {
-				setAnchorFallback(580.0)
+				setAnchorFallback(aiM.EscortPeelAnchor)
 			}
 		} else if u.Brain.MacroObjective == "defend_ally_harvesters" ||
 			u.Brain.MacroObjective == "escort_convoy" || u.Brain.MacroObjective == "economic_harvest" ||
@@ -283,18 +287,18 @@ func stepCombatUnitAIWithSquad(
 	} else if behavior == "base" && u.DoctrineTargetRef == "ally" {
 		if myStationaryBase := findSeatStationaryBase(u.SeatIndex, unitsBySeat); myStationaryBase != nil {
 			escortVIP = myStationaryBase
-			escortPeelRange = 580.0
+			escortPeelRange = aiM.EscortPeelAnchor
 			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myStationaryBase)+UnitHitboxRadius(u)+95.0)
 		} else {
-			setAnchorFallback(580.0)
+			setAnchorFallback(aiM.EscortPeelAnchor)
 		}
 	} else if behavior == "defend_flagship" || (behavior == "flagship" && u.DoctrineTargetRef == "ally") {
 		if myAnchor := bases[u.SeatIndex]; myAnchor != nil && !myAnchor.IsDestroyed {
 			escortVIP = myAnchor
-			escortPeelRange = 580.0
+			escortPeelRange = aiM.EscortPeelAnchor
 			escortOrbitR = math.Max(185.0, UnitHitboxRadius(myAnchor)+UnitHitboxRadius(u)+95.0)
 		} else {
-			setAnchorFallback(580.0)
+			setAnchorFallback(aiM.EscortPeelAnchor)
 		}
 	} else if behavior == "aegis_repair" || behavior == "healing_loop" {
 		escortVIP = findFriendlyRepairVIP(u, squadLeader, unitsBySeat[u.SeatIndex])
@@ -356,6 +360,20 @@ func stepCombatUnitAIWithSquad(
 		}
 	}
 
+	// Honor explicit PilotBrainRuntime doctrine overrides (parsed once at hydration)
+	if u.Brain.Hydrated {
+		if u.Brain.EscortPeelRangeOverride > 0 {
+			escortPeelRange = u.Brain.EscortPeelRangeOverride
+		}
+		if u.Brain.EscortOrbitRadiusOverride > 0 {
+			minClear := 40.0
+			if escortVIP != nil && !escortVIP.IsDestroyed {
+				minClear = UnitHitboxRadius(escortVIP) + UnitHitboxRadius(u) + 24.0
+			}
+			escortOrbitR = math.Max(minClear, u.Brain.EscortOrbitRadiusOverride)
+		}
+	}
+
 	// Staggered target selection cache (~10Hz per unit, immediate invalidation on death)
 	var target *Unit
 	if u.CachedTargetID != "" && currentTick < u.NextTargetEvalTick {
@@ -366,7 +384,7 @@ func stepCombatUnitAIWithSquad(
 	if target == nil {
 		prevTargetID := u.CachedTargetID
 		isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
-		target = selectHostileTargetWithCtx(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, combatCtx)
+		target = selectHostileTargetWithCtxAndTuning(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, tuning, combatCtx)
 		if target != nil {
 			u.CachedTargetID = target.ID
 		} else {
@@ -406,8 +424,8 @@ func stepCombatUnitAIWithSquad(
 		distForm = math.Hypot(formPt.X-u.Pos.X, formPt.Y-u.Pos.Y)
 		leashScale := 1.0
 		if u.Brain.Hydrated {
-			// High CohesionWeight tightens squad leash (0.65x); low CohesionWeight allows wider skirmish roam (1.55x)
-			leashScale = 1.55 - 0.90*u.Brain.EffectiveCohesion
+			// High CohesionWeight tightens squad leash (LeashMinScale); low CohesionWeight allows wider skirmish roam (LeashMaxScale)
+			leashScale = aiM.LeashMaxScale - (aiM.LeashMaxScale-aiM.LeashMinScale)*u.Brain.EffectiveCohesion
 		}
 		maxLeash := tuning.SquadLeashRadius * 1.45 * leashScale
 		if u.ExtendedStats.SquadCohesionLeashRange > 0 && u.ExtendedStats.SquadCohesionLeashRange < maxLeash {
@@ -451,7 +469,7 @@ func stepCombatUnitAIWithSquad(
 			dx := retal.Pos.X - u.Pos.X
 			dy := retal.Pos.Y - u.Pos.Y
 			dRetal := math.Sqrt(dx*dx + dy*dy)
-			engageTargetWithLOS(u, retal, dRetal, effSpeed, world)
+			engageTargetWithLOSTuning(u, retal, dRetal, effSpeed, world, aiM)
 			clampUnitPos(u, world)
 			return
 		}
@@ -587,7 +605,7 @@ func stepCombatUnitAIWithSquad(
 	isHarvInterdict := target.IsHarvester && (behavior == "raid_harvesters" || behavior == "harvester_hunter" ||
 		(u.Brain.Hydrated &&
 			(u.Brain.TargetPriority == "harvesters" || u.Brain.TargetPriority == "cargo_carriers") &&
-			(u.Brain.MacroDegraded || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority))))
+			(u.Brain.MacroDegraded || u.Brain.TargetingMacroOverrideAllowed || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority))))
 	var interdictHome Vec2
 	var interdictBaseR float64
 	if isHarvInterdict {
@@ -626,7 +644,7 @@ func stepCombatUnitAIWithSquad(
 	// Never falls back to home base when an active Macro is offensive/skirmish/gatekeep, or when an unled
 	// squad is explicitly targeting enemy bases/flagships/harvesters.
 	if u.Brain.Hydrated && u.Brain.TacticalManeuver == "screen_intercept" && !target.IsBase &&
-		(u.Brain.MacroDegraded || models.IsTacticalManeuverCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TacticalManeuver)) {
+		(u.Brain.MacroDegraded || u.Brain.TacticalMacroOverrideAllowed || models.IsTacticalManeuverCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TacticalManeuver)) {
 		screenAnchor := escortVIP
 		isOffensiveTarget := u.Brain.TargetPriority == "enemy_base" ||
 			u.Brain.TargetPriority == "flagship" ||
@@ -644,15 +662,19 @@ func stepCombatUnitAIWithSquad(
 	}
 
 	u.AIState = "ENGAGE"
-	engageTargetWithLOS(u, target, dist, moveSpeed, world)
+	engageTargetWithLOSTuning(u, target, dist, moveSpeed, world, aiM)
 	clampUnitPos(u, world)
 }
 
-func resolveRetaliationTarget(u *Unit, units map[string]*Unit, seats *[MaxSeats]Seat, currentTick uint64) *Unit {
+func resolveRetaliationTarget(u *Unit, units map[string]*Unit, seats *[MaxSeats]Seat, currentTick uint64, aiT models.AITargetingTuning) *Unit {
 	if u.LastAttackerID == "" {
 		return nil
 	}
-	if currentTick < u.LastAttackedTick || currentTick-u.LastAttackedTick > selfDefenseWindowTicks {
+	retalWindowTicks := uint64(math.Round(aiT.RetaliationWindowSec * TickRateHz))
+	if retalWindowTicks == 0 {
+		retalWindowTicks = selfDefenseWindowTicks
+	}
+	if currentTick < u.LastAttackedTick || currentTick-u.LastAttackedTick > retalWindowTicks {
 		u.LastAttackerID = ""
 		return nil
 	}
@@ -661,7 +683,11 @@ func resolveRetaliationTarget(u *Unit, units map[string]*Unit, seats *[MaxSeats]
 		u.LastAttackerID = ""
 		return nil
 	}
-	maxRange := math.Max(u.ProjectileRange*1.35, 650.0)
+	rangeMult := aiT.RetaliationRangeMult
+	if rangeMult <= 0 {
+		rangeMult = 1.35
+	}
+	maxRange := math.Max(u.ProjectileRange*rangeMult, 650.0)
 	if math.Hypot(attacker.Pos.X-u.Pos.X, attacker.Pos.Y-u.Pos.Y) > maxRange {
 		return nil
 	}

@@ -175,6 +175,10 @@ func stepFlagshipAI(
 	currentTick uint64,
 ) {
 	u.IsFiring = false
+	if tuning.AIFlagship.HoldEnterMult <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
+	aiF := tuning.AIFlagship
 
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 	turnRate := u.TurnRate
@@ -322,8 +326,8 @@ func stepFlagshipAI(
 		}
 		dist := math.Hypot(advTarget.Pos.X-u.Pos.X, advTarget.Pos.Y-u.Pos.Y)
 		hasLOS := world.HasLineOfSight(u.Pos, advTarget.Pos)
-		holdEnter := optRange * 0.94
-		holdExit := optRange * 1.12
+		holdEnter := optRange * aiF.HoldEnterMult
+		holdExit := optRange * aiF.HoldExitMult
 		if u.FlagshipHolding {
 			if dist > holdExit || !hasLOS {
 				u.FlagshipHolding = false
@@ -363,13 +367,13 @@ func stepFlagshipAI(
 			if ally.IsHarvester {
 				score := math.Sqrt(dSq)
 				if ally.LastAttackedTick > 0 && currentTick <= ally.LastAttackedTick+3*TickRateHz {
-					score -= 800.0
+					score += aiF.SupportHarvUnderFireBonus
 				}
 				if ally.CargoHeld > 0 {
-					score -= 220.0
+					score += aiF.SupportHarvCargoBonus
 				}
 				if ally.ID == u.FlagshipEscortID {
-					score -= 260.0 // stickiness prevents bouncing between two equidistant harvesters
+					score += aiF.SupportHarvStickyBonus // stickiness prevents bouncing between two equidistant harvesters
 				}
 				if score < bestHarvScore {
 					bestHarvScore = score
@@ -423,7 +427,7 @@ func stepFlagshipAI(
 				world.HasLineOfSight(u.FlagshipCoverPos, threat.Pos) ||
 				!isPointClearOfSolidObstacles(u.FlagshipCoverPos, UnitHitboxRadius(u)+8.0, world)
 			if needReeval {
-				if coverPt, found := findProjectileBlockingCoverPoint(u, threat.Pos, world); found {
+				if coverPt, found := findProjectileBlockingCoverPointWithMaxDist(u, threat.Pos, world, aiF.CoverMaxDist); found {
 					u.FlagshipCoverPos = coverPt
 					u.FlagshipHasCover = true
 					u.FlagshipCoverTick = currentTick
@@ -498,8 +502,15 @@ func stepFlagshipAI(
 // findProjectileBlockingCoverPoint locates the best tactical shadow spot behind a
 // projectile-blocking map object (object sits directly between threatPos and flagship).
 func findProjectileBlockingCoverPoint(u *Unit, threatPos Vec2, world *WorldState) (Vec2, bool) {
+	return findProjectileBlockingCoverPointWithMaxDist(u, threatPos, world, models.DefaultSPATuningConfig().AIFlagship.CoverMaxDist)
+}
+
+func findProjectileBlockingCoverPointWithMaxDist(u *Unit, threatPos Vec2, world *WorldState, coverMaxDist float64) (Vec2, bool) {
 	if world == nil || world.Env == nil || len(world.Env.Objects) == 0 {
 		return Vec2{}, false
+	}
+	if coverMaxDist <= 0 {
+		coverMaxDist = 1250.0
 	}
 
 	shipR := UnitHitboxRadius(u)
@@ -535,7 +546,7 @@ func findProjectileBlockingCoverPoint(u *Unit, threatPos Vec2, world *WorldState
 		}
 
 		travelDist := math.Hypot(coverPt.X-u.Pos.X, coverPt.Y-u.Pos.Y)
-		if travelDist > 1250.0 {
+		if travelDist > coverMaxDist {
 			continue
 		}
 		// Prefer closer cover spots that are not directly on top of the threat

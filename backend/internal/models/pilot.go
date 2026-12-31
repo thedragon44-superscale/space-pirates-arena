@@ -209,6 +209,7 @@ type CatalogDoctrine struct {
 	MacroResourceTier   *int16                 `json:"macroResourceTier,omitempty"`
 	FormationShape      string                 `json:"formationShape"`
 	FormationPlacement  string                 `json:"formationPlacement"`
+	CompatibleMacros    []string               `json:"compatibleMacros"`
 	ExtraParams         map[string]interface{} `json:"extraParams,omitempty"`
 	IsEnabled           bool                   `json:"isEnabled"`
 	UpdatedAt           time.Time              `json:"updatedAt,omitempty"`
@@ -494,6 +495,8 @@ func cloneCatalogDoctrine(d CatalogDoctrine) CatalogDoctrine {
 		v := *d.MacroResourceTier
 		cp.MacroResourceTier = &v
 	}
+	cp.CompatibleMacros = make([]string, len(d.CompatibleMacros))
+	copy(cp.CompatibleMacros, d.CompatibleMacros)
 	if len(d.ExtraParams) > 0 {
 		cp.ExtraParams = make(map[string]interface{}, len(d.ExtraParams))
 		for k, v := range d.ExtraParams {

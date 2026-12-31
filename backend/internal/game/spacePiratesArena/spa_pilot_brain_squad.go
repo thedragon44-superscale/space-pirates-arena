@@ -1,10 +1,75 @@
 package spacePiratesArena
 
 import (
+	"encoding/json"
+	"math"
 	"math/rand"
 
 	"space-pirates-arena-server/internal/models"
 )
+
+func doctrineExtraFloat(doc models.CatalogDoctrine, keys ...string) float64 {
+	if len(doc.ExtraParams) == 0 {
+		return 0
+	}
+	for _, k := range keys {
+		raw, ok := doc.ExtraParams[k]
+		if !ok || raw == nil {
+			continue
+		}
+		var v float64
+		switch n := raw.(type) {
+		case float64:
+			v = n
+		case float32:
+			v = float64(n)
+		case int:
+			v = float64(n)
+		case int64:
+			v = float64(n)
+		case json.Number:
+			parsed, err := n.Float64()
+			if err != nil {
+				continue
+			}
+			v = parsed
+		default:
+			continue
+		}
+		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
+			continue
+		}
+		return v
+	}
+	return 0
+}
+
+func resolveDoctrineOverrideFloat(keys []string, docs ...models.CatalogDoctrine) float64 {
+	for _, d := range docs {
+		if v := doctrineExtraFloat(d, keys...); v > 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func isDoctrineMacroCompatible(
+	doc models.CatalogDoctrine,
+	macroObjective string,
+	fallback func(macroObj, field string) bool,
+	fieldVal string,
+) (compatible bool, usedDBList bool) {
+	if len(doc.CompatibleMacros) > 0 {
+		normMacro := models.NormalizeMacroObjective(macroObjective)
+		for _, m := range doc.CompatibleMacros {
+			if models.NormalizeMacroObjective(m) == normMacro {
+				return true, true
+			}
+		}
+		return false, true
+	}
+	return fallback(macroObjective, fieldVal), false
+}
 
 // resolveSquadBaseLoopDoctrine resolves the 3-tier Squad-Cohesive Base Loop strictly from
 // living squad composition: Priority 1 Harvester > Priority 2 Repair > Priority 3 Skirmish.
@@ -258,18 +323,40 @@ func HydrateSquadBrainWithEchelon(members []*Unit, catalog *models.PilotCatalogS
 
 	// Macro Sovereignty: when an active Macro is set by a living Commander or Admiral,
 	// Targeting and Tactical doctrines may refine engagement but MUST NEVER contradict Macro.
+	targMacroDBAllowed := false
+	tactMacroDBAllowed := false
 	if !macroDegraded {
-		if !models.IsTargetPriorityCompatibleWithMacro(macroDoc.MacroObjective, targDoc.TargetPriority) {
+		targCompat, targUsedDB := isDoctrineMacroCompatible(targDoc, macroDoc.MacroObjective, models.IsTargetPriorityCompatibleWithMacro, targDoc.TargetPriority)
+		if !targCompat {
 			targDoc.TargetPriority = models.DefaultTargetPriorityForMacro(macroDoc.MacroObjective)
 			targPilotID = 0
 			targDegraded = true
+		} else if targUsedDB {
+			targMacroDBAllowed = true
 		}
-		if !models.IsTacticalManeuverCompatibleWithMacro(macroDoc.MacroObjective, tactDoc.TacticalManeuver) {
+		tactCompat, tactUsedDB := isDoctrineMacroCompatible(tactDoc, macroDoc.MacroObjective, models.IsTacticalManeuverCompatibleWithMacro, tactDoc.TacticalManeuver)
+		if !tactCompat {
 			tactDoc.TacticalManeuver = models.DefaultTacticalManeuverForMacro(macroDoc.MacroObjective)
 			tactDoc.FlankAngleDeg = 0
 			tactPilotID = 0
 			tactDegraded = true
+		} else if tactUsedDB {
+			tactMacroDBAllowed = true
 		}
+	}
+
+	// Parse optional flat doctrine ExtraParams overrides once at hydration (zero 60Hz map lookups)
+	kiteOverride := resolveDoctrineOverrideFloat([]string{"kiteFrac", "kite_frac"}, tactDoc, targDoc, macroDoc)
+	if kiteOverride > 0 {
+		kiteOverride = clampFloat(kiteOverride, 0.05, 0.95)
+	}
+	peelOverride := resolveDoctrineOverrideFloat([]string{"escortPeelRange", "escort_peel_range"}, tactDoc, targDoc, macroDoc)
+	if peelOverride > 0 {
+		peelOverride = clampFloat(peelOverride, 50.0, 2000.0)
+	}
+	orbitOverride := resolveDoctrineOverrideFloat([]string{"escortOrbitRadius", "escort_orbit_radius"}, tactDoc, targDoc, macroDoc)
+	if orbitOverride > 0 {
+		orbitOverride = clampFloat(orbitOverride, 40.0, 800.0)
 	}
 
 	if leaderPlace == "" || (leaderPlace == "center" && !formDegraded && formDoc.FormationPlacement != "" && formDoc.FormationPlacement != "center") {
@@ -378,6 +465,7 @@ func HydrateSquadBrainWithEchelon(members []*Unit, catalog *models.PilotCatalogS
 		u.Brain.TargetPriority = targDoc.TargetPriority
 		u.Brain.TargetingSourcePilotID = targPilotID
 		u.Brain.TargetingDegraded = targDegraded
+		u.Brain.TargetingMacroOverrideAllowed = targMacroDBAllowed
 
 		u.Brain.TacticalManeuver = tactDoc.TacticalManeuver
 		u.Brain.FlankAngleDeg = tactDoc.FlankAngleDeg
@@ -385,6 +473,26 @@ func HydrateSquadBrainWithEchelon(members []*Unit, catalog *models.PilotCatalogS
 		u.Brain.TacticalRangeMult = tactDoc.EngagementRangeMult
 		u.Brain.TacticalSourcePilotID = tactPilotID
 		u.Brain.TacticalDegraded = tactDegraded
+		u.Brain.TacticalMacroOverrideAllowed = tactMacroDBAllowed
+
+		u.Brain.KiteFracOverride = kiteOverride
+		if u.Brain.KiteFracOverride <= 0 {
+			if baseKite := doctrineExtraFloat(baseDoc, "kiteFrac", "kite_frac"); baseKite > 0 {
+				u.Brain.KiteFracOverride = clampFloat(baseKite, 0.05, 0.95)
+			}
+		}
+		u.Brain.EscortPeelRangeOverride = peelOverride
+		if u.Brain.EscortPeelRangeOverride <= 0 {
+			if basePeel := doctrineExtraFloat(baseDoc, "escortPeelRange", "escort_peel_range"); basePeel > 0 {
+				u.Brain.EscortPeelRangeOverride = clampFloat(basePeel, 50.0, 2000.0)
+			}
+		}
+		u.Brain.EscortOrbitRadiusOverride = orbitOverride
+		if u.Brain.EscortOrbitRadiusOverride <= 0 {
+			if baseOrbit := doctrineExtraFloat(baseDoc, "escortOrbitRadius", "escort_orbit_radius"); baseOrbit > 0 {
+				u.Brain.EscortOrbitRadiusOverride = clampFloat(baseOrbit, 40.0, 800.0)
+			}
+		}
 
 		u.Brain.MacroObjective = macroDoc.MacroObjective
 		u.Brain.MacroResourceTier = macroResTier
@@ -531,6 +639,19 @@ func HydrateSoloEnsignBrain(u *Unit, catalog *models.PilotCatalogSnapshot, auxHP
 	u.Brain.MacroObjective = macroDoc.MacroObjective
 	u.Brain.MacroDegraded = true
 
+	u.Brain.KiteFracOverride = 0
+	if v := resolveDoctrineOverrideFloat([]string{"kiteFrac", "kite_frac"}, tactDoc, baseDoc); v > 0 {
+		u.Brain.KiteFracOverride = clampFloat(v, 0.05, 0.95)
+	}
+	u.Brain.EscortPeelRangeOverride = 0
+	if v := resolveDoctrineOverrideFloat([]string{"escortPeelRange", "escort_peel_range"}, tactDoc, baseDoc); v > 0 {
+		u.Brain.EscortPeelRangeOverride = clampFloat(v, 50.0, 2000.0)
+	}
+	u.Brain.EscortOrbitRadiusOverride = 0
+	if v := resolveDoctrineOverrideFloat([]string{"escortOrbitRadius", "escort_orbit_radius"}, tactDoc, baseDoc); v > 0 {
+		u.Brain.EscortOrbitRadiusOverride = clampFloat(v, 40.0, 800.0)
+	}
+
 	if usedCustomBase {
 		if baseDoc.SpacingPx > 0 {
 			u.Brain.FormationSpacingPx = baseDoc.SpacingPx
@@ -623,7 +744,7 @@ func projectBrainToDoctrineKey(u *Unit) string {
 	}
 	// Active Macro takes precedence over contradictory TargetPriority; only allow TargetPriority
 	// to project a doctrine key when Macro is degraded or TargetPriority is Macro-compatible.
-	if u.Brain.MacroDegraded || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority) {
+	if u.Brain.MacroDegraded || u.Brain.TargetingMacroOverrideAllowed || models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, u.Brain.TargetPriority) {
 		switch u.Brain.TargetPriority {
 		case "harvesters":
 			return "harvester_hunter"

@@ -37,6 +37,11 @@ func stepRepairUnitAIWithCtx(
 	combatCtx *combatFieldContext,
 ) {
 	u.IsFiring = false
+	if tuning.AIRepair.ResupplyRefillSec <= 0 || tuning.AIManeuver.DisengageShieldRecoveryPct <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
+	aiR := tuning.AIRepair
+	aiM := tuning.AIManeuver
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	isUnlimited := u.RepairSupplyMax < 0
@@ -95,7 +100,7 @@ func stepRepairUnitAIWithCtx(
 			if canFireAtHostiles {
 				aimNoseAndFire(u, nearbyHostile, world)
 			}
-			refillPerTick := u.RepairSupplyMax / (2.0 * TickRateHz)
+			refillPerTick := u.RepairSupplyMax / (aiR.ResupplyRefillSec * TickRateHz)
 			u.RepairSupply = math.Min(u.RepairSupplyMax, u.RepairSupply+refillPerTick)
 			if u.RepairSupply >= u.RepairSupplyMax {
 				u.RepairSupply = u.RepairSupplyMax
@@ -118,7 +123,7 @@ func stepRepairUnitAIWithCtx(
 				if hullHealth <= disengage && (u.ShieldBase <= 0 || averageShieldRatio(u) < 0.70) {
 					u.Retreating = true
 				}
-			} else if hullHealth > math.Min(0.95, disengage+0.15) || (distHome <= 220.0 && (u.ShieldBase <= 0 || averageShieldRatio(u) >= 0.75)) {
+			} else if hullHealth > math.Min(0.95, disengage+aiM.DisengageHullHysteresis) || (distHome <= 220.0 && (u.ShieldBase <= 0 || averageShieldRatio(u) >= aiM.DisengageShieldRecoveryPct)) {
 				u.Retreating = false
 			}
 			if u.Retreating {
@@ -196,19 +201,19 @@ func stepRepairUnitAIWithCtx(
 		}
 		if patient == nil {
 			secondaryScan := math.Max(healRange*2.5, 450.0)
-			if cand := findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx); cand != nil {
+			if cand := findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx, aiR); cand != nil {
 				if math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y) <= secondaryScan {
 					patient = cand
 				}
 			}
 		}
 	} else {
-		patient = findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx)
+		patient = findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx, aiR)
 	}
 	if patient == nil {
 		u.RepairTargetID = ""
-		// Proactively top off at PrimaryAnchor if finite supply is below 50% and nobody needs healing right now
-		if !isUnlimited && u.RepairSupplyMax > 0 && u.RepairSupply < u.RepairSupplyMax*0.50 {
+		// Proactively top off at PrimaryAnchor if finite supply is below ProactiveResupplyPct and nobody needs healing right now
+		if !isUnlimited && u.RepairSupplyMax > 0 && u.RepairSupply < u.RepairSupplyMax*aiR.ProactiveResupplyPct {
 			u.AIState = "RESUPPLY"
 			return
 		}
@@ -358,7 +363,7 @@ func canHealerTargetAlly(healer, ally *Unit) bool {
 	return true
 }
 
-func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSeatSameSeatBonus bool) float64 {
+func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSeatSameSeatBonus bool, aiR models.AIRepairTuning) float64 {
 	totalMax := (ally.ShieldBase + ally.HullBase) * 4.0
 	if ally.UnifiedVitals {
 		totalMax = ally.ShieldBase + ally.HullBase
@@ -367,7 +372,7 @@ func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSea
 	if totalMax > 0 {
 		dmgRatio = (ms + mh) / totalMax
 	}
-	dmgWeight := 1200.0
+	dmgWeight := aiR.DmgRatioWeight
 	var macroObj, targPri string
 	if healer.Brain.Hydrated {
 		if !healer.Brain.MacroDegraded {
@@ -384,12 +389,12 @@ func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSea
 	dx := ally.Pos.X - healer.Pos.X
 	dy := ally.Pos.Y - healer.Pos.Y
 	d := math.Sqrt(dx*dx + dy*dy)
-	score := dmgRatio*dmgWeight + mh*2.5 - d*0.45
+	score := dmgRatio*dmgWeight + mh*aiR.MissingHullWeight - d*aiR.DistancePenalty
 	if ally.IsHarvester && ally.CargoHeld > 0 {
-		score += 220.0
+		score += aiR.LoadedHarvesterBonus
 	}
 	if multiSeatSameSeatBonus {
-		score += 80.0 // slight preference for own ships over teammates at equal need
+		score += aiR.OwnSeatBonus // slight preference for own ships over teammates at equal need
 	}
 	if healer.Brain.Hydrated {
 		if ally.IsHarvester && (macroObj == "defend_ally_harvesters" || targPri == "ally_harvester_escort") {
@@ -404,9 +409,9 @@ func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSea
 	return score
 }
 
-func findMostDamagedAlliedUnit(healer, homeBase *Unit, units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, combatCtx *combatFieldContext) *Unit {
+func findMostDamagedAlliedUnit(healer, homeBase *Unit, units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, combatCtx *combatFieldContext, aiR models.AIRepairTuning) *Unit {
 	if combatCtx == nil || !combatCtx.sharedAlliedHealing || combatCtx.seats == nil {
-		return findMostDamagedAlly(healer, homeBase, units, unitsBySeat[healer.SeatIndex])
+		return findMostDamagedAlly(healer, homeBase, units, unitsBySeat[healer.SeatIndex], aiR)
 	}
 	if healer.RepairTargetID != "" {
 		if cur, ok := units[healer.RepairTargetID]; ok && canHealerTargetAlly(healer, cur) && AreSeatsAllied(combatCtx.seats, healer.SeatIndex, cur.SeatIndex) {
@@ -430,7 +435,7 @@ func findMostDamagedAlliedUnit(healer, homeBase *Unit, units map[string]*Unit, u
 			if ms+mh <= 2.0 {
 				continue
 			}
-			score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, seatIdx == healer.SeatIndex)
+			score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, seatIdx == healer.SeatIndex, aiR)
 			if score > bestScore {
 				bestScore = score
 				best = ally
@@ -440,7 +445,7 @@ func findMostDamagedAlliedUnit(healer, homeBase *Unit, units map[string]*Unit, u
 	return best
 }
 
-func findMostDamagedAlly(healer, homeBase *Unit, units map[string]*Unit, allies []*Unit) *Unit {
+func findMostDamagedAlly(healer, homeBase *Unit, units map[string]*Unit, allies []*Unit, aiR models.AIRepairTuning) *Unit {
 	// Stick to current patient until topped off if still damaged and alive
 	if healer.RepairTargetID != "" {
 		if cur, ok := units[healer.RepairTargetID]; ok && canHealerTargetAlly(healer, cur) && cur.SeatIndex == healer.SeatIndex {
@@ -461,7 +466,7 @@ func findMostDamagedAlly(healer, homeBase *Unit, units map[string]*Unit, allies 
 		if ms+mh <= 2.0 {
 			continue
 		}
-		score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, false)
+		score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, false, aiR)
 		if score > bestScore {
 			bestScore = score
 			best = ally

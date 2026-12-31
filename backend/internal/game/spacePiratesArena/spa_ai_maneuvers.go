@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"space-pirates-arena-server/internal/game/envphysics"
+	"space-pirates-arena-server/internal/models"
 )
 
 // computeHarvesterInterdictPoint calculates a blocking intercept point directly between an enemy
@@ -147,6 +148,10 @@ func engageHarvesterInterdict(u, target *Unit, enemyHome Vec2, enemyBaseR, dist,
 }
 
 func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, world *WorldState) {
+	engageTargetWithLOSTuning(u, target, dist, effSpeed, world, models.DefaultSPATuningConfig().AIManeuver)
+}
+
+func engageTargetWithLOSTuning(u *Unit, target *Unit, dist float64, effSpeed float64, world *WorldState, aiM models.AIManeuverTuning) {
 	optRange := u.OptimalRange
 	if optRange <= 0 {
 		optRange = 280.0
@@ -211,29 +216,36 @@ func engageTargetWithLOS(u *Unit, target *Unit, dist float64, effSpeed float64, 
 		u.Angle = rotateTowards(u.Angle, getCloseCourse(), u.TurnRate)
 	}
 
-	kiteFrac := 0.48
+	kiteFrac := aiM.KiteFracDefault
+	if kiteFrac <= 0 {
+		kiteFrac = 0.48
+	}
 	if u.Brain.Hydrated {
 		optRange = math.Min(fireRange, optRange*u.Brain.EffectiveRangeMult())
-		switch u.Brain.TacticalManeuver {
-		case "kite_standoff":
-			kiteFrac = 0.74
-		case "brawl_dive":
-			kiteFrac = 0.22
-		case "disengage_regroup":
-			kiteFrac = 0.62
-		case "screen_intercept":
-			kiteFrac = 0.36
-		default:
-			if u.Brain.TacticalDegraded {
-				kiteFrac = 0.48 + (u.Brain.EffectiveRangeMult()-1.0)*0.85
+		if u.Brain.KiteFracOverride > 0 {
+			kiteFrac = clampFloat(u.Brain.KiteFracOverride, 0.05, 0.95)
+		} else {
+			switch u.Brain.TacticalManeuver {
+			case "kite_standoff":
+				kiteFrac = aiM.KiteFracStandoff
+			case "brawl_dive":
+				kiteFrac = aiM.KiteFracBrawl
+			case "disengage_regroup":
+				kiteFrac = aiM.KiteFracDisengage
+			case "screen_intercept":
+				kiteFrac = aiM.KiteFracScreen
+			default:
+				if u.Brain.TacticalDegraded {
+					kiteFrac = aiM.KiteFracDefault + (u.Brain.EffectiveRangeMult()-1.0)*0.85
+				}
 			}
+			// Smoothly modulate standoff kiting by blended EffectiveCaution and EffectiveAggression
+			kiteFrac = clampFloat(
+				kiteFrac+(u.Brain.EffectiveCaution-0.45)*aiM.CautionKiteScale-(u.Brain.EffectiveAggression-0.50)*aiM.AggressionKiteScale,
+				0.15,
+				0.82,
+			)
 		}
-		// Smoothly modulate standoff kiting by blended EffectiveCaution and EffectiveAggression
-		kiteFrac = clampFloat(
-			kiteFrac+(u.Brain.EffectiveCaution-0.45)*0.22-(u.Brain.EffectiveAggression-0.50)*0.16,
-			0.15,
-			0.82,
-		)
 	} else if u.Doctrine == "standoff_sniper" {
 		kiteFrac = 0.72
 	}

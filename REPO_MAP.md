@@ -8,13 +8,14 @@
 ## Root Docs
 - `PERK_AND_SKILL_CREATOR_SPEC.md` — Authoritative Skill & Perk Creator schema, 19 triggers, scopes, echelon rules, and all 63 live unit stat modifier variables.
 - `MENU_CARD_FRAME_HANDOFF.md` — 9-slice metal bezel frame geometry, CSS `border-image` math, and `TacticalFrame` implementation handoff for menu layout cards.
+- `docs/AI_PHASE2_TO_BROWSER_HANDOFF.md` — Backend JSON/enum/SQL contract handoff for Allied Support Weapons, Data-Driven AI Tuning (`SPATuningConfig`), and Doctrine Macro Compatibility (Phase 3 Admin UI input).
 
 ---
 
 ## Backend (`backend/`)
 
 - **Entry & Docs:** `cmd/server/main.go`, `backendArchitecture.md`, `dbArchitecture.md`, `unit_templates.md`
-- **Migrations:** `migrations/001_*.sql` → `064_dev_draft_pipeline.sql` (next migration: `065_...`)
+- **Migrations:** `migrations/001_*.sql` → `065_ai_doctrine_compatible_macros.sql` (next migration: `066_...`)
 - **HTTP & WS Handlers (`internal/api/`):**
   - Core / Auth / Diagnostics: `auth_handlers.go`, `spa_handlers.go`, `spa_cosmetics_handlers.go`, `diagnostics_handlers.go`, `http_helpers.go`, `http_opt.go`, `rate_limit.go`, `draft_scope_test.go`
   - Comms & E2EE: `e2ee_handlers.go`, `e2ee_hub.go`, `comms_friends_handlers.go`, `comms_channels_handlers.go`

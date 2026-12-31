@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/lib/pq"
 	"space-pirates-arena-server/internal/models"
 )
 
@@ -74,7 +75,8 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		       is_ensign_default, is_drone_fallback, aggression, caution, cohesion_weight, disengage_hp_pct,
 		       engagement_range_mult, flank_angle_deg, spacing_px,
 		       target_priority, tactical_maneuver, macro_objective, macro_resource_tier,
-		       formation_shape, formation_placement, extra_params, is_enabled, updated_at
+		       formation_shape, formation_placement, COALESCE(compatible_macros, '{}'::text[]),
+		       extra_params, is_enabled, updated_at
 		  FROM public.spa_catalog_doctrines
 		 ORDER BY min_rank_order ASC, doctrine_id ASC
 	`)
@@ -92,9 +94,13 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			&d.IsEnsignDefault, &d.IsDroneFallback, &d.Aggression, &d.Caution, &d.CohesionWeight, &d.DisengageHPPct,
 			&d.EngagementRangeMult, &d.FlankAngleDeg, &d.SpacingPx,
 			&d.TargetPriority, &d.TacticalManeuver, &d.MacroObjective, &macroTier,
-			&d.FormationShape, &d.FormationPlacement, &extraRaw, &d.IsEnabled, &d.UpdatedAt,
+			&d.FormationShape, &d.FormationPlacement, pq.Array(&d.CompatibleMacros),
+			&extraRaw, &d.IsEnabled, &d.UpdatedAt,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_catalog_doctrines: %w", err)
+		}
+		if d.CompatibleMacros == nil {
+			d.CompatibleMacros = []string{}
 		}
 		if macroTier.Valid {
 			v := macroTier.Int16
@@ -580,6 +586,23 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 		}
 		macroTier = *d.MacroResourceTier
 	}
+	cleanedMacros := make([]string, 0, len(d.CompatibleMacros))
+	seenMacro := make(map[string]bool, len(d.CompatibleMacros))
+	for _, raw := range d.CompatibleMacros {
+		m := strings.TrimSpace(raw)
+		if m == "" {
+			continue
+		}
+		if !models.ValidMacroObjectives[m] {
+			return 0, fmt.Errorf("invalid compatibleMacros entry %q", m)
+		}
+		if !seenMacro[m] {
+			seenMacro[m] = true
+			cleanedMacros = append(cleanedMacros, m)
+		}
+	}
+	d.CompatibleMacros = cleanedMacros
+
 	extraRaw, err := json.Marshal(d.ExtraParams)
 	if err != nil || d.ExtraParams == nil {
 		extraRaw = []byte("{}")
@@ -595,8 +618,8 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 				engagement_range_mult = $12, flank_angle_deg = $13, spacing_px = $14,
 				target_priority = $15, tactical_maneuver = $16, macro_objective = $17,
 				macro_resource_tier = $18, formation_shape = $19, formation_placement = $20,
-				extra_params = $21::jsonb, is_enabled = $22, updated_at = NOW()
-			 WHERE doctrine_id = $23
+				compatible_macros = $21, extra_params = $22::jsonb, is_enabled = $23, updated_at = NOW()
+			 WHERE doctrine_id = $24
 			 RETURNING doctrine_id
 		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer,
 			d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
@@ -604,7 +627,7 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
 			d.TargetPriority, d.TacticalManeuver, d.MacroObjective,
 			macroTier, d.FormationShape, d.FormationPlacement,
-			string(extraRaw), d.IsEnabled, d.DoctrineID).Scan(&id)
+			pq.Array(cleanedMacros), string(extraRaw), d.IsEnabled, d.DoctrineID).Scan(&id)
 	} else {
 		err = Conn.QueryRow(`
 			INSERT INTO public.spa_catalog_doctrines (
@@ -612,14 +635,14 @@ func UpsertCatalogDoctrine(d *models.CatalogDoctrine) (int, error) {
 				aggression, caution, cohesion_weight, disengage_hp_pct,
 				engagement_range_mult, flank_angle_deg, spacing_px,
 				target_priority, tactical_maneuver, macro_objective, macro_resource_tier,
-				formation_shape, formation_placement, extra_params, is_enabled, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21::jsonb,$22,NOW())
+				formation_shape, formation_placement, compatible_macros, extra_params, is_enabled, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,NOW())
 			RETURNING doctrine_id
 		`, d.Slug, d.DisplayName, d.Description, d.BrainLayer, d.MinRankOrder, d.IsEnsignDefault, d.IsDroneFallback,
 			d.Aggression, d.Caution, d.CohesionWeight, d.DisengageHPPct,
 			d.EngagementRangeMult, d.FlankAngleDeg, d.SpacingPx,
 			d.TargetPriority, d.TacticalManeuver, d.MacroObjective, macroTier,
-			d.FormationShape, d.FormationPlacement, string(extraRaw), d.IsEnabled).Scan(&id)
+			d.FormationShape, d.FormationPlacement, pq.Array(cleanedMacros), string(extraRaw), d.IsEnabled).Scan(&id)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_catalog_doctrines: %w", err)

@@ -572,6 +572,103 @@ func TestAlliedTargetedNaniteHealingAndEnemyPassThrough(t *testing.T) {
 	}
 }
 
+func TestPhase2DataDrivenAITuningAndDoctrineOverrides(t *testing.T) {
+	// 1. Zero-value SPATuningConfig normalizes all 5 AI tuning blocks to exact baseline defaults
+	norm := models.NormalizeSPATuningConfig(models.SPATuningConfig{})
+	def := models.DefaultSPATuningConfig()
+	if norm.AITargeting != def.AITargeting {
+		t.Fatalf("AITargeting normalization mismatch: got %+v want %+v", norm.AITargeting, def.AITargeting)
+	}
+	if norm.AIManeuver != def.AIManeuver {
+		t.Fatalf("AIManeuver normalization mismatch: got %+v want %+v", norm.AIManeuver, def.AIManeuver)
+	}
+	if norm.AIRepair != def.AIRepair {
+		t.Fatalf("AIRepair normalization mismatch: got %+v want %+v", norm.AIRepair, def.AIRepair)
+	}
+	if norm.AIHarvester != def.AIHarvester {
+		t.Fatalf("AIHarvester normalization mismatch: got %+v want %+v", norm.AIHarvester, def.AIHarvester)
+	}
+	if norm.AIFlagship != def.AIFlagship {
+		t.Fatalf("AIFlagship normalization mismatch: got %+v want %+v", norm.AIFlagship, def.AIFlagship)
+	}
+
+	// 2. HydrateSquadBrainWithEchelon respects DB CompatibleMacros and ExtraParams overrides
+	cat := models.NewEmptyPilotCatalogSnapshot()
+	cat.RanksBySlug["commander"] = models.PilotRank{
+		RankSlug:       "commander",
+		RankOrder:      3,
+		ChainTierGroup: "commander",
+		CommandScope:   "squad",
+	}
+	cat.DoctrinesByID[1] = models.CatalogDoctrine{
+		DoctrineID:     1,
+		Slug:           "macro_combat_skirmish",
+		BrainLayer:     "macro",
+		MacroObjective: "combat_skirmish",
+		IsEnabled:      true,
+	}
+	// Normally targetPriority="harvesters" is incompatible with macro "combat_skirmish",
+	// but CompatibleMacros explicitly permits it here.
+	cat.DoctrinesByID[2] = models.CatalogDoctrine{
+		DoctrineID:       2,
+		Slug:             "targ_custom_raider",
+		BrainLayer:       "targeting",
+		TargetPriority:   "harvesters",
+		CompatibleMacros: []string{"combat_skirmish"},
+		IsEnabled:        true,
+	}
+	cat.DoctrinesByID[3] = models.CatalogDoctrine{
+		DoctrineID:       3,
+		Slug:             "tact_custom_kite",
+		BrainLayer:       "tactical",
+		TacticalManeuver: "kite_standoff",
+		CompatibleMacros: []string{"combat_skirmish"},
+		ExtraParams: map[string]interface{}{
+			"kiteFrac":          0.83,
+			"escortPeelRange":   710.0,
+			"escortOrbitRadius": 135.0,
+		},
+		IsEnabled: true,
+	}
+	cat.PilotsByID[101] = models.PilotProfile{
+		PilotID:     101,
+		RankSlug:    "commander",
+		DoctrineIDs: []int{1, 2, 3},
+		IsEnabled:   true,
+	}
+
+	u := makeTestUnit(80, "u80", 0, Vec2{X: 400, Y: 400}, 100, 100)
+	u.SquadID = 1
+	u.Brain.PilotID = 101
+	HydrateSquadBrainWithEchelon([]*Unit{u}, &cat, nil)
+
+	if u.Brain.TargetingDegraded || u.Brain.TargetPriority != "harvesters" || !u.Brain.TargetingMacroOverrideAllowed {
+		t.Fatalf("expected CompatibleMacros to permit harvesters under combat_skirmish: degraded=%v prio=%q allowed=%v",
+			u.Brain.TargetingDegraded, u.Brain.TargetPriority, u.Brain.TargetingMacroOverrideAllowed)
+	}
+	if math.Abs(u.Brain.KiteFracOverride-0.83) > 1e-6 ||
+		math.Abs(u.Brain.EscortPeelRangeOverride-710.0) > 1e-6 ||
+		math.Abs(u.Brain.EscortOrbitRadiusOverride-135.0) > 1e-6 {
+		t.Fatalf("ExtraParams overrides not hydrated: kite=%.2f peel=%.1f orbit=%.1f",
+			u.Brain.KiteFracOverride, u.Brain.EscortPeelRangeOverride, u.Brain.EscortOrbitRadiusOverride)
+	}
+
+	// Verify DB CompatibleMacros ALSO rejects when active macro is NOT in the list
+	cat.DoctrinesByID[2] = models.CatalogDoctrine{
+		DoctrineID:       2,
+		Slug:             "targ_custom_raider",
+		BrainLayer:       "targeting",
+		TargetPriority:   "lowest_hp", // normally universal, but restricted by DB list
+		CompatibleMacros: []string{"attack_enemy_base"},
+		IsEnabled:        true,
+	}
+	HydrateSquadBrainWithEchelon([]*Unit{u}, &cat, nil)
+	if !u.Brain.TargetingDegraded || u.Brain.TargetPriority != "nearest_threat" {
+		t.Fatalf("expected DB CompatibleMacros mismatch to degrade targeting to nearest_threat, got degraded=%v prio=%q",
+			u.Brain.TargetingDegraded, u.Brain.TargetPriority)
+	}
+}
+
 func BenchmarkStepProjectilesLocked(b *testing.B) {
 	r := newWeaponTestRoom()
 	for i := 0; i < 32; i++ {

@@ -106,17 +106,24 @@ type PilotBrainRuntime struct {
 	FormationDegraded      bool
 
 	// Layer 3: Targeting (Commander)
-	TargetPriority         string
-	TargetingSourcePilotID int
-	TargetingDegraded      bool
+	TargetPriority                string
+	TargetingSourcePilotID        int
+	TargetingDegraded             bool
+	TargetingMacroOverrideAllowed bool
 
 	// Layer 4: Tactical (Captain)
-	TacticalManeuver       string
-	FlankAngleDeg          float64
-	TacticalDisengageHPPct float64
-	TacticalRangeMult      float64
-	TacticalSourcePilotID  int
-	TacticalDegraded       bool
+	TacticalManeuver             string
+	FlankAngleDeg                float64
+	TacticalDisengageHPPct       float64
+	TacticalRangeMult            float64
+	TacticalSourcePilotID        int
+	TacticalDegraded             bool
+	TacticalMacroOverrideAllowed bool
+
+	// Optional flat doctrine ExtraParams overrides parsed once at squad hydration
+	KiteFracOverride          float64
+	EscortPeelRangeOverride   float64
+	EscortOrbitRadiusOverride float64
 
 	// Layer 5: Macro (Admiral for own squad / Commander for regular squad)
 	MacroObjective     string

@@ -14,7 +14,7 @@ func selectHostileTarget(
 	seats *[MaxSeats]Seat,
 	world *WorldState,
 ) *Unit {
-	return selectHostileTargetWithCtx(u, behavior, "", bases, unitsBySeat, seats, world, nil)
+	return selectHostileTargetWithCtxAndTuning(u, behavior, "", bases, unitsBySeat, seats, world, models.DefaultSPATuningConfig(), nil)
 }
 
 func selectHostileTargetWithLeader(
@@ -26,7 +26,7 @@ func selectHostileTargetWithLeader(
 	seats *[MaxSeats]Seat,
 	world *WorldState,
 ) *Unit {
-	return selectHostileTargetWithCtx(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, nil)
+	return selectHostileTargetWithCtxAndTuning(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, models.DefaultSPATuningConfig(), nil)
 }
 
 func selectHostileTargetWithCtx(
@@ -39,6 +39,24 @@ func selectHostileTargetWithCtx(
 	world *WorldState,
 	combatCtx *combatFieldContext,
 ) *Unit {
+	return selectHostileTargetWithCtxAndTuning(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, models.DefaultSPATuningConfig(), combatCtx)
+}
+
+func selectHostileTargetWithCtxAndTuning(
+	u *Unit,
+	behavior string,
+	leaderTargetID string,
+	bases [MaxSeats]*Unit,
+	unitsBySeat *[MaxSeats][]*Unit,
+	seats *[MaxSeats]Seat,
+	world *WorldState,
+	tuning models.SPATuningConfig,
+	combatCtx *combatFieldContext,
+) *Unit {
+	if tuning.AITargeting.RetaliationWindowSec <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
+	aiT := tuning.AITargeting
 	// Forced base defense (Flagship destroyed in Base Defense): strictly defend own stationary base
 	// and never chase distant enemy bases.
 	if !u.ForceBaseDefense {
@@ -119,12 +137,13 @@ func selectHostileTargetWithCtx(
 	focusRange := math.Max(unitEffectiveFireRange(u)*2.0, 750.0)
 	isGroupLead := u.SquadID <= 0 || u.IsSquadLeader
 
+	baseDefRSq := aiT.BaseDefenseRadius * aiT.BaseDefenseRadius
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
 		if AreSeatsAllied(seats, u.SeatIndex, seatIdx) {
 			continue
 		}
 		rivalSeat := &seats[seatIdx]
-		rivalNearGoal := rivalSeat.ResourceMax > 0 && float64(rivalSeat.ResourceCurrent) >= float64(rivalSeat.ResourceMax)*0.72
+		rivalNearGoal := rivalSeat.ResourceMax > 0 && float64(rivalSeat.ResourceCurrent) >= float64(rivalSeat.ResourceMax)*aiT.RivalNearGoalPct
 		seatUnits := unitsBySeat[seatIdx]
 
 		for _, other := range seatUnits {
@@ -135,7 +154,7 @@ func selectHostileTargetWithCtx(
 
 			// Squad target cohesion: wingmen concentrate fire with their Squad Leader when nearby
 			if leaderTargetID != "" && other.ID == leaderTargetID && d <= focusRange {
-				score -= 280.0
+				score += aiT.LeaderFocusBonus
 			}
 
 			// Inter-squad target saturation: prevent multiple raiding/skirmish squads from
@@ -146,9 +165,9 @@ func selectHostileTargetWithCtx(
 					load--
 				}
 				if load > 0 {
-					perGroupPen := 240.0
+					perGroupPen := aiT.SquadSaturationPenalty
 					if other.IsHarvester {
-						perGroupPen = 420.0
+						perGroupPen = aiT.HarvesterSaturationPenalty
 					}
 					score += float64(load) * perGroupPen
 				}
@@ -157,7 +176,7 @@ func selectHostileTargetWithCtx(
 			// Close-to-flush stealth rule: prefer exposed targets at comparable distance,
 			// but still pursue stealthed targets inward instead of ignoring them
 			if other.IsStealthed && !canAcquireStealthed(u, other) {
-				score += 170.0
+				score += aiT.StealthUnacquiredPenalty
 			}
 
 			// Extended AggroThreatWeight & AggroRange target scoring
@@ -170,15 +189,15 @@ func selectHostileTargetWithCtx(
 
 			// Race-to-victory awareness: prioritize disrupting a rival near the resource goal
 			if rivalNearGoal {
-				score -= 220.0
+				score += aiT.RivalNearGoalBonus
 			}
 
 			// Urgent defense of own Command Base
 			if hasMyBase && !other.IsBase {
 				bdx := other.Pos.X - myBase.Pos.X
 				bdy := other.Pos.Y - myBase.Pos.Y
-				if bdx*bdx+bdy*bdy < 420.0*420.0 {
-					score -= 360.0
+				if bdx*bdx+bdy*bdy < baseDefRSq {
+					score += aiT.BaseDefenseBonus
 				}
 			}
 
@@ -308,7 +327,7 @@ func selectHostileTargetWithCtx(
 
 				// 2. Explicit TargetPriority refinement (never allowed to contradict an active Macro)
 				effectiveTargetPriority := u.Brain.TargetPriority
-				if !u.Brain.MacroDegraded && !models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, effectiveTargetPriority) {
+				if !u.Brain.MacroDegraded && !u.Brain.TargetingMacroOverrideAllowed && !models.IsTargetPriorityCompatibleWithMacro(u.Brain.MacroObjective, effectiveTargetPriority) {
 					effectiveTargetPriority = models.DefaultTargetPriorityForMacro(u.Brain.MacroObjective)
 				}
 				switch effectiveTargetPriority {
@@ -498,7 +517,7 @@ func selectHostileTargetWithCtx(
 			}
 
 			if !world.HasLineOfSight(u.Pos, other.Pos) {
-				score += 95.0
+				score += aiT.LosBlockedPenalty
 			}
 
 			if score < bestScore {

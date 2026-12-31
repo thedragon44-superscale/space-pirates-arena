@@ -127,6 +127,9 @@ func stepHarvesterAIWithTuning(
 	onDelivery HarvestDeliveryCallback,
 ) {
 	u.IsFiring = false
+	if tuning.AIHarvester.ReevalIntervalTicks <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 	currentTick := uint64(0)
 	if ctx != nil {
@@ -293,7 +296,7 @@ func stepHarvesterAIWithTuning(
 		}
 		if ctx != nil {
 			stagger := uint64(u.SeqID%20) * 2
-			u.NextNodeEvalTick = currentTick + 55 + stagger
+			u.NextNodeEvalTick = currentTick + uint64(tuning.AIHarvester.ReevalIntervalTicks) + stagger
 		}
 	}
 
@@ -454,14 +457,18 @@ func selectBestResourceNode(
 	bestScore := math.MaxFloat64
 	found := false
 
+	if tuning.AIHarvester.ReevalIntervalTicks <= 0 {
+		tuning = models.NormalizeSPATuningConfig(tuning)
+	}
+	aiH := tuning.AIHarvester
+	enemyThreatR := aiH.EnemyThreatRadius
+	enemyThreatRSq := enemyThreatR * enemyThreatR
 	const (
-		enemyThreatR   = 420.0
-		enemyThreatRSq = enemyThreatR * enemyThreatR
-		enemyBaseR     = 540.0
-		enemyBaseRSq   = enemyBaseR * enemyBaseR
-		allyCoverR     = 380.0
-		allyCoverRSq   = allyCoverR * allyCoverR
+		enemyBaseR   = 540.0
+		enemyBaseRSq = enemyBaseR * enemyBaseR
 	)
+	allyCoverR := aiH.AllyCoverRadius
+	allyCoverRSq := allyCoverR * allyCoverR
 
 	world.ForEachInBoundsResourceNode(func(node AsteroidNode) {
 		var resCfg models.SPAResource
@@ -475,7 +482,7 @@ func selectBestResourceNode(
 
 		dShip := math.Hypot(node.Pos.X-u.Pos.X, node.Pos.Y-u.Pos.Y)
 		dHome := math.Hypot(node.Pos.X-homePos.X, node.Pos.Y-homePos.Y)
-		score := dShip + dHome*0.35
+		score := dShip + dHome*aiH.HomeDistWeight
 
 		if hasRes {
 			yieldVal := float64(resCfg.DollarValuePerUnit)
@@ -500,9 +507,9 @@ func selectBestResourceNode(
 				enemyHarvNode = 0
 			}
 
-			score += float64(sameSeatNode) * 980.0
-			score += float64(sameSeatCluster) * 340.0
-			score += float64(enemyHarvNode) * 180.0
+			score += float64(sameSeatNode) * aiH.SameSeatNodePenalty
+			score += float64(sameSeatCluster) * aiH.SameSeatClusterPenalty
+			score += float64(enemyHarvNode) * aiH.EnemyHarvNodePenalty
 
 			// Hostile combat threat vs friendly escort cover near this node
 			if ctx.unitsBySeat != nil {
@@ -518,7 +525,7 @@ func selectBestResourceNode(
 						dSq := dx*dx + dy*dy
 						if AreSeatsAllied(ctx.seats, u.SeatIndex, s) {
 							if !other.IsHarvester && dSq <= allyCoverRSq {
-								allyCover += 110.0
+								allyCover += aiH.AllyCoverBonus
 							}
 							continue
 						}
@@ -537,8 +544,8 @@ func selectBestResourceNode(
 						}
 					}
 				}
-				if allyCover > 240.0 {
-					allyCover = 240.0
+				if allyCover > aiH.AllyCoverCap {
+					allyCover = aiH.AllyCoverCap
 				}
 				score += math.Max(0, threatPenalty-allyCover)
 			}
@@ -546,7 +553,7 @@ func selectBestResourceNode(
 
 		// Hysteresis stickiness for current node to prevent mid-flight oscillation
 		if u.TargetNodeID != 0 && node.ID == u.TargetNodeID {
-			score -= 220.0
+			score += aiH.NodeStickinessBonus
 		}
 
 		if score < bestScore {
