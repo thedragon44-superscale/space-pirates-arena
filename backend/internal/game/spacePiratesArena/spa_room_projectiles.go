@@ -7,6 +7,68 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
+func canProjectileHitUnit(
+	p *Projectile,
+	t *Unit,
+	seats *[MaxSeats]Seat,
+	friendlyFire bool,
+	sharedAlliedHealing bool,
+) (isHealHit bool, canHit bool) {
+	if p == nil || t == nil || t.IsDestroyed {
+		return false, false
+	}
+	switch p.Payload.TargetTeam {
+	case models.TargetAllied:
+		if t.ID == p.ShooterUnitID {
+			return false, false
+		}
+		if t.SeatIndex == p.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(seats, p.SeatIndex, t.SeatIndex)) {
+			if t.IsBase {
+				if isMobileFlagship(t) {
+					if !p.Payload.CanHealFlagships {
+						return false, false
+					}
+				} else if !p.Payload.CanHealBases || t.IsResourceHealth {
+					return false, false
+				}
+			}
+			return true, true
+		}
+		// Enemy unit: never heal. Pass through or fizzle silently with 0 damage / 0 heal.
+		if p.Payload.PassThroughEnemies {
+			return false, false
+		}
+		return false, true
+
+	case models.TargetBoth:
+		if t.ID == p.ShooterUnitID {
+			return false, false
+		}
+		if t.SeatIndex == p.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(seats, p.SeatIndex, t.SeatIndex)) {
+			if t.IsBase {
+				if isMobileFlagship(t) {
+					if !p.Payload.CanHealFlagships {
+						return false, false
+					}
+				} else if !p.Payload.CanHealBases || t.IsResourceHealth {
+					return false, false
+				}
+			}
+			return true, true
+		}
+		if t.SeatIndex == p.SeatIndex || (!friendlyFire && AreSeatsAllied(seats, p.SeatIndex, t.SeatIndex)) {
+			return false, false
+		}
+		return false, true
+
+	default: // models.TargetHostile
+		if t.SeatIndex == p.SeatIndex || (!friendlyFire && AreSeatsAllied(seats, p.SeatIndex, t.SeatIndex)) {
+			return false, false
+		}
+		return false, true
+	}
+}
+
 func hasPiercedTarget(p *Projectile, seqID uint32) bool {
 	if seqID == 0 {
 		return false
@@ -239,19 +301,35 @@ func (r *ArenaRoom) detonateSplashLocked(p *Projectile, detPos Vec2, friendlyFir
 }
 
 func (r *ArenaRoom) stepProjectilesLocked() {
-	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
+	modeRules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	friendlyFire := modeRules.FriendlyFireEnabled
+	sharedAlliedHealing := modeRules.SharedAlliedHealing
 	alive := r.projectiles[:0]
 	for _, p := range r.projectiles {
 		if p.TrackingTurnRate > 0 && p.TargetUnitID != "" {
-			if tgt, ok := r.units[p.TargetUnitID]; ok && !tgt.IsDestroyed && !tgt.IsStealthed &&
-				tgt.SeatIndex != p.SeatIndex && (friendlyFire || !AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex)) {
-				spd := math.Hypot(p.Vel.X, p.Vel.Y)
-				if spd > 1e-4 {
-					curAngle := math.Atan2(p.Vel.Y, p.Vel.X)
-					desired := math.Atan2(tgt.Pos.Y-p.Pos.Y, tgt.Pos.X-p.Pos.X)
-					nextAngle := rotateTowards(curAngle, desired, p.TrackingTurnRate)
-					p.Vel.X = math.Cos(nextAngle) * spd
-					p.Vel.Y = math.Sin(nextAngle) * spd
+			if tgt, ok := r.units[p.TargetUnitID]; ok && !tgt.IsDestroyed {
+				canTrack := false
+				switch p.Payload.TargetTeam {
+				case models.TargetAllied:
+					canTrack = tgt.ID != p.ShooterUnitID &&
+						(tgt.SeatIndex == p.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex)))
+				case models.TargetBoth:
+					isAlly := tgt.ID != p.ShooterUnitID &&
+						(tgt.SeatIndex == p.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex)))
+					isEnemy := !tgt.IsStealthed && tgt.SeatIndex != p.SeatIndex && (friendlyFire || !AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex))
+					canTrack = isAlly || isEnemy
+				default:
+					canTrack = !tgt.IsStealthed && tgt.SeatIndex != p.SeatIndex && (friendlyFire || !AreSeatsAllied(&r.seats, p.SeatIndex, tgt.SeatIndex))
+				}
+				if canTrack {
+					spd := math.Hypot(p.Vel.X, p.Vel.Y)
+					if spd > 1e-4 {
+						curAngle := math.Atan2(p.Vel.Y, p.Vel.X)
+						desired := math.Atan2(tgt.Pos.Y-p.Pos.Y, tgt.Pos.X-p.Pos.X)
+						nextAngle := rotateTowards(curAngle, desired, p.TrackingTurnRate)
+						p.Vel.X = math.Cos(nextAngle) * spd
+						p.Vel.Y = math.Sin(nextAngle) * spd
+					}
 				}
 			}
 		}
@@ -317,11 +395,21 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 			minY, maxY = maxY, minY
 		}
 		for seatIdx := int8(0); seatIdx < MaxSeats && !consumed; seatIdx++ {
-			if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
-				continue
+			if p.Payload.TargetTeam == models.TargetHostile {
+				if seatIdx == p.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
+					continue
+				}
+			} else if p.Payload.TargetTeam == models.TargetAllied && p.Payload.PassThroughEnemies {
+				if seatIdx != p.SeatIndex && (!sharedAlliedHealing || !AreSeatsAllied(&r.seats, p.SeatIndex, seatIdx)) {
+					continue
+				}
 			}
 			for _, t := range r.unitsBySeatScratch[seatIdx] {
 				if t.IsDestroyed {
+					continue
+				}
+				isHealHit, canHit := canProjectileHitUnit(p, t, &r.seats, friendlyFire, sharedAlliedHealing)
+				if !canHit {
 					continue
 				}
 				if p.Payload.Kind == models.PayloadOverpenPierce && hasPiercedTarget(p, t.SeqID) {
@@ -333,6 +421,26 @@ func (r *ArenaRoom) stepProjectilesLocked() {
 				}
 				if segmentPointDistSq(p.PrevPos, p.Pos, t.Pos) > rad*rad {
 					continue
+				}
+
+				if isHealHit {
+					healAmt := p.Payload.HealPerHit
+					if healAmt <= 0 {
+						healAmt = p.Damage
+					}
+					applyUnitHeal(t, healAmt, math.Inf(1))
+					if p.Payload.Kind == models.PayloadNaniteCloud {
+						r.deployTacticalFieldFromSpecLocked(p.OwnerID, p.ShooterUnitID, p.SeatIndex, p.CosmeticKitWireID, t.Pos, p.Damage, p.Payload, p.CryoRadius, p.CryoDuration, p.CryoSlow)
+					} else {
+						r.pushCombatFxLocked(SpacePiratesArena.CombatFxKindKineticHit, p.SeatIndex, p.CosmeticKitWireID, t.Pos, Vec2{X: -p.Vel.X, Y: -p.Vel.Y})
+					}
+					consumed = true
+					break
+				}
+				if p.Payload.TargetTeam == models.TargetAllied {
+					// Enemy contact with PassThroughEnemies=false: consume silently with 0 damage & 0 heal.
+					consumed = true
+					break
 				}
 
 				if p.Payload.Kind == models.PayloadConcussionSplash {

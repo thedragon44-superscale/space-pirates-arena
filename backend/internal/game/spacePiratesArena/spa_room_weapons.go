@@ -73,7 +73,9 @@ func (r *ArenaRoom) fireHitscanLanceLocked(
 	kitWireID uint16,
 	spec models.CompiledPayloadSpec,
 ) {
-	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
+	modeRules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	friendlyFire := modeRules.FriendlyFireEnabled
+	sharedAlliedHealing := modeRules.SharedAlliedHealing
 	muzzle := UnitHitboxRadius(u) * 0.9
 	if ballisticRange <= 0 {
 		ballisticRange = 500.0
@@ -126,12 +128,38 @@ func (r *ArenaRoom) fireHitscanLanceLocked(
 	}
 
 	for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-		if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
-			continue
+		isAlliedSeat := seatIdx == u.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx))
+		switch spec.TargetTeam {
+		case models.TargetAllied:
+			if !isAlliedSeat {
+				continue
+			}
+		case models.TargetBoth:
+			if !isAlliedSeat && (seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx))) {
+				continue
+			}
+		default:
+			if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
+				continue
+			}
 		}
 		for _, t := range r.unitsBySeatScratch[seatIdx] {
 			if t.IsDestroyed {
 				continue
+			}
+			if spec.TargetTeam == models.TargetAllied || (spec.TargetTeam == models.TargetBoth && isAlliedSeat) {
+				if t.ID == u.ID {
+					continue
+				}
+				if t.IsBase {
+					if isMobileFlagship(t) {
+						if !spec.CanHealFlagships {
+							continue
+						}
+					} else if !spec.CanHealBases || t.IsResourceHealth {
+						continue
+					}
+				}
 			}
 			rad := UnitHitboxRadius(t)
 			if t.Pos.X+rad < minX || t.Pos.X-rad > maxX || t.Pos.Y+rad < minY || t.Pos.Y-rad > maxY {
@@ -172,6 +200,10 @@ func (r *ArenaRoom) fireHitscanLanceLocked(
 	}
 
 	dmg := u.DamagePerShot
+	healAmt := spec.HealPerHit
+	if healAmt <= 0 {
+		healAmt = u.DamagePerShot
+	}
 	decay := clampFloat(spec.PierceDamageDecay, 0, 0.9)
 	finalEnd := end
 	var synthProj Projectile
@@ -190,14 +222,27 @@ func (r *ArenaRoom) fireHitscanLanceLocked(
 	applied := 0
 	for i := 0; i < hitCount && applied < maxTargets; i++ {
 		h := hits[i]
-		synthProj.Damage = dmg
-		r.applyProjectilePayloadHitLocked(&synthProj, h.unit, h.pos, start, dmg, false)
+		isAlliedHeal := spec.TargetTeam == models.TargetAllied ||
+			(spec.TargetTeam == models.TargetBoth && (h.unit.SeatIndex == u.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, u.SeatIndex, h.unit.SeatIndex))))
+		if isAlliedHeal {
+			applyUnitHeal(h.unit, healAmt, math.Inf(1))
+			if spec.Kind == models.PayloadNaniteCloud {
+				r.deployTacticalFieldFromSpecLocked(u.OwnerID, u.ID, u.SeatIndex, kitWireID, h.pos, healAmt, spec, u.CryoRadius, u.CryoDuration, u.CryoSlow)
+			}
+		} else {
+			synthProj.Damage = dmg
+			r.applyProjectilePayloadHitLocked(&synthProj, h.unit, h.pos, start, dmg, false)
+		}
 		applied++
 		finalEnd = h.pos
 		if applied < maxTargets {
 			dmg *= (1.0 - decay)
 			if dmg < 1.0 {
 				dmg = 1.0
+			}
+			healAmt *= (1.0 - decay)
+			if healAmt < 1.0 {
+				healAmt = 1.0
 			}
 		}
 	}
@@ -213,7 +258,9 @@ func (r *ArenaRoom) stepRaycastBeamLocked(
 	kitWireID uint16,
 	spec models.CompiledPayloadSpec,
 ) {
-	friendlyFire := r.effectiveRulesLocked(r.activeGameModeLocked()).FriendlyFireEnabled
+	modeRules := r.effectiveRulesLocked(r.activeGameModeLocked())
+	friendlyFire := modeRules.FriendlyFireEnabled
+	sharedAlliedHealing := modeRules.SharedAlliedHealing
 	muzzle := UnitHitboxRadius(u) * 0.9
 	if ballisticRange <= 0 {
 		ballisticRange = 460.0
@@ -256,12 +303,38 @@ func (r *ArenaRoom) stepRaycastBeamLocked(
 			minY, maxY = maxY, minY
 		}
 		for seatIdx := int8(0); seatIdx < MaxSeats; seatIdx++ {
-			if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
-				continue
+			isAlliedSeat := seatIdx == u.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx))
+			switch spec.TargetTeam {
+			case models.TargetAllied:
+				if !isAlliedSeat {
+					continue
+				}
+			case models.TargetBoth:
+				if !isAlliedSeat && (seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx))) {
+					continue
+				}
+			default:
+				if seatIdx == u.SeatIndex || (!friendlyFire && AreSeatsAllied(&r.seats, u.SeatIndex, seatIdx)) {
+					continue
+				}
 			}
 			for _, t := range r.unitsBySeatScratch[seatIdx] {
 				if t.IsDestroyed {
 					continue
+				}
+				if spec.TargetTeam == models.TargetAllied || (spec.TargetTeam == models.TargetBoth && isAlliedSeat) {
+					if t.ID == u.ID {
+						continue
+					}
+					if t.IsBase {
+						if isMobileFlagship(t) {
+							if !spec.CanHealFlagships {
+								continue
+							}
+						} else if !spec.CanHealBases || t.IsResourceHealth {
+							continue
+						}
+					}
 				}
 				rad := UnitHitboxRadius(t)
 				if t.Pos.X+rad < minX || t.Pos.X-rad > maxX || t.Pos.Y+rad < minY || t.Pos.Y-rad > maxY {
@@ -297,20 +370,41 @@ func (r *ArenaRoom) stepRaycastBeamLocked(
 	rampProgress := clampFloat(float64(u.BeamActiveTicks)/float64(durTicks), 0, 1)
 	rampMult := 1.0 + (maxRamp-1.0)*rampProgress
 
-	// Tick beam damage every 6 sim ticks (10Hz)
-	if u.BeamActiveTicks%6 == 1 && bestTarget != nil {
-		var synthProj Projectile
-		synthProj.OwnerID = u.OwnerID
-		synthProj.ShooterUnitID = u.ID
-		synthProj.SeatIndex = u.SeatIndex
-		synthProj.ProjType = u.ProjType
-		synthProj.CosmeticKitWireID = kitWireID
-		synthProj.Vel = Vec2{X: dirX, Y: dirY}
-		synthProj.ShieldPenetration = u.ExtendedStats.ShieldPenetrationFactor
-		synthProj.Payload = spec
-		synthProj.Damage = u.DamagePerShot * rampMult
-		r.PracticeRecordShotFiredLocked(u.SeatIndex)
-		r.applyProjectilePayloadHitLocked(&synthProj, bestTarget, end, start, synthProj.Damage, true)
+	// Tick beam damage/heal every 6 sim ticks (10Hz)
+	if u.BeamActiveTicks%6 == 1 {
+		if spec.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 {
+			if u.RepairSupply < spec.SupplyCostPerShot {
+				u.BeamActiveTicks = 0
+				u.IsFiring = false
+				return
+			}
+			u.RepairSupply = math.Max(0, u.RepairSupply-spec.SupplyCostPerShot)
+		}
+		if bestTarget != nil {
+			isAlliedHeal := spec.TargetTeam == models.TargetAllied ||
+				(spec.TargetTeam == models.TargetBoth && (bestTarget.SeatIndex == u.SeatIndex || (sharedAlliedHealing && AreSeatsAllied(&r.seats, u.SeatIndex, bestTarget.SeatIndex))))
+			if isAlliedHeal {
+				healBase := spec.HealPerHit
+				if healBase <= 0 {
+					healBase = u.DamagePerShot
+				}
+				r.PracticeRecordShotFiredLocked(u.SeatIndex)
+				applyUnitHeal(bestTarget, healBase*rampMult, math.Inf(1))
+			} else {
+				var synthProj Projectile
+				synthProj.OwnerID = u.OwnerID
+				synthProj.ShooterUnitID = u.ID
+				synthProj.SeatIndex = u.SeatIndex
+				synthProj.ProjType = u.ProjType
+				synthProj.CosmeticKitWireID = kitWireID
+				synthProj.Vel = Vec2{X: dirX, Y: dirY}
+				synthProj.ShieldPenetration = u.ExtendedStats.ShieldPenetrationFactor
+				synthProj.Payload = spec
+				synthProj.Damage = u.DamagePerShot * rampMult
+				r.PracticeRecordShotFiredLocked(u.SeatIndex)
+				r.applyProjectilePayloadHitLocked(&synthProj, bestTarget, end, start, synthProj.Damage, true)
+			}
+		}
 	}
 
 	if len(r.activeBeams) < MaxBroadcastBeams {
@@ -369,8 +463,11 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 
 		// Active continuous raycast_beam channel takes priority while firing.
 		if u.CompiledPayload.DeliveryKind == models.DeliveryRaycastBeam && u.BeamActiveTicks > 0 {
-			if !u.IsFiring || u.AmmoRemaining == 0 {
+			if !u.IsFiring || u.AmmoRemaining == 0 || (u.CompiledPayload.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 && u.RepairSupply < u.CompiledPayload.SupplyCostPerShot) {
 				u.BeamActiveTicks = 0
+				if u.CompiledPayload.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 && u.RepairSupply < u.CompiledPayload.SupplyCostPerShot {
+					u.IsFiring = false
+				}
 				continue
 			}
 			_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
@@ -389,6 +486,14 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 				u.IsFiring = false
 				continue
 			}
+			if u.CompiledPayload.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 {
+				if u.RepairSupply < u.CompiledPayload.SupplyCostPerShot {
+					u.SalvoRemaining = 0
+					u.IsFiring = false
+					continue
+				}
+				u.RepairSupply = math.Max(0, u.RepairSupply-u.CompiledPayload.SupplyCostPerShot)
+			}
 			if u.ProjectileSpeed <= 0 {
 				u.SalvoRemaining = 0
 				continue
@@ -403,9 +508,15 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 			}
 			var trackingTurn float64
 			var targetID string
-			if u.ExtendedStats.ProjectileTrackingCapability > 0 && u.CachedTargetID != "" {
-				trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
-				targetID = u.CachedTargetID
+			if u.ExtendedStats.ProjectileTrackingCapability > 0 {
+				boundTarget := u.CachedTargetID
+				if u.CompiledPayload.TargetTeam == models.TargetAllied {
+					boundTarget = u.RepairTargetID
+				}
+				if boundTarget != "" {
+					trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
+					targetID = boundTarget
+				}
 			}
 			_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
 			r.spawnProjectileLocked(u, launchAngle, ballisticRange, kitWireID, u.CompiledPayload, targetID, trackingTurn)
@@ -443,11 +554,20 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 		}
 
 		spec := u.CompiledPayload
+		if spec.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 {
+			if u.RepairSupply < spec.SupplyCostPerShot {
+				u.IsFiring = false
+				continue
+			}
+		}
 		if spec.DeliveryKind != models.DeliveryHitscanLance &&
 			spec.DeliveryKind != models.DeliveryRaycastBeam &&
 			spec.DeliveryKind != models.DeliveryDeployableField &&
 			u.ProjectileSpeed <= 0 {
 			continue
+		}
+		if spec.SupplyCostPerShot > 0 && u.RepairSupplyMax > 0 && spec.DeliveryKind != models.DeliveryRaycastBeam {
+			u.RepairSupply = math.Max(0, u.RepairSupply-spec.SupplyCostPerShot)
 		}
 
 		cd := u.MaxCooldown
@@ -483,9 +603,15 @@ func (r *ArenaRoom) stepWeaponsLocked() {
 
 		var trackingTurn float64
 		var targetID string
-		if u.ExtendedStats.ProjectileTrackingCapability > 0 && u.CachedTargetID != "" {
-			trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
-			targetID = u.CachedTargetID
+		if u.ExtendedStats.ProjectileTrackingCapability > 0 {
+			boundTarget := u.CachedTargetID
+			if spec.TargetTeam == models.TargetAllied {
+				boundTarget = u.RepairTargetID
+			}
+			if boundTarget != "" {
+				trackingTurn = clampFloat(u.ExtendedStats.ProjectileTrackingCapability*0.03, 0, 0.12)
+				targetID = boundTarget
+			}
 		}
 		_, kitWireID := resolveUnitCosmeticsCached(u, &r.seats)
 

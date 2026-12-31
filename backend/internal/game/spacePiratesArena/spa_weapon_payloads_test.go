@@ -379,6 +379,199 @@ func TestUnifiedTacticalFieldsAndRaycastBeam(t *testing.T) {
 	}
 }
 
+func TestAlliedTargetedNaniteHealingAndEnemyPassThrough(t *testing.T) {
+	// 0. CompilePayloadSpec auto-migration for nanite_pod / nanite_cloud and passive aura
+	naniteCfg := models.SPAUnitConfig{
+		CanFire:       true,
+		ProjType:      "nanite_pod",
+		DamagePerShot: 35,
+		ExtendedStats: models.SPAUnitExtendedStats{
+			WeaponDeliveryType: "single",
+			WeaponPayloadType:  "nanite_cloud",
+			PayloadConfig:      map[string]interface{}{},
+		},
+	}
+	spec := models.CompilePayloadSpec(naniteCfg)
+	if spec.TargetTeam != models.TargetAllied || spec.HealMode != models.HealProjectile || spec.HealPerHit != 35 || !spec.PassThroughEnemies {
+		t.Fatalf("auto-migrated nanite spec mismatch: %+v", spec)
+	}
+	auraCfg := models.SPAUnitConfig{CanFire: false, HealRatePerSec: 18}
+	auraSpec := models.CompilePayloadSpec(auraCfg)
+	if auraSpec.HealMode != models.HealAura {
+		t.Fatalf("expected passive aura HealMode=%d, got %d", models.HealAura, auraSpec.HealMode)
+	}
+
+	// 1. Allied nanite projectile hits damaged friendly ship -> restores hull/shields, deploys nanite cloud, never sets LastAttackedTick/LastDamagedTick
+	r := newWeaponTestRoom()
+	r.tick = 500
+	healer := makeTestUnit(70, "h70", 0, Vec2{X: 300, Y: 500}, 50, 100)
+	ally := makeTestUnit(71, "a71", 0, Vec2{X: 500, Y: 500}, 100, 100)
+	ally.Hull.Front = 60
+	ally.Shields.Front = 50
+	ally.LastAttackedTick = 0
+	ally.LastDamagedTick = 0
+	r.units[healer.ID] = healer
+	r.units[ally.ID] = ally
+	indexUnitsBySeat(r)
+
+	r.projectiles = append(r.projectiles, &Projectile{
+		ShooterUnitID: healer.ID,
+		OwnerID:       healer.OwnerID,
+		SeatIndex:     0,
+		ProjType:      "nanite_pod",
+		Pos:           Vec2{X: 480, Y: 500},
+		PrevPos:       Vec2{X: 480, Y: 500},
+		Vel:           Vec2{X: 25, Y: 0},
+		Life:          20,
+		Damage:        30,
+		Payload: models.CompiledPayloadSpec{
+			Kind:               models.PayloadNaniteCloud,
+			TargetTeam:         models.TargetAllied,
+			HealMode:           models.HealProjectile,
+			HealPerHit:         50,
+			PassThroughEnemies: true,
+			FieldKind:          models.FieldNaniteCloud,
+			FieldRadius:        90,
+			FieldDurationSec:   3.0,
+			FieldStrength:      25,
+		},
+	})
+	r.stepProjectilesLocked()
+	if len(r.projectiles) != 0 {
+		t.Fatalf("expected allied nanite projectile to be consumed on allied impact")
+	}
+	if ally.Hull.Front != 100 || ally.Shields.Front != 60 {
+		t.Fatalf("expected 40 hull + 10 shield restored (100/60), got hull=%.1f shield=%.1f", ally.Hull.Front, ally.Shields.Front)
+	}
+	if ally.LastAttackedTick != 0 || ally.LastDamagedTick != 0 || ally.LastAttackerID != "" {
+		t.Fatalf("allied heal must not trigger threat/damage timestamps: attacked=%d damaged=%d attacker=%q",
+			ally.LastAttackedTick, ally.LastDamagedTick, ally.LastAttackerID)
+	}
+	if len(r.world.Fields) != 1 || r.world.Fields[0].Kind != SpacePiratesArena.FieldKindNaniteCloud {
+		t.Fatalf("expected 1 FieldKindNaniteCloud spawned on impact, got %d fields", len(r.world.Fields))
+	}
+
+	// 2a. Allied nanite projectile crossing enemy with PassThroughEnemies=true passes right through (0 heal, 0 damage)
+	r = newWeaponTestRoom()
+	enemy := makeTestUnit(72, "e72", 1, Vec2{X: 500, Y: 500}, 100, 100)
+	enemy.Hull.Front = 50
+	enemy.Shields.Front = 50
+	r.units[enemy.ID] = enemy
+	indexUnitsBySeat(r)
+
+	r.projectiles = append(r.projectiles, &Projectile{
+		ShooterUnitID: "h70",
+		SeatIndex:     0,
+		ProjType:      "nanite_pod",
+		Pos:           Vec2{X: 480, Y: 500},
+		PrevPos:       Vec2{X: 480, Y: 500},
+		Vel:           Vec2{X: 25, Y: 0},
+		Life:          20,
+		Damage:        30,
+		Payload: models.CompiledPayloadSpec{
+			Kind:               models.PayloadNaniteCloud,
+			TargetTeam:         models.TargetAllied,
+			HealMode:           models.HealProjectile,
+			HealPerHit:         50,
+			PassThroughEnemies: true,
+		},
+	})
+	r.stepProjectilesLocked()
+	if len(r.projectiles) != 1 {
+		t.Fatalf("expected PassThroughEnemies=true projectile to keep flying, got %d projs", len(r.projectiles))
+	}
+	if enemy.Hull.Front != 50 || enemy.Shields.Front != 50 || enemy.Hull.Rear != 100 {
+		t.Fatalf("enemy must never be healed or damaged by allied projectile: hull=%+v shields=%+v", enemy.Hull, enemy.Shields)
+	}
+
+	// 2b. Allied nanite projectile crossing enemy with PassThroughEnemies=false fizzles silently (0 heal, 0 damage)
+	r.projectiles[0].Pos = Vec2{X: 480, Y: 500}
+	r.projectiles[0].PrevPos = Vec2{X: 480, Y: 500}
+	r.projectiles[0].Payload.PassThroughEnemies = false
+	r.stepProjectilesLocked()
+	if len(r.projectiles) != 0 {
+		t.Fatalf("expected PassThroughEnemies=false projectile to fizzle on enemy contact")
+	}
+	if enemy.Hull.Front != 50 || enemy.Shields.Front != 50 || enemy.Hull.Rear != 100 {
+		t.Fatalf("enemy must never be healed or damaged on fizzle: hull=%+v shields=%+v", enemy.Hull, enemy.Shields)
+	}
+
+	// 3. Weapon-driven Repair AI aims at damaged ally & fires nanite shots (ignores nearby hostile) + supply gating
+	r = newWeaponTestRoom()
+	repairShip := makeTestUnit(73, "r73", 0, Vec2{X: 400, Y: 500}, 80, 120)
+	repairShip.ProjType = "nanite_pod"
+	repairShip.HealRatePerSec = 0 // Verify isRepairUnit recognizes allied weapon healer even with 0 aura rate
+	repairShip.Speed = 3.0
+	repairShip.TurnRate = 0.5
+	repairShip.Angle = 0
+	repairShip.ProjectileRange = 420
+	repairShip.ProjectileSpeed = 20
+	repairShip.RepairSupplyMax = 20
+	repairShip.RepairSupply = 10
+	repairShip.CompiledPayload = models.CompiledPayloadSpec{
+		Kind:               models.PayloadNaniteCloud,
+		TargetTeam:         models.TargetAllied,
+		HealMode:           models.HealProjectile,
+		HealPerHit:         25,
+		SupplyCostPerShot:  6,
+		PassThroughEnemies: true,
+	}
+	if !isRepairUnit(repairShip) {
+		t.Fatalf("expected allied weapon healer to be recognized by isRepairUnit")
+	}
+	damagedAlly := makeTestUnit(74, "a74", 0, Vec2{X: 620, Y: 500}, 100, 100)
+	damagedAlly.Hull.Front = 40
+	closeHostile := makeTestUnit(75, "e75", 1, Vec2{X: 400, Y: 360}, 100, 100)
+	r.units[repairShip.ID] = repairShip
+	r.units[damagedAlly.ID] = damagedAlly
+	r.units[closeHostile.ID] = closeHostile
+	indexUnitsBySeat(r)
+
+	combatCtx := buildCombatFieldContext(&r.unitsBySeatScratch)
+	combatCtx.seats = &r.seats
+	combatCtx.sharedAlliedHealing = true
+	stepRepairUnitAIWithCtx(
+		repairShip,
+		nil,
+		Vec2{X: 200, Y: 200},
+		nil,
+		r.units,
+		&r.unitsBySeatScratch,
+		r.world,
+		r.config.Ruleset,
+		r.config.Ruleset.Tuning,
+		&combatCtx,
+	)
+	if repairShip.AIState != "REPAIR" || repairShip.RepairTargetID != damagedAlly.ID {
+		t.Fatalf("expected REPAIR targeting %s, got state=%s target=%s", damagedAlly.ID, repairShip.AIState, repairShip.RepairTargetID)
+	}
+	if !repairShip.IsFiring {
+		t.Fatalf("expected weapon-driven repair ship to set IsFiring=true toward damaged ally")
+	}
+	if damagedAlly.Hull.Front != 40 {
+		t.Fatalf("weapon-driven repair ship must not apply direct proximity heal (hull=%.1f)", damagedAlly.Hull.Front)
+	}
+	if math.Abs(normalizeAngle(repairShip.Angle)) > 0.15 {
+		t.Fatalf("expected repair ship to aim east (0 rad) at ally rather than north at hostile, got angle=%.3f", repairShip.Angle)
+	}
+
+	// Verify weapon firing deducts SupplyCostPerShot (10 -> 4) and gates subsequent shot when 4 < 6
+	repairShip.ExtendedStats.ProjectileTrackingCapability = 2.0
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 1 || r.projectiles[0].TargetUnitID != damagedAlly.ID {
+		t.Fatalf("expected 1 allied-homing projectile bound to %s, got %d projs", damagedAlly.ID, len(r.projectiles))
+	}
+	if math.Abs(repairShip.RepairSupply-4.0) > 1e-6 {
+		t.Fatalf("expected supply 4.0 after firing cost 6, got %.2f", repairShip.RepairSupply)
+	}
+	repairShip.Cooldown = 0
+	repairShip.IsFiring = true
+	r.stepWeaponsLocked()
+	if len(r.projectiles) != 1 || repairShip.IsFiring {
+		t.Fatalf("expected insufficient supply (4 < 6) to gate firing and clear IsFiring")
+	}
+}
+
 func BenchmarkStepProjectilesLocked(b *testing.B) {
 	r := newWeaponTestRoom()
 	for i := 0; i < 32; i++ {

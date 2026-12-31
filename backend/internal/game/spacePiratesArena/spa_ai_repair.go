@@ -40,19 +40,26 @@ func stepRepairUnitAIWithCtx(
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	isUnlimited := u.RepairSupplyMax < 0
+	usesWeaponHeal := u.CanFire && (u.CompiledPayload.HealMode == models.HealProjectile ||
+		u.CompiledPayload.HealMode == models.HealBeam ||
+		u.CompiledPayload.HealMode == models.HealField)
+	canFireAtHostiles := u.CanFire && u.CompiledPayload.TargetTeam != models.TargetAllied
 
 	var seats *[MaxSeats]Seat
 	if combatCtx != nil {
 		seats = combatCtx.seats
 	}
-	// Self-defense target for decoupled point-defense while healing or returning
-	nearbyHostile := findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
+	// Self-defense target for decoupled point-defense while healing or returning (only if weapon can target hostiles)
+	var nearbyHostile *Unit
+	if canFireAtHostiles {
+		nearbyHostile = findOpportunisticInRangeTarget(u, unitsBySeat, seats, world)
+	}
 
 	// Urgent hazard avoidance
 	if evade, urgent := ComputeHazardAvoidanceVector(u, world); urgent {
 		u.AIState = "EVADE"
 		evadeCourse := math.Atan2(evade.Y, evade.X)
-		aiming := aimNoseAndFire(u, nearbyHostile, world)
+		aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 		if !aiming {
 			u.Angle = rotateTowards(u.Angle, evadeCourse, u.TurnRate*1.4)
 		}
@@ -76,7 +83,8 @@ func stepRepairUnitAIWithCtx(
 	}
 
 	// Resupply cycle (finite supply only — unlimited supply never depletes or resupplies)
-	if !isUnlimited && u.RepairSupplyMax > 0 && (u.RepairSupply <= 0 || u.AIState == "RESUPPLY") {
+	supplyDepleted := u.RepairSupply <= 0 || (usesWeaponHeal && u.CompiledPayload.SupplyCostPerShot > 0 && u.RepairSupply < u.CompiledPayload.SupplyCostPerShot)
+	if !isUnlimited && u.RepairSupplyMax > 0 && (supplyDepleted || u.AIState == "RESUPPLY") {
 		u.AIState = "RESUPPLY"
 		u.RepairTargetID = ""
 		distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
@@ -84,7 +92,9 @@ func stepRepairUnitAIWithCtx(
 			// Recharge repair bay at Command Base (~2.0s full refill)
 			u.Vel.X *= 0.80
 			u.Vel.Y *= 0.80
-			aimNoseAndFire(u, nearbyHostile, world)
+			if canFireAtHostiles {
+				aimNoseAndFire(u, nearbyHostile, world)
+			}
 			refillPerTick := u.RepairSupplyMax / (2.0 * TickRateHz)
 			u.RepairSupply = math.Min(u.RepairSupplyMax, u.RepairSupply+refillPerTick)
 			if u.RepairSupply >= u.RepairSupplyMax {
@@ -93,7 +103,7 @@ func stepRepairUnitAIWithCtx(
 			}
 			return
 		}
-		aiming := aimNoseAndFire(u, nearbyHostile, world)
+		aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 		moveTowardsPointDecoupled(u, homePos, effSpeed*1.08, offloadRadius*0.75, !aiming, world)
 		clampUnitPos(u, world)
 		return
@@ -113,7 +123,7 @@ func stepRepairUnitAIWithCtx(
 			}
 			if u.Retreating {
 				u.AIState = "RETREAT"
-				aiming := aimNoseAndFire(u, nearbyHostile, world)
+				aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 				if distHome > 175.0 {
 					moveTowardsPointDecoupled(u, homePos, effSpeed*1.08, 110.0, !aiming, world)
 					clampUnitPos(u, world)
@@ -124,6 +134,17 @@ func stepRepairUnitAIWithCtx(
 				return
 			}
 		}
+	}
+
+	healRange := u.RallyAuraRadius
+	if usesWeaponHeal {
+		healRange = unitEffectiveFireRange(u)
+		if u.Brain.Hydrated {
+			healRange *= clampFloat(u.Brain.EffectiveRangeMult(), 0.5, 1.75)
+		}
+	}
+	if healRange <= 0 {
+		healRange = 180.0
 	}
 
 	// Mixed Harvester + Repair Rule (Squad-Cohesive Base Loop Priority 1):
@@ -146,7 +167,7 @@ func stepRepairUnitAIWithCtx(
 		healBoundVIP = resolveHealingLoopVIP(u, squadLeader, tuning.HealingRebindRange, combatCtx)
 	}
 
-	// Pick or keep the most damaged friendly mobile ship (never heals Bases or Flagships)
+	// Pick or keep the most damaged friendly ship (Bases/Flagships gated by CanHealBases/CanHealFlagships)
 	var patient *Unit
 	if inHarvesterLoop && u.SquadID > 0 {
 		// Priority 1: most damaged harvester in this squad
@@ -174,19 +195,15 @@ func stepRepairUnitAIWithCtx(
 			patient = findMostDamagedAllyInSquad(u, u.SquadID, unitsBySeat[u.SeatIndex])
 		}
 		if patient == nil {
-			healRange := u.RallyAuraRadius
-			if healRange <= 0 {
-				healRange = 180.0
-			}
 			secondaryScan := math.Max(healRange*2.5, 450.0)
-			if cand := findMostDamagedAlliedUnit(u, units, unitsBySeat, combatCtx); cand != nil {
+			if cand := findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx); cand != nil {
 				if math.Hypot(cand.Pos.X-u.Pos.X, cand.Pos.Y-u.Pos.Y) <= secondaryScan {
 					patient = cand
 				}
 			}
 		}
 	} else {
-		patient = findMostDamagedAlliedUnit(u, units, unitsBySeat, combatCtx)
+		patient = findMostDamagedAlliedUnit(u, homeBase, units, unitsBySeat, combatCtx)
 	}
 	if patient == nil {
 		u.RepairTargetID = ""
@@ -197,7 +214,7 @@ func stepRepairUnitAIWithCtx(
 		}
 		if inHarvesterLoop && squadHarvesterVIP != nil && !squadHarvesterVIP.IsDestroyed {
 			u.AIState = "ESCORT"
-			aiming := aimNoseAndFire(u, nearbyHostile, world)
+			aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsPointDecoupled(u, squadHarvesterVIP.Pos, effSpeed*0.95, 105.0, !aiming, world)
 			clampUnitPos(u, world)
 			return
@@ -207,7 +224,7 @@ func stepRepairUnitAIWithCtx(
 			u.AIState = "FORM"
 			formPt := computeFormationSlot(squadLeader, u, u.Formation, u.SlotOffset)
 			formPt = clampSlotClearOfAnchor(formPt, u, homeBase, world)
-			aiming := aimNoseAndFire(u, nearbyHostile, world)
+			aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsFormationSlot(u, formPt, squadLeader.Vel, effSpeed, !aiming, world)
 			clampUnitPos(u, world)
 			return
@@ -215,7 +232,7 @@ func stepRepairUnitAIWithCtx(
 		if isHealingLoop {
 			if healBoundVIP != nil {
 				u.AIState = "ESCORT"
-				aiming := aimNoseAndFire(u, nearbyHostile, world)
+				aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 				orbitR := math.Max(105.0, UnitHitboxRadius(healBoundVIP)+UnitHitboxRadius(u)+54.0)
 				slot := computeAnchorGuardSlot(u, healBoundVIP, homePos, orbitR, world)
 				slot = routeSlotAroundAnchor(u, slot, healBoundVIP, world)
@@ -228,28 +245,48 @@ func stepRepairUnitAIWithCtx(
 		}
 		if vip := findBestFriendlyHarvesterToEscort(u, unitsBySeat[u.SeatIndex], combatCtx); vip != nil {
 			u.AIState = "ESCORT"
-			aiming := aimNoseAndFire(u, nearbyHostile, world)
+			aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 			moveTowardsPointDecoupled(u, vip.Pos, effSpeed*0.92, 110.0, !aiming, world)
 			clampUnitPos(u, world)
 			return
 		}
 		u.AIState = "PATROL"
 		patrolPt := computeCombatPatrolPoint(u, homePos, world)
-		aiming := aimNoseAndFire(u, nearbyHostile, world)
+		aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
 		moveTowardsPointDecoupled(u, patrolPt, effSpeed*0.75, 160.0, !aiming, world)
 		clampUnitPos(u, world)
 		return
 	}
 
 	u.RepairTargetID = patient.ID
-	healRange := u.RallyAuraRadius
-	if healRange <= 0 {
-		healRange = 180.0
-	}
 	dist := math.Hypot(patient.Pos.X-u.Pos.X, patient.Pos.Y-u.Pos.Y)
+
+	holdMult := 0.62
+	if u.Brain.Hydrated && !u.Brain.TacticalDegraded {
+		switch u.Brain.TacticalManeuver {
+		case "kite_standoff":
+			holdMult = 0.85
+		case "brawl_dive":
+			holdMult = 0.40
+		}
+	}
+	holdDist := healRange * holdMult
+	if usesWeaponHeal {
+		if maxFireHold := unitEffectiveFireRange(u) * 0.92; holdDist > maxFireHold {
+			holdDist = maxFireHold
+		}
+	}
 
 	if dist <= healRange {
 		u.AIState = "REPAIR"
+		if usesWeaponHeal {
+			// Weapon-driven healing: lead patient, check LOS, and fire nanite/beam payloads at patient.
+			aiming := aimNoseAndFire(u, patient, world)
+			moveTowardsPointDecoupled(u, patient.Pos, effSpeed, holdDist, !aiming, world)
+			clampUnitPos(u, world)
+			return
+		}
+		// Legacy proximity aura healing (HealMode == HealAura / HealNone)
 		avail := math.Inf(1)
 		if !isUnlimited {
 			avail = u.RepairSupply
@@ -264,21 +301,38 @@ func stepRepairUnitAIWithCtx(
 			}
 		}
 		// Stay smoothly alongside patient while defending self if threatened
-		aiming := aimNoseAndFire(u, nearbyHostile, world)
-		moveTowardsPointDecoupled(u, patient.Pos, effSpeed, healRange*0.55, !aiming, world)
+		aiming := canFireAtHostiles && aimNoseAndFire(u, nearbyHostile, world)
+		moveTowardsPointDecoupled(u, patient.Pos, effSpeed, holdDist, !aiming, world)
 		clampUnitPos(u, world)
 		return
 	}
 
 	u.AIState = "SEEK_ALLY"
-	aiming := aimNoseAndFire(u, nearbyHostile, world)
-	moveTowardsPointDecoupled(u, patient.Pos, effSpeed*1.05, healRange*0.65, !aiming, world)
+	var aiming bool
+	if usesWeaponHeal {
+		aiming = aimNoseAndFire(u, patient, world)
+	} else if canFireAtHostiles {
+		aiming = aimNoseAndFire(u, nearbyHostile, world)
+	}
+	moveTowardsPointDecoupled(u, patient.Pos, effSpeed*1.05, holdDist, !aiming, world)
 	clampUnitPos(u, world)
 }
 
 func unitMissingVitals(u *Unit) (missingShield float64, missingHull float64) {
 	if u == nil || u.IsDestroyed || u.IsBase {
 		return 0, 0
+	}
+	return unitMissingVitalsRaw(u)
+}
+
+func unitMissingVitalsRaw(u *Unit) (missingShield float64, missingHull float64) {
+	if u == nil || u.IsDestroyed {
+		return 0, 0
+	}
+	if u.UnifiedVitals {
+		missingShield = math.Max(0, u.ShieldBase-u.UnifiedShield)
+		missingHull = math.Max(0, u.HullBase-u.UnifiedHull)
+		return missingShield, missingHull
 	}
 	missingShield = math.Max(0, u.ShieldBase-u.Shields.Front) +
 		math.Max(0, u.ShieldBase-u.Shields.Rear) +
@@ -291,13 +345,72 @@ func unitMissingVitals(u *Unit) (missingShield float64, missingHull float64) {
 	return missingShield, missingHull
 }
 
-func findMostDamagedAlliedUnit(healer *Unit, units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, combatCtx *combatFieldContext) *Unit {
+func canHealerTargetAlly(healer, ally *Unit) bool {
+	if healer == nil || ally == nil || ally.IsDestroyed || ally.ID == healer.ID {
+		return false
+	}
+	if ally.IsBase {
+		if isMobileFlagship(ally) {
+			return healer.CompiledPayload.CanHealFlagships
+		}
+		return healer.CompiledPayload.CanHealBases && !ally.IsResourceHealth
+	}
+	return true
+}
+
+func scoreRepairCandidate(healer, ally, homeBase *Unit, ms, mh float64, multiSeatSameSeatBonus bool) float64 {
+	totalMax := (ally.ShieldBase + ally.HullBase) * 4.0
+	if ally.UnifiedVitals {
+		totalMax = ally.ShieldBase + ally.HullBase
+	}
+	dmgRatio := 0.0
+	if totalMax > 0 {
+		dmgRatio = (ms + mh) / totalMax
+	}
+	dmgWeight := 1200.0
+	var macroObj, targPri string
+	if healer.Brain.Hydrated {
+		if !healer.Brain.MacroDegraded {
+			macroObj = healer.Brain.MacroObjective
+		}
+		if !healer.Brain.TargetingDegraded {
+			targPri = healer.Brain.TargetPriority
+		}
+		if targPri == "lowest_hp" {
+			dmgWeight *= 1.5
+		}
+	}
+
+	dx := ally.Pos.X - healer.Pos.X
+	dy := ally.Pos.Y - healer.Pos.Y
+	d := math.Sqrt(dx*dx + dy*dy)
+	score := dmgRatio*dmgWeight + mh*2.5 - d*0.45
+	if ally.IsHarvester && ally.CargoHeld > 0 {
+		score += 220.0
+	}
+	if multiSeatSameSeatBonus {
+		score += 80.0 // slight preference for own ships over teammates at equal need
+	}
+	if healer.Brain.Hydrated {
+		if ally.IsHarvester && (macroObj == "defend_ally_harvesters" || targPri == "ally_harvester_escort") {
+			score += 450.0
+		}
+		if (macroObj == "defend_ally_flagship" || targPri == "ally_base_defense") && homeBase != nil && !homeBase.IsDestroyed {
+			if math.Hypot(ally.Pos.X-homeBase.Pos.X, ally.Pos.Y-homeBase.Pos.Y) <= 580.0 {
+				score += 300.0
+			}
+		}
+	}
+	return score
+}
+
+func findMostDamagedAlliedUnit(healer, homeBase *Unit, units map[string]*Unit, unitsBySeat *[MaxSeats][]*Unit, combatCtx *combatFieldContext) *Unit {
 	if combatCtx == nil || !combatCtx.sharedAlliedHealing || combatCtx.seats == nil {
-		return findMostDamagedAlly(healer, units, unitsBySeat[healer.SeatIndex])
+		return findMostDamagedAlly(healer, homeBase, units, unitsBySeat[healer.SeatIndex])
 	}
 	if healer.RepairTargetID != "" {
-		if cur, ok := units[healer.RepairTargetID]; ok && cur != nil && !cur.IsDestroyed && AreSeatsAllied(combatCtx.seats, healer.SeatIndex, cur.SeatIndex) {
-			ms, mh := unitMissingVitals(cur)
+		if cur, ok := units[healer.RepairTargetID]; ok && canHealerTargetAlly(healer, cur) && AreSeatsAllied(combatCtx.seats, healer.SeatIndex, cur.SeatIndex) {
+			ms, mh := unitMissingVitalsRaw(cur)
 			if ms+mh > 2.0 {
 				return cur
 			}
@@ -310,28 +423,14 @@ func findMostDamagedAlliedUnit(healer *Unit, units map[string]*Unit, unitsBySeat
 			continue
 		}
 		for _, ally := range unitsBySeat[seatIdx] {
-			if ally.ID == healer.ID || ally.IsBase {
+			if !canHealerTargetAlly(healer, ally) {
 				continue
 			}
-			ms, mh := unitMissingVitals(ally)
+			ms, mh := unitMissingVitalsRaw(ally)
 			if ms+mh <= 2.0 {
 				continue
 			}
-			totalMax := (ally.ShieldBase + ally.HullBase) * 4.0
-			dmgRatio := 0.0
-			if totalMax > 0 {
-				dmgRatio = (ms + mh) / totalMax
-			}
-			dx := ally.Pos.X - healer.Pos.X
-			dy := ally.Pos.Y - healer.Pos.Y
-			d := math.Sqrt(dx*dx + dy*dy)
-			score := dmgRatio*1200.0 + mh*2.5 - d*0.45
-			if ally.IsHarvester && ally.CargoHeld > 0 {
-				score += 220.0
-			}
-			if seatIdx == healer.SeatIndex {
-				score += 80.0 // slight preference for own ships over teammates at equal need
-			}
+			score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, seatIdx == healer.SeatIndex)
 			if score > bestScore {
 				bestScore = score
 				best = ally
@@ -341,11 +440,11 @@ func findMostDamagedAlliedUnit(healer *Unit, units map[string]*Unit, unitsBySeat
 	return best
 }
 
-func findMostDamagedAlly(healer *Unit, units map[string]*Unit, allies []*Unit) *Unit {
+func findMostDamagedAlly(healer, homeBase *Unit, units map[string]*Unit, allies []*Unit) *Unit {
 	// Stick to current patient until topped off if still damaged and alive
 	if healer.RepairTargetID != "" {
-		if cur, ok := units[healer.RepairTargetID]; ok && cur != nil && !cur.IsDestroyed && cur.SeatIndex == healer.SeatIndex {
-			ms, mh := unitMissingVitals(cur)
+		if cur, ok := units[healer.RepairTargetID]; ok && canHealerTargetAlly(healer, cur) && cur.SeatIndex == healer.SeatIndex {
+			ms, mh := unitMissingVitalsRaw(cur)
 			if ms+mh > 2.0 {
 				return cur
 			}
@@ -355,25 +454,14 @@ func findMostDamagedAlly(healer *Unit, units map[string]*Unit, allies []*Unit) *
 	var best *Unit
 	bestScore := -1e18
 	for _, ally := range allies {
-		if ally.ID == healer.ID || ally.IsBase {
+		if !canHealerTargetAlly(healer, ally) {
 			continue
 		}
-		ms, mh := unitMissingVitals(ally)
+		ms, mh := unitMissingVitalsRaw(ally)
 		if ms+mh <= 2.0 {
 			continue
 		}
-		totalMax := (ally.ShieldBase + ally.HullBase) * 4.0
-		dmgRatio := 0.0
-		if totalMax > 0 {
-			dmgRatio = (ms + mh) / totalMax
-		}
-		dx := ally.Pos.X - healer.Pos.X
-		dy := ally.Pos.Y - healer.Pos.Y
-		d := math.Sqrt(dx*dx + dy*dy)
-		score := dmgRatio*1200.0 + mh*2.5 - d*0.45
-		if ally.IsHarvester && ally.CargoHeld > 0 {
-			score += 220.0
-		}
+		score := scoreRepairCandidate(healer, ally, homeBase, ms, mh, false)
 		if score > bestScore {
 			bestScore = score
 			best = ally

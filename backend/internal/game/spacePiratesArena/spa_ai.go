@@ -584,7 +584,13 @@ func isRepairUnit(u *Unit) bool {
 	if u.IsBase || u.IsHarvester || u.IsCommandShip {
 		return false
 	}
-	return u.HealRatePerSec > 0
+	if u.HealRatePerSec > 0 {
+		return true
+	}
+	return u.CanFire && (u.CompiledPayload.TargetTeam == models.TargetAllied ||
+		u.CompiledPayload.HealMode == models.HealProjectile ||
+		u.CompiledPayload.HealMode == models.HealBeam ||
+		u.CompiledPayload.HealMode == models.HealField)
 }
 
 // stepUnitShieldRegen applies each unit's own configured ShieldRegenRate after ShieldRegenDelaySec out of combat.

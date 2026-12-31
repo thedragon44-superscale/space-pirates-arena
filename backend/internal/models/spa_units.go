@@ -337,6 +337,22 @@ const (
 	DeliveryHitscanLance    uint8 = 5
 )
 
+// TargetTeam enum values compiled onto CompiledPayloadSpec for zero-allocation sim dispatch.
+const (
+	TargetHostile uint8 = 0
+	TargetAllied  uint8 = 1
+	TargetBoth    uint8 = 2
+)
+
+// HealMode enum values compiled onto CompiledPayloadSpec for zero-allocation sim dispatch.
+const (
+	HealNone       uint8 = 0
+	HealProjectile uint8 = 1
+	HealBeam       uint8 = 2
+	HealField      uint8 = 3
+	HealAura       uint8 = 4
+)
+
 // PayloadKind enum values matching FlatBuffers SpacePiratesArena.PayloadKind 1:1.
 const (
 	PayloadNone             uint8 = 0
@@ -387,6 +403,13 @@ type CompiledPayloadSpec struct {
 	DecloakSec          float64
 	SalvoCount          int
 	BeamRampMaxMult     float64
+	TargetTeam          uint8
+	HealMode            uint8
+	HealPerHit          float64
+	SupplyCostPerShot   float64
+	PassThroughEnemies  bool
+	CanHealFlagships    bool
+	CanHealBases        bool
 }
 
 // NormalizeSPAWeaponDeliveryType normalizes extended_stats.weaponDeliveryType to a supported delivery pattern.
@@ -464,6 +487,79 @@ func parseFieldKind(raw string) (uint8, bool) {
 	default:
 		return 0, false
 	}
+}
+
+func parseTargetTeam(raw string) (uint8, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "hostile":
+		return TargetHostile, true
+	case "allied":
+		return TargetAllied, true
+	case "both":
+		return TargetBoth, true
+	default:
+		return TargetHostile, false
+	}
+}
+
+func parseHealMode(raw string) (uint8, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none":
+		return HealNone, true
+	case "projectile":
+		return HealProjectile, true
+	case "beam":
+		return HealBeam, true
+	case "field":
+		return HealField, true
+	case "aura":
+		return HealAura, true
+	default:
+		return HealNone, false
+	}
+}
+
+func payloadString(cfg map[string]interface{}, keys ...string) (string, bool) {
+	if len(cfg) == 0 {
+		return "", false
+	}
+	for _, k := range keys {
+		raw, ok := cfg[k]
+		if !ok || raw == nil {
+			continue
+		}
+		if s, ok := raw.(string); ok {
+			trimmed := strings.TrimSpace(s)
+			if trimmed != "" {
+				return trimmed, true
+			}
+		}
+	}
+	return "", false
+}
+
+func payloadBool(cfg map[string]interface{}, keys ...string) (bool, bool) {
+	if len(cfg) == 0 {
+		return false, false
+	}
+	for _, k := range keys {
+		raw, ok := cfg[k]
+		if !ok || raw == nil {
+			continue
+		}
+		switch b := raw.(type) {
+		case bool:
+			return b, true
+		case string:
+			switch strings.ToLower(strings.TrimSpace(b)) {
+			case "true", "1", "yes":
+				return true, true
+			case "false", "0", "no":
+				return false, true
+			}
+		}
+	}
+	return false, false
 }
 
 func payloadFloat(cfg map[string]interface{}, keys ...string) (float64, bool) {
@@ -664,6 +760,74 @@ func CompilePayloadSpec(u SPAUnitConfig) CompiledPayloadSpec {
 	}
 	if spec.Kind == PayloadGravitonWell && spec.FieldDurationSec <= 0 && ext.GravitonVortexDuration > 0 {
 		spec.FieldDurationSec = clampNonNeg(ext.GravitonVortexDuration)
+	}
+
+	// Allied-targeted support & healing weapon compilation (zero-alloc flat fields)
+	targetTeamSet := false
+	if raw, ok := payloadString(cfg, "targetTeam", "target_team"); ok {
+		if tt, valid := parseTargetTeam(raw); valid {
+			spec.TargetTeam = tt
+			targetTeamSet = true
+		}
+	}
+	healModeSet := false
+	if raw, ok := payloadString(cfg, "healMode", "heal_mode"); ok {
+		if hm, valid := parseHealMode(raw); valid {
+			spec.HealMode = hm
+			healModeSet = true
+		}
+	}
+
+	// Auto-migration fallbacks for nanite support weapons and passive aura healers
+	if (spec.Kind == PayloadNaniteCloud || u.ProjType == "nanite_pod") && !targetTeamSet {
+		spec.TargetTeam = TargetAllied
+		targetTeamSet = true
+		if !healModeSet {
+			switch spec.DeliveryKind {
+			case DeliveryDeployableField:
+				spec.HealMode = HealField
+			case DeliveryRaycastBeam:
+				spec.HealMode = HealBeam
+			default:
+				spec.HealMode = HealProjectile
+			}
+			healModeSet = true
+		}
+	}
+	if !healModeSet && spec.TargetTeam == TargetAllied && u.CanFire {
+		switch spec.DeliveryKind {
+		case DeliveryDeployableField:
+			spec.HealMode = HealField
+		case DeliveryRaycastBeam:
+			spec.HealMode = HealBeam
+		default:
+			spec.HealMode = HealProjectile
+		}
+		healModeSet = true
+	}
+	if !healModeSet && u.HealRatePerSec > 0 && !u.CanFire {
+		spec.HealMode = HealAura
+		healModeSet = true
+	}
+
+	if v, ok := payloadFloat(cfg, "healPerHit", "heal_per_hit"); ok {
+		spec.HealPerHit = clampNonNeg(v)
+	} else if spec.TargetTeam == TargetAllied || (spec.TargetTeam == TargetBoth && spec.HealMode != HealNone) {
+		spec.HealPerHit = clampNonNeg(u.DamagePerShot)
+	}
+	if v, ok := payloadFloat(cfg, "supplyCostPerShot", "supply_cost_per_shot"); ok {
+		spec.SupplyCostPerShot = clampNonNeg(v)
+	}
+	if b, ok := payloadBool(cfg, "passThroughEnemies", "pass_through_enemies"); ok {
+		spec.PassThroughEnemies = b
+	} else if spec.TargetTeam == TargetAllied {
+		spec.PassThroughEnemies = true
+	}
+	if b, ok := payloadBool(cfg, "canHealFlagships", "can_heal_flagships"); ok {
+		spec.CanHealFlagships = b
+	}
+	if b, ok := payloadBool(cfg, "canHealBases", "can_heal_bases"); ok {
+		spec.CanHealBases = b
 	}
 
 	return spec
