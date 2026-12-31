@@ -26,7 +26,6 @@ import { spAudio } from '../../audio/spacePiratesAudio';
 import { useSettingsStore } from '../../config/settingsStore';
 import { useStoreCartStore } from '../../config/storeCartStore';
 import { useCommsBadgeStore } from '../../services/commsService';
-import spaIcon from '../../assets/spa_icon_128.png';
 import {
   isHouseAdminRole,
   type PlayerSession,
@@ -42,7 +41,11 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { SpaTitleLockup } from '@/components/ui/tactical';
+import {
+  SpaTitleLockup,
+  getUnitDisplayRotationDeg,
+  getUnitSpriteAssetUrl,
+} from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -104,6 +107,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   );
   const menuBgmActive = menuBgmTrack !== BGM_TRACK_NONE;
   const menuBgmLabel = getBgmTrackLabel(menuBgmTrack, BGM_TRACK_NONE);
+  const gunshipUrl = getUnitSpriteAssetUrl('assault_gunship');
+  const gunshipRot = getUnitDisplayRotationDeg('assault_gunship', -35);
+  const isHomeRoute =
+    activeMode === 'play' && !submodeTag && !activeDeckOpsSuite && !commsDrawerOpen;
 
   return (
     <TooltipProvider delay={150}>
@@ -111,35 +118,49 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
         {/* 3-slice armored top bulkhead rail */}
         <span aria-hidden="true" className="spa-rail-top-bg" />
 
-        {/* Left Zone: Home Lockup Anchor + Dynamic Submode Breadcrumb */}
+        {/* Left Zone: Modular Home Bezel + Static Nameplate + Dynamic Submode Breadcrumb */}
         <div className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1">
           <Tooltip>
             <TooltipTrigger
               render={
                 <button
                   type="button"
+                  aria-label="Return to Command Bridge (PLAY Hub)"
+                  aria-current={isHomeRoute ? 'page' : undefined}
                   onClick={onNavigateHome}
-                  className="group inline-flex items-center gap-2 h-8 px-2 -ml-1 spa-chamfer-sm border border-transparent hover:border-[var(--spa-border-cyan)] hover:bg-[rgba(0,229,255,0.08)] spa-snap cursor-pointer shrink-0"
+                  className={cn(
+                    'size-8 spa-icon-bezel-btn shrink-0 cursor-pointer border-0 outline-none group',
+                    isHomeRoute && 'spa-icon-bezel-active-cyan'
+                  )}
                 />
               }
             >
-              <img
-                src={spaIcon}
-                alt="Space Pirate's Arena"
-                className="size-6 object-contain shrink-0"
-                draggable={false}
-              />
-              <span className="hidden sm:inline-flex">
-                <SpaTitleLockup mode="compact" />
-              </span>
-              <span className="sm:hidden spa-logo-badge spa-chamfer-sm px-2 py-0.5 text-[11px] leading-none">
-                SPA
-              </span>
+              {gunshipUrl ? (
+                <img
+                  src={gunshipUrl}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  style={{ transform: `rotate(${gunshipRot}deg)` }}
+                  className="relative z-[5] w-6 h-6 object-contain pointer-events-none select-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] spa-snap group-hover:scale-105 group-hover:brightness-115"
+                />
+              ) : (
+                <Crosshair
+                  aria-hidden="true"
+                  className="relative z-[5] size-3.5 text-[var(--spa-cyan)] pointer-events-none spa-snap group-hover:scale-105 group-hover:brightness-115"
+                />
+              )}
             </TooltipTrigger>
             <TooltipContent side="bottom" className="font-mono text-[10px]">
               Return to Command Bridge (PLAY Hub)
             </TooltipContent>
           </Tooltip>
+
+          <SpaTitleLockup
+            mode="compact"
+            showBadge={false}
+            className="hidden sm:inline-flex"
+          />
 
           {submodeTag && (
             <div className="flex items-center gap-2 min-w-0">

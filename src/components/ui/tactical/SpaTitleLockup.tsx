@@ -41,17 +41,23 @@ export const SpaTitleLockup: React.FC<SpaTitleLockupProps> = ({
   }
 
   return (
-    <div className={cn('inline-flex items-center gap-2 select-none min-w-0', className)}>
+    <div
+      className={cn(
+        'inline-flex items-center select-none min-w-0',
+        showBadge && 'gap-2',
+        className
+      )}
+    >
       {showBadge && (
         <span className="spa-logo-badge spa-chamfer-sm px-2 py-0.5 text-[11px] leading-none shrink-0">
           SPA
         </span>
       )}
       <div className="flex items-baseline gap-1.5 min-w-0 truncate">
-        <span className="spa-title-chrome text-xs sm:text-sm uppercase leading-none truncate">
+        <span className="spa-title-chrome !tracking-[0.04em] text-xs sm:text-sm uppercase leading-none truncate">
           SPACE PIRATE&apos;S
         </span>
-        <span className="spa-title-molten text-xs sm:text-sm uppercase leading-none shrink-0">
+        <span className="spa-title-molten !tracking-[0.04em] text-xs sm:text-sm uppercase leading-none shrink-0">
           ARENA
         </span>
       </div>

@@ -892,8 +892,15 @@ textarea.spa-input-deck {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border: 0;
+  outline: none;
   background-color: rgba(8, 12, 22, 0.88);
   transition: color 75ms linear, filter 75ms linear, transform 75ms linear;
+}
+
+.spa-icon-bezel-btn:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .spa-icon-bezel-btn::after {
