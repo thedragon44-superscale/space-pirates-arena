@@ -1444,6 +1444,27 @@ textarea.spa-input-deck {
   filter: none;
 }
 
+/* Canonical <Slider /> — suppress mouse focus outlines & legacy range input shadows */
+[data-slot="slider"] *:focus:not(:focus-visible) {
+  outline: none;
+}
+
+[data-slot="slider"] input[type='range'],
+[data-slot="slider"] input[type='range']:focus,
+[data-slot="slider"] input[type='range']:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
+[data-slot="slider"] input[type='range']::-webkit-slider-thumb,
+[data-slot="slider"] input[type='range']::-moz-range-thumb {
+  box-shadow: none !important;
+  background: transparent !important;
+  border: 0 !important;
+}
+
 /* --- Pure-White RGBA Masks (mask-image only) --- */
 .spa-skin-mask {
   pointer-events: none;
