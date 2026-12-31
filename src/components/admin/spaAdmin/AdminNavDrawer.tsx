@@ -37,7 +37,15 @@ import {
 import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
 
 export type SPAAdminTab =
-  | Exclude<AdminConfigTab, 'game-modes' | 'pilot-creator' | 'dev-tuning'>
+  | Exclude<
+      AdminConfigTab,
+      | 'game-modes'
+      | 'pilot-creator'
+      | 'cosmetic-kits'
+      | 'campaign'
+      | 'storefront-ops'
+      | 'dev-tuning'
+    >
   | 'store'
   | 'login-spread';
 export type ArenaConfigSubTab = 'rulesets' | 'modes';

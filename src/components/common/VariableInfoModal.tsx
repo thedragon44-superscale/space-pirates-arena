@@ -114,6 +114,9 @@ const TAB_ACCENT_CLASS: Record<AdminConfigTab, string> = {
   'spawn-pools': 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]',
   'lore-ai': 'bg-[var(--spa-magenta-dim)] border-[var(--spa-border-magenta)] text-[var(--spa-magenta)]',
   'pilot-creator': 'bg-purple-500/15 border-purple-400 text-purple-300',
+  'cosmetic-kits': 'bg-[var(--spa-magenta-dim)] border-[var(--spa-magenta)] text-[var(--spa-magenta)]',
+  campaign: 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]',
+  'storefront-ops': 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]',
   'dev-tuning': 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]',
 };
 

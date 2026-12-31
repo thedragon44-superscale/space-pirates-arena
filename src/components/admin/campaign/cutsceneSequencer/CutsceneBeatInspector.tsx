@@ -21,6 +21,7 @@ import { resolveNarrativeMediaUrl } from '../../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { defaultSpriteFraming, getFactionTheme } from '@/utils/factionStyles';
 import { ColorSwatchPicker } from '../../../common/color/ColorSwatchPicker';
+import { ConfigHelpTrigger } from '../../../common/VariableInfoModal';
 import {
   DeckButton,
   DeckIconButton,
@@ -163,9 +164,12 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
   return (
     <aside className="w-[290px] shrink-0 min-h-0 border-l-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col overflow-hidden">
       <div className="shrink-0 px-3 py-2 border-b border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] spa-tabular">
-          {selectedBeat ? `Beat #${selectedBeatIdx + 1} Inspector` : 'Beat Inspector'}
-        </span>
+        <div className="inline-flex items-center gap-1 min-w-0">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)] spa-tabular truncate">
+            {selectedBeat ? `Beat #${selectedBeatIdx + 1} Inspector` : 'Beat Inspector'}
+          </span>
+          <ConfigHelpTrigger fieldKey="campaign.beat.activeSide" />
+        </div>
         {selectedBeat && (
           <TacticalSegmentedControl
             value={selectedBeat.activeSide}
@@ -185,9 +189,12 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3 menu-scroll">
           {/* Left Character + Visual Expression Strip */}
           <div className="flex flex-col gap-1.5 pb-2.5 border-b border-[var(--spa-border-dim)]">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
-              Left Speaker
-            </span>
+            <div className="inline-flex items-center gap-1">
+              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
+                Left Speaker
+              </span>
+              <ConfigHelpTrigger fieldKey="campaign.beat.leftCharacter" />
+            </div>
             <TacticalSelect
               size="sm"
               accent="emerald"
@@ -209,9 +216,12 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
 
           {/* Right Character + Visual Expression Strip */}
           <div className="flex flex-col gap-1.5 pb-2.5 border-b border-[var(--spa-border-dim)]">
-            <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-              Right Speaker
-            </span>
+            <div className="inline-flex items-center gap-1">
+              <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                Right Speaker
+              </span>
+              <ConfigHelpTrigger fieldKey="campaign.beat.rightCharacter" />
+            </div>
             <TacticalSelect
               size="sm"
               accent="cyan"
@@ -237,6 +247,7 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
               <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
                 <Sparkles className="size-3" />
                 <span>Outline &amp; Aura</span>
+                <ConfigHelpTrigger fieldKey="campaign.beat.auraMode" />
               </span>
               <TacticalSegmentedControl
                 value={auraEditSide}
@@ -280,6 +291,7 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
             {(activeSideAura.mode === 'outline' || activeSideAura.mode === 'both') && (
               <TacticalSliderField
                 label="Thickness"
+                helpKey="campaign.beat.outlineThickness"
                 min={1}
                 max={4}
                 step={1}
@@ -296,6 +308,7 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
             {(activeSideAura.mode === 'aura' || activeSideAura.mode === 'both') && (
               <TacticalSliderField
                 label="Glow Radius"
+                helpKey="campaign.beat.glowRadius"
                 min={8}
                 max={32}
                 step={1}
@@ -365,14 +378,18 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
                 <Zap className="size-3" />
                 <span>Shake</span>
               </DeckButton>
+              <ConfigHelpTrigger fieldKey="campaign.beat.stageCues" />
             </div>
 
             {/* Voice Clip */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-magenta)]">
-                  Voice Clip
-                </span>
+                <div className="inline-flex items-center gap-1">
+                  <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-magenta)]">
+                    Voice Clip
+                  </span>
+                  <ConfigHelpTrigger fieldKey="campaign.beat.audioPath" />
+                </div>
                 <div className="inline-flex items-center gap-1">
                   <DeckButton
                     type="button"
@@ -411,9 +428,12 @@ export const CutsceneBeatInspector: React.FC<CutsceneBeatInspectorProps> = ({
             {/* Backdrop Override */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-                  Backdrop Override
-                </span>
+                <div className="inline-flex items-center gap-1">
+                  <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                    Backdrop Override
+                  </span>
+                  <ConfigHelpTrigger fieldKey="campaign.beat.backdropOverride" />
+                </div>
                 <div className="inline-flex items-center gap-1">
                   <DeckButton
                     type="button"

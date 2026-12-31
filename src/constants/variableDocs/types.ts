@@ -9,6 +9,9 @@ export type AdminConfigTab =
   | 'spawn-pools'
   | 'lore-ai'
   | 'pilot-creator'
+  | 'cosmetic-kits'
+  | 'campaign'
+  | 'storefront-ops'
   | 'dev-tuning';
 
 export interface VariableDocOption {
@@ -53,5 +56,8 @@ export const ADMIN_CONFIG_TAB_LABELS: Record<AdminConfigTab, string> = {
   'spawn-pools': 'Map Spawn Pools',
   'lore-ai': 'Lore & AI Commanders',
   'pilot-creator': 'Pilot Creator',
+  'cosmetic-kits': 'Cosmetic Kits',
+  campaign: 'Campaign Builder',
+  'storefront-ops': 'Storefront & Ops',
   'dev-tuning': 'Dev Tuning',
 };

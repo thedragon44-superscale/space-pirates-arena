@@ -134,7 +134,7 @@ export const EditAccountDialog: React.FC<EditAccountDialogProps> = ({
           {target && (
             <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <TacticalField label="Username">
+                <TacticalField label="Username" helpKey="acct.username">
                   <Input
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -143,7 +143,7 @@ export const EditAccountDialog: React.FC<EditAccountDialogProps> = ({
                   />
                 </TacticalField>
 
-                <TacticalField label="Authorization Role">
+                <TacticalField label="Authorization Role" helpKey="acct.role">
                   {target.role === 'super_admin' || target.playerId === currentPlayerId ? (
                     <div className="h-8 px-2.5 bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-danger)]/55 text-[var(--spa-danger)] flex items-center text-[11px] font-bold">
                       {ROLE_LABELS[target.role]} (Protected)
@@ -162,7 +162,7 @@ export const EditAccountDialog: React.FC<EditAccountDialogProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <TacticalField label="Naval Rank">
+                <TacticalField label="Naval Rank" helpKey="acct.rankId">
                   <TacticalSelect
                     size="md"
                     searchable
@@ -177,6 +177,7 @@ export const EditAccountDialog: React.FC<EditAccountDialogProps> = ({
 
                 <TacticalSwitchRow
                   label="Account Active"
+                  helpKey="acct.isActive"
                   size="sm"
                   accent="emerald"
                   checked={active}
@@ -185,7 +186,7 @@ export const EditAccountDialog: React.FC<EditAccountDialogProps> = ({
                 />
               </div>
 
-              <TacticalField label="Private Admin Notes (super_admin only)">
+              <TacticalField label="Private Admin Notes (super_admin only)" helpKey="acct.adminNotes">
                 <Textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}

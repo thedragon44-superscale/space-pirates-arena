@@ -155,6 +155,10 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
         onSelectSuite?.('developer-settings');
         return;
       }
+      if (next === 'campaign') {
+        onSelectSuite?.('campaign-builder');
+        return;
+      }
       if (next === 'game-modes') {
         setNavRoute((prev) => ({ ...prev, tab: 'rulesets', arenaConfigSubTab: 'modes' as const }));
         return;
@@ -165,6 +169,22 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           tab: 'lore-ai',
           loreSubTab: 'pilots' as const,
           pilotSubTab: 'catalog' as const,
+        }));
+        return;
+      }
+      if (next === 'cosmetic-kits') {
+        setNavRoute((prev) => ({
+          ...prev,
+          tab: 'lore-ai',
+          loreSubTab: 'pilots' as const,
+          pilotSubTab: 'editor' as const,
+        }));
+        return;
+      }
+      if (next === 'storefront-ops') {
+        setNavRoute((prev) => ({
+          ...prev,
+          tab: 'store',
         }));
         return;
       }
@@ -199,7 +219,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
   const configTab: AdminConfigTab | undefined =
     activeTab === 'store' || activeTab === 'login-spread'
-      ? undefined
+      ? 'storefront-ops'
       : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
         ? 'game-modes'
         : activeTab === 'lore-ai' && navRoute.loreSubTab === 'pilots'

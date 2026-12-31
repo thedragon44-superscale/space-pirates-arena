@@ -79,6 +79,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
     <div className="flex flex-col gap-2.5">
       <TacticalField
         label="Hull Paint Zones & Emissive"
+        helpKey="kit.hull.paintZones"
         headerRight={<Sparkles className="size-3 text-[var(--spa-amber)]" />}
       >
         <div className="flex flex-col">
@@ -110,7 +111,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
         </div>
       </TacticalField>
 
-      <TacticalField label="Finish (0..10)">
+      <TacticalField label="Surface Finish" helpKey="kit.hull.finishMode">
         <TacticalSelect
           size="sm"
           accent="amber"
@@ -122,6 +123,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
 
       <TacticalField
         label="Textile / Print Pattern"
+        helpKey="kit.hull.patternType"
         headerRight={
           <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--spa-cyan)]">
             {activePatternEntry.key} · {activePatternEntry.backend === 'atlas' ? 'ATLAS' : 'GLSL'}
@@ -171,6 +173,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
 
       <TacticalSliderField
         label="Paint Opacity"
+        helpKey="kit.hull.paintOpacity"
         accent="amber"
         value={fx.paintOpacity}
         min={0.1}
@@ -180,6 +183,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Clearcoat Strength"
+        helpKey="kit.hull.clearcoatStrength"
         accent="amber"
         value={fx.clearcoatStrength}
         min={0}
@@ -189,6 +193,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Emissive Gain"
+        helpKey="kit.hull.emissiveGain"
         accent="amber"
         value={draftKit.emissiveGain}
         min={0}
@@ -199,6 +204,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Roughness Bias"
+        helpKey="kit.hull.roughnessBias"
         accent="amber"
         value={draftKit.roughnessBias}
         min={-0.5}
@@ -208,6 +214,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Metallic Bias"
+        helpKey="kit.hull.metallicBias"
         accent="amber"
         value={draftKit.metallicBias}
         min={-0.5}
@@ -219,6 +226,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       {/* Pattern Transform */}
       <TacticalSliderField
         label="Pattern Scale"
+        helpKey="kit.hull.patternScale"
         accent="cyan"
         value={draftKit.patternScale}
         min={0.25}
@@ -227,7 +235,8 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
         onChange={(v) => updateField('patternScale', v)}
       />
       <TacticalSliderField
-        label="Pattern Anim Speed"
+        label="Pattern Animation Speed"
+        helpKey="kit.hull.animSpeed"
         accent="cyan"
         value={draftKit.animSpeed}
         min={0}
@@ -237,6 +246,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Pattern Angle"
+        helpKey="kit.hull.patternAngleDeg"
         accent="cyan"
         value={fx.patternAngleDeg}
         min={-180}
@@ -248,6 +258,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Pattern Offset X"
+        helpKey="kit.hull.patternOffsetX"
         accent="cyan"
         value={fx.patternOffsetX}
         min={-1}
@@ -257,6 +268,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Pattern Offset Y"
+        helpKey="kit.hull.patternOffsetY"
         accent="cyan"
         value={fx.patternOffsetY}
         min={-1}
@@ -266,6 +278,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Pattern Contrast"
+        helpKey="kit.hull.patternContrast"
         accent="cyan"
         value={fx.patternContrast}
         min={0.25}
@@ -275,6 +288,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSwitchRow
         label="Invert Pattern Mask"
+        helpKey="kit.hull.patternInvert"
         size="sm"
         accent="cyan"
         checked={fx.patternInvert}
@@ -282,7 +296,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
 
       {/* Procedural Decal */}
-      <TacticalField label="Hull Decal Stamp (0..8)">
+      <TacticalField label="Hull Decal Stamp" helpKey="kit.hull.decalType">
         <TacticalSelect
           size="sm"
           accent="amber"
@@ -302,6 +316,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       </TacticalField>
       <TacticalSliderField
         label="Decal Scale"
+        helpKey="kit.hull.decalScale"
         accent="amber"
         value={fx.decalScale}
         min={0.25}
@@ -311,6 +326,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Decal Y Offset"
+        helpKey="kit.hull.decalOffsetY"
         accent="amber"
         value={fx.decalOffsetY}
         min={-0.4}
@@ -320,7 +336,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
 
       {/* 3-Channel Weathering */}
-      <TacticalField label="Wear Tint Mode (0..3)">
+      <TacticalField label="Wear Tint Mode" helpKey="kit.hull.wearTintMode">
         <TacticalSelect
           size="sm"
           accent="amber"
@@ -331,6 +347,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       </TacticalField>
       <TacticalSliderField
         label="Edge Chipping"
+        helpKey="kit.hull.wearAmount"
         accent="amber"
         value={draftKit.wearAmount}
         min={0}
@@ -340,6 +357,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Panel Grime"
+        helpKey="kit.hull.grimeAmount"
         accent="amber"
         value={fx.grimeAmount}
         min={0}
@@ -349,6 +367,7 @@ export const KitHullTab: React.FC<KitHullTabProps> = ({
       />
       <TacticalSliderField
         label="Battle Scorch"
+        helpKey="kit.hull.scorchAmount"
         accent="amber"
         value={fx.scorchAmount}
         min={0}

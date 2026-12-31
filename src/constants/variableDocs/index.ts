@@ -1,5 +1,7 @@
 // src/constants/variableDocs/index.ts
 // Unified SPA Admin Configuration Reference Dictionary + Search Engine.
+import { CAMPAIGN_DOCS } from './campaignDocs';
+import { COSMETIC_KIT_DOCS } from './cosmeticKitDocs';
 import { DEV_TUNING_DOCS } from './devTuningDocs';
 import { GAME_MODES_DOCS } from './gameModesDocs';
 import { LORE_AI_DOCS } from './loreAiDocs';
@@ -7,6 +9,7 @@ import { PILOT_CREATOR_DOCS } from './pilotCreatorDocs';
 import { RESOURCES_DOCS } from './resourcesDocs';
 import { RULESETS_DOCS } from './rulesetsDocs';
 import { SPAWN_POOLS_DOCS } from './spawnPoolsDocs';
+import { STOREFRONT_OPS_DOCS } from './storefrontOpsDocs';
 import {
   ADMIN_CONFIG_TAB_LABELS,
   type AdminConfigTab,
@@ -30,6 +33,9 @@ export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   ...SPAWN_POOLS_DOCS,
   ...LORE_AI_DOCS,
   ...PILOT_CREATOR_DOCS,
+  ...COSMETIC_KIT_DOCS,
+  ...CAMPAIGN_DOCS,
+  ...STOREFRONT_OPS_DOCS,
   ...DEV_TUNING_DOCS,
 ];
 

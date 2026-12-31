@@ -32,6 +32,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
   <div className="flex flex-col gap-2.5">
     <TacticalField
       label="Layer 1 · Backdrop (12)"
+      helpKey="kit.card.backdrop"
       headerRight={<Layers className="size-3 text-[var(--spa-magenta)]" />}
     >
       <TacticalSelect
@@ -57,7 +58,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
       </div>
     </TacticalField>
 
-    <TacticalField label="Layer 3 · FX Overlay (10)">
+    <TacticalField label="Layer 3 · FX Overlay (10)" helpKey="kit.card.overlayPreset">
       <TacticalSelect
         size="sm"
         accent="magenta"
@@ -67,7 +68,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Layer 4 · Rarity Frame (8)">
+    <TacticalField label="Layer 4 · Rarity Frame (8)" helpKey="kit.card.framePreset">
       <TacticalSelect
         size="sm"
         accent="magenta"
@@ -79,6 +80,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Overlay / Foil Intensity"
+      helpKey="kit.card.foilIntensity"
       accent="magenta"
       value={draftKit.cardFoilIntensity}
       min={0}
@@ -89,6 +91,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSwitchRow
       label="Team Crest Watermark"
+      helpKey="kit.card.showTeamCrest"
       size="sm"
       accent="magenta"
       checked={fx.cardShowTeamCrest}
@@ -97,6 +100,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Crest Watermark Opacity"
+      helpKey="kit.card.crestOpacity"
       accent="magenta"
       value={fx.cardCrestOpacity}
       min={0.05}
@@ -107,6 +111,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Portrait Rim Gain"
+      helpKey="kit.card.portraitRimGain"
       accent="magenta"
       value={fx.cardPortraitRimGain}
       min={0}
@@ -116,7 +121,7 @@ export const KitCardTab: React.FC<KitTabUpdateProps> = ({
       onChange={(v) => updateFx('cardPortraitRimGain', v)}
     />
 
-    <TacticalField label="Sponsor Tag Ribbon">
+    <TacticalField label="Sponsor Tag Ribbon" helpKey="kit.card.sponsorTag">
       <input
         className={DECK_INPUT_CLS}
         value={fx.cardSponsorTag}

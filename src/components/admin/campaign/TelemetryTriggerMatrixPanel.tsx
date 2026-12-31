@@ -501,7 +501,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-              <TacticalField label="Commander (empty = Ally/Global)" className="sm:col-span-4">
+              <TacticalField
+                label="Commander (empty = Ally/Global)"
+                helpKey="campaign.bark.commanderId"
+                className="sm:col-span-4"
+              >
                 <TacticalSelect
                   size="sm"
                   searchable
@@ -526,6 +530,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                     ? 'Faction Scope (Cleared when Commander set)'
                     : 'Faction Scope (No Commander)'
                 }
+                helpKey="campaign.bark.factionId"
                 className="sm:col-span-4"
               >
                 <TacticalSelect
@@ -551,7 +556,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 />
               </TacticalField>
 
-              <TacticalField label="Expression" className="sm:col-span-2">
+              <TacticalField
+                label="Expression"
+                helpKey="campaign.bark.expressionTag"
+                className="sm:col-span-2"
+              >
                 <TacticalCombobox
                   value={editingBark.expressionTag}
                   onChange={(val) => setEditingBark({ ...editingBark, expressionTag: val })}
@@ -564,7 +573,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 />
               </TacticalField>
 
-              <TacticalField label="Priority" className="sm:col-span-2">
+              <TacticalField
+                label="Priority"
+                helpKey="campaign.bark.priority"
+                className="sm:col-span-2"
+              >
                 <TacticalNumberInput
                   min={0}
                   max={999}
@@ -578,7 +591,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
               </TacticalField>
             </div>
 
-            <TacticalField label="Dialogue Radio Line">
+            <TacticalField label="Dialogue Radio Line" helpKey="campaign.bark.lineText">
               <Textarea
                 rows={2}
                 value={editingBark.lineText}
@@ -591,6 +604,7 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
               <TacticalField
                 label="Voice Audio (.ogg / .opus / .wav / .mp3)"
+                helpKey="campaign.bark.audioPath"
                 className="sm:col-span-6"
               >
                 <div className="flex items-center gap-1.5">
@@ -639,7 +653,11 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
                 </div>
               </TacticalField>
 
-              <TacticalField label="Cooldown" className="sm:col-span-3">
+              <TacticalField
+                label="Cooldown"
+                helpKey="campaign.bark.cooldownSec"
+                className="sm:col-span-3"
+              >
                 <TacticalNumberInput
                   min={0}
                   max={600}
@@ -654,7 +672,8 @@ export const TelemetryTriggerMatrixPanel: React.FC<TelemetryTriggerMatrixPanelPr
 
               <div className="sm:col-span-3">
                 <TacticalSwitchRow
-                  label="Once / Match"
+                  label="Once Per Match"
+                  helpKey="campaign.bark.oncePerMatch"
                   size="sm"
                   accent="magenta"
                   checked={editingBark.oncePerMatch}

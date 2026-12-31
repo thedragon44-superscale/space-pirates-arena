@@ -25,6 +25,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
   <div className="flex flex-col gap-2.5">
     <TacticalField
       label="Weapon & Explosion Palette"
+      helpKey="kit.combat.palette"
       headerRight={<Zap className="size-3 text-rose-400" />}
     >
       <ColorFieldRow
@@ -66,7 +67,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Projectile Style (0..5)">
+    <TacticalField label="Projectile Style" helpKey="kit.combat.projStyle">
       <TacticalSelect
         size="sm"
         accent="cyan"
@@ -76,7 +77,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Muzzle Style (0..3)">
+    <TacticalField label="Muzzle Style" helpKey="kit.combat.muzzleStyle">
       <TacticalSelect
         size="sm"
         accent="amber"
@@ -86,7 +87,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Signature Death FX (0..5)">
+    <TacticalField label="Signature Death FX" helpKey="kit.combat.deathFxStyle">
       <TacticalSelect
         size="sm"
         accent="magenta"
@@ -98,6 +99,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Projectile Scale"
+      helpKey="kit.combat.projScale"
       accent="cyan"
       value={fx.projScale}
       min={0.5}
@@ -108,6 +110,7 @@ export const KitCombatFxTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Tracer Length Scale"
+      helpKey="kit.combat.tracerLengthScale"
       accent="cyan"
       value={fx.tracerLengthScale}
       min={0.4}

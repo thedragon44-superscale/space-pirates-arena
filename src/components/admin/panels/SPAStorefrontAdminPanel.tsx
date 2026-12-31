@@ -629,6 +629,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TacticalField
                   label="Item Type"
+                  helpKey="store.listing.itemType"
                   locked={Boolean(draft.id)}
                   lockedReason="Item type is immutable after creation"
                 >
@@ -654,6 +655,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
 
                 <TacticalField
                   label={draft.itemType === 'pilot_pack' ? 'Linked Requisition Pack' : 'Linked Pilot'}
+                  helpKey="store.listing.target"
                   locked={Boolean(draft.id)}
                 >
                   {draft.itemType === 'pilot_pack' ? (
@@ -691,7 +693,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                   )}
                 </TacticalField>
 
-                <TacticalField label="Display Title">
+                <TacticalField label="Display Title" helpKey="store.listing.title">
                   <input
                     type="text"
                     value={draft.title}
@@ -702,6 +704,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
 
                 <TacticalField
                   label="SKU Identifier"
+                  helpKey="store.listing.sku"
                   locked={Boolean(draft.id)}
                   lockedReason="SKU is locked on existing listings"
                 >
@@ -715,7 +718,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                   />
                 </TacticalField>
 
-                <TacticalField label="Price (Space Bucks · Exact Integer Cents)">
+                <TacticalField label="Price (Space Bucks)" helpKey="store.listing.priceCents">
                   <TacticalCurrencyInput
                     valueCents={draft.priceCents}
                     onCommitCents={(cents) => setDraft({ ...draft, priceCents: cents })}
@@ -727,7 +730,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                 </TacticalField>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <TacticalField label="Stock (Blank = ∞)">
+                  <TacticalField label="Stock (Blank = ∞)" helpKey="store.listing.stockQuantity">
                     <input
                       type="number"
                       min="0"
@@ -738,7 +741,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                     />
                   </TacticalField>
 
-                  <TacticalField label="Sort Order">
+                  <TacticalField label="Sort Order" helpKey="store.listing.sortOrder">
                     <TacticalNumberInput
                       min={0}
                       max={999}
@@ -753,7 +756,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                   </TacticalField>
                 </div>
 
-                <TacticalField label="Category" className="sm:col-span-2">
+                <TacticalField label="Category" helpKey="store.listing.category" className="sm:col-span-2">
                   <input
                     type="text"
                     value={draft.category}
@@ -763,7 +766,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                 </TacticalField>
               </div>
 
-              <TacticalField label="Description">
+              <TacticalField label="Description" helpKey="store.listing.description">
                 <Textarea
                   rows={2}
                   value={draft.description}
@@ -772,21 +775,26 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                 />
               </TacticalField>
 
-              <TacticalMediaSlot
-                variant="portrait"
-                category="portrait"
+              <TacticalField
                 label="Storefront Card Artwork (MinIO WebP Pipeline)"
-                compact
-                value={draft.imageUrl}
-                tags={['storefront', draft.itemType]}
-                alphaCutout={{ defaultMode: 'ai', defaultAspect: 'portrait_3_4', maxDim: 1024 }}
-                onChange={(nextPath) => setDraft({ ...draft, imageUrl: nextPath })}
-                onError={(msg) => setNotice({ kind: 'err', text: msg })}
-              />
+                helpKey="store.listing.imageUrl"
+              >
+                <TacticalMediaSlot
+                  variant="portrait"
+                  category="portrait"
+                  compact
+                  value={draft.imageUrl}
+                  tags={['storefront', draft.itemType]}
+                  alphaCutout={{ defaultMode: 'ai', defaultAspect: 'portrait_3_4', maxDim: 1024 }}
+                  onChange={(nextPath) => setDraft({ ...draft, imageUrl: nextPath })}
+                  onError={(msg) => setNotice({ kind: 'err', text: msg })}
+                />
+              </TacticalField>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <TacticalSwitchRow
                   label="Active in Storefront"
+                  helpKey="store.listing.isActive"
                   size="sm"
                   accent="emerald"
                   checked={draft.isActive}
@@ -794,6 +802,7 @@ export const SPAStorefrontAdminPanel: React.FC = () => {
                 />
                 <TacticalSwitchRow
                   label="Pin as Featured Drop"
+                  helpKey="store.listing.isFeatured"
                   size="sm"
                   accent="amber"
                   checked={draft.isFeatured}

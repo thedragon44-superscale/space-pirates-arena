@@ -31,6 +31,7 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
+import { ConfigHelpTrigger } from '../../common/VariableInfoModal';
 import { DeckButton } from '../ui';
 import {
   FieldCounter,
@@ -429,9 +430,12 @@ export const SPALoginSpreadPanel: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
-                      <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
-                        Issue Stamp
-                      </Label>
+                      <div className="inline-flex items-center gap-1">
+                        <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
+                          Issue Stamp
+                        </Label>
+                        <ConfigHelpTrigger fieldKey="login.spread.issueLabel" />
+                      </div>
                       <FieldCounter
                         value={draft.issueLabel}
                         max={LOGIN_SHOWCASE_LIMITS.issueLabel}
@@ -452,9 +456,12 @@ export const SPALoginSpreadPanel: React.FC = () => {
 
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
-                      <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
-                        Masthead Tag
-                      </Label>
+                      <div className="inline-flex items-center gap-1">
+                        <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
+                          Masthead Tag
+                        </Label>
+                        <ConfigHelpTrigger fieldKey="login.spread.mastheadTag" />
+                      </div>
                       <FieldCounter
                         value={draft.mastheadTag}
                         max={LOGIN_SHOWCASE_LIMITS.mastheadTag}
@@ -475,9 +482,12 @@ export const SPALoginSpreadPanel: React.FC = () => {
 
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
-                      <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
-                        Wild Card Title
-                      </Label>
+                      <div className="inline-flex items-center gap-1">
+                        <Label className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-text-secondary)]">
+                          Wild Card Title
+                        </Label>
+                        <ConfigHelpTrigger fieldKey="login.spread.wildCardTitle" />
+                      </div>
                       <FieldCounter
                         value={draft.wildCard.title}
                         max={LOGIN_SHOWCASE_LIMITS.wildCardTitle}

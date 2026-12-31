@@ -68,7 +68,7 @@ export const StorefrontPromosTab: React.FC<StorefrontPromosTabProps> = ({
           )}
         </div>
 
-        <TacticalField label="Promo Code">
+        <TacticalField label="Promo Code" helpKey="store.promo.code">
           <input
             type="text"
             value={promoCode}
@@ -79,7 +79,7 @@ export const StorefrontPromosTab: React.FC<StorefrontPromosTabProps> = ({
         </TacticalField>
 
         <div className="grid grid-cols-2 gap-2.5">
-          <TacticalField label="Discount % (1–100)">
+          <TacticalField label="Discount Percent" helpKey="store.promo.discountPercent">
             <TacticalNumberInput
               min={1}
               max={100}
@@ -93,7 +93,7 @@ export const StorefrontPromosTab: React.FC<StorefrontPromosTabProps> = ({
             />
           </TacticalField>
 
-          <TacticalField label="Max Uses (Blank = ∞)">
+          <TacticalField label="Max Uses (Blank = ∞)" helpKey="store.promo.maxUses">
             <input
               type="number"
               min="1"
@@ -105,7 +105,7 @@ export const StorefrontPromosTab: React.FC<StorefrontPromosTabProps> = ({
           </TacticalField>
         </div>
 
-        <TacticalField label="Expires At (Optional · UTC)">
+        <TacticalField label="Expires At (Optional · UTC)" helpKey="store.promo.expiresAt">
           <TacticalDateTimePicker
             value={promoExpires}
             onChange={onPromoExpiresChange}
@@ -117,6 +117,7 @@ export const StorefrontPromosTab: React.FC<StorefrontPromosTabProps> = ({
 
         <TacticalSwitchRow
           label="Promo Active"
+          helpKey="store.promo.isActive"
           size="sm"
           accent="emerald"
           checked={promoActive}

@@ -16,6 +16,7 @@ import { SPARuleset } from '../../../services/spaService';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
+import { ConfigHelpTrigger } from '../../common/VariableInfoModal';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -644,6 +645,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             />
             <TacticalSwitchRow
               label="Open Beta Active"
+              helpKey="campaign.mission.openBeta"
               size="sm"
               accent="emerald"
               checked={campOpenBeta}
@@ -681,6 +683,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         {selectedCampaign && (
           <TacticalSwitchRow
             label="Open Beta Active"
+            helpKey="campaign.mission.openBeta"
             size="sm"
             accent="emerald"
             disabled={busy}
@@ -766,7 +769,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                  <TacticalField label="Order">
+                  <TacticalField label="Mission Order" helpKey="campaign.mission.order">
                     <TacticalNumberInput
                       min={1}
                       max={99}
@@ -780,7 +783,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Mission Title" className="sm:col-span-5">
+                  <TacticalField
+                    label="Mission Title"
+                    helpKey="campaign.mission.title"
+                    className="sm:col-span-5"
+                  >
                     <input
                       type="text"
                       value={draft.title}
@@ -790,7 +797,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                   </TacticalField>
                 </div>
 
-                <TacticalField label="Briefing Text">
+                <TacticalField label="Briefing Text" helpKey="campaign.mission.briefingText">
                   <Textarea
                     rows={2}
                     value={draft.briefingText}
@@ -800,7 +807,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 </TacticalField>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <TacticalField label="Arena Map">
+                  <TacticalField label="Arena Map" helpKey="campaign.mission.mapId">
                     <TacticalSelect
                       size="md"
                       searchable
@@ -817,7 +824,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Ruleset Profile">
+                  <TacticalField label="Ruleset Profile" helpKey="campaign.mission.rulesetId">
                     <TacticalSelect
                       size="md"
                       accent="emerald"
@@ -833,7 +840,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Enemy AI Commander">
+                  <TacticalField
+                    label="Enemy AI Commander"
+                    helpKey="campaign.mission.enemyCommanderId"
+                  >
                     <TacticalSelect
                       size="md"
                       searchable
@@ -852,7 +862,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Pre-Match Cutscene">
+                  <TacticalField
+                    label="Pre-Match Cutscene"
+                    helpKey="campaign.mission.preCutsceneId"
+                  >
                     <TacticalSelect
                       size="md"
                       searchable
@@ -869,7 +882,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Post-Victory Cutscene">
+                  <TacticalField
+                    label="Post-Victory Cutscene"
+                    helpKey="campaign.mission.postCutsceneId"
+                  >
                     <TacticalSelect
                       size="md"
                       searchable
@@ -886,7 +902,10 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Battle Music Track">
+                  <TacticalField
+                    label="Battle Music Track"
+                    helpKey="campaign.mission.battleMusicTrack"
+                  >
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -935,27 +954,41 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
 
               {/* Allowed Loadout Hulls & Victory Reward Unlocks (TacticalChipMatrix) */}
               <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                <TacticalChipMatrix
-                  label="ALLOWED LOADOUT HULLS"
-                  options={unitChipOptions}
-                  selectedValues={draft.allowedUnitClassIds}
-                  onChange={(next) =>
-                    updateDraft((p) => ({ ...p, allowedUnitClassIds: next }))
-                  }
-                  accent="emerald"
-                  columnsClassName="grid-cols-2"
-                />
+                <div className="flex flex-col gap-1.5">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-emerald)]">
+                      Allowed Loadout Hulls
+                    </span>
+                    <ConfigHelpTrigger fieldKey="campaign.mission.allowedUnitClassIds" />
+                  </div>
+                  <TacticalChipMatrix
+                    options={unitChipOptions}
+                    selectedValues={draft.allowedUnitClassIds}
+                    onChange={(next) =>
+                      updateDraft((p) => ({ ...p, allowedUnitClassIds: next }))
+                    }
+                    accent="emerald"
+                    columnsClassName="grid-cols-2"
+                  />
+                </div>
 
-                <TacticalChipMatrix
-                  label="VICTORY REWARD UNLOCKS"
-                  options={unitChipOptions}
-                  selectedValues={draft.rewardUnitClassIds}
-                  onChange={(next) =>
-                    updateDraft((p) => ({ ...p, rewardUnitClassIds: next }))
-                  }
-                  accent="amber"
-                  columnsClassName="grid-cols-2"
-                />
+                <div className="flex flex-col gap-1.5">
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-amber-hot)]">
+                      Victory Reward Unlocks
+                    </span>
+                    <ConfigHelpTrigger fieldKey="campaign.mission.rewardUnitClassIds" />
+                  </div>
+                  <TacticalChipMatrix
+                    options={unitChipOptions}
+                    selectedValues={draft.rewardUnitClassIds}
+                    onChange={(next) =>
+                      updateDraft((p) => ({ ...p, rewardUnitClassIds: next }))
+                    }
+                    accent="amber"
+                    columnsClassName="grid-cols-2"
+                  />
+                </div>
               </section>
 
               {/* Victory Pilot Pack & Tier 1-3 Crafting Rewards */}
@@ -970,7 +1003,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                  <TacticalField label="Reward Pilot Pack" className="sm:col-span-4">
+                  <TacticalField
+                    label="Reward Pilot Pack"
+                    helpKey="campaign.mission.rewardPackSlug"
+                    className="sm:col-span-4"
+                  >
                     <TacticalSelect
                       size="sm"
                       searchable
@@ -993,7 +1030,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Pack Qty" className="sm:col-span-2">
+                  <TacticalField
+                    label="Pack Quantity"
+                    helpKey="campaign.mission.rewardPackCount"
+                    className="sm:col-span-2"
+                  >
                     <TacticalNumberInput
                       min={0}
                       max={20}
@@ -1008,7 +1049,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Tier 1 Alloys" className="sm:col-span-2">
+                  <TacticalField
+                    label="Tier 1 Alloys"
+                    helpKey="campaign.mission.rewardTier1"
+                    className="sm:col-span-2"
+                  >
                     <TacticalNumberInput
                       min={0}
                       max={10000}
@@ -1026,7 +1071,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Tier 2 Cores" className="sm:col-span-2">
+                  <TacticalField
+                    label="Tier 2 Cores"
+                    helpKey="campaign.mission.rewardTier2"
+                    className="sm:col-span-2"
+                  >
                     <TacticalNumberInput
                       min={0}
                       max={10000}
@@ -1044,7 +1093,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                     />
                   </TacticalField>
 
-                  <TacticalField label="Tier 3 Relics" className="sm:col-span-2">
+                  <TacticalField
+                    label="Tier 3 Relics"
+                    helpKey="campaign.mission.rewardTier3"
+                    className="sm:col-span-2"
+                  >
                     <TacticalNumberInput
                       min={0}
                       max={10000}
@@ -1067,9 +1120,12 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               {/* Structured Mission Overrides + Collapsible Raw JSON Drawer */}
               <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-[var(--spa-border-dim)] pb-2">
-                  <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
-                    Mission Ruleset Overrides
-                  </span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <span className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
+                      Mission Ruleset Overrides
+                    </span>
+                    <ConfigHelpTrigger fieldKey="campaign.mission.overrides" />
+                  </div>
                   <span className="font-mono text-[10px] text-[var(--spa-text-secondary)]">
                     AI behavior is governed by the selected Fleet Commander&apos;s doctrines &amp; macro config
                   </span>

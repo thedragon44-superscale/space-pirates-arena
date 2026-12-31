@@ -135,7 +135,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 font-mono text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <TacticalField label="Username">
+              <TacticalField label="Username" helpKey="acct.username">
                 <Input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -145,7 +145,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
                 />
               </TacticalField>
 
-              <TacticalField label="Authorization Role">
+              <TacticalField label="Authorization Role" helpKey="acct.role">
                 <TacticalSelect
                   size="md"
                   accent={role === 'house_admin' ? 'amber' : 'cyan'}
@@ -158,7 +158,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <TacticalField label="Naval Rank">
+              <TacticalField label="Naval Rank" helpKey="acct.rankId">
                 <TacticalSelect
                   size="md"
                   searchable
@@ -173,6 +173,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
 
               <TacticalSwitchRow
                 label="Account Active"
+                helpKey="acct.isActive"
                 size="sm"
                 accent="emerald"
                 checked={active}
@@ -183,6 +184,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
             <div className="flex flex-col gap-2 p-3 bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]">
               <TacticalSwitchRow
                 label="Auto-Generate via Active Password Schema"
+                helpKey="acct.generatePassword"
                 size="sm"
                 accent="amber"
                 checked={generatePw}
@@ -216,7 +218,7 @@ export const MintAccountDialog: React.FC<MintAccountDialogProps> = ({
               )}
             </div>
 
-            <TacticalField label="Private Admin Notes (super_admin only)">
+            <TacticalField label="Private Admin Notes (super_admin only)" helpKey="acct.adminNotes">
               <Textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}

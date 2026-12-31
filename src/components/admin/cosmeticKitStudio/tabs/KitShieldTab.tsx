@@ -33,7 +33,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
       <span>Resting shield field RGB stays locked to Faction IFF.</span>
     </div>
 
-    <TacticalField label="Shield Pattern (0..9)">
+    <TacticalField label="Shield Pattern" helpKey="kit.shield.pattern">
       <TacticalSelect
         size="sm"
         accent="cyan"
@@ -43,7 +43,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Impact Waveform (0..2)">
+    <TacticalField label="Impact Waveform" helpKey="kit.shield.impactStyle">
       <TacticalSelect
         size="sm"
         accent="cyan"
@@ -63,6 +63,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Pattern Scale"
+      helpKey="kit.shield.hexScale"
       accent="cyan"
       value={draftKit.shieldHexScale}
       min={0.3}
@@ -72,6 +73,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Pulse Speed"
+      helpKey="kit.shield.pulseSpeed"
       accent="cyan"
       value={draftKit.shieldPulseSpeed}
       min={0}
@@ -81,6 +83,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Fresnel Power"
+      helpKey="kit.shield.fresnelPower"
       accent="cyan"
       value={draftKit.shieldFresnelPower}
       min={0.5}
@@ -90,6 +93,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Shield Opacity"
+      helpKey="kit.shield.opacity"
       accent="cyan"
       value={fx.shieldOpacity}
       min={0.2}
@@ -99,6 +103,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Rim Thickness"
+      helpKey="kit.shield.rimThickness"
       accent="cyan"
       value={fx.shieldRimThickness}
       min={0.4}
@@ -108,6 +113,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Rotation Speed"
+      helpKey="kit.shield.rotationSpeed"
       accent="cyan"
       value={fx.shieldRotationSpeed}
       min={-3}
@@ -119,6 +125,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     {/* Holographic Crest Projector */}
     <TacticalField
       label="Holographic Crest Source"
+      helpKey="kit.shield.crestSource"
       headerRight={<Award className="size-3 text-[var(--spa-magenta)]" />}
     >
       <TacticalSegmentedControl
@@ -133,7 +140,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     </TacticalField>
 
     {fx.shieldCrestSource === 'custom' && (
-      <TacticalField label="Custom Crest Asset Key / URL">
+      <TacticalField label="Custom Crest Asset Key / URL" helpKey="kit.shield.crestAssetKey">
         <input
           className={DECK_INPUT_CLS}
           value={fx.shieldCrestAssetKey}
@@ -143,7 +150,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
       </TacticalField>
     )}
 
-    <TacticalField label="Crest Projection Mode (0..4)">
+    <TacticalField label="Crest Projection Mode" helpKey="kit.shield.crestMode">
       <TacticalSelect
         size="sm"
         accent="magenta"
@@ -153,7 +160,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Crest Color Mode (0..2)">
+    <TacticalField label="Crest Color Mode" helpKey="kit.shield.crestColorMode">
       <TacticalSelect
         size="sm"
         accent="magenta"
@@ -165,6 +172,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Crest Scale"
+      helpKey="kit.shield.crestScale"
       accent="magenta"
       value={fx.shieldCrestScale}
       min={0.2}
@@ -174,6 +182,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Crest Opacity"
+      helpKey="kit.shield.crestOpacity"
       accent="magenta"
       value={fx.shieldCrestOpacity}
       min={0}
@@ -182,7 +191,8 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
       onChange={(v) => updateFx('shieldCrestOpacity', v)}
     />
     <TacticalSliderField
-      label="Holo Scanlines"
+      label="Hologram Scanlines"
+      helpKey="kit.shield.crestScanlines"
       accent="magenta"
       value={fx.shieldCrestScanlines}
       min={0}
@@ -192,6 +202,7 @@ export const KitShieldTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Crest Angle"
+      helpKey="kit.shield.crestAngleDeg"
       accent="magenta"
       value={fx.shieldCrestAngleDeg}
       min={-180}

@@ -47,7 +47,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
   onJsonValidityChange,
 }) => (
   <div className="flex flex-col gap-2.5">
-    <TacticalField label="Kit Display Name">
+    <TacticalField label="Kit Display Name" helpKey="kit.id.displayName">
       <input
         className={DECK_INPUT_CLS}
         value={draftKit.displayName}
@@ -56,7 +56,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Slug">
+    <TacticalField label="Slug" helpKey="kit.id.slug">
       <input
         className={DECK_INPUT_CLS}
         value={draftKit.slug}
@@ -65,7 +65,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Rarity Tier">
+    <TacticalField label="Rarity Tier" helpKey="kit.id.rarity">
       <TacticalSegmentedControl
         value={draftKit.rarity}
         onValueChange={(v) => updateField('rarity', v as CosmeticKitRarity)}
@@ -79,6 +79,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
 
     <TacticalField
       label="Team / Lore Faction"
+      helpKey="kit.id.teamFactionKey"
       headerRight={
         teamCrestUrl ? (
           <img
@@ -103,7 +104,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Optional .GLB Mesh URL">
+    <TacticalField label="Optional .GLB Mesh URL" helpKey="kit.id.glbAssetUrl">
       <input
         className={DECK_INPUT_CLS}
         value={draftKit.glbAssetUrl}
@@ -114,6 +115,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
 
     <TacticalField
       label="Starter Archetypes"
+      helpKey="kit.id.starterArchetypes"
       headerRight={<Wand2 className="size-3 text-[var(--spa-amber)]" />}
     >
       <div className="flex flex-wrap gap-1">
@@ -132,6 +134,7 @@ export const KitIdentityTab: React.FC<KitIdentityTabProps> = ({
 
     <TacticalField
       label="Color Harmony Auto-Fill"
+      helpKey="kit.id.colorHarmony"
       hint={`Derives coordinated palette from Primary (${draftKit.primaryHex || '#22d3ee'}).`}
     >
       <div className="grid grid-cols-3 gap-1">

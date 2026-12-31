@@ -20,6 +20,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
   <div className="flex flex-col gap-2.5">
     <TacticalField
       label="Plume Colors"
+      helpKey="kit.trail.colors"
       headerRight={<Flame className="size-3 text-orange-400" />}
     >
       <ColorFieldRow
@@ -36,7 +37,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
       />
     </TacticalField>
 
-    <TacticalField label="Ribbon Trail Style (0..9)">
+    <TacticalField label="Ribbon Trail Style" helpKey="kit.trail.style">
       <TacticalSelect
         size="sm"
         accent="amber"
@@ -48,6 +49,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
 
     <TacticalSliderField
       label="Width Scale"
+      helpKey="kit.trail.widthScale"
       accent="amber"
       value={draftKit.trailWidthScale}
       min={0.3}
@@ -58,6 +60,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Length Scale"
+      helpKey="kit.trail.lengthScale"
       accent="amber"
       value={draftKit.trailLengthScale}
       min={0.3}
@@ -68,6 +71,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Flicker Intensity"
+      helpKey="kit.trail.flicker"
       accent="amber"
       value={fx.trailFlicker}
       min={0}
@@ -77,6 +81,7 @@ export const KitTrailTab: React.FC<KitTabUpdateProps> = ({
     />
     <TacticalSliderField
       label="Core Ratio"
+      helpKey="kit.trail.coreRatio"
       accent="amber"
       value={fx.trailCoreRatio}
       min={0.15}
