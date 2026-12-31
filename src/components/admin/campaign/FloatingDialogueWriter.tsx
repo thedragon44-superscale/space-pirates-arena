@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import type {
   CutsceneBeat,
+  CutsceneBottomDeck,
+  CutsceneSpeechBubble,
   CutsceneStageCue,
   NarrativeCharacter,
 } from '../../../services/campaignService';
@@ -45,9 +47,16 @@ export interface FloatingDialogueWriterProps {
   onWindowStateChange: (patch: Partial<DialogueWriterWindowState>) => void;
   beats: CutsceneBeat[];
   selectedBeatIdx: number;
+  selectedBubble?: CutsceneSpeechBubble | null;
   onSelectBeat: (idx: number) => void;
   characters: NarrativeCharacter[];
   onUpdateBeat: (idx: number, patch: Partial<CutsceneBeat>) => void;
+  onUpdateBubble?: (
+    beatIdx: number,
+    bubbleId: string,
+    patch: Partial<CutsceneSpeechBubble>
+  ) => void;
+  onUpdateBottomDeck?: (beatIdx: number, deck: CutsceneBottomDeck | undefined) => void;
   onAddNextBeat: () => void;
   onPickVoiceClip: (idx: number) => void;
   focusNonce?: number;
@@ -63,9 +72,12 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
   onWindowStateChange,
   beats,
   selectedBeatIdx,
+  selectedBubble = null,
   onSelectBeat,
   characters,
   onUpdateBeat,
+  onUpdateBubble,
+  onUpdateBottomDeck,
   onAddNextBeat,
   onPickVoiceClip,
   focusNonce = 0,
@@ -328,13 +340,66 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
             </div>
           )}
 
-          {/* Roomy Live-Synced Dialogue Input */}
+          {/* Roomy Live-Synced Dialogue / Bubble / Bottom-Deck Input */}
+          {selectedBubble && onUpdateBubble ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1 bg-amber-500/15 border border-amber-400/50 font-mono text-[10px] text-amber-200">
+              <span className="font-bold uppercase truncate">
+                Editing Speech Bubble
+                {selectedBubble.speaker_label ? ` · ${selectedBubble.speaker_label}` : ''}
+              </span>
+              <span className="uppercase text-[9px] text-amber-300/80 shrink-0">
+                {selectedBubble.style}
+              </span>
+            </div>
+          ) : activeBeat.bottom_deck &&
+            activeBeat.bottom_deck.mode !== 'hidden' &&
+            onUpdateBottomDeck ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1 bg-emerald-500/15 border border-emerald-400/50 font-mono text-[10px] text-emerald-200">
+              <span className="font-bold uppercase truncate">
+                Editing Bottom Deck · {activeBeat.bottom_deck.mode}
+              </span>
+              {activeBeat.bottom_deck.header && (
+                <span className="text-[9px] text-emerald-300/80 truncate">
+                  {activeBeat.bottom_deck.header}
+                </span>
+              )}
+            </div>
+          ) : null}
+
           <Textarea
             ref={beatTextareaRef}
-            value={activeBeat.dialogueText}
-            onChange={(e) => onUpdateBeat(selectedBeatIdx, { dialogueText: e.target.value })}
+            value={
+              selectedBubble && onUpdateBubble
+                ? selectedBubble.text
+                : activeBeat.bottom_deck &&
+                  activeBeat.bottom_deck.mode !== 'hidden' &&
+                  onUpdateBottomDeck
+                ? activeBeat.bottom_deck.body ?? ''
+                : activeBeat.dialogueText
+            }
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              if (selectedBubble && onUpdateBubble) {
+                onUpdateBubble(selectedBeatIdx, selectedBubble.id, { text: nextVal });
+              } else if (
+                activeBeat.bottom_deck &&
+                activeBeat.bottom_deck.mode !== 'hidden' &&
+                onUpdateBottomDeck
+              ) {
+                onUpdateBottomDeck(selectedBeatIdx, {
+                  ...activeBeat.bottom_deck,
+                  body: nextVal,
+                });
+              } else {
+                onUpdateBeat(selectedBeatIdx, { dialogueText: nextVal });
+              }
+            }}
             onKeyDown={handleTextareaKeyDown}
-            placeholder="Write dialogue line... (Ctrl+Enter for next beat)"
+            placeholder={
+              selectedBubble
+                ? 'Write speech bubble text... (Ctrl+Enter for next beat)'
+                : 'Write dialogue line... (Ctrl+Enter for next beat)'
+            }
             className="flex-1 min-h-[96px] rounded-none border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] text-xs sm:text-[13px] leading-relaxed text-[var(--spa-text-primary)] select-text resize-none"
           />
 

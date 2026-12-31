@@ -131,7 +131,7 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
       <div
         role="tablist"
         aria-label="Content Lane Scope"
-        className="grid grid-cols-2 gap-1 bg-[#050810] p-0.5 border border-[var(--spa-border-dim)]"
+        className="flex flex-wrap gap-1 bg-[#050810] p-0.5 border border-[var(--spa-border-dim)]"
       >
         <button
           type="button"
@@ -139,7 +139,7 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
           aria-selected={scope === 'live'}
           onClick={() => onScopeChange('live')}
           className={cn(
-            'flex items-center justify-center gap-1.5 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-colors cursor-pointer',
+            'flex-1 min-w-fit flex items-center justify-center gap-1 px-1.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer',
             scope === 'live'
               ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/60'
               : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white'
@@ -150,7 +150,7 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
           ) : (
             <Lock className="size-3 shrink-0 text-emerald-300/80" />
           )}
-          <span className="truncate">{isAdmin ? 'Live' : 'Live (Read-Only)'}</span>
+          <span>{isAdmin ? 'Live' : 'Live · Read-Only'}</span>
         </button>
 
         <button
@@ -159,14 +159,14 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
           aria-selected={scope === 'drafts'}
           onClick={() => onScopeChange('drafts')}
           className={cn(
-            'flex items-center justify-center gap-1.5 px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-colors cursor-pointer',
+            'flex-1 min-w-fit flex items-center justify-center gap-1 px-1.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer',
             scope === 'drafts'
               ? 'bg-amber-500/20 text-amber-200 border border-amber-400/60'
               : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white'
           )}
         >
           <FlaskConical className="size-3 shrink-0" />
-          <span className="truncate">{isAdmin ? 'Dev Drafts' : 'My Drafts'}</span>
+          <span>{isAdmin ? 'Dev Drafts' : 'My Drafts'}</span>
         </button>
       </div>
 

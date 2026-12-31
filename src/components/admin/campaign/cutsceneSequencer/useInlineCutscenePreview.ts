@@ -5,6 +5,7 @@ import { BGM_TRACK_NONE, isLegacyRemovedBgmKey } from '../../../../audio/bgmCata
 import { narrativeAudio } from '../../../../audio/narrativeAudio';
 import { spAudio } from '../../../../audio/spacePiratesAudio';
 import { Cutscene, CutsceneStageCue } from '../../../../services/campaignService';
+import { resolveBeatDeckText } from '../../../campaign/CutsceneStageCanvas';
 import { PREVIEW_TYPEWRITER_CHARS_PER_SEC } from './sequencerUtils';
 
 export interface UseInlineCutscenePreviewOptions {
@@ -26,7 +27,7 @@ export function useInlineCutscenePreview({
   const typewriterSkippedRef = useRef<boolean>(false);
 
   const previewBeat = draft?.beats[selectedBeatIdx] ?? null;
-  const previewFullText = previewBeat?.dialogueText || '';
+  const previewFullText = resolveBeatDeckText(previewBeat);
   const previewCue = (previewBeat?.stageCueJson || {}) as CutsceneStageCue;
   const previewBeatAudioPath = previewBeat?.audioPath || '';
   const previewHasShake = Boolean(previewCue.screenShake);

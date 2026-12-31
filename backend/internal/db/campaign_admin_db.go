@@ -177,10 +177,7 @@ func UpsertCutsceneWithBeats(cs *models.Cutscene) (int, error) {
 		if rightExpr == "" {
 			rightExpr = "neutral"
 		}
-		cue := string(b.StageCueJSON)
-		if strings.TrimSpace(cue) == "" || !json.Valid([]byte(cue)) {
-			cue = "{}"
-		}
+		cue := serializeCutsceneBeatStageCueJSON(b)
 		if _, err := tx.Exec(`
 			INSERT INTO cutscene_beats (
 				cutscene_id, beat_order, left_character_id, left_expression,
@@ -197,6 +194,91 @@ func UpsertCutsceneWithBeats(cs *models.Cutscene) (int, error) {
 	cs.ID = csID
 	_ = LoadCampaignCache()
 	return csID, nil
+}
+
+// serializeCutsceneBeatStageCueJSON merges optional studio fields (layers, bubbles, bottom_deck)
+// into stage_cue_json without stripping any legacy or unknown JSONB keys.
+func serializeCutsceneBeatStageCueJSON(b models.CutsceneBeat) string {
+	cueMap := make(map[string]json.RawMessage)
+	rawCue := strings.TrimSpace(string(b.StageCueJSON))
+	if rawCue != "" && json.Valid([]byte(rawCue)) {
+		_ = json.Unmarshal([]byte(rawCue), &cueMap)
+	}
+
+	if b.Layers != nil {
+		if len(b.Layers) == 0 {
+			delete(cueMap, "layers")
+		} else {
+			normLayers := make([]models.CutsceneStageLayer, len(b.Layers))
+			for i, l := range b.Layers {
+				switch l.Kind {
+				case "character", "prop", "vfx":
+				default:
+					l.Kind = "prop"
+				}
+				switch l.BlendMode {
+				case "normal", "screen", "add":
+				default:
+					l.BlendMode = "normal"
+				}
+				if l.Scale <= 0 {
+					l.Scale = 1.0
+				}
+				if l.Opacity < 0 {
+					l.Opacity = 0
+				} else if l.Opacity > 1 {
+					l.Opacity = 1
+				}
+				normLayers[i] = l
+			}
+			if encoded, err := json.Marshal(normLayers); err == nil {
+				cueMap["layers"] = encoded
+			}
+		}
+	}
+
+	if b.Bubbles != nil {
+		if len(b.Bubbles) == 0 {
+			delete(cueMap, "bubbles")
+		} else {
+			normBubbles := make([]models.CutsceneSpeechBubble, len(b.Bubbles))
+			for i, bb := range b.Bubbles {
+				switch bb.Style {
+				case "standard", "shout", "comms", "thought", "narration_tag":
+				default:
+					bb.Style = "standard"
+				}
+				if bb.MaxWidth <= 0 {
+					bb.MaxWidth = 28
+				}
+				normBubbles[i] = bb
+			}
+			if encoded, err := json.Marshal(normBubbles); err == nil {
+				cueMap["bubbles"] = encoded
+			}
+		}
+	}
+
+	if b.BottomDeck != nil {
+		deck := *b.BottomDeck
+		switch deck.Mode {
+		case "monologue", "datadoc", "hidden":
+		default:
+			deck.Mode = "monologue"
+		}
+		if encoded, err := json.Marshal(deck); err == nil {
+			cueMap["bottom_deck"] = encoded
+		}
+	}
+
+	if len(cueMap) == 0 {
+		return "{}"
+	}
+	encoded, err := json.Marshal(cueMap)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
 }
 
 func DeleteCutscene(id int) error {

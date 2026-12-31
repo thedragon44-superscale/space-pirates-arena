@@ -91,6 +91,60 @@ export interface CutsceneStageCue {
   rightAura?: SpriteAuraStyle;
 }
 
+export type CutsceneLayerKind = 'character' | 'prop' | 'vfx';
+export type CutsceneLayerBlendMode = 'normal' | 'screen' | 'add';
+export type CutsceneBubbleStyle =
+  | 'standard'
+  | 'shout'
+  | 'comms'
+  | 'thought'
+  | 'narration_tag';
+export type CutsceneBottomDeckMode = 'monologue' | 'datadoc' | 'hidden';
+
+export interface CutsceneStageLayer {
+  id: string;
+  kind: CutsceneLayerKind;
+  asset_url: string;
+  pilot_id?: string;
+  emote?: string;
+  x: number; // normalized 0..100%
+  y: number; // normalized 0..100%
+  scale: number; // default 1.0
+  rotation: number; // degrees, default 0
+  flip_x: boolean;
+  opacity: number; // 0..1, default 1
+  z_index: number;
+  blend_mode: CutsceneLayerBlendMode;
+  aura?: SpriteAuraStyle;
+  outline?: SpriteAuraStyle;
+  locked?: boolean;
+  hidden?: boolean;
+}
+
+export interface CutsceneBubbleTail {
+  enabled: boolean;
+  tip_x: number; // normalized 0..100%
+  tip_y: number; // normalized 0..100%
+}
+
+export interface CutsceneSpeechBubble {
+  id: string;
+  text: string;
+  speaker_label?: string;
+  x: number; // normalized 0..100%
+  y: number; // normalized 0..100%
+  max_width: number; // normalized %, default 28
+  z_index: number;
+  style: CutsceneBubbleStyle;
+  tail: CutsceneBubbleTail;
+}
+
+export interface CutsceneBottomDeck {
+  mode: CutsceneBottomDeckMode;
+  header?: string;
+  body?: string;
+}
+
 export interface CutsceneBeat {
   id: number;
   cutsceneId: number;
@@ -103,6 +157,9 @@ export interface CutsceneBeat {
   dialogueText: string;
   audioPath: string;
   stageCueJson: CutsceneStageCue | Record<string, unknown>;
+  layers?: CutsceneStageLayer[];
+  bubbles?: CutsceneSpeechBubble[];
+  bottom_deck?: CutsceneBottomDeck;
 }
 
 export interface Cutscene {

@@ -811,12 +811,30 @@ export function useSpacePiratesArenaSocket(
         window.clearTimeout(reconnectTimer);
       }
       if (wsRef.current) {
-        try {
-          wsRef.current.close();
-        } catch {
-          // ignore close errors during unmount
-        }
+        const wsToClose = wsRef.current;
         wsRef.current = null;
+        wsToClose.onmessage = null;
+        wsToClose.onerror = null;
+        wsToClose.onclose = null;
+        if (wsToClose.readyState === WebSocket.CONNECTING) {
+          // Defer close until handshake finishes so browsers don't abort mid-connect.
+          wsToClose.onopen = () => {
+            try {
+              wsToClose.close(1000, 'cleanup');
+            } catch {
+              // ignore close errors after deferred cleanup
+            }
+          };
+        } else if (wsToClose.readyState === WebSocket.OPEN) {
+          wsToClose.onopen = null;
+          try {
+            wsToClose.close(1000, 'cleanup');
+          } catch {
+            // ignore close errors during unmount
+          }
+        } else {
+          wsToClose.onopen = null;
+        }
       }
     };
   }, [roomId, matchMode, dispatchNewComms, dispatchServerEvents, sendSyncAck, syncHudFromDecoded]);

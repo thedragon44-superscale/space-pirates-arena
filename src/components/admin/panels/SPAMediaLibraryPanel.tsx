@@ -1010,15 +1010,36 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
               return (
                 <div
                   key={asset.id}
+                  draggable={!brokenUrl}
+                  onDragStart={(e) => {
+                    if (brokenUrl) return;
+                    const haystack = `${asset.label || ''} ${(asset.tags || []).join(' ')}`.toLowerCase();
+                    const inferredKind =
+                      /(vfx|fx|explos|blast|flare|beam|spark|glow|smoke|fire|laser|muzzle|shield)/.test(
+                        haystack
+                      )
+                        ? 'vfx'
+                        : 'prop';
+                    e.dataTransfer.setData(
+                      'application/x-spa-cutscene-asset',
+                      JSON.stringify({
+                        kind: inferredKind,
+                        asset_url: asset.filePath,
+                        label: asset.label,
+                      })
+                    );
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
                   onDoubleClick={() => {
                     if (onSelect) onSelect(asset);
                   }}
+                  title="Drag onto Cutscene Stage to spawn layer, or double-click to select"
                   className={cn(
                     'rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
                     isSelected
                       ? 'border-[var(--spa-emerald)]'
                       : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]',
-                    onSelect && 'cursor-pointer'
+                    onSelect ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                   )}
                 >
                   {brokenUrl ? (

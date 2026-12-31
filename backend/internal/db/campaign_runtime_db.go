@@ -166,6 +166,7 @@ func LoadCampaignCache() error {
 			cueRaw = []byte("{}")
 		}
 		b.StageCueJSON = json.RawMessage(append([]byte(nil), cueRaw...))
+		hydrateBeatStudioFields(&b)
 		if idx, ok := csIdxByID[b.CutsceneID]; ok {
 			cutscenes[idx].Beats = append(cutscenes[idx].Beats, b)
 		}
@@ -344,8 +345,7 @@ func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 	cutscenes := make([]models.Cutscene, len(CampaignCache.Cutscenes))
 	for i, cs := range CampaignCache.Cutscenes {
 		cp := cs
-		cp.Beats = make([]models.CutsceneBeat, len(cs.Beats))
-		copy(cp.Beats, cs.Beats)
+		cp.Beats = cloneCutsceneBeats(cs.Beats)
 		cutscenes[i] = cp
 	}
 	barks := make([]models.TelemetryBark, len(CampaignCache.Barks))
@@ -499,12 +499,90 @@ func GetCutsceneByID(cutsceneID int) (models.Cutscene, bool) {
 	for _, cs := range CampaignCache.Cutscenes {
 		if cs.ID == cutsceneID {
 			cp := cs
-			cp.Beats = make([]models.CutsceneBeat, len(cs.Beats))
-			copy(cp.Beats, cs.Beats)
+			cp.Beats = cloneCutsceneBeats(cs.Beats)
 			return cp, true
 		}
 	}
 	return models.Cutscene{}, false
+}
+
+// hydrateBeatStudioFields extracts optional studio fields (layers, bubbles, bottom_deck) from stage_cue_json
+// onto CutsceneBeat while keeping all legacy/unknown cue keys intact in StageCueJSON.
+func hydrateBeatStudioFields(b *models.CutsceneBeat) {
+	if len(b.StageCueJSON) == 0 {
+		return
+	}
+	var cueMap map[string]json.RawMessage
+	if err := json.Unmarshal(b.StageCueJSON, &cueMap); err != nil || len(cueMap) == 0 {
+		return
+	}
+	extracted := false
+	if raw, ok := cueMap["layers"]; ok && len(raw) > 0 && string(raw) != "null" {
+		var layers []models.CutsceneStageLayer
+		if err := json.Unmarshal(raw, &layers); err == nil && len(layers) > 0 {
+			b.Layers = layers
+		}
+		delete(cueMap, "layers")
+		extracted = true
+	}
+	if raw, ok := cueMap["bubbles"]; ok && len(raw) > 0 && string(raw) != "null" {
+		var bubbles []models.CutsceneSpeechBubble
+		if err := json.Unmarshal(raw, &bubbles); err == nil && len(bubbles) > 0 {
+			b.Bubbles = bubbles
+		}
+		delete(cueMap, "bubbles")
+		extracted = true
+	}
+	if raw, ok := cueMap["bottom_deck"]; ok && len(raw) > 0 && string(raw) != "null" {
+		var deck models.CutsceneBottomDeck
+		if err := json.Unmarshal(raw, &deck); err == nil && strings.TrimSpace(deck.Mode) != "" {
+			b.BottomDeck = &deck
+		}
+		delete(cueMap, "bottom_deck")
+		extracted = true
+	}
+	if extracted {
+		if len(cueMap) == 0 {
+			b.StageCueJSON = json.RawMessage(`{}`)
+		} else if cleaned, err := json.Marshal(cueMap); err == nil {
+			b.StageCueJSON = json.RawMessage(cleaned)
+		}
+	}
+}
+
+func cloneCutsceneBeats(src []models.CutsceneBeat) []models.CutsceneBeat {
+	out := make([]models.CutsceneBeat, len(src))
+	for i, b := range src {
+		cp := b
+		if len(b.StageCueJSON) > 0 {
+			cp.StageCueJSON = append(json.RawMessage(nil), b.StageCueJSON...)
+		}
+		if len(b.Layers) > 0 {
+			cp.Layers = make([]models.CutsceneStageLayer, len(b.Layers))
+			for j, l := range b.Layers {
+				lc := l
+				if l.Aura != nil {
+					ac := *l.Aura
+					lc.Aura = &ac
+				}
+				if l.Outline != nil {
+					oc := *l.Outline
+					lc.Outline = &oc
+				}
+				cp.Layers[j] = lc
+			}
+		}
+		if len(b.Bubbles) > 0 {
+			cp.Bubbles = make([]models.CutsceneSpeechBubble, len(b.Bubbles))
+			copy(cp.Bubbles, b.Bubbles)
+		}
+		if b.BottomDeck != nil {
+			dc := *b.BottomDeck
+			cp.BottomDeck = &dc
+		}
+		out[i] = cp
+	}
+	return out
 }
 
 // GetCampaignMissionByID looks up a campaign mission from cache.

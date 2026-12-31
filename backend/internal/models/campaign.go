@@ -49,19 +49,79 @@ type NarrativeCharacter struct {
 	UpdatedAt        time.Time             `json:"updatedAt,omitempty"`
 }
 
+// CutsceneSpriteAuraStyle carries silhouette outline/aura parameters for stage sprites and layers.
+type CutsceneSpriteAuraStyle struct {
+	Mode       string `json:"mode"`                 // "none" | "outline" | "aura" | "both"
+	Color      string `json:"color,omitempty"`      // hex color; defaults to faction accent
+	Thickness  int    `json:"thickness,omitempty"`  // outline px (1..4)
+	GlowRadius int    `json:"glowRadius,omitempty"` // aura blur px (8..32)
+}
+
+// CutsceneStageLayer represents a freeform positioned character, prop, or VFX layer on the 16:9 stage.
+type CutsceneStageLayer struct {
+	ID        string                   `json:"id"`
+	Kind      string                   `json:"kind"` // "character" | "prop" | "vfx"
+	AssetURL  string                   `json:"asset_url"`
+	PilotID   string                   `json:"pilot_id,omitempty"`
+	Emote     string                   `json:"emote,omitempty"`
+	X         float64                  `json:"x"`         // normalized 0..100%
+	Y         float64                  `json:"y"`         // normalized 0..100%
+	Scale     float64                  `json:"scale"`     // default 1.0
+	Rotation  float64                  `json:"rotation"`  // degrees, default 0
+	FlipX     bool                     `json:"flip_x"`
+	Opacity   float64                  `json:"opacity"`   // 0..1, default 1
+	ZIndex    int                      `json:"z_index"`
+	BlendMode string                   `json:"blend_mode"` // "normal" | "screen" | "add"
+	Aura      *CutsceneSpriteAuraStyle `json:"aura,omitempty"`
+	Outline   *CutsceneSpriteAuraStyle `json:"outline,omitempty"`
+	Locked    bool                     `json:"locked,omitempty"`
+	Hidden    bool                     `json:"hidden,omitempty"`
+}
+
+// CutsceneBubbleTail defines an optional directional speech/thought tail anchored to a normalized stage coordinate.
+type CutsceneBubbleTail struct {
+	Enabled bool    `json:"enabled"`
+	TipX    float64 `json:"tip_x"` // normalized 0..100%
+	TipY    float64 `json:"tip_y"` // normalized 0..100%
+}
+
+// CutsceneSpeechBubble represents a freeform comic/tactical speech bubble on the 16:9 stage.
+type CutsceneSpeechBubble struct {
+	ID           string             `json:"id"`
+	Text         string             `json:"text"`
+	SpeakerLabel string             `json:"speaker_label,omitempty"`
+	X            float64            `json:"x"`         // normalized 0..100%
+	Y            float64            `json:"y"`         // normalized 0..100%
+	MaxWidth     float64            `json:"max_width"` // normalized %, default 28
+	ZIndex       int                `json:"z_index"`
+	Style        string             `json:"style"` // "standard" | "shout" | "comms" | "thought" | "narration_tag"
+	Tail         CutsceneBubbleTail `json:"tail"`
+}
+
+// CutsceneBottomDeck controls the optional lower-third overlay strip on a beat.
+type CutsceneBottomDeck struct {
+	Mode   string `json:"mode"`             // "monologue" | "datadoc" | "hidden"
+	Header string `json:"header,omitempty"` // e.g., "INTERCEPT // LOG 04" for datadoc mode
+	Body   string `json:"body,omitempty"`
+}
+
 // CutsceneBeat mirrors a row in public.cutscene_beats.
+// Legacy speaker/backdrop fields are preserved alongside optional freeform studio fields.
 type CutsceneBeat struct {
-	ID               int             `json:"id"`
-	CutsceneID       int             `json:"cutsceneId"`
-	BeatOrder        int             `json:"beatOrder"`
-	LeftCharacterID  *int            `json:"leftCharacterId"`
-	LeftExpression   string          `json:"leftExpression"`
-	RightCharacterID *int            `json:"rightCharacterId"`
-	RightExpression  string          `json:"rightExpression"`
-	ActiveSide       string          `json:"activeSide"` // "left" | "right"
-	DialogueText     string          `json:"dialogueText"`
-	AudioPath        string          `json:"audioPath"`
-	StageCueJSON     json.RawMessage `json:"stageCueJson"`
+	ID               int                    `json:"id"`
+	CutsceneID       int                    `json:"cutsceneId"`
+	BeatOrder        int                    `json:"beatOrder"`
+	LeftCharacterID  *int                   `json:"leftCharacterId"`
+	LeftExpression   string                 `json:"leftExpression"`
+	RightCharacterID *int                   `json:"rightCharacterId"`
+	RightExpression  string                 `json:"rightExpression"`
+	ActiveSide       string                 `json:"activeSide"` // "left" | "right"
+	DialogueText     string                 `json:"dialogueText"`
+	AudioPath        string                 `json:"audioPath"`
+	StageCueJSON     json.RawMessage        `json:"stageCueJson"`
+	Layers           []CutsceneStageLayer   `json:"layers,omitempty"`
+	Bubbles          []CutsceneSpeechBubble `json:"bubbles,omitempty"`
+	BottomDeck       *CutsceneBottomDeck    `json:"bottom_deck,omitempty"`
 }
 
 // Cutscene mirrors a row in public.cutscenes with ordered beats hydrated.
