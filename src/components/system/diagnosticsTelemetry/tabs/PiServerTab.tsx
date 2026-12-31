@@ -3,7 +3,6 @@ import React from 'react';
 import { Cpu, Database, Lock } from 'lucide-react';
 import type { BackendTelemetrySnapshot } from '../../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
-import { TelemetryWell } from '@/components/ui/tactical';
 import { TONE_TEXT, fmtBytes, fmtMs, fmtUptime, metricTone } from '../formatters';
 
 export interface PiServerTabProps {
@@ -19,7 +18,7 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
 }) => {
   if (adminRestricted) {
     return (
-      <TelemetryWell compact tone="amber" contentClassName="p-4 text-center flex flex-col items-center gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-4 py-4 text-center flex flex-col items-center gap-1.5">
         <Lock className="size-5 text-amber-300" />
         <div className="text-xs font-display font-bold uppercase tracking-wider text-amber-200">
           Admin Access Required
@@ -29,23 +28,23 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
           room telemetry are restricted to{' '}
           <span className="text-amber-300">dev_tester, house_admin, and super_admin</span> sessions.
         </p>
-      </TelemetryWell>
+      </div>
     );
   }
 
   if (backendError) {
     return (
-      <TelemetryWell compact tone="danger" contentClassName="p-3 text-xs font-mono text-rose-200">
+      <div className="bg-rose-500/10 border border-rose-400/25 px-3 py-2.5 text-xs font-mono text-rose-200">
         Backend telemetry error: {backendError}
-      </TelemetryWell>
+      </div>
     );
   }
 
   if (!backendSnap) {
     return (
-      <TelemetryWell compact contentClassName="p-3 text-xs font-mono text-slate-400">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 text-xs font-mono text-slate-400">
         Loading Raspberry Pi 5 server snapshot…
-      </TelemetryWell>
+      </div>
     );
   }
 
@@ -53,7 +52,7 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
     <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
         {/* Pi 5 Host + Go Runtime */}
-        <TelemetryWell compact tone="amber" contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-amber-300 font-semibold flex items-center gap-1">
             <Cpu className="size-3" />
             Host &amp; Go Runtime ({backendSnap.host.hostname || backendSnap.host.goarch})
@@ -102,10 +101,10 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
               {fmtMs(backendSnap.runtime.recentGcMaxPauseMs ?? backendSnap.runtime.lastGcPauseMs)}
             </span>
           </div>
-        </TelemetryWell>
+        </div>
 
         {/* PostgreSQL Pool */}
-        <TelemetryWell compact tone="emerald" contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-semibold flex items-center gap-1">
             <Database className="size-3" />
             PostgreSQL Pool
@@ -135,11 +134,11 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
               {backendSnap.http.totalRequests} / {backendSnap.http.totalErrors}
             </span>
           </div>
-        </TelemetryWell>
+        </div>
       </div>
 
       {/* Active 60Hz Arena Rooms */}
-      <TelemetryWell compact contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
           Active 60Hz Arena Rooms ({backendSnap.rooms.length})
         </div>
@@ -203,11 +202,11 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
             </table>
           </div>
         )}
-      </TelemetryWell>
+      </div>
 
       {/* Server-Side Route Timings */}
       {backendSnap.http.routes.length > 0 && (
-        <TelemetryWell compact contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300 font-semibold">
             Server-Side Go Handler Latencies (Excludes Cloudflare Tunnel)
           </div>
@@ -249,7 +248,7 @@ export const PiServerTab: React.FC<PiServerTabProps> = ({
               </tbody>
             </table>
           </div>
-        </TelemetryWell>
+        </div>
       )}
     </>
   );

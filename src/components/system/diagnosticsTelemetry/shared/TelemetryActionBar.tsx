@@ -12,11 +12,12 @@ import {
 import { getApiBaseUrl } from '../../../../config';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { ChamferButton, TelemetryWell } from '@/components/ui/tactical';
+import { ChamferButton } from '@/components/ui/tactical';
 import { fmtMs } from '../formatters';
 
 export interface TelemetryActionBarProps {
   isAdmin: boolean;
+  compact?: boolean;
   paused: boolean;
   onTogglePaused: () => void;
   pollingNow: boolean;
@@ -29,6 +30,7 @@ export interface TelemetryActionBarProps {
 
 export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
   isAdmin,
+  compact = false,
   paused,
   onTogglePaused,
   pollingNow,
@@ -72,7 +74,12 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
   };
 
   return (
-    <TelemetryWell compact contentClassName="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+    <div
+      className={cn(
+        'border-b border-white/[0.08] flex flex-col gap-2',
+        compact ? 'px-4 py-2.5' : 'pb-2.5'
+      )}
+    >
       <div className="flex items-center gap-2 min-w-0">
         <span
           className={cn(
@@ -144,6 +151,6 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
           </ChamferButton>
         )}
       </div>
-    </TelemetryWell>
+    </div>
   );
 };

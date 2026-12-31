@@ -2,7 +2,6 @@
 import React from 'react';
 import type { ClientDiagnosticsSnapshot } from '../../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
-import { TelemetryWell } from '@/components/ui/tactical';
 import { fmtBytes, fmtMs } from '../formatters';
 
 export interface ClientStreamTabProps {
@@ -31,7 +30,7 @@ export const ClientStreamTab: React.FC<ClientStreamTabProps> = ({
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
       {/* Main Thread & Renderer */}
-      <TelemetryWell compact tone="cyan" contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
           Frontend Main Thread &amp; Hover Paint
         </div>
@@ -97,10 +96,10 @@ export const ClientStreamTab: React.FC<ClientStreamTabProps> = ({
               : '—'}
           </span>
         </div>
-      </TelemetryWell>
+      </div>
 
       {/* WebSocket Stream */}
-      <TelemetryWell compact tone="cyan" contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-sky-300 font-semibold">
           Arena Binary WebSocket Stream
         </div>
@@ -143,7 +142,7 @@ export const ClientStreamTab: React.FC<ClientStreamTabProps> = ({
             {ws.kbps.toFixed(1)} KB/s · {ws.totalFrames} rx ({ws.coalescedFrames} coalesced)
           </span>
         </div>
-      </TelemetryWell>
+      </div>
     </div>
   );
 };

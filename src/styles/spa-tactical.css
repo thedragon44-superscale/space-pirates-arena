@@ -749,7 +749,7 @@ textarea.spa-input-deck {
 }
 
 .spa-btn-plate-telemetry {
-  filter: brightness(0.76) contrast(1.16);
+  filter: brightness(0.42) contrast(1.22);
 }
 
 .spa-btn-plate-danger {
@@ -779,7 +779,7 @@ textarea.spa-input-deck {
 
 .group\/btn:hover > .spa-btn-plate-telemetry,
 .group\/btn:focus-visible > .spa-btn-plate-telemetry {
-  filter: brightness(0.90) contrast(1.16) drop-shadow(0 0 6px rgba(0, 229, 255, 0.44));
+  filter: brightness(0.58) contrast(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.48));
 }
 
 .group\/btn:hover > .spa-btn-plate-danger,

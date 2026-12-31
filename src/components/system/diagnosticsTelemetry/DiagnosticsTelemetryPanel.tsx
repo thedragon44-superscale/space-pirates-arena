@@ -90,10 +90,11 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
   ];
 
   return (
-    <div className={cn('flex flex-col gap-3', compact ? 'p-3' : '')}>
-      {/* Top Action Bar */}
+    <div className={cn('flex flex-col', compact ? 'gap-0' : 'gap-3')}>
+      {/* Top Action Bar (Flat Unframed Band — Zero Nested panel_inlet) */}
       <TelemetryActionBar
         isAdmin={isAdmin}
+        compact={compact}
         paused={paused}
         onTogglePaused={() => setPaused(!paused)}
         pollingNow={pollingNow}
@@ -106,10 +107,15 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-        <TacticalTabBar items={diagTabs} value={tab} onChange={setTab} size="sm" />
+        <div className={cn(compact ? 'px-4 pt-2.5 pb-1' : '')}>
+          <TacticalTabBar items={diagTabs} value={tab} onChange={setTab} size="sm" />
+        </div>
 
         {/* TAB 1: OVERVIEW */}
-        <TabsContent value="overview" className="mt-2 flex flex-col gap-2.5">
+        <TabsContent
+          value="overview"
+          className={cn('space-y-3', compact ? 'px-4 pb-3.5 pt-2' : 'mt-2')}
+        >
           <OverviewTab
             clientSnap={clientSnap}
             backendSnap={backendSnap}
@@ -122,12 +128,18 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
         </TabsContent>
 
         {/* TAB 2: HTTP / MODALS WATERFALL */}
-        <TabsContent value="http" className="mt-2 flex flex-col gap-2.5">
+        <TabsContent
+          value="http"
+          className={cn('space-y-3', compact ? 'px-4 pb-3.5 pt-2' : 'mt-2')}
+        >
           <HttpWaterfallTab clientSnap={clientSnap} />
         </TabsContent>
 
         {/* TAB 3: UI MAIN THREAD & WEBSOCKET STREAM */}
-        <TabsContent value="client" className="mt-2 flex flex-col gap-2.5">
+        <TabsContent
+          value="client"
+          className={cn('space-y-3', compact ? 'px-4 pb-3.5 pt-2' : 'mt-2')}
+        >
           <ClientStreamTab
             clientSnap={clientSnap}
             rendererMode={rendererMode}
@@ -140,7 +152,10 @@ export const DiagnosticsTelemetryPanel: React.FC<DiagnosticsTelemetryPanelProps>
         </TabsContent>
 
         {/* TAB 4: PI 5 SERVER, DB & ROOMS (ADMIN ONLY) */}
-        <TabsContent value="server" className="mt-2 flex flex-col gap-2.5">
+        <TabsContent
+          value="server"
+          className={cn('space-y-3', compact ? 'px-4 pb-3.5 pt-2' : 'mt-2')}
+        >
           <PiServerTab
             backendSnap={backendSnap}
             adminRestricted={adminRestricted}

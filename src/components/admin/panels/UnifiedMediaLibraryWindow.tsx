@@ -15,7 +15,6 @@ import type { NarrativeAssetCategory } from '@/services/campaignAdminService';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { FloatingWindow } from '@/components/common/FloatingWindow';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
@@ -79,17 +78,15 @@ export const UnifiedMediaLibraryWindow: React.FC<UnifiedMediaLibraryWindowProps>
             : 'Unified MinIO Asset Library · Pre-Save Alpha Cutout & Opus Audio'
         }
         badge={
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="icon-xs"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? 'Standard media window' : 'Expand media window'}
             title={expanded ? 'Standard size' : 'Expand size'}
-            className="h-5 w-5 bg-white/[0.04] hover:bg-white/[0.12] border-white/15 text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="size-6 spa-icon-bezel-btn border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
           >
-            {expanded ? <Minimize2 className="size-2.5" /> : <Maximize2 className="size-2.5" />}
-          </Button>
+            {expanded ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+          </button>
         }
         accentColor="#22d3ee"
         isOpen={isOpen}

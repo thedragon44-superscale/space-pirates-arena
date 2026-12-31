@@ -52,7 +52,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
   subtitle,
   badge,
   headerActions,
-  accentColor = '#38bdf8',
+  accentColor: _accentColor = '#38bdf8',
   isOpen,
   onClose,
   defaultAnchor = 'top-right',
@@ -346,42 +346,40 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         !size && !isCollapsed && maxHeightClass
       )}
     >
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden spa-surface-bulkhead-fill">
-        {/* Draggable Header Bar */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
+        {/* Draggable Header Bar (Clean Obsidian Interior — Sole Frame is Outer floating_window_frame) */}
         <div
           onPointerDown={handleHeaderPointerDown}
           onPointerMove={handleHeaderPointerMove}
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
           className={cn(
-            'relative isolate shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing overflow-hidden',
-            !isCollapsed && 'border-b border-[var(--spa-border-dim)]'
+            'relative shrink-0 px-4 pt-3 pb-2.5 bg-[var(--spa-bg-obsidian)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing',
+            !isCollapsed && 'border-b border-white/10'
           )}
-          style={{ borderTop: `2px solid ${accentColor}` }}
           title="Drag to move window"
         >
-          <SkinChrome slot="section-header" size="sm" underlay />
-          <div className="relative z-10 flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center gap-1.5 min-w-0">
             <GripVertical
               className="size-3.5 text-[var(--spa-text-muted)] shrink-0"
               aria-hidden="true"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 min-w-0">
-                <h3 className="font-display text-sm font-bold uppercase tracking-[0.09em] text-[var(--spa-text-primary)] leading-none truncate">
+                <h3 className="font-display text-sm font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)] leading-none truncate">
                   {title}
                 </h3>
                 {badge}
               </div>
               {subtitle && !isCollapsed && (
-                <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 truncate">
+                <p className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-1 truncate">
                   {subtitle}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="relative z-10 flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {headerActions}
 
             {collapsible && (
@@ -392,7 +390,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
                       type="button"
                       onClick={toggleCollapsed}
                       aria-label={isCollapsed ? `Expand ${title}` : `Collapse ${title}`}
-                      className="size-6 spa-icon-bezel-btn text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
+                      className="size-7 spa-icon-bezel-btn border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
                     />
                   }
                 >
@@ -415,11 +413,11 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
                     type="button"
                     onClick={onClose}
                     aria-label={`Close ${title}`}
-                    className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer shrink-0"
+                    className="size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer shrink-0"
                   />
                 }
               >
-                <X className="size-3" />
+                <X className="size-3.5" />
               </TooltipTrigger>
               <TooltipContent side="left" className="font-mono text-[10px]">
                 Close {title}

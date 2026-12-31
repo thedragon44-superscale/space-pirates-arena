@@ -2,7 +2,6 @@
 import React from 'react';
 import type { ClientDiagnosticsSnapshot } from '../../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
-import { TelemetryWell } from '@/components/ui/tactical';
 import { TONE_TEXT, fmtClock, fmtMs, metricTone } from '../formatters';
 
 export interface HttpWaterfallTabProps {
@@ -12,7 +11,7 @@ export interface HttpWaterfallTabProps {
 export const HttpWaterfallTab: React.FC<HttpWaterfallTabProps> = ({ clientSnap }) => {
   return (
     <>
-      <TelemetryWell compact contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
           Per-Route Latency Breakdown (Client View)
         </div>
@@ -69,9 +68,9 @@ export const HttpWaterfallTab: React.FC<HttpWaterfallTabProps> = ({ clientSnap }
             </table>
           </div>
         )}
-      </TelemetryWell>
+      </div>
 
-      <TelemetryWell compact contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300 font-semibold">
           Recent Requests (Newest First)
         </div>
@@ -131,7 +130,7 @@ export const HttpWaterfallTab: React.FC<HttpWaterfallTabProps> = ({ clientSnap }
             </table>
           </div>
         )}
-      </TelemetryWell>
+      </div>
     </>
   );
 };

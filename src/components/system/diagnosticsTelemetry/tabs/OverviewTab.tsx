@@ -7,16 +7,8 @@ import type {
 } from '../../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
-import { TelemetryWell, type TelemetryWellTone } from '@/components/ui/tactical';
-import { TONE_TEXT, fmtMs, metricTone, type HealthTone } from '../formatters';
+import { TONE_TEXT, fmtMs, metricTone } from '../formatters';
 import type { DiagnosticsHealthResult } from '../healthTones';
-
-const WELL_TONE: Record<HealthTone, TelemetryWellTone> = {
-  good: 'emerald',
-  warn: 'amber',
-  bad: 'danger',
-  muted: 'default',
-};
 
 export interface OverviewTabProps {
   clientSnap: ClientDiagnosticsSnapshot;
@@ -51,7 +43,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
         )}
       >
         {/* Card 1: UI / Hover / Main Thread */}
-        <TelemetryWell compact tone={WELL_TONE[uiTone]} contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1">
               <Activity className="size-3 text-cyan-300" />
@@ -88,10 +80,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 : 'unmounted'}
             </span>
           </div>
-        </TelemetryWell>
+        </div>
 
         {/* Card 2: Cloudflare Tunnel Ping */}
-        <TelemetryWell compact tone={WELL_TONE[pingTone]} contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1">
               <Globe className="size-3 text-emerald-300" />
@@ -127,10 +119,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               )}
             </span>
           </div>
-        </TelemetryWell>
+        </div>
 
         {/* Card 3: WebSocket Match Stream */}
-        <TelemetryWell compact tone={WELL_TONE[wsTone]} contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1">
               <Radio className="size-3 text-sky-300" />
@@ -169,10 +161,10 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
               {ws.kbps > 0 ? `${ws.kbps.toFixed(1)} KB/s` : '—'} ({ws.coalescedFrames} skip)
             </span>
           </div>
-        </TelemetryWell>
+        </div>
 
         {/* Card 4: Pi 5 Host & Backend (Admin Only) */}
-        <TelemetryWell compact tone={WELL_TONE[serverTone]} contentClassName="p-2.5 flex flex-col gap-1.5">
+        <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-wider text-slate-300 flex items-center gap-1">
               <Server className="size-3 text-amber-300" />
@@ -229,11 +221,11 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           ) : (
             <p className="text-[10px] font-mono text-slate-500">Polling Pi 5…</p>
           )}
-        </TelemetryWell>
+        </div>
       </div>
 
       {/* Quick Top-5 Slowest Client API Calls Preview */}
-      <TelemetryWell compact contentClassName="p-2.5 flex flex-col gap-1.5">
+      <div className="bg-white/[0.025] border border-white/[0.06] px-3 py-2.5 flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
           <span className="uppercase tracking-wider text-cyan-300 font-semibold truncate">
             Slowest API Calls (Client Total = Server + Cloudflare/Net)
@@ -289,7 +281,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
             </table>
           </div>
         )}
-      </TelemetryWell>
+      </div>
     </>
   );
 };
