@@ -1,13 +1,14 @@
 // src/components/spacePiratesArena/ArenaMapModeCard.tsx
 // Unified Skirmish Mode selector & Scale-Model Arena Map Banner card for ArenaLobbyView.
 import React from 'react';
-import { AlertTriangle, ChevronRight, Info, Map as MapIcon } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Info, Map as MapIcon } from 'lucide-react';
 import { SkirmishMode } from '../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../services/mapService';
 import type { SPAGameMode } from '../../services/spaService';
 import { isMapCompatibleWithGameMode } from './ArenaModePickerModal';
 import { cn } from '@/lib/utils';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import { Badge } from '@/components/ui/badge';
+import { ChamferButton, SkinChrome, TacticalFrame } from '@/components/ui/tactical';
 import {
   Tooltip,
   TooltipContent,
@@ -159,124 +160,139 @@ export const ArenaMapModeCard: React.FC<ArenaMapModeCardProps> = React.memo(({
             }
           }}
           className={cn(
-            'h-7 px-2.5 inline-flex items-center gap-2 spa-chamfer-sm spa-surface-well border font-display text-[10px] font-bold uppercase tracking-[0.09em] spa-snap min-w-0',
+            'spa-select-trigger-skin relative isolate h-7 pl-6 pr-5 inline-flex items-center justify-between gap-1.5 rounded-none border-0 bg-transparent font-display text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-ink-dark)] [text-shadow:none] spa-snap min-w-0 outline-none select-none',
             modeDisabled
-              ? 'opacity-70 border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] cursor-not-allowed'
-              : 'border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)] hover:bg-[#0b162b] cursor-pointer'
+              ? 'opacity-50 cursor-not-allowed'
+              : 'cursor-pointer focus-visible:brightness-105'
           )}
         >
-          <span className="size-2 shrink-0" style={{ backgroundColor: modeColor }} />
-          <span className="truncate max-w-[140px]">{modeLabel}</span>
-          {activeGameMode && (
-            <span className="hidden sm:inline px-1 py-0.5 bg-black/50 border border-white/10 font-mono text-[8px] text-slate-300 shrink-0">
-              {activeGameMode.minSeats}–{activeGameMode.maxSeats}P
+          <SkinChrome slot="select-trigger" size="sm" underlay />
+          <span className="relative z-10 inline-flex items-center gap-1.5 min-w-0">
+            <span
+              className="size-2 shrink-0 shadow-[0_0_0_1px_rgba(6,7,10,0.45)]"
+              style={{ backgroundColor: modeColor }}
+            />
+            <span className="truncate max-w-[138px] text-[var(--spa-ink-dark)] font-bold [text-shadow:none]">
+              {modeLabel}
             </span>
-          )}
+            {activeGameMode && (
+              <span className="hidden sm:inline font-mono text-[9px] font-bold text-[var(--spa-ink-dark-muted)] [text-shadow:none] spa-tabular shrink-0">
+                {activeGameMode.minSeats}–{activeGameMode.maxSeats}P
+              </span>
+            )}
+          </span>
           {!modeDisabled && (
-            <ChevronRight className="size-3 shrink-0 text-[var(--spa-cyan)]" />
+            <ChevronDown className="relative z-10 size-3.5 shrink-0 text-[var(--spa-ink-dark)]" />
           )}
         </button>
       </div>
 
-      {/* Active Map Scale-Model Banner (Locked h-32 Geometry) */}
+      {/* Active Map Scale-Model Banner (Locked h-32 Geometry inside Slim Tier-3 panel_inlet) */}
       {selectedMap ? (
-        <div
-          className={`relative h-32 w-full spa-chamfer-sm overflow-hidden border spa-snap ${
-            isIncompatibleMap
-              ? 'border-[var(--spa-danger)]'
-              : 'border-[var(--spa-border-cyan)]'
-          }`}
-        >
-          {/* Scale-Model Static Canvas Background */}
-          <MapPreviewCanvas
-            map={selectedMap}
-            className="absolute inset-0"
-            paddingPx={10}
-          />
+        <div className="relative h-32 w-full p-[5px] bg-transparent">
+          <div className="relative z-10 h-full w-full overflow-hidden bg-[#04070d]">
+            {/* Scale-Model Static Canvas Background */}
+            <MapPreviewCanvas
+              map={selectedMap}
+              className="absolute inset-0"
+              paddingPx={10}
+            />
 
-          {/* Readability Scrim */}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#04070d]/80 via-[#04070d]/18 to-[#04070d]/92" />
+            {/* Readability Scrim */}
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#04070d]/80 via-[#04070d]/18 to-[#04070d]/92" />
 
-          {/* Left Edge: Vertical Resource Profile Strip */}
-          <MapResourceProfileStrip profile={selectedMap.resourceProfile} compact />
+            {/* Left Edge: Vertical Resource Profile Strip */}
+            <MapResourceProfileStrip profile={selectedMap.resourceProfile} compact />
 
-          {/* Top-Right Overlay: Incompatibility Pill & Faction Seats Badge */}
-          {(isIncompatibleMap || seatCount > 0) && (
-            <div className="pointer-events-none absolute top-2 right-2.5 z-10 flex items-center gap-1">
-              {isIncompatibleMap && compat.reason && (
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <span
-                        tabIndex={0}
-                        aria-label={compat.reason}
-                        className="pointer-events-auto h-5 px-1.5 inline-flex items-center gap-1 spa-chamfer-sm bg-[#1d080c]/95 border border-[var(--spa-danger)] text-[#ffb4c2] text-[9px] font-mono font-bold uppercase cursor-help"
-                      />
-                    }
-                  >
-                    <AlertTriangle className="size-2.5 text-[var(--spa-danger)] shrink-0" />
-                    <span>Incompatible</span>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="max-w-64 font-mono text-[10px]">
-                    {compat.reason}
-                  </TooltipContent>
-                </Tooltip>
-              )}
+            {/* Top-Right Overlay: Incompatibility Pill & Faction Seats Badge */}
+            {(isIncompatibleMap || seatCount > 0) && (
+              <div className="pointer-events-none absolute top-1.5 right-2 z-10 flex items-center gap-1">
+                {isIncompatibleMap && compat.reason && (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Badge
+                          size="xs"
+                          variant="danger"
+                          tabIndex={0}
+                          aria-label={compat.reason}
+                          className="pointer-events-auto cursor-help"
+                        />
+                      }
+                    >
+                      <AlertTriangle className="size-2.5 shrink-0" />
+                      <span>Incompatible</span>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-64 font-mono text-[10px]">
+                      {compat.reason}
+                    </TooltipContent>
+                  </Tooltip>
+                )}
 
-              {seatCount > 0 && (
-                <span className="h-5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[#04070d]/92 border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-mono font-bold spa-tabular">
-                  {seatCount}P
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Bottom Overlay: Map Name + Static/Float Split (Left) & Change Map CTA (Right) */}
-          <div
-            className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-2.5 pb-2 pt-4 ${
-              hasResourceDots ? 'pl-9' : ''
-            }`}
-          >
-            <div className="min-w-0">
-              <div className="font-display text-base font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate leading-tight">
-                {selectedMap.name}
+                {seatCount > 0 && (
+                  <Badge size="xs" variant="cyan" className="spa-tabular">
+                    {seatCount}P
+                  </Badge>
+                )}
               </div>
-              <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular mt-0.5">
-                <strong className="text-[var(--spa-cyan)]">{staticCount}</strong> Static ·{' '}
-                <strong className="text-[var(--spa-amber-hot)]">{floatCount}</strong> Float
-              </div>
-            </div>
-
-            {canManageSeats && onOpenMapPicker && (
-              <ChamferButton
-                type="button"
-                variant="telemetry"
-                size="xs"
-                onClick={onOpenMapPicker}
-                className="pointer-events-auto shrink-0"
-              >
-                Change Map
-              </ChamferButton>
             )}
+
+            {/* Bottom Overlay: Map Name + Static/Float Split (Left) & Change Map CTA (Right) */}
+            <div
+              className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 px-2.5 pb-2 pt-4 ${
+                hasResourceDots ? 'pl-9' : ''
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="font-display text-base font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate leading-tight">
+                  {selectedMap.name}
+                </div>
+                <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular mt-0.5">
+                  <strong className="text-[var(--spa-cyan)]">{staticCount}</strong> Static ·{' '}
+                  <strong className="text-[var(--spa-amber-hot)]">{floatCount}</strong> Float
+                </div>
+              </div>
+
+              {canManageSeats && onOpenMapPicker && (
+                <ChamferButton
+                  type="button"
+                  variant="telemetry"
+                  size="xs"
+                  onClick={onOpenMapPicker}
+                  className="pointer-events-auto shrink-0"
+                >
+                  Change Map
+                </ChamferButton>
+              )}
+            </div>
           </div>
+
+          <SkinChrome
+            slot="panel-inlet"
+            tone={isIncompatibleMap ? 'danger' : 'none'}
+            className="spa-inlet-slim z-20"
+          />
         </div>
       ) : (
         /* Empty State: No Map Selected */
-        <div className="h-32 w-full spa-chamfer-sm border border-dashed border-[var(--spa-border-amber)] bg-[rgba(4,7,13,0.88)] px-4 flex flex-col items-center justify-center gap-2 text-center">
-          <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
-            <MapIcon className="size-3.5 shrink-0" />
-            <span>No Arena Map Selected</span>
+        <div className="relative h-32 w-full p-[5px] bg-transparent">
+          <div className="relative z-10 h-full w-full bg-[rgba(4,7,13,0.88)] px-4 flex flex-col items-center justify-center gap-2 text-center">
+            <div className="flex items-center gap-1.5 text-xs font-mono font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+              <MapIcon className="size-3.5 shrink-0" />
+              <span>No Arena Map Selected</span>
+            </div>
+            {canManageSeats && onOpenMapPicker && (
+              <ChamferButton
+                type="button"
+                variant="primary"
+                size="xs"
+                onClick={onOpenMapPicker}
+              >
+                Choose Map
+              </ChamferButton>
+            )}
           </div>
-          {canManageSeats && onOpenMapPicker && (
-            <ChamferButton
-              type="button"
-              variant="primary"
-              size="xs"
-              onClick={onOpenMapPicker}
-            >
-              Choose Map
-            </ChamferButton>
-          )}
+          <SkinChrome slot="panel-inlet" tone="amber" className="spa-inlet-slim z-20" />
         </div>
       )}
     </TacticalFrame>

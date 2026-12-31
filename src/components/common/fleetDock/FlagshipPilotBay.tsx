@@ -3,7 +3,7 @@
 import React from 'react';
 import { AlertTriangle, Crown, GitBranch, Sparkles, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { ChamferButton, getUnitDisplayRotationDeg } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome, getUnitDisplayRotationDeg } from '@/components/ui/tactical';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useSkinnedUnitThumbnail } from '../../../renderer/webgl2/shipThumbnailBaker';
@@ -72,26 +72,27 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
     const canClickBay = !readOnly && Boolean(pilotDock.onOpenFlagshipEnlistment);
 
     return (
-      <div
-        className={cn(
-          'relative z-10 flex items-center gap-3 pl-3 pr-2.5 py-2 border spa-snap',
-          hasError
-            ? 'border-rose-400 bg-rose-950/65 shadow-[0_0_16px_rgba(244,63,94,0.45)]'
-            : pilot
-            ? 'border-[var(--spa-border-amber)] bg-[linear-gradient(90deg,rgba(28,16,8,0.82)_0%,rgba(10,14,26,0.82)_58%,rgba(8,12,22,0.86)_100%)]'
-            : 'border-[var(--spa-border-dim)] bg-[rgba(8,12,22,0.78)]'
-        )}
-      >
-        {/* Left-Edge Sovereign Accent Bar */}
+      <div className="relative z-10 p-[5px] bg-transparent">
         <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
-          style={{
-            background: hasError
-              ? '#fb7185'
-              : 'linear-gradient(180deg, #f43f5e 0%, #fbbf24 55%, #f59e0b 100%)',
-          }}
-        />
+          className={cn(
+            'relative z-10 flex items-center gap-3 pl-3 pr-2.5 py-2 spa-snap',
+            hasError
+              ? 'bg-rose-950/65 shadow-[inset_0_0_16px_rgba(244,63,94,0.35)]'
+              : pilot
+              ? 'bg-[linear-gradient(90deg,rgba(28,16,8,0.82)_0%,rgba(10,14,26,0.82)_58%,rgba(8,12,22,0.86)_100%)]'
+              : 'bg-[rgba(8,12,22,0.78)]'
+          )}
+        >
+          {/* Left-Edge Sovereign Accent Bar */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
+            style={{
+              background: hasError
+                ? '#fb7185'
+                : 'linear-gradient(180deg, #f43f5e 0%, #fbbf24 55%, #f59e0b 100%)',
+            }}
+          />
 
         {/* Compact 2:3 Fleet Commander Card Bay */}
         <div className="relative w-[68px] sm:w-[74px] aspect-[2/3] shrink-0">
@@ -259,14 +260,17 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
                       clipPath: BAY_CARD_CLIP,
                     }}
                     className={cn(
-                      'relative w-full h-full border border-dashed flex flex-col items-center justify-center gap-1 px-1 transition',
+                      'group/emptybay relative w-full h-full bg-black/40 border-0 flex flex-col items-center justify-center gap-1 px-1 spa-snap',
                       canClickBay
-                        ? 'border-amber-400/65 text-amber-300 hover:border-amber-300 hover:bg-amber-950/25 cursor-pointer'
-                        : 'border-slate-700/80 text-slate-500 cursor-default'
+                        ? 'text-amber-300 hover:bg-amber-950/25 cursor-pointer'
+                        : 'text-slate-500 cursor-default'
                     )}
                   />
                 }
               >
+                {canClickBay && (
+                  <SkinChrome slot="panel-inlet" tone="amber" className="spa-inlet-bay-hover z-20" />
+                )}
                 <span className="pointer-events-none absolute top-1 left-1.5 font-mono text-[6.5px] font-bold uppercase tracking-wider text-amber-300/90">
                   FC
                 </span>
@@ -295,10 +299,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
               Fleet Commander · Flagship Pilot
             </span>
             {pilot && (
-              <Badge
-                variant="outline"
-                className="rounded-none h-4 px-1.5 font-mono text-[8.5px] border-rose-400/60 bg-rose-500/15 text-rose-200"
-              >
+              <Badge size="xs" variant="amber">
                 {rank?.abbreviation ?? 'FC'} ·{' '}
                 {fcSummary?.isTuned
                   ? `${fcSummary.overrideCount} Moveset`
@@ -306,12 +307,9 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
               </Badge>
             )}
             {overrideCosmeticKitWireId > 0 && (
-              <Badge
-                variant="outline"
-                className="rounded-none h-4 px-1.5 font-mono text-[8.5px] border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]"
-              >
-                <Sparkles className="size-2.5 mr-0.5" />
-                FLEET KIT OVERRIDE
+              <Badge size="xs" variant="cyan">
+                <Sparkles className="size-2.5 shrink-0" />
+                <span>FLEET KIT OVERRIDE</span>
               </Badge>
             )}
           </div>
@@ -339,7 +337,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
 
               {fcSummary?.isTuned ? (
                 <div className="flex flex-wrap gap-1">
-                  <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm border border-amber-400/40 bg-amber-950/45 font-mono text-[8.5px] text-amber-100 max-w-[260px] truncate">
+                  <span className="h-4 px-1.5 inline-flex items-center bg-black/45 font-mono text-[8.5px] text-amber-200 max-w-[260px] truncate">
                     {fcSummary.projLabel} · {fcSummary.deliveryLabel}
                     {fcSummary.dps != null ? ` · ${fcSummary.dps} DPS` : ''}
                   </span>
@@ -384,6 +382,14 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
             )}
           </div>
         )}
+        </div>
+
+        {/* Slim Tier-3 panel_inlet Chrome (Amber at brightness 0.72) */}
+        <SkinChrome
+          slot="panel-inlet"
+          tone={hasError ? 'danger' : pilot ? 'amber' : 'none'}
+          className="spa-inlet-slim z-20"
+        />
       </div>
     );
   }

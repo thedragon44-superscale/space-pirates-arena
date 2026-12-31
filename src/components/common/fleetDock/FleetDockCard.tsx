@@ -424,19 +424,20 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         />
 
         {/* Compact Header & Strict I / II Battalion Toggle */}
-        <div className="relative z-10 shrink-0 flex flex-wrap justify-between items-center gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
+        <div className="relative z-10 shrink-0 flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-1.5">
           <div className="flex items-center gap-2">
-            <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
+            <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
               <Anchor className="size-3.5" />
             </div>
             <h2 className="font-display text-sm font-bold text-[var(--spa-text-primary)] uppercase tracking-wider leading-none whitespace-nowrap">
               {title}
             </h2>
 
-            {/* Strict I / II Inline Battalion Toggle — uniform 1px border, ring cue for II */}
+            {/* Strict I / II Inline Battalion Toggle (segment_tray + segment_active) */}
             <ToggleGroup
               multiple={false}
-              spacing={1}
+              spacing={0}
+              size="xs"
               value={[String(activeBattalion)]}
               onValueChange={(nextValues) => {
                 if (nextValues.length === 0) return;
@@ -448,16 +449,15 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                 }
               }}
               aria-label="Active Battalion"
-              className="gap-1 ml-0.5"
+              className="ml-0.5"
             >
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <ToggleGroupItem
                       value="1"
-                      variant="outline"
-                      size="xs"
-                      className="h-6 w-7 px-0 spa-chamfer-sm text-[10px] font-black uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-amber-dim)] data-pressed:border-[var(--spa-amber)] data-pressed:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+                      tone="amber"
+                      className="h-5 w-7 min-w-0 px-0 font-mono text-[10px] font-extrabold uppercase"
                     />
                   }
                 >
@@ -473,9 +473,8 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                   render={
                     <ToggleGroupItem
                       value="2"
-                      variant="outline"
-                      size="xs"
-                      className="h-6 w-7 px-0 spa-chamfer-sm text-[10px] font-black uppercase bg-[var(--spa-surface-well)] border border-black ring-1 ring-slate-600/80 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-black data-pressed:ring-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                      tone="cyan"
+                      className="h-5 w-7 min-w-0 px-0 font-mono text-[10px] font-extrabold uppercase"
                     />
                   }
                 >
@@ -532,11 +531,9 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
         {/* Squad Docking Bays (Canonical Vertical 4-Squad Stack + Emergence Data Panel) */}
         <div
           className={cn(
-            'relative z-10 flex flex-col gap-1.5 p-1.5 bg-[rgba(6,10,18,0.66)] border spa-snap',
+            'relative z-10 flex flex-col gap-1.5 p-1 bg-[rgba(6,10,18,0.48)] spa-snap',
             scrollableSquads && 'flex-1 min-h-0 overflow-y-auto overscroll-contain',
-            activeBattalion === 2
-              ? 'border-black ring-2 ring-black/90 outline outline-1 outline-[rgba(0,229,255,0.28)]'
-              : 'border-[var(--spa-border-dim)]'
+            activeBattalion === 2 && 'shadow-[inset_0_2px_0_rgba(0,229,255,0.42)]'
           )}
         >
           <div

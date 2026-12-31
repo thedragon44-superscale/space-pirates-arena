@@ -32,7 +32,7 @@ import type {
 import type { LoreNation, SPAUnitConfig } from '../../../services/spaService';
 import { useSkinnedUnitThumbnail } from '../../../renderer/webgl2/shipThumbnailBaker';
 import { cn } from '@/lib/utils';
-import { getUnitDisplayRotationDeg } from '@/components/ui/tactical';
+import { SkinChrome, getUnitDisplayRotationDeg } from '@/components/ui/tactical';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getPilotRankTheme } from '../PilotCcgCard';
 import { RankSymbolIcon } from '../RankSymbolIcon';
@@ -477,10 +477,10 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                             <span
                               aria-label={isCmdShip ? 'Command Ship requires Admiral' : 'Drone bay'}
                               className={cn(
-                                'px-1 py-0.5 rounded-sm border inline-flex items-center gap-0.5 text-[6px] font-mono font-bold uppercase leading-none shadow',
+                                'px-1 py-0.5 inline-flex items-center gap-0.5 text-[6px] font-mono font-bold uppercase leading-none shadow',
                                 isCmdShip
-                                  ? 'bg-amber-950/95 border-amber-400/90 text-amber-200'
-                                  : 'bg-slate-950/90 border-cyan-400/75 text-cyan-200'
+                                  ? 'bg-amber-950/95 text-amber-200'
+                                  : 'bg-slate-950/90 text-cyan-200'
                               )}
                             >
                               {isCmdShip ? (
@@ -499,7 +499,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           {hasError && (
                             <span
                               aria-label="Slot validation error"
-                              className="px-1 py-0.5 rounded-sm bg-rose-950/95 border border-rose-400/90 inline-flex items-center gap-0.5 text-[6.5px] font-mono font-bold uppercase text-rose-200 shadow"
+                              className="px-1 py-0.5 bg-rose-950/95 inline-flex items-center gap-0.5 text-[6.5px] font-mono font-bold uppercase text-rose-200 shadow"
                             >
                               <AlertTriangle className="size-2 shrink-0" />
                               <span>ERR</span>
@@ -508,7 +508,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           {!isDroneCard && prefMatched && (
                             <span
                               aria-hidden="true"
-                              className="size-3.5 rounded-full bg-emerald-950/95 border border-emerald-400/90 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
+                              className="size-3.5 rounded-full bg-emerald-950/95 flex items-center justify-center text-[8px] leading-none text-emerald-300 shadow"
                             >
                               ★
                             </span>
@@ -516,7 +516,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           {!isDroneCard && isNonPreferredHull && (
                             <span
                               aria-label="Non-preferred hull: skills and perks inactive"
-                              className="px-1 py-0.5 rounded-sm bg-amber-950/95 border border-amber-400/80 text-[6px] font-mono font-bold uppercase text-amber-200 leading-none shadow"
+                              className="px-1 py-0.5 bg-amber-950/95 text-[6px] font-mono font-bold uppercase text-amber-200 leading-none shadow"
                             >
                               OFF-HULL
                             </span>
@@ -524,7 +524,7 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                           {!isDroneCard && isLeaderSlot && (
                             <span
                               aria-hidden="true"
-                              className="size-3.5 rounded-full bg-amber-950/95 border border-amber-400/90 flex items-center justify-center text-amber-300 shadow"
+                              className="size-3.5 rounded-full bg-amber-950/95 flex items-center justify-center text-amber-300 shadow"
                             >
                               <Crown className="size-2" />
                             </span>
@@ -1010,20 +1010,23 @@ export const PilotBayCard: React.FC<PilotBayCardProps> = React.memo(
                   }
                   style={{ clipPath: BAY_CARD_CLIP }}
                   className={cn(
-                    'w-full h-full border border-dashed border-slate-800/90 bg-[rgba(5,9,17,0.52)] flex flex-col items-center justify-center gap-1.5 transition',
+                    'group/emptybay relative w-full h-full border-0 bg-black/40 flex flex-col items-center justify-center gap-1.5 spa-snap outline-none',
                     readOnly
                       ? 'cursor-default text-slate-700'
-                      : 'cursor-pointer text-slate-500 hover:border-cyan-500/70 hover:text-cyan-300 hover:bg-cyan-950/20'
+                      : 'cursor-pointer text-slate-500 hover:text-cyan-300 hover:bg-cyan-950/20'
                   )}
                 />
               }
             >
+              {!readOnly && (
+                <SkinChrome slot="panel-inlet" className="spa-inlet-bay-hover z-20" />
+              )}
               {readOnly ? (
                 <span className="font-mono text-[10px] text-slate-700">—</span>
               ) : (
                 <>
-                  <Plus className="size-4" />
-                  <span className="font-mono text-[8px] uppercase tracking-wider opacity-75">
+                  <Plus className="relative z-10 size-4" />
+                  <span className="relative z-10 font-mono text-[8px] uppercase tracking-wider opacity-75">
                     0{slotIdx + 1}
                   </span>
                 </>

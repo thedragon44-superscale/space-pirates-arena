@@ -9,6 +9,7 @@ import {
 import type { PlayerPilotCatalogResponse } from '../../../services/pilotFleetService';
 import type { SPASquadComp, SPAUnitConfig } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
+import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   FORMATION_DOT_COORDS,
@@ -54,7 +55,7 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
 
   return (
     <div
-      className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5"
+      className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/[0.06] pt-1.5 sm:pt-0 sm:pl-2.5"
     >
       {squadUnits.length === 0 ? (
         <div className="w-full h-full flex items-center justify-center text-[10px] font-mono text-slate-600">
@@ -85,16 +86,16 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                   {synergy.leaderName || 'Unled Drones'}
                 </span>
               </div>
-              {/* Echelon Link Indicators: Admiral Fleet Perk Link | Battalion Captain Link | Hull Gate */}
-              <div className="flex items-center gap-1 text-[7.5px] font-mono leading-none">
+              {/* Echelon Link Indicators: borderless recessed telemetry counters */}
+              <div className="flex items-center gap-1 text-[7.5px] font-mono font-semibold leading-none">
                 <span
                   className={cn(
-                    'px-1 py-0.5 rounded-[2px] border truncate',
+                    'px-1.5 py-0.5 truncate',
                     synergy.fleetPerkLinkActive
-                      ? 'border-emerald-500/70 bg-emerald-950/60 text-emerald-200'
+                      ? 'bg-emerald-950/75 text-emerald-200'
                       : synergy.fleetAdmiralName
-                      ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
-                      : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                      ? 'bg-amber-950/65 text-amber-200'
+                      : 'bg-black/40 text-slate-500'
                   )}
                 >
                   {synergy.fleetPerkLinkActive
@@ -105,12 +106,12 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 </span>
                 <span
                   className={cn(
-                    'px-1 py-0.5 rounded-[2px] border truncate',
+                    'px-1.5 py-0.5 truncate',
                     synergy.battalionPerkActive
-                      ? 'border-cyan-500/70 bg-cyan-950/60 text-cyan-200'
+                      ? 'bg-cyan-950/75 text-cyan-200'
                       : synergy.isAdmiralsOwnSquad
-                      ? 'border-purple-500/50 bg-purple-950/40 text-purple-200'
-                      : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                      ? 'bg-purple-950/60 text-purple-200'
+                      : 'bg-black/40 text-slate-500'
                   )}
                 >
                   {synergy.isAdmiralsOwnSquad
@@ -120,7 +121,7 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                     : 'NO CAPT'}
                 </span>
                 {synergy.nonPreferredCount > 0 && (
-                  <span className="px-1 py-0.5 rounded-[2px] border border-amber-500/60 bg-amber-950/50 text-amber-200 truncate">
+                  <span className="px-1.5 py-0.5 bg-amber-950/65 text-amber-200 truncate">
                     {synergy.nonPreferredCount} OFF-HULL
                   </span>
                 )}
@@ -174,11 +175,11 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
             </TooltipContent>
           </Tooltip>
 
-          {/* 2. Emergent Formation + Doctrine Readout */}
+          {/* 2. Emergent Formation + Doctrine Readout (borderless recessed well) */}
           <Tooltip>
             <TooltipTrigger
               render={
-                <div className="h-6 px-1.5 rounded bg-slate-950/75 border border-slate-800/90 flex items-center justify-between gap-1.5 cursor-default min-w-0" />
+                <div className="h-6 px-1.5 bg-black/40 flex items-center justify-between gap-1.5 cursor-default min-w-0" />
               }
             >
               <div className="flex items-center gap-1 min-w-0">
@@ -241,36 +242,38 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
             </TooltipContent>
           </Tooltip>
 
-          {/* 3. Squad EHP & DPS Bars + Numeric Readouts */}
+          {/* 3. Squad EHP & DPS Skinned Progress Bars + Numeric Readouts */}
           <Tooltip>
             <TooltipTrigger
               render={<div className="flex flex-col gap-1 cursor-default min-w-0" />}
             >
               <div className="flex items-center gap-1.5">
-                <span className="w-6 text-[8px] font-mono font-bold text-emerald-300/90 leading-none shrink-0">
+                <span className="w-6 text-[8px] font-mono font-bold text-[var(--spa-cyan)] leading-none shrink-0">
                   EHP
                 </span>
-                <div className="flex-1 h-1.5 bg-slate-900/90 rounded-[1px] overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-sky-400 to-emerald-400"
-                    style={{ width: `${ehpPct}%` }}
-                  />
-                </div>
-                <span className="w-11 text-right text-[8.5px] font-mono font-bold spa-tabular text-emerald-200 leading-none shrink-0">
+                <Progress
+                  value={ehpPct}
+                  tone="cyan"
+                  size="xs"
+                  aria-label={`Squad EHP ${sqTelemetry.ehp.toLocaleString()}`}
+                  className="flex-1"
+                />
+                <span className="w-11 text-right text-[8.5px] font-mono font-bold spa-tabular text-cyan-200 leading-none shrink-0">
                   {sqTelemetry.ehp.toLocaleString()}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-6 text-[8px] font-mono font-bold text-orange-300/90 leading-none shrink-0">
+                <span className="w-6 text-[8px] font-mono font-bold text-[var(--spa-amber-hot)] leading-none shrink-0">
                   DPS
                 </span>
-                <div className="flex-1 h-1.5 bg-slate-900/90 rounded-[1px] overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-amber-400 to-orange-400"
-                    style={{ width: `${dpsPct}%` }}
-                  />
-                </div>
-                <span className="w-11 text-right text-[8.5px] font-mono font-bold spa-tabular text-orange-200 leading-none shrink-0">
+                <Progress
+                  value={dpsPct}
+                  tone="amber"
+                  size="xs"
+                  aria-label={`Squad DPS ${sqTelemetry.dps.toLocaleString()} per second`}
+                  className="flex-1"
+                />
+                <span className="w-11 text-right text-[8.5px] font-mono font-bold spa-tabular text-amber-200 leading-none shrink-0">
                   {sqTelemetry.dps.toLocaleString()}/s
                 </span>
               </div>
@@ -281,7 +284,7 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
             </TooltipContent>
           </Tooltip>
 
-          {/* 4. 3×2 Emergence Telemetry Chips (Icon + Tag + Count) */}
+          {/* 4. 3×2 Emergence Telemetry Counters (Borderless Recessed Wells) */}
           <div className="grid grid-cols-3 gap-1 shrink-0">
             {/* Affinity */}
             <Tooltip>
@@ -289,10 +292,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       synergy.activeAffinityEffects.length > 0
-                        ? 'border-emerald-500/60 bg-emerald-950/60 text-emerald-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-emerald-950/70 text-emerald-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }
@@ -325,10 +328,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       synergy.activeSquadAuras.length > 0
-                        ? 'border-cyan-500/60 bg-cyan-950/60 text-cyan-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-cyan-950/70 text-cyan-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }
@@ -361,10 +364,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       synergy.activeChainPerks.length > 0
-                        ? 'border-amber-400/70 bg-amber-950/60 text-amber-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-amber-950/70 text-amber-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }
@@ -397,10 +400,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       synergy.activeSkills.length > 0
-                        ? 'border-indigo-400/60 bg-indigo-950/60 text-indigo-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-indigo-950/70 text-indigo-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }
@@ -433,10 +436,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       synergy.droneCount > 0
-                        ? 'border-slate-600 bg-slate-900/80 text-slate-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-white/[0.08] text-slate-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }
@@ -467,10 +470,10 @@ export const SquadEmergencePanel: React.FC<SquadEmergencePanelProps> = ({
                 render={
                   <div
                     className={cn(
-                      'h-5 px-1 rounded border flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
+                      'h-5 px-1.5 flex items-center justify-between gap-0.5 text-[8px] font-mono spa-tabular cursor-default',
                       auxTotalCount > 0
-                        ? 'border-amber-500/60 bg-amber-950/50 text-amber-200'
-                        : 'border-slate-800/80 bg-slate-950/50 text-slate-600'
+                        ? 'bg-amber-950/65 text-amber-200'
+                        : 'bg-black/40 text-slate-500'
                     )}
                   />
                 }

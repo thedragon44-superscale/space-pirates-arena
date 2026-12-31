@@ -670,6 +670,80 @@ textarea.spa-input-deck {
   filter: brightness(0.64) contrast(1.16) sepia(0.32) saturate(1.62) hue-rotate(128deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.38));
 }
 
+/* Slim Tier-3 panel_inlet (5px rail) for map wells, banners & seat frames */
+.spa-inlet-slim {
+  border-image-width: 5px;
+  filter: brightness(0.65) contrast(1.14);
+}
+
+.spa-inlet-slim.spa-skin-tone-cyan {
+  filter: brightness(0.70) contrast(1.16) drop-shadow(0 0 2px rgba(0, 229, 255, 0.34));
+}
+
+.spa-inlet-slim.spa-skin-tone-amber {
+  filter: brightness(0.72) contrast(1.16) sepia(0.28) saturate(1.38) hue-rotate(-14deg) drop-shadow(0 0 2px rgba(255, 176, 0, 0.34));
+}
+
+.spa-inlet-slim.spa-skin-tone-emerald {
+  filter: brightness(0.72) contrast(1.16) hue-rotate(-34deg) saturate(1.18) drop-shadow(0 0 2px rgba(34, 245, 158, 0.32));
+}
+
+.spa-inlet-slim.spa-skin-tone-danger,
+.spa-inlet-slim.spa-skin-tone-magenta {
+  filter: brightness(0.68) contrast(1.16) sepia(0.32) saturate(1.62) hue-rotate(128deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.38));
+}
+
+/* Seat slot slim panel_inlet states (Empty: 0.55 -> 0.95 hover; Occupied: 0.75) */
+.spa-inlet-seat-empty {
+  border-image-width: 5px;
+  filter: brightness(0.55) contrast(1.14);
+}
+
+.group\/empty:hover .spa-inlet-seat-empty {
+  filter: brightness(0.95) contrast(1.12);
+}
+
+.group\/empty button:focus-visible > .spa-inlet-seat-empty {
+  filter: brightness(0.95) contrast(1.12) drop-shadow(0 0 4px rgba(0, 229, 255, 0.52));
+}
+
+.spa-inlet-seat-occupied {
+  border-image-width: 5px;
+  filter: brightness(0.75) contrast(1.14);
+}
+
+.spa-inlet-seat-occupied.spa-skin-tone-cyan {
+  filter: brightness(0.75) contrast(1.16) drop-shadow(0 0 2px rgba(0, 229, 255, 0.34));
+}
+
+.spa-inlet-seat-occupied.spa-skin-tone-amber {
+  filter: brightness(0.75) contrast(1.16) sepia(0.28) saturate(1.38) hue-rotate(-14deg) drop-shadow(0 0 2px rgba(255, 176, 0, 0.34));
+}
+
+.spa-inlet-seat-occupied.spa-skin-tone-emerald {
+  filter: brightness(0.75) contrast(1.16) hue-rotate(-34deg) saturate(1.18) drop-shadow(0 0 2px rgba(34, 245, 158, 0.36));
+}
+
+.group\/seat:hover > .spa-inlet-seat-occupied {
+  filter: brightness(0.94) contrast(1.14) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
+}
+
+.group\/seat:focus-visible > .spa-inlet-seat-occupied {
+  filter: brightness(0.96) contrast(1.14) drop-shadow(0 0 4px rgba(0, 229, 255, 0.55));
+}
+
+/* Hover-only slim panel_inlet for calm empty bay slots */
+.spa-inlet-bay-hover {
+  border-image-width: 5px;
+  opacity: 0;
+  filter: brightness(0.52) contrast(1.14);
+}
+
+.group\/emptybay:hover > .spa-inlet-bay-hover,
+.group\/emptybay:focus-visible > .spa-inlet-bay-hover {
+  opacity: 1;
+}
+
 /* ---------------------------------------------------------
    SKINNED SELECTABLE TILE (TacticalSelectableTile -> panel_inlet)
    Compact 11px inlet rail, dimmed rest (0.62), bright hover (0.92),
@@ -1137,6 +1211,14 @@ textarea.spa-input-deck {
   filter: brightness(0.72) contrast(1.14);
 }
 
+.spa-skin-progress-track.spa-progress-track-xs {
+  border-image-width: 3px 6px 3px 6px;
+}
+
+.spa-skin-progress-track.spa-progress-track-sm {
+  border-image-width: 4px 8px 4px 8px;
+}
+
 .spa-skin-scroll-track {
   border-image-source: var(--spa-skin-scroll-track-img);
   border-image-slice: var(--spa-skin-scroll-track-slice);
@@ -1185,6 +1267,10 @@ textarea.spa-input-deck {
 }
 
 /* Uniform-scale badge_chip.webp (3892x818, sliceX=537) height tiers */
+.spa-badge-xxs > .spa-skin-badge-chip {
+  border-image-width: 0 8px 0 8px !important;
+}
+
 .spa-skin-badge-chip.spa-skin-size-xs,
 .spa-skin-badge-chip.spa-badge-chip-xs {
   border-image-width: 0 13px 0 13px;

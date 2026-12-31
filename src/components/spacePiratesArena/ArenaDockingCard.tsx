@@ -6,7 +6,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Anchor, ExternalLink, Shield, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
@@ -252,16 +252,17 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
 
     const headerRight = (
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge variant="outline" className="font-mono text-[9px] border-cyan-500/40 text-cyan-200">
+        <Badge size="xs" variant="cyan" className="spa-tabular">
           {fleetPilotCount}/40 Pilots
         </Badge>
-        <Badge variant="outline" className="font-mono text-[9px] border-amber-500/40 text-amber-200">
+        <Badge size="xs" variant="amber" className="spa-tabular">
           FC {validation.fleetCommanderCount}/1
         </Badge>
 
         <ToggleGroup
           multiple={false}
-          spacing={1}
+          spacing={0}
+          size="xs"
           value={[String(activeSlot)]}
           onValueChange={(nextValues) => {
             if (nextValues.length === 0) return;
@@ -271,7 +272,6 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             }
           }}
           aria-label="Select Barracks Loadout Slot"
-          className="gap-1"
         >
           {LOADOUT_SLOTS.map((slot) => {
             const saved = loadouts.find((l) => l.slotIndex === slot);
@@ -281,9 +281,8 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
                   render={
                     <ToggleGroupItem
                       value={String(slot)}
-                      variant="outline"
-                      size="xs"
-                      className="relative h-6 w-7 px-0 spa-chamfer-sm text-[9px] font-black uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                      tone="cyan"
+                      className="relative h-5 w-7 min-w-0 px-0 font-mono text-[9px] font-extrabold uppercase"
                     />
                   }
                 >
@@ -317,52 +316,55 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
     );
 
     const preconfiguredBanner = isModePreconfigured ? (
-      <div className="shrink-0 px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)]/30 flex flex-col gap-1.5 font-mono">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-            Mode-Preconfigured Loadout Active
-          </span>
-          <span className="text-[9px] text-slate-300">
-            {preconfiguredSlots.length} {preconfiguredSlots.length === 1 ? 'Unit' : 'Units'} Assigned
-          </span>
-        </div>
-        {preconfiguredSlots.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {preconfiguredSlots.map((slot, idx) => {
-              const sprite = getUnitSpriteUrl(slot.unitClass);
-              const unitName =
-                config.units[slot.unitClass]?.displayName ||
-                formatUnitClassName(slot.unitClass);
-              const pilot =
-                slot.pilotId && slot.pilotId > 0
-                  ? pilotCatalog?.pilots?.find((p) => p.pilotId === slot.pilotId)
-                  : null;
-              return (
-                <span
-                  key={`precfg-${idx}`}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#081224] border border-cyan-500/40 text-[10px] text-slate-100"
-                >
-                  {sprite && (
-                    <img
-                      src={sprite}
-                      alt=""
-                      className="size-4 object-contain"
-                      draggable={false}
-                    />
-                  )}
-                  <span>{unitName}</span>
-                  {pilot && (
-                    <span className="text-amber-300 text-[9px]">· {pilot.name}</span>
-                  )}
-                </span>
-              );
-            })}
+      <div className="relative shrink-0 p-[5px] bg-transparent font-mono">
+        <div className="relative z-10 px-2.5 py-2 bg-[rgba(0,229,255,0.06)] flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+              Mode-Preconfigured Loadout Active
+            </span>
+            <Badge size="xs" variant="muted">
+              {preconfiguredSlots.length} {preconfiguredSlots.length === 1 ? 'Unit' : 'Units'} Assigned
+            </Badge>
           </div>
-        ) : (
-          <span className="text-[10px] text-slate-300">
-            Ships are assigned automatically by this mode on match start.
-          </span>
-        )}
+          {preconfiguredSlots.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {preconfiguredSlots.map((slot, idx) => {
+                const sprite = getUnitSpriteUrl(slot.unitClass);
+                const unitName =
+                  config.units[slot.unitClass]?.displayName ||
+                  formatUnitClassName(slot.unitClass);
+                const pilot =
+                  slot.pilotId && slot.pilotId > 0
+                    ? pilotCatalog?.pilots?.find((p) => p.pilotId === slot.pilotId)
+                    : null;
+                return (
+                  <span
+                    key={`precfg-${idx}`}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-black/45 text-[10px] text-slate-100"
+                  >
+                    {sprite && (
+                      <img
+                        src={sprite}
+                        alt=""
+                        className="size-4 object-contain"
+                        draggable={false}
+                      />
+                    )}
+                    <span>{unitName}</span>
+                    {pilot && (
+                      <span className="text-amber-300 text-[9px]">· {pilot.name}</span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-[10px] text-slate-300">
+              Ships are assigned automatically by this mode on match start.
+            </span>
+          )}
+        </div>
+        <SkinChrome slot="panel-inlet" tone="cyan" className="spa-inlet-slim z-20" />
       </div>
     ) : null;
 
@@ -380,9 +382,9 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             }
             contentClassName="p-3.5 gap-3"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
               <div className="flex items-center gap-2 min-w-0">
-                <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
+                <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
                   <Anchor className="size-3.5" />
                 </div>
                 <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
@@ -393,15 +395,15 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             </div>
             {preconfiguredBanner}
             {externalStatus && (
-              <div
-                className={`px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
-                  externalStatus.kind === 'err'
-                    ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
-                    : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+              <TelemetryWell
+                tone={externalStatus.kind === 'err' ? 'danger' : 'emerald'}
+                compact
+                contentClassName={`px-2.5 py-1.5 text-[11px] font-mono ${
+                  externalStatus.kind === 'err' ? 'text-[#ffb4c2]' : 'text-[var(--spa-emerald)]'
                 }`}
               >
                 {externalStatus.text}
-              </div>
+              </TelemetryWell>
             )}
             <div className="py-6 text-center font-mono text-xs text-slate-300">
               Barracks fleet is optional for this mode — you are cleared to Ready Up.
@@ -422,9 +424,9 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           }
           contentClassName="p-3.5 gap-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--spa-border-dim)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="size-6 spa-surface-well spa-chamfer-sm flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
+              <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
                 <Anchor className="size-3.5" />
               </div>
               <span className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
@@ -434,15 +436,15 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             {headerRight}
           </div>
           {externalStatus && (
-            <div
-              className={`px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
-                externalStatus.kind === 'err'
-                  ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
-                  : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+            <TelemetryWell
+              tone={externalStatus.kind === 'err' ? 'danger' : 'emerald'}
+              compact
+              contentClassName={`px-2.5 py-1.5 text-[11px] font-mono ${
+                externalStatus.kind === 'err' ? 'text-[#ffb4c2]' : 'text-[var(--spa-emerald)]'
               }`}
             >
               {externalStatus.text}
-            </div>
+            </TelemetryWell>
           )}
           <div className="py-10 text-center flex flex-col items-center gap-2 font-mono text-xs text-slate-400">
             <Shield className="size-6 text-slate-600" />

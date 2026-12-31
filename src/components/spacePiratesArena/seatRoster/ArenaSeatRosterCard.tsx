@@ -21,7 +21,9 @@ import {
   defaultSpriteFraming,
   mergeSpriteFraming,
 } from '@/utils/factionStyles';
-import { TacticalFrame } from '@/components/ui/tactical';
+import { Badge } from '@/components/ui/badge';
+import { SkinChrome, TacticalFrame } from '@/components/ui/tactical';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -378,9 +380,9 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
             Command Roster
           </span>
           {allowTeams && (
-            <span className="h-4 px-1.5 inline-flex items-center bg-[var(--spa-surface-well)] border border-[var(--spa-border-cyan)] font-mono text-[9px] font-bold uppercase text-[var(--spa-cyan)]">
+            <Badge size="xs" variant="cyan">
               {activeTeamSummary}
-            </span>
+            </Badge>
           )}
         </div>
         <span className="text-[10px] font-mono text-[var(--spa-text-secondary)] spa-tabular">
@@ -390,11 +392,29 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
 
       {/* Co-op & Team Matchup Preset Strip */}
       {allowTeams && onSetSeatTeam && canManageSeats && availableSeats.length >= 2 && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-y border-[var(--spa-border-dim)] py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-y border-white/[0.06] py-1.5">
           <span className="text-[9px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)]">
             Teams / Co-op
           </span>
-          <div className="flex flex-wrap items-center gap-1">
+          <ToggleGroup
+            multiple={false}
+            spacing={0}
+            size="xs"
+            aria-label="Team Matchup Preset"
+            value={[activeTeamSummary.toLowerCase()]}
+            onValueChange={(nextValues) => {
+              const preset = nextValues[0];
+              if (
+                preset === 'ffa' ||
+                preset === '1v1' ||
+                preset === '1v2' ||
+                preset === '2v2' ||
+                preset === '1v3'
+              ) {
+                applyTeamPreset(preset);
+              }
+            }}
+          >
             {(
               [
                 ['ffa', 'FFA', teamFormat !== 'teams_only' && availableSeats.length >= 2],
@@ -405,31 +425,27 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               ] as const
             )
               .filter(([, , show]) => show)
-              .map(([preset, label]) => {
-                const isActive = activeTeamSummary.toLowerCase() === label.toLowerCase();
-                return (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => applyTeamPreset(preset)}
-                    className={`h-5 px-1.5 font-mono text-[9px] font-bold uppercase border spa-snap cursor-pointer ${
-                      isActive
-                        ? 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#05070d]'
-                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-          </div>
+              .map(([preset, label]) => (
+                <ToggleGroupItem
+                  key={preset}
+                  value={preset}
+                  tone="cyan"
+                  className="h-5 min-w-0 px-2 font-mono text-[9px] font-bold uppercase tracking-[0.04em]"
+                >
+                  {label}
+                </ToggleGroupItem>
+              ))}
+          </ToggleGroup>
         </div>
       )}
 
       {/* Fixed-Geometry Seat Strip */}
       {availableSeats.length === 0 ? (
-        <div className="h-24 spa-chamfer-sm spa-surface-well border-dashed flex items-center justify-center text-[11px] font-mono text-[var(--spa-text-muted)]">
-          Waiting for map seat anchors...
+        <div className="relative h-24 p-[5px] bg-transparent">
+          <div className="relative z-10 h-full w-full bg-[rgba(4,7,13,0.78)] flex items-center justify-center text-[11px] font-mono text-[var(--spa-text-muted)]">
+            Waiting for map seat anchors...
+          </div>
+          <SkinChrome slot="panel-inlet" className="spa-inlet-slim z-20" />
         </div>
       ) : (
         <div className="grid grid-cols-4 gap-2">
@@ -483,26 +499,41 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                         openPickerForSeat(idx);
                       }
                     }}
-                    className={`relative w-full h-full overflow-hidden spa-chamfer-sm bg-[rgba(4,7,13,0.75)] border border-dashed flex flex-col items-center justify-center gap-1 spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-                      isClosed
-                        ? 'border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-secondary)]'
-                        : isPvP && isOpenHuman
-                        ? 'border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]/80 hover:border-[var(--spa-emerald)] hover:text-[var(--spa-emerald)] hover:bg-[var(--spa-emerald-dim)]'
-                        : 'border-[var(--spa-border-cyan)] text-[var(--spa-text-muted)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan-dim)]'
-                    }`}
+                    className="relative w-full h-full p-[5px] bg-transparent border-0 outline-none spa-snap cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                   >
-                    {isClosed ? <Lock className="size-4" /> : <Plus className="size-5" />}
-                    {isPvP && (
-                      <span className="text-[8px] font-mono uppercase tracking-wider">
-                        {isClosed ? 'Closed' : directJoinOnClick ? 'Join' : 'Open'}
-                      </span>
-                    )}
                     <span
-                      className="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d] opacity-70"
-                      style={{ backgroundColor: color }}
+                      className={`relative z-10 w-full h-full bg-[rgba(4,7,13,0.78)] flex flex-col items-center justify-center gap-1 spa-snap ${
+                        isClosed
+                          ? 'text-[var(--spa-text-muted)] group-hover/empty:text-[var(--spa-text-secondary)]'
+                          : isPvP && isOpenHuman
+                          ? 'text-[var(--spa-emerald)]/85 group-hover/empty:text-[var(--spa-emerald)] group-hover/empty:bg-[var(--spa-emerald-dim)]'
+                          : 'text-[var(--spa-text-muted)] group-hover/empty:text-[var(--spa-cyan)] group-hover/empty:bg-[var(--spa-cyan-dim)]'
+                      }`}
                     >
-                      S{idx + 1}
+                      {isClosed ? <Lock className="size-4" /> : <Plus className="size-5" />}
+                      {isPvP && (
+                        <span className="text-[8px] font-mono uppercase tracking-wider">
+                          {isClosed ? 'Closed' : directJoinOnClick ? 'Join' : 'Open'}
+                        </span>
+                      )}
                     </span>
+                    <Badge
+                      size="xs"
+                      variant="default"
+                      className="spa-badge-xxs pointer-events-none absolute bottom-1.5 right-1.5 z-30 h-4 px-[9px] text-[7px] spa-tabular"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 shrink-0"
+                        style={{ backgroundColor: color }}
+                      />
+                      <span>S{idx + 1}</span>
+                    </Badge>
+                    <SkinChrome
+                      slot="panel-inlet"
+                      tone={isPvP && isOpenHuman ? 'emerald' : 'none'}
+                      className="spa-inlet-seat-empty z-20"
+                    />
                   </button>
 
                   {canTakeSeatAsHost && (
@@ -519,11 +550,11 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                               }
                               onJoinSeat(idx);
                             }}
-                            className="absolute top-1 right-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:border-[var(--spa-emerald)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                            className="spa-icon-bezel-btn absolute top-1.5 right-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
                           />
                         }
                       >
-                        <User className="size-3" />
+                        <User className="relative z-10 size-3" />
                       </TooltipTrigger>
                       <TooltipContent side="top" className="font-mono text-[10px]">
                         Take seat S{idx + 1}
@@ -552,11 +583,15 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                                 0
                               );
                             }}
-                            className="absolute top-1 left-1 z-20 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
+                            className="spa-icon-bezel-btn absolute top-1.5 left-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
                           />
                         }
                       >
-                        {isClosed ? <Unlock className="size-3" /> : <Lock className="size-3" />}
+                        {isClosed ? (
+                          <Unlock className="relative z-10 size-3" />
+                        ) : (
+                          <Lock className="relative z-10 size-3" />
+                        )}
                       </TooltipTrigger>
                       <TooltipContent side="top" className="font-mono text-[10px]">
                         {isClosed ? 'Open slot for players' : 'Close slot'}
@@ -658,43 +693,53 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                           openPickerForSeat(idx);
                         }
                       }}
-                      className={`group/seat relative w-full aspect-[2/3] overflow-hidden spa-chamfer-sm spa-surface-well border spa-snap ${
-                        seat.isReady
-                          ? 'border-[var(--spa-emerald)] shadow-[inset_0_0_16px_rgba(16,232,152,0.24)]'
-                          : 'border-[var(--spa-border-bright)]'
-                      } ${
-                        editable
-                          ? 'cursor-pointer hover:border-[var(--spa-cyan)] hover:brightness-110'
-                          : ''
+                      className={`group/seat relative w-full aspect-[2/3] p-[4px] bg-transparent border-0 outline-none spa-snap ${
+                        editable ? 'cursor-pointer' : ''
                       }`}
                     />
                   }
                 >
-                  {/* Localized 3px left-edge seat/faction color strip ONLY */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-[3px] z-20"
-                    style={{ backgroundColor: stripColor }}
-                  />
-
-                  {/* Full-Bleed Fleet Commander 2:3 Pilot Card Thumbnail (Human & AI) or Monogram Fallback */}
-                  {fleetCommanderPilot ? (
-                    <PilotCardThumbnail
-                      pilot={fleetCommanderPilot}
-                      rank={fleetCommanderRank}
-                      faction={fleetCommanderFaction}
-                      chamfered={false}
-                      framePaddingPx={2}
-                      className="w-full h-full"
+                  {/* Recessed Seat Portrait Well inside Slim panel_inlet */}
+                  <div className="relative z-10 w-full h-full overflow-hidden bg-[#070b14]">
+                    {/* Localized 3px left-edge seat/faction color strip ONLY */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 left-0 w-[3px] z-20"
+                      style={{ backgroundColor: stripColor }}
                     />
-                  ) : (
-                    <div
-                      className="w-full h-full flex items-center justify-center font-display text-lg font-extrabold uppercase bg-[#081020]"
-                      style={{ color }}
-                    >
-                      {monogram}
-                    </div>
-                  )}
+
+                    {/* Full-Bleed Fleet Commander 2:3 Pilot Card Thumbnail (Human & AI) or Monogram Fallback */}
+                    {fleetCommanderPilot ? (
+                      <PilotCardThumbnail
+                        pilot={fleetCommanderPilot}
+                        rank={fleetCommanderRank}
+                        faction={fleetCommanderFaction}
+                        chamfered={false}
+                        framePaddingPx={2}
+                        className="w-full h-full"
+                      />
+                    ) : (
+                      <div
+                        className="w-full h-full flex items-center justify-center font-display text-lg font-extrabold uppercase bg-[#081020]"
+                        style={{ color }}
+                      >
+                        {monogram}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Slim Tier-3 panel_inlet Chrome (Seat / Host / Ready Tone at brightness 0.75) */}
+                  <SkinChrome
+                    slot="panel-inlet"
+                    tone={
+                      seat.isReady
+                        ? 'emerald'
+                        : (isMe && isHost) || (isOtherHuman && seat.seatIndex === hostSeatIndex)
+                        ? 'amber'
+                        : 'cyan'
+                    }
+                    className="spa-inlet-seat-occupied z-20"
+                  />
 
                   {/* Top-Left: Clear Seat / Kick Human (X) — Hover / Focus Revealed */}
                   {(editable || (canManageSeats && isOtherHuman)) && (
@@ -714,40 +759,46 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       onKeyDown={(e) => {
                         e.stopPropagation();
                       }}
-                      className={`absolute ${topActionOffsetClass} left-1.5 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] hover:bg-[var(--spa-danger)] hover:border-[var(--spa-danger)] text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
+                      className={`spa-icon-bezel-btn spa-icon-bezel-hover-danger absolute ${topActionOffsetClass} left-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-white opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
                     >
-                      <X className="size-3" />
+                      <X className="relative z-10 size-3" />
                     </button>
                   )}
 
-                  {/* Top-Right: Host / You / AI Switch Badge (native title avoids overlapping nested Tooltip popups) */}
+                  {/* Top-Right: Host / You / AI Switch Badge */}
                   {isMe && isHost ? (
-                    <span
+                    <Badge
+                      size="xs"
+                      variant="amber"
                       aria-label="Host (You)"
                       title="Host (You)"
                       onClick={(e) => e.stopPropagation()}
-                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)] text-[#05070d]`}
+                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
                     >
-                      <Star className="size-3" fill="currentColor" />
-                    </span>
+                      HOST
+                    </Badge>
                   ) : isMe ? (
-                    <span
+                    <Badge
+                      size="xs"
+                      variant="cyan"
                       aria-label="You"
                       title="You"
                       onClick={(e) => e.stopPropagation()}
-                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-cyan)] text-[#05070d]`}
+                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
                     >
-                      <User className="size-3" />
-                    </span>
+                      YOU
+                    </Badge>
                   ) : isOtherHuman && seat.seatIndex === hostSeatIndex ? (
-                    <span
+                    <Badge
+                      size="xs"
+                      variant="amber"
                       aria-label="Room Host"
                       title="Room Host"
                       onClick={(e) => e.stopPropagation()}
-                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[var(--spa-amber)]/85 text-[#05070d]`}
+                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
                     >
-                      <Star className="size-3" fill="currentColor" />
-                    </span>
+                      HOST
+                    </Badge>
                   ) : canSwitchHostHere ? (
                     <button
                       type="button"
@@ -760,70 +811,81 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       onKeyDown={(e) => {
                         e.stopPropagation();
                       }}
-                      className={`absolute ${topActionOffsetClass} right-1 z-30 size-5 flex items-center justify-center bg-[#05070d]/90 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-amber)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
+                      className={`spa-icon-bezel-btn absolute ${topActionOffsetClass} right-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
                     >
-                      <Star className="size-3" />
+                      <Star className="relative z-10 size-3" />
                     </button>
                   ) : null}
 
-                  {/* Bottom-Left Ready Pip */}
-                  <span
-                    className={`pointer-events-none absolute bottom-1 left-1 z-20 px-1 py-0.5 text-[7px] font-mono font-extrabold uppercase leading-none border ${
-                      seat.isReady
-                        ? 'bg-emerald-500/85 border-emerald-300 text-[#04120c]'
-                        : 'bg-amber-500/80 border-amber-300 text-[#120b02]'
-                    }`}
-                  >
-                    {seat.isReady ? 'RDY' : 'WAIT'}
-                  </span>
-
-                  {/* Bottom-Center Team Badge (clickable for host to cycle FFA / T1..T4) */}
-                  {allowTeams && (() => {
+                  {/* Bottom-Left: Team Badge (FFA / T1..T4) or RDY/WAIT when Teams Disabled */}
+                  {allowTeams ? (() => {
                     const tid = seat.teamId ?? 0;
                     const st = TEAM_STYLES[tid] ?? TEAM_STYLES[0];
+                    const teamVariant =
+                      tid === 1
+                        ? 'cyan'
+                        : tid === 2
+                        ? 'amber'
+                        : tid === 3
+                        ? 'emerald'
+                        : tid === 4
+                        ? 'magenta'
+                        : 'default';
                     if (canManageSeats && onSetSeatTeam) {
                       return (
-                        <button
-                          type="button"
-                          title={`Seat S${idx + 1} Team: ${st.label} — click to cycle team`}
-                          aria-label={`Change team for seat S${idx + 1} (currently ${st.label})`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            cycleSeatTeam(seat);
-                          }}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          style={{
-                            backgroundColor: st.bg,
-                            borderColor: st.border,
-                            color: st.text,
-                          }}
-                          className="absolute bottom-1 left-1/2 -translate-x-1/2 z-30 px-1.5 py-0.5 text-[8px] font-mono font-extrabold uppercase leading-none border hover:brightness-125 cursor-pointer spa-snap"
+                        <Badge
+                          size="xs"
+                          variant={teamVariant}
+                          render={
+                            <button
+                              type="button"
+                              title={`Seat S${idx + 1} Team: ${st.label} — click to cycle team`}
+                              aria-label={`Change team for seat S${idx + 1} (currently ${st.label})`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                cycleSeatTeam(seat);
+                              }}
+                              onKeyDown={(e) => e.stopPropagation()}
+                            />
+                          }
+                          className="spa-badge-xxs absolute bottom-1.5 left-1.5 z-30 h-4 px-[9px] text-[7px] hover:brightness-115 cursor-pointer"
                         >
                           {st.label}
-                        </button>
+                        </Badge>
                       );
                     }
-                    return tid > 0 ? (
-                      <span
-                        style={{
-                          backgroundColor: st.bg,
-                          borderColor: st.border,
-                          color: st.text,
-                        }}
-                        className="pointer-events-none absolute bottom-1 left-1/2 -translate-x-1/2 z-20 px-1.5 py-0.5 text-[8px] font-mono font-extrabold uppercase leading-none border"
+                    return (
+                      <Badge
+                        size="xs"
+                        variant={teamVariant}
+                        className="spa-badge-xxs pointer-events-none absolute bottom-1.5 left-1.5 z-30 h-4 px-[9px] text-[7px]"
                       >
                         {st.label}
-                      </span>
-                    ) : null;
-                  })()}
+                      </Badge>
+                    );
+                  })() : (
+                    <Badge
+                      size="xs"
+                      variant={seat.isReady ? 'emerald' : 'amber'}
+                      className="spa-badge-xxs pointer-events-none absolute bottom-1.5 left-1.5 z-30 h-4 px-[9px] text-[7px]"
+                    >
+                      {seat.isReady ? 'RDY' : 'WAIT'}
+                    </Badge>
+                  )}
 
-                  {/* Bottom Seat Index Pip */}
-                  <span
-                    className="pointer-events-none absolute bottom-1 right-1 z-20 px-1 py-0.5 text-[8px] font-mono font-extrabold leading-none text-[#05070d]"
-                    style={{ backgroundColor: color }}
+                  {/* Bottom-Right: Seat Index Badge (Ready-tinted badge_chip + Seat Color Pip) */}
+                  <Badge
+                    size="xs"
+                    variant={seat.isReady ? 'emerald' : 'amber'}
+                    className="spa-badge-xxs pointer-events-none absolute bottom-1.5 right-1.5 z-30 h-4 px-[9px] text-[7px] spa-tabular"
                   >
-                    S{idx + 1}
-                  </span>
+                    <span
+                      aria-hidden="true"
+                      className="size-1.5 shrink-0 shadow-[0_0_0_1px_rgba(6,7,10,0.45)]"
+                      style={{ backgroundColor: color }}
+                    />
+                    <span>S{idx + 1}</span>
+                  </Badge>
                 </TooltipTrigger>
 
                 <TooltipContent side="top" className="w-64 p-2.5 font-mono text-[10px]">

@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Crosshair, Plus, RotateCcw, Swords, Trash2, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import type { PracticeSlotSpecInput } from '../../parsers/spacePiratesArenaCodec';
 import {
   type PlayerFleetPilotSlot,
@@ -417,11 +417,11 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
                   <span>My Loadout</span>
                 </ChamferButton>
               )}
-              <Badge variant="outline" className="font-mono text-[9px] border-cyan-500/40 text-cyan-200">
+              <Badge size="xs" variant="cyan" className="spa-tabular">
                 {slots.length}/{maxSlots} {maxSlots === 1 ? 'Ship' : 'Ships'}
               </Badge>
               {respawnSec > 0 && (
-                <Badge variant="outline" className="font-mono text-[9px] border-fuchsia-500/40 text-fuchsia-200">
+                <Badge size="xs" variant="magenta" className="spa-tabular">
                   {respawnSec}s · {maxLives > 0 ? `${maxLives} Lives` : 'Endless'}
                 </Badge>
               )}
@@ -430,24 +430,25 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
                   type="button"
                   onClick={() => setSlots([])}
                   aria-label="Clear Duel Docker"
-                  className="size-6 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ff9bb0] hover:bg-[rgba(255,59,92,0.3)] cursor-pointer"
+                  className="spa-icon-bezel-btn spa-icon-bezel-hover-danger size-6 inline-flex items-center justify-center text-[#ff9bb0] hover:text-white cursor-pointer"
                 >
-                  <Trash2 className="size-3" />
+                  <Trash2 className="relative z-10 size-3" />
                 </button>
               )}
             </div>
           </div>
 
           {externalStatus && (
-            <div
-              className={`relative z-10 shrink-0 px-2.5 py-1.5 spa-chamfer-sm border text-[11px] font-mono ${
-                externalStatus.kind === 'err'
-                  ? 'border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] text-[#ffb4c2]'
-                  : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+            <TelemetryWell
+              tone={externalStatus.kind === 'err' ? 'danger' : 'emerald'}
+              compact
+              className="relative z-10 shrink-0"
+              contentClassName={`px-2.5 py-1.5 text-[11px] font-mono ${
+                externalStatus.kind === 'err' ? 'text-[#ffb4c2]' : 'text-[var(--spa-emerald)]'
               }`}
             >
               {externalStatus.text}
-            </div>
+            </TelemetryWell>
           )}
 
           {/* Main Workspace */}
@@ -456,7 +457,7 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
               /* =========================================================
                  SOLO DUEL HERO SHOWCASE (Full-size 2:3 Unit + Pilot Cards)
                  ========================================================= */
-              <div className="relative bg-[rgba(9,14,26,0.72)] pl-3.5 pr-3 py-3.5 border border-[var(--spa-border-dim)] flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-3.5">
+              <div className="relative bg-white/[0.028] pl-3.5 pr-3 py-3.5 flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-3.5">
                 <div
                   className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
                   style={{ backgroundColor: isAiTarget ? '#ffb000' : '#00e5ff' }}
@@ -618,7 +619,7 @@ export const ArenaDuelPickerCard: React.FC<ArenaDuelPickerCardProps> = React.mem
               /* =========================================================
                  SQUAD DUEL ROW (Canonical PilotBayCard Row + Emergence)
                  ========================================================= */
-              <div className="relative bg-[rgba(9,14,26,0.78)] pl-3 pr-2.5 py-3 border border-[var(--spa-border-dim)] flex flex-col sm:flex-row items-stretch gap-3">
+              <div className="relative bg-white/[0.028] pl-3 pr-2.5 py-3 flex flex-col sm:flex-row items-stretch gap-3">
                 <div
                   className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
                   style={{ backgroundColor: isAiTarget ? '#ffb000' : '#00e5ff' }}

@@ -112,14 +112,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   // Loading skeleton matching exact Sync-Pair + Telemetry Spine geometry
   if (!pilotDock || !pilotLookups) {
     return (
-      <div
-        className={cn(
-          'relative bg-[rgba(9,14,26,0.78)] pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5',
-          sqStyle.hasBlackBorder
-            ? 'border-black ring-1 ring-white/15'
-            : 'border-[var(--spa-border-dim)]'
-        )}
-      >
+      <div className="relative bg-white/[0.028] pl-2.5 pr-2 py-1.5 flex flex-col gap-1.5 spa-snap">
         <div
           className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
           style={{ backgroundColor: sqStyle.hex }}
@@ -128,11 +121,11 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
         <div className="flex items-center justify-between gap-2 min-w-0">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className={`size-4 inline-flex items-center justify-center spa-tabular text-[9px] font-black leading-none shrink-0 border ${chipTextClass} ${
-                sqStyle.hasBlackBorder
-                  ? 'border-black ring-1 ring-white/35'
-                  : 'border-transparent'
-              }`}
+              className={cn(
+                'size-4 inline-flex items-center justify-center spa-tabular text-[9px] font-black leading-none shrink-0',
+                chipTextClass,
+                sqStyle.hasBlackBorder && 'shadow-[inset_0_0_0_1px_rgba(0,0,0,0.85)]'
+              )}
               style={{ backgroundColor: sqStyle.hex }}
             >
               {sqId}
@@ -152,15 +145,15 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
               <div
                 key={slotIdx}
                 style={{ clipPath: BAY_CARD_CLIP }}
-                className="w-full max-w-[var(--spa-layout-pilot-bay-max-w,92px)] aspect-[2/3] border border-slate-800/80 bg-slate-950/65"
+                className="w-full max-w-[var(--spa-layout-pilot-bay-max-w,92px)] aspect-[2/3] bg-black/40"
               />
             ))}
           </div>
-          <div className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/10 pt-1.5 sm:pt-0 sm:pl-2.5 py-0.5">
-            <div className="h-5 w-full rounded bg-slate-900/75" />
-            <div className="h-6 w-full rounded bg-slate-900/65" />
-            <div className="h-6 w-full rounded bg-slate-900/60" />
-            <div className="h-11 w-full rounded bg-slate-900/55" />
+          <div className="w-full sm:w-[var(--spa-layout-fleet-dock-side-w,220px)] shrink-0 flex flex-col justify-between gap-1.5 border-t sm:border-t-0 sm:border-l border-white/[0.06] pt-1.5 sm:pt-0 sm:pl-2.5 py-0.5">
+            <div className="h-5 w-full bg-black/35" />
+            <div className="h-6 w-full bg-black/35" />
+            <div className="h-6 w-full bg-black/35" />
+            <div className="h-11 w-full bg-black/35" />
           </div>
         </div>
       </div>
@@ -206,13 +199,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   );
 
   return (
-    <div
-      className={`group/squad relative bg-[rgba(9,14,26,0.78)] pl-2.5 pr-2 py-1.5 border flex flex-col gap-1.5 spa-snap ${
-        sqStyle.hasBlackBorder
-          ? 'border-black ring-1 ring-white/15'
-          : 'border-[var(--spa-border-dim)]'
-      }`}
-    >
+    <div className="group/squad relative bg-white/[0.028] hover:bg-white/[0.05] pl-2.5 pr-2 py-1.5 flex flex-col gap-1.5 spa-snap">
       {/* Left-Edge Squad Accent Bar */}
       <div
         className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
@@ -226,11 +213,11 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
           className={cn('flex items-center gap-1.5 min-w-0 spa-snap', bindings?.name?.highlightClass)}
         >
           <span
-            className={`size-4 inline-flex items-center justify-center spa-tabular text-[9px] font-black leading-none shrink-0 border ${chipTextClass} ${
-              sqStyle.hasBlackBorder
-                ? 'border-black ring-1 ring-white/35'
-                : 'border-transparent'
-            }`}
+            className={cn(
+              'size-4 inline-flex items-center justify-center spa-tabular text-[9px] font-black leading-none shrink-0',
+              chipTextClass,
+              sqStyle.hasBlackBorder && 'shadow-[inset_0_0_0_1px_rgba(0,0,0,0.85)]'
+            )}
             style={{ backgroundColor: sqStyle.hex }}
           >
             {sqId}
@@ -247,7 +234,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
               value={sq?.name ?? `Squad ${sqId}`}
               onChange={(e) => onUpdateSquadName(sqId, e.target.value)}
               aria-label={`Squad ${sqId} Label`}
-              className="h-5 px-1 py-0 bg-transparent border-transparent hover:bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-dim)] focus-visible:bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] w-32 sm:w-40 spa-snap"
+              className="h-5 px-1 py-0 bg-transparent border-transparent hover:bg-[var(--spa-surface-well)] focus-visible:bg-[var(--spa-surface-well)] text-[11px] font-sans font-semibold text-[var(--spa-text-primary)] w-32 sm:w-40 spa-snap"
             />
           )}
         </div>
@@ -271,7 +258,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                     tabIndex={squadUnits.length > 0 ? 0 : -1}
                     aria-label={`Clear Squad ${sqId}`}
                     onClick={() => onClearSquad(sqId)}
-                    className={`size-4 shrink-0 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-danger)] bg-[var(--spa-danger-dim)] hover:bg-[rgba(255,59,92,0.3)] text-[#ff9bb0] spa-snap ${
+                    className={`spa-icon-bezel-btn spa-icon-bezel-hover-danger size-5 shrink-0 inline-flex items-center justify-center text-[#ff9bb0] hover:text-white spa-snap ${
                       squadUnits.length > 0
                         ? 'opacity-0 group-hover/squad:opacity-100 focus-visible:opacity-100 cursor-pointer'
                         : 'invisible pointer-events-none'
@@ -279,7 +266,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
                   />
                 }
               >
-                <Trash2 className="size-2.5" />
+                <Trash2 className="relative z-10 size-2.5" />
               </TooltipTrigger>
               <TooltipContent side="top" className="font-mono text-[10px]">
                 Clear Squad [{sqId}]
