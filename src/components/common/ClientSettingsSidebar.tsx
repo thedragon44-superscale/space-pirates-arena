@@ -14,7 +14,6 @@ import {
   LogOut,
   MessageSquare,
   Monitor,
-  Sliders,
   Sparkles,
   Volume2,
   VolumeX,
@@ -56,7 +55,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { ChamferButton, SkinChrome, TelemetryWell } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome } from '@/components/ui/tactical';
 
 interface ClientSettingsUiState {
   open: boolean;
@@ -305,7 +304,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
         <DialogPrimitive.Backdrop className="fixed inset-0 isolate z-[100] bg-[rgba(3,5,10,0.72)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <DialogPrimitive.Popup
           aria-label="Account and Client Settings"
-          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[404px] flex flex-col bg-[#080b13] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none pl-[12px]"
+          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[404px] flex flex-col bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none pl-[12px]"
         >
           <SkinChrome
             slot="side-rail"
@@ -313,13 +312,11 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
             className="inset-y-0 left-0 right-auto w-[12px] z-20"
           />
 
-          {/* Account Header (Bright White-Leather header_bar -> Obsidian Dark Ink) */}
-          <div className="relative z-10 shrink-0 px-4 py-3 bg-transparent flex items-start justify-between gap-3 overflow-hidden">
-            <span aria-hidden="true" className="spa-rail-top-bg" />
-            <div className="relative z-10 min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="size-2 bg-[var(--spa-emerald)] shrink-0 shadow-[0_0_4px_rgba(6,7,10,0.45)]" />
-                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.08em] text-[var(--spa-ink-dark)] truncate [text-shadow:none]">
+          {/* Account Header (Single-Frame Clean Layout — No Nested header_bar) */}
+          <div className="relative z-10 shrink-0 px-4 pt-3.5 pb-3 flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <DialogPrimitive.Title className="font-display text-sm font-bold uppercase tracking-[0.04em] text-[#f4f5f0] truncate">
                   {player.username}
                 </DialogPrimitive.Title>
                 {isAdmin && (
@@ -329,68 +326,55 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   </Badge>
                 )}
               </div>
-              <DialogPrimitive.Description className="font-mono text-[10px] font-medium text-[var(--spa-ink-dark-muted)] [text-shadow:none] mt-1">
-                Account &amp; Per-Device Client Settings (Local Storage)
-              </DialogPrimitive.Description>
 
-              <div className="mt-2.5 flex items-center gap-2">
-                {onOpenWallet && (
-                  <ChamferButton
-                    type="button"
-                    variant="primary"
-                    size="xs"
-                    onClick={() => {
-                      closeSidebar();
-                      onOpenWallet();
-                    }}
-                  >
-                    <Coins className="size-3 shrink-0" />
-                    <span className="spa-tabular">{formatSpaceBucks(balanceCents)}</span>
-                  </ChamferButton>
-                )}
-                {onLogout && (
-                  <ChamferButton
-                    type="button"
-                    variant="danger"
-                    size="xs"
-                    className="[&>.spa-btn-plate-danger]:brightness-[0.44] [&>.spa-btn-plate-danger]:contrast-125"
-                    onClick={() => {
-                      closeSidebar();
-                      onLogout();
-                    }}
-                  >
-                    <LogOut className="size-3 shrink-0" />
-                    <span>Log Out</span>
-                  </ChamferButton>
-                )}
-              </div>
+              <DialogPrimitive.Close
+                aria-label="Close Settings Sidebar"
+                className="size-7 spa-icon-bezel-btn border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
+              >
+                <X className="size-3.5" />
+              </DialogPrimitive.Close>
             </div>
 
-            <DialogPrimitive.Close
-              aria-label="Close Settings Sidebar"
-              className="relative z-10 size-8 spa-icon-bezel-btn border-0 outline-none text-[#f4f5f0] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
-            >
-              <X className="size-4" />
-            </DialogPrimitive.Close>
+            <DialogPrimitive.Description className="sr-only">
+              Account and per-device client settings
+            </DialogPrimitive.Description>
+
+            {onOpenWallet ? (
+              <button
+                type="button"
+                onClick={() => {
+                  closeSidebar();
+                  onOpenWallet();
+                }}
+                className="inline-flex w-fit items-center gap-1.5 bg-transparent border-0 p-0 font-mono text-xs font-bold text-[var(--spa-amber-hot)] hover:brightness-115 spa-snap spa-tabular cursor-pointer outline-none focus-visible:drop-shadow-[0_0_5px_var(--spa-amber)]"
+              >
+                <Coins className="size-3.5 shrink-0" />
+                <span>{formatSpaceBucks(balanceCents)}</span>
+              </button>
+            ) : (
+              <div className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-[var(--spa-amber-hot)] spa-tabular">
+                <Coins className="size-3.5 shrink-0" />
+                <span>{formatSpaceBucks(balanceCents)}</span>
+              </div>
+            )}
           </div>
+
+          <SkinChrome slot="divider" tone="none" className="relative z-10 h-[2px] w-full shrink-0 opacity-60" />
 
           {/* Scrollable Graphics & Pacing Controls */}
           <ScrollArea className="flex-1 min-h-0">
             <div className="p-4 flex flex-col gap-4">
               {/* Section Heading */}
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Monitor className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
-                      Graphics &amp; Pacing
-                    </h3>
-                  </div>
-                  <Badge size="xs" variant={isCustomProfile ? 'amber' : 'cyan'}>
-                    {activePresetLabel}
-                  </Badge>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Monitor className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+                  <h3 className="font-display text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--spa-cyan)]">
+                    Graphics &amp; Pacing
+                  </h3>
                 </div>
-                <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+                <Badge size="xs" variant={isCustomProfile ? 'amber' : 'cyan'}>
+                  {activePresetLabel}
+                </Badge>
               </div>
 
               {/* Unified Quality & Display Preset Selector */}
@@ -604,9 +588,9 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </ToggleGroup>
               </div>
 
-              {/* Dynamic Resolution & Antialiasing Toggles */}
-              <div className="flex flex-col gap-2">
-                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+              {/* Dynamic Resolution & Antialiasing Toggles (Clean Borderless Rows) */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-3 py-2 px-2.5 rounded-none bg-white/[0.03] font-sans">
                   <Label
                     htmlFor={dynResId}
                     className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
@@ -626,9 +610,9 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       setUserDisplaySetting('autoResolutionScale', checked);
                     }}
                   />
-                </TelemetryWell>
+                </div>
 
-                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+                <div className="flex items-center justify-between gap-3 py-2 px-2.5 rounded-none bg-white/[0.03] font-sans">
                   <Label
                     htmlFor={aaId}
                     className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
@@ -650,10 +634,10 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     checked={config.antialias}
                     onCheckedChange={(checked) => setKnob('antialias', checked)}
                   />
-                </TelemetryWell>
+                </div>
               </div>
 
-              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
 
               {/* Network Smoothing */}
               <div className="flex flex-col gap-1.5">
@@ -666,7 +650,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     {fixedDelayDisplay}
                   </span>
                 </div>
-                <TelemetryWell compact contentClassName="p-1.5">
+                <div className="p-1.5 bg-white/[0.03]">
                   <ToggleGroup
                     multiple={false}
                     spacing={1}
@@ -711,14 +695,14 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       </ToggleGroupItem>
                     ))}
                   </ToggleGroup>
-                </TelemetryWell>
+                </div>
                 <span className="font-mono text-[9px] text-[var(--spa-text-muted)] spa-tabular">
                   Server ruleset bounds: {activeNetcode.minRenderDelayMs}–
                   {activeNetcode.maxRenderDelayMs}ms (updates live without reconnect)
                 </span>
               </div>
 
-              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
 
               {/* Audio Controls */}
               <div className="flex flex-col gap-2.5">
@@ -729,7 +713,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     ) : (
                       <Volume2 className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
                     )}
-                    <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-cyan)]">
+                    <h3 className="font-display text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--spa-cyan)]">
                       Audio
                     </h3>
                   </div>
@@ -738,7 +722,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   </Badge>
                 </div>
 
-                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+                <div className="flex items-center justify-between gap-3 py-2 px-2.5 rounded-none bg-white/[0.03] font-sans">
                   <Label
                     htmlFor={audioMuteId}
                     className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
@@ -755,7 +739,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     checked={audioMuted}
                     onCheckedChange={(checked) => setAppSetting('audioMuted', checked)}
                   />
-                </TelemetryWell>
+                </div>
 
                 <div className={cn('flex flex-col gap-1.5', audioMuted && 'opacity-50')}>
                   <div className="flex items-center justify-between text-[11px]">
@@ -800,19 +784,19 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 </div>
               </div>
 
-              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
 
               {/* HUD & Accessibility Controls */}
               <div className="flex flex-col gap-2.5">
                 <div className="flex items-center gap-2">
                   <Eye className="size-3.5 text-[var(--spa-emerald)] shrink-0" />
-                  <h3 className="font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-emerald)]">
+                  <h3 className="font-display text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--spa-emerald)]">
                     HUD &amp; Accessibility
                   </h3>
                 </div>
 
                 {/* Match Dialogue / Comms Toggle */}
-                <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+                <div className="flex items-center justify-between gap-3 py-2 px-2.5 rounded-none bg-white/[0.03] font-sans">
                   <Label
                     htmlFor={matchDialogueId}
                     className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
@@ -830,7 +814,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                     checked={matchDialogueEnabled}
                     onCheckedChange={(checked) => setAppSetting('matchDialogueEnabled', checked)}
                   />
-                </TelemetryWell>
+                </div>
 
                 {/* Colorblind Seat Palette */}
                 <div className="flex flex-col gap-1.5">
@@ -842,7 +826,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                       4-Seat Colors
                     </span>
                   </div>
-                  <TelemetryWell compact contentClassName="p-1.5">
+                  <div className="p-1.5 bg-white/[0.03]">
                     <ToggleGroup
                       multiple={false}
                       spacing={1}
@@ -885,12 +869,12 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                         );
                       })}
                     </ToggleGroup>
-                  </TelemetryWell>
+                  </div>
                 </div>
               </div>
 
               {/* Performance HUD Toggle */}
-              <TelemetryWell contentClassName="flex items-center justify-between gap-3 px-3 py-2.5 font-sans">
+              <div className="flex items-center justify-between gap-3 py-2 px-2.5 rounded-none bg-white/[0.03] font-sans">
                 <Label
                   htmlFor={perfHudId}
                   className="flex flex-col items-start gap-0.5 min-w-0 flex-1 cursor-pointer"
@@ -908,9 +892,9 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                   checked={config.showPerfHud}
                   onCheckedChange={(checked) => setKnob('showPerfHud', checked)}
                 />
-              </TelemetryWell>
+              </div>
 
-              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-65" />
+              <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
 
               {/* Auto-Tune (3s Benchmark) */}
               <div className="flex flex-col gap-2">
@@ -924,7 +908,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 >
                   {autoTuneState === 'running' ? (
                     <>
-                      <Gauge className="size-3.5 text-[var(--spa-amber-hot)] animate-pulse" />
+                      <Gauge className="size-3.5 text-[var(--spa-amber-hot)]" />
                       <span>Benchmarking Live Frame Times (3s)...</span>
                     </>
                   ) : (
@@ -938,12 +922,12 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 {autoTuneMessage && (
                   <div
                     className={cn(
-                      'px-2.5 py-1.5 border font-mono text-[10px] leading-snug',
+                      'px-2.5 py-1.5 font-mono text-[10px] leading-snug',
                       autoTuneState === 'unavailable'
-                        ? 'border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                        ? 'bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
                         : autoTuneState === 'running'
-                        ? 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                        : 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
+                        ? 'bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                        : 'bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
                     )}
                   >
                     {autoTuneMessage}
@@ -951,7 +935,7 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
                 )}
 
                 {liveTelemetry.viewportMounted && (
-                  <div className="px-2.5 py-1.5 bg-[#06070a] border border-[var(--spa-border-dim)] font-mono text-[10px] text-[var(--spa-text-secondary)] flex items-center justify-between spa-tabular">
+                  <div className="px-2.5 py-1.5 bg-white/[0.03] font-mono text-[10px] text-[var(--spa-text-secondary)] flex items-center justify-between spa-tabular">
                     <span>LIVE: {liveTelemetry.fps} FPS ({liveTelemetry.avgFrameMs.toFixed(1)}ms)</span>
                     <span>WS p95: {liveTelemetry.p95GapMs}ms</span>
                   </div>
@@ -960,14 +944,29 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
             </div>
           </ScrollArea>
 
-          {/* Footer Note */}
-          <div className="relative z-10 shrink-0 px-5 py-2.5 bg-[var(--spa-bg-obsidian)] flex items-center justify-between font-mono text-[9px] text-[var(--spa-text-secondary)] uppercase overflow-hidden">
-            <span aria-hidden="true" className="spa-rail-bottom-bg" />
-            <span className="relative z-10 inline-flex items-center gap-1">
-              <Sliders className="size-2.5 text-[var(--spa-cyan)]" />
-              <span>Device Profile · Local Only</span>
+          <SkinChrome slot="divider" tone="none" className="relative z-10 h-[2px] w-full shrink-0 opacity-60" />
+
+          {/* Clean Footer Row (No Nested footer_bar) */}
+          <div className="relative z-10 shrink-0 px-4 py-2.5 flex items-center justify-between gap-2">
+            {onLogout ? (
+              <ChamferButton
+                type="button"
+                variant="telemetry"
+                size="xs"
+                onClick={() => {
+                  closeSidebar();
+                  onLogout();
+                }}
+              >
+                <LogOut className="size-3 shrink-0" />
+                <span>Log Out</span>
+              </ChamferButton>
+            ) : (
+              <span />
+            )}
+            <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--spa-text-secondary)]">
+              ESC to Close
             </span>
-            <span className="relative z-10">ESC to Close</span>
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>

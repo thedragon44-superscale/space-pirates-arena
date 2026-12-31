@@ -330,18 +330,18 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
         className="fixed inset-0 bg-[rgba(3,5,10,0.82)]"
       />
 
-      {/* Left Slide-Over Tactical Panel */}
-      <aside className="relative z-10 flex flex-col w-[300px] sm:w-[324px] max-w-[88vw] h-full bg-[#0a0f1a]/98 border-r border-[rgba(255,157,0,0.38)] shadow-[16px_0_48px_rgba(0,0,0,0.85)] select-none">
-        {/* Specular top hairline */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none h-[2px] w-full bg-[linear-gradient(90deg,var(--spa-amber)_0%,var(--spa-cyan)_100%)] shrink-0"
+      {/* Left Slide-Over Tactical Panel (Single Outer side-rail Frame) */}
+      <aside className="relative z-10 flex flex-col w-[300px] sm:w-[324px] max-w-[88vw] h-full bg-[var(--spa-bg-obsidian)] pr-[10px] shadow-[16px_0_48px_rgba(0,0,0,0.85)] select-none">
+        <SkinChrome
+          slot="side-rail"
+          tone="amber"
+          className="inset-y-0 right-0 left-auto w-[10px] z-20"
         />
 
         {/* Drawer Header */}
-        <div className="shrink-0 px-4 py-3 border-b border-[var(--spa-border-dim)] bg-[#0f1624]/90 flex items-center justify-between gap-2">
+        <div className="shrink-0 px-4 py-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="font-display text-xs font-bold uppercase tracking-[0.16em] text-[var(--spa-amber-hot)]">
+            <div className="font-display text-xs font-bold uppercase tracking-[0.08em] text-[var(--spa-amber-hot)]">
               Admin Workbench
             </div>
             {activeRulesetName && (
@@ -354,11 +354,13 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
             type="button"
             onClick={() => onOpenChange(false)}
             aria-label="Close navigation drawer"
-            className="size-7 inline-flex items-center justify-center spa-chamfer-sm border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] hover:border-[var(--spa-border-amber)] spa-snap cursor-pointer shrink-0"
+            className="size-7 spa-icon-bezel-btn border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] cursor-pointer shrink-0"
           >
             <X className="size-3.5" />
           </button>
         </div>
+
+        <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
 
         {/* Navigation Tree */}
         <ScrollArea className="flex-1 min-h-0">
@@ -636,7 +638,9 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
 
         {/* Drawer Footer Utilities */}
         {onOpenSearch && (
-          <div className="shrink-0 p-3 border-t border-[var(--spa-border-dim)] bg-[#070b14]/90 flex flex-col gap-1.5">
+          <>
+            <SkinChrome slot="divider" tone="none" className="relative h-[2px] w-full shrink-0 opacity-60" />
+            <div className="shrink-0 p-3 flex flex-col gap-1.5">
             <ChamferButton
               type="button"
               variant="telemetry"
@@ -654,6 +658,7 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               <TacticalKeycap hotkey="Ctrl+K" size="xs" />
             </ChamferButton>
           </div>
+          </>
         )}
       </aside>
     </div>
