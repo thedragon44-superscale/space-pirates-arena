@@ -1,10 +1,11 @@
 // src/components/admin/campaign/FloatingDialogueWriter.tsx
 // Non-blocking, draggable, resizable, collapsible Dialogue Writer wrapping FloatingWindow.
-// Supports Beat-by-Beat and Script Stream modes with live keystroke sync to the 16:9 stage.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// Edits selected speech bubble or Beat Bottom Deck (Monologue / Datadoc / Hidden) + voice clip.
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  MessageSquare,
   Plus,
   Volume2,
   X,
@@ -12,16 +13,15 @@ import {
 import type {
   CutsceneBeat,
   CutsceneBottomDeck,
+  CutsceneBottomDeckMode,
   CutsceneSpeechBubble,
   CutsceneStageCue,
-  NarrativeCharacter,
 } from '../../../services/campaignService';
-import { resolveNarrativeMediaUrl } from '../../../utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
-import { getFactionTheme } from '@/utils/factionStyles';
 import { FloatingWindow } from '../../common/FloatingWindow';
-import { DeckButton, TacticalAudioStrip } from '../ui';
+import { DeckButton, TacticalAudioStrip, TacticalSegmentedControl } from '../ui';
+import { BOTTOM_DECK_MODE_OPTIONS } from './cutsceneSequencer/sequencerUtils';
 
 export interface DialogueWriterWindowState {
   x: number | null;
@@ -35,7 +35,7 @@ export const DEFAULT_DIALOGUE_WRITER_STATE: DialogueWriterWindowState = {
   x: null,
   y: null,
   width: 440,
-  height: 350,
+  height: 360,
   collapsed: false,
 };
 
@@ -43,20 +43,21 @@ export interface FloatingDialogueWriterProps {
   isOpen: boolean;
   onClose: () => void;
   boundsRef: React.RefObject<HTMLElement | null>;
+  zIndex?: number;
+  onFocus?: () => void;
   windowState: DialogueWriterWindowState;
   onWindowStateChange: (patch: Partial<DialogueWriterWindowState>) => void;
   beats: CutsceneBeat[];
   selectedBeatIdx: number;
   selectedBubble?: CutsceneSpeechBubble | null;
   onSelectBeat: (idx: number) => void;
-  characters: NarrativeCharacter[];
   onUpdateBeat: (idx: number, patch: Partial<CutsceneBeat>) => void;
-  onUpdateBubble?: (
+  onUpdateBubble: (
     beatIdx: number,
     bubbleId: string,
     patch: Partial<CutsceneSpeechBubble>
   ) => void;
-  onUpdateBottomDeck?: (beatIdx: number, deck: CutsceneBottomDeck | undefined) => void;
+  onUpdateBottomDeck: (beatIdx: number, deck: CutsceneBottomDeck) => void;
   onAddNextBeat: () => void;
   onPickVoiceClip: (idx: number) => void;
   focusNonce?: number;
@@ -68,13 +69,14 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
   isOpen,
   onClose,
   boundsRef,
+  zIndex = 44,
+  onFocus,
   windowState,
   onWindowStateChange,
   beats,
   selectedBeatIdx,
   selectedBubble = null,
   onSelectBeat,
-  characters,
   onUpdateBeat,
   onUpdateBubble,
   onUpdateBottomDeck,
@@ -86,15 +88,8 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
   const beatTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const streamBlockRefs = useRef<Record<number, HTMLDivElement | null>>({});
 
-  const charById = useMemo(() => {
-    const map = new Map<number, NarrativeCharacter>();
-    for (const c of characters) map.set(c.id, c);
-    return map;
-  }, [characters]);
-
   const activeBeat = beats[selectedBeatIdx] ?? null;
 
-  // Focus textarea when user clicks the stage dialogue box or adds a beat
   useEffect(() => {
     if (!isOpen || windowState.collapsed || focusNonce === 0) return;
     if (mode === 'beat') {
@@ -108,27 +103,11 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
     return undefined;
   }, [isOpen, windowState.collapsed, focusNonce, mode, selectedBeatIdx]);
 
-  const activeSide: 'left' | 'right' = activeBeat?.activeSide === 'right' ? 'right' : 'left';
-  const leftChar = activeBeat?.leftCharacterId
-    ? charById.get(activeBeat.leftCharacterId) ?? null
-    : null;
-  const rightChar = activeBeat?.rightCharacterId
-    ? charById.get(activeBeat.rightCharacterId) ?? null
-    : null;
-  const activeSpeaker = activeSide === 'right' ? rightChar || leftChar : leftChar || rightChar;
-  const activeTheme = getFactionTheme(activeSpeaker?.frameStyle);
-  const activeExpression =
-    activeSide === 'right'
-      ? activeBeat?.rightExpression || 'neutral'
-      : activeBeat?.leftExpression || 'neutral';
   const activeCue = (activeBeat?.stageCueJson || {}) as CutsceneStageCue;
-
-  const setActiveExpression = (beatIdx: number, side: 'left' | 'right', tag: string) => {
-    if (side === 'right') {
-      onUpdateBeat(beatIdx, { rightExpression: tag });
-    } else {
-      onUpdateBeat(beatIdx, { leftExpression: tag });
-    }
+  const activeDeck: CutsceneBottomDeck = activeBeat?.bottom_deck ?? {
+    mode: 'hidden',
+    header: '',
+    body: '',
   };
 
   const handleTextareaKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -215,7 +194,7 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
         size="sm"
         variant="emerald"
         onClick={onAddNextBeat}
-        title="Add next beat with flipped speaker (Ctrl+Enter)"
+        title="Add next blank beat (Ctrl+Enter)"
       >
         <Plus className="size-3" />
         <span>Next Beat (Ctrl+↵)</span>
@@ -234,13 +213,14 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
         ) : undefined
       }
       headerActions={headerModeToggle}
-      accentColor={activeTheme.accentHex}
+      accentColor={selectedBubble ? '#fbbf24' : '#34d399'}
       isOpen={isOpen}
       onClose={onClose}
       boundsRef={boundsRef}
       defaultAnchor="bottom-right"
       defaultOffset={{ x: 18, y: 18 }}
-      zIndex={45}
+      zIndex={zIndex}
+      onFocus={onFocus}
       collapsible
       collapsed={windowState.collapsed}
       onCollapsedChange={(collapsed) => onWindowStateChange({ collapsed })}
@@ -261,146 +241,108 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
         </div>
       ) : mode === 'beat' ? (
         <div className="p-3 flex flex-col gap-2.5 h-full">
-          {/* Slim Inline Toolbar: Speaker/Side Toggle + Active Speaker Name */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] p-0.5 w-fit">
-              <button
-                type="button"
-                onClick={() => onUpdateBeat(selectedBeatIdx, { activeSide: 'left' })}
-                className={cn(
-                  'h-6 px-2 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer',
-                  activeSide === 'left'
-                    ? 'bg-[var(--spa-emerald)] text-[#06070a]'
-                    : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                )}
-              >
-                Left Speaks
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateBeat(selectedBeatIdx, { activeSide: 'right' })}
-                className={cn(
-                  'h-6 px-2 font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer',
-                  activeSide === 'right'
-                    ? 'bg-[var(--spa-cyan)] text-[#06070a]'
-                    : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                )}
-              >
-                Right Speaks
-              </button>
-            </div>
+          {selectedBubble ? (
+            <>
+              <div className="flex items-center justify-between gap-2 px-2 py-1 bg-amber-500/15 border border-amber-400/50 font-mono text-[10px] text-amber-200">
+                <span className="inline-flex items-center gap-1 font-bold uppercase truncate">
+                  <MessageSquare className="size-3 shrink-0" />
+                  <span>Editing Selected Bubble</span>
+                </span>
+                <span className="uppercase text-[9px] text-amber-300/80 shrink-0">
+                  {selectedBubble.style}
+                </span>
+              </div>
 
-            <div className="inline-flex items-center gap-1.5 min-w-0">
-              <span
-                className="size-2 shrink-0"
-                style={{ backgroundColor: activeTheme.accentHex }}
+              <input
+                type="text"
+                value={selectedBubble.speaker_label || ''}
+                onChange={(e) =>
+                  onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
+                    speaker_label: e.target.value,
+                  })
+                }
+                placeholder="Speaker label (optional)"
+                aria-label="Bubble Speaker Label"
+                className="spa-input-deck h-7 px-2 font-mono text-[11px]"
               />
-              <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
-                {activeSpeaker?.name || 'Unassigned Speaker'}
-              </span>
-            </div>
-          </div>
+            </>
+          ) : (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                  Bottom Deck
+                </span>
+                <TacticalSegmentedControl
+                  value={activeDeck.mode}
+                  onValueChange={(nextMode: CutsceneBottomDeckMode) =>
+                    onUpdateBottomDeck(selectedBeatIdx, {
+                      mode: nextMode,
+                      header:
+                        activeDeck.header ||
+                        (nextMode === 'datadoc' ? 'INTERCEPT // LOG 01' : ''),
+                      body: activeDeck.body ?? '',
+                    })
+                  }
+                  options={BOTTOM_DECK_MODE_OPTIONS}
+                  accent={
+                    activeDeck.mode === 'datadoc'
+                      ? 'emerald'
+                      : activeDeck.mode === 'hidden'
+                      ? 'amber'
+                      : 'cyan'
+                  }
+                  size="sm"
+                  className="w-fit"
+                  ariaLabel="Bottom Deck Mode"
+                />
+              </div>
 
-          {/* Mini Expression Strip for Active Speaker */}
-          {activeSpeaker && (activeSpeaker.expressions || []).length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {(activeSpeaker.expressions || []).map((ex) => {
-                const selected =
-                  ex.expressionTag.toLowerCase().trim() === activeExpression.toLowerCase().trim();
-                const thumbUrl = resolveNarrativeMediaUrl(ex.spritePath);
-                return (
-                  <button
-                    key={ex.id || ex.expressionTag}
-                    type="button"
-                    onClick={() => setActiveExpression(selectedBeatIdx, activeSide, ex.expressionTag)}
-                    title={`Set ${activeSpeaker.name} expression to "${ex.expressionTag}"`}
-                    className={cn(
-                      'shrink-0 flex items-center gap-1.5 pl-1 pr-2 py-0.5 rounded-none border spa-snap cursor-pointer',
-                      selected
-                        ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
-                    )}
-                  >
-                    <div className="w-6 h-7 bg-[#06070a] overflow-hidden shrink-0 flex items-end justify-center">
-                      {thumbUrl ? (
-                        <img
-                          src={thumbUrl}
-                          alt={ex.expressionTag}
-                          className="w-full h-full object-contain object-bottom"
-                          draggable={false}
-                        />
-                      ) : null}
-                    </div>
-                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider">
-                      {ex.expressionTag}
-                    </span>
-                  </button>
-                );
-              })}
+              {activeDeck.mode !== 'hidden' && (
+                <input
+                  type="text"
+                  value={activeDeck.header || ''}
+                  onChange={(e) =>
+                    onUpdateBottomDeck(selectedBeatIdx, {
+                      ...activeDeck,
+                      header: e.target.value,
+                    })
+                  }
+                  placeholder={
+                    activeDeck.mode === 'datadoc'
+                      ? 'INTERCEPT // LOG 04'
+                      : 'Narration header (optional)'
+                  }
+                  aria-label="Bottom Deck Header"
+                  className="spa-input-deck h-7 px-2 font-mono text-[11px]"
+                />
+              )}
             </div>
           )}
 
-          {/* Roomy Live-Synced Dialogue / Bubble / Bottom-Deck Input */}
-          {selectedBubble && onUpdateBubble ? (
-            <div className="flex items-center justify-between gap-2 px-2 py-1 bg-amber-500/15 border border-amber-400/50 font-mono text-[10px] text-amber-200">
-              <span className="font-bold uppercase truncate">
-                Editing Speech Bubble
-                {selectedBubble.speaker_label ? ` · ${selectedBubble.speaker_label}` : ''}
-              </span>
-              <span className="uppercase text-[9px] text-amber-300/80 shrink-0">
-                {selectedBubble.style}
-              </span>
-            </div>
-          ) : activeBeat.bottom_deck &&
-            activeBeat.bottom_deck.mode !== 'hidden' &&
-            onUpdateBottomDeck ? (
-            <div className="flex items-center justify-between gap-2 px-2 py-1 bg-emerald-500/15 border border-emerald-400/50 font-mono text-[10px] text-emerald-200">
-              <span className="font-bold uppercase truncate">
-                Editing Bottom Deck · {activeBeat.bottom_deck.mode}
-              </span>
-              {activeBeat.bottom_deck.header && (
-                <span className="text-[9px] text-emerald-300/80 truncate">
-                  {activeBeat.bottom_deck.header}
-                </span>
-              )}
-            </div>
-          ) : null}
-
           <Textarea
             ref={beatTextareaRef}
-            value={
-              selectedBubble && onUpdateBubble
-                ? selectedBubble.text
-                : activeBeat.bottom_deck &&
-                  activeBeat.bottom_deck.mode !== 'hidden' &&
-                  onUpdateBottomDeck
-                ? activeBeat.bottom_deck.body ?? ''
-                : activeBeat.dialogueText
-            }
+            value={selectedBubble ? selectedBubble.text : activeDeck.body ?? ''}
             onChange={(e) => {
               const nextVal = e.target.value;
-              if (selectedBubble && onUpdateBubble) {
+              if (selectedBubble) {
                 onUpdateBubble(selectedBeatIdx, selectedBubble.id, { text: nextVal });
-              } else if (
-                activeBeat.bottom_deck &&
-                activeBeat.bottom_deck.mode !== 'hidden' &&
-                onUpdateBottomDeck
-              ) {
+              } else {
                 onUpdateBottomDeck(selectedBeatIdx, {
-                  ...activeBeat.bottom_deck,
+                  mode: activeDeck.mode === 'hidden' ? 'monologue' : activeDeck.mode,
+                  header: activeDeck.header ?? '',
                   body: nextVal,
                 });
-              } else {
-                onUpdateBeat(selectedBeatIdx, { dialogueText: nextVal });
               }
             }}
             onKeyDown={handleTextareaKeyDown}
             placeholder={
               selectedBubble
                 ? 'Write speech bubble text... (Ctrl+Enter for next beat)'
-                : 'Write dialogue line... (Ctrl+Enter for next beat)'
+                : activeDeck.mode === 'datadoc'
+                ? 'Write datadoc entry... (Ctrl+Enter for next beat)'
+                : 'Write monologue / narration text... (typing switches deck from Hidden to Monologue)'
             }
-            className="flex-1 min-h-[96px] rounded-none border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] text-xs sm:text-[13px] leading-relaxed text-[var(--spa-text-primary)] select-text resize-none"
+            className="flex-1 min-h-[108px] rounded-none border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] text-xs sm:text-[13px] leading-relaxed text-[var(--spa-text-primary)] select-text resize-none"
           />
 
           {/* Compact Voice Clip Slot */}
@@ -449,12 +391,8 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
         <div className="p-2.5 flex flex-col gap-2">
           {beats.map((b, idx) => {
             const isSelected = idx === selectedBeatIdx;
-            const side: 'left' | 'right' = b.activeSide === 'right' ? 'right' : 'left';
-            const lChar = b.leftCharacterId ? charById.get(b.leftCharacterId) ?? null : null;
-            const rChar = b.rightCharacterId ? charById.get(b.rightCharacterId) ?? null : null;
-            const speaker = side === 'right' ? rChar || lChar : lChar || rChar;
-            const theme = getFactionTheme(speaker?.frameStyle);
-            const exprTag = side === 'right' ? b.rightExpression || 'neutral' : b.leftExpression || 'neutral';
+            const deck = b.bottom_deck ?? { mode: 'hidden' as const, header: '', body: '' };
+            const bubbleCount = b.bubbles?.length ?? 0;
 
             return (
               <div
@@ -482,33 +420,19 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
                     >
                       #{idx + 1}
                     </span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectBeat(idx);
-                        onUpdateBeat(idx, { activeSide: side === 'left' ? 'right' : 'left' });
-                      }}
-                      title="Flip active speaker side"
-                      className={cn(
-                        'px-1 py-0.5 font-mono text-[9px] font-bold uppercase border cursor-pointer',
-                        side === 'left'
-                          ? 'border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
-                          : 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                      )}
-                    >
-                      {side === 'left' ? 'L' : 'R'}
-                    </button>
-                    <span
-                      className="size-2 shrink-0"
-                      style={{ backgroundColor: theme.accentHex }}
-                    />
-                    <span className="font-display text-[11px] font-bold uppercase text-[var(--spa-text-primary)] truncate">
-                      {speaker?.name || 'Unassigned'}
+                    <span className="px-1 py-0.5 font-mono text-[8px] font-bold uppercase bg-emerald-500/20 text-emerald-200">
+                      {deck.mode}
                     </span>
-                    <span className="font-mono text-[9px] text-[var(--spa-text-secondary)] uppercase">
-                      [{exprTag}]
-                    </span>
+                    {bubbleCount > 0 && (
+                      <span className="px-1 py-0.5 font-mono text-[8px] font-bold uppercase bg-amber-500/20 text-amber-200 spa-tabular">
+                        {bubbleCount}B
+                      </span>
+                    )}
+                    {deck.header && (
+                      <span className="font-mono text-[10px] text-[var(--spa-text-primary)] truncate">
+                        {deck.header}
+                      </span>
+                    )}
                   </div>
 
                   <button
@@ -531,41 +455,20 @@ export const FloatingDialogueWriter: React.FC<FloatingDialogueWriterProps> = ({
                   </button>
                 </div>
 
-                {/* Inline Mini Expression Row for Selected Stream Block */}
-                {isSelected && speaker && (speaker.expressions || []).length > 0 && (
-                  <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                    {(speaker.expressions || []).map((ex) => {
-                      const active =
-                        ex.expressionTag.toLowerCase().trim() === exprTag.toLowerCase().trim();
-                      return (
-                        <button
-                          key={ex.id || ex.expressionTag}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveExpression(idx, side, ex.expressionTag);
-                          }}
-                          className={cn(
-                            'px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase border cursor-pointer shrink-0',
-                            active
-                              ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
-                          )}
-                        >
-                          {ex.expressionTag}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
                 <Textarea
                   rows={2}
-                  value={b.dialogueText}
+                  value={deck.body ?? ''}
                   onFocus={() => onSelectBeat(idx)}
-                  onChange={(e) => onUpdateBeat(idx, { dialogueText: e.target.value })}
+                  onChange={(e) => {
+                    const nextBody = e.target.value;
+                    onUpdateBottomDeck(idx, {
+                      mode: deck.mode === 'hidden' && nextBody.trim() ? 'monologue' : deck.mode,
+                      header: deck.header ?? '',
+                      body: nextBody,
+                    });
+                  }}
                   onKeyDown={handleTextareaKeyDown}
-                  placeholder="Dialogue text..."
+                  placeholder="Bottom deck monologue / datadoc text..."
                   className="min-h-[50px] rounded-none border border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] text-xs leading-snug text-[var(--spa-text-primary)] select-text resize-y"
                 />
               </div>

@@ -49,7 +49,7 @@ export const QuickScriptPasteDialog: React.FC<QuickScriptPasteDialogProps> = ({
           </DialogTitle>
           <DialogDescription className="font-mono text-[11px] text-[var(--spa-text-secondary)]">
             Paste lines as <code className="text-[var(--spa-cyan)]">NAME [expression]: Dialogue text</code>.
-            Speakers auto-match cast names/slugs and assign Left/Right slots.
+            Speakers auto-match cast names/slugs to generate character layers and speech bubbles.
           </DialogDescription>
         </DialogHeader>
 

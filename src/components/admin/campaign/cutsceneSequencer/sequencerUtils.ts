@@ -7,12 +7,10 @@ import {
   CutsceneBubbleStyle,
   CutsceneLayerBlendMode,
   CutsceneLayerKind,
-  CutsceneStageCue,
   NarrativeCharacter,
   SpriteAuraStyle,
 } from '../../../../services/campaignService';
 
-export const NO_CHAR_SENTINEL = '__none__';
 export const PREVIEW_TYPEWRITER_CHARS_PER_SEC = 58;
 export const CUTSCENE_ASSET_DND_MIME = 'application/x-spa-cutscene-asset';
 
@@ -36,6 +34,29 @@ export function createStudioItemId(prefix: 'lyr' | 'bbl'): string {
   return `${prefix}_${Date.now().toString(36)}_${studioIdSeq.toString(36)}_${Math.random()
     .toString(36)
     .slice(2, 6)}`;
+}
+
+export function createBlankBeat(
+  cutsceneId: number,
+  beatOrder: number,
+  backdropOverride?: string
+): CutsceneBeat {
+  return {
+    id: 0,
+    cutsceneId,
+    beatOrder,
+    leftCharacterId: null,
+    leftExpression: 'neutral',
+    rightCharacterId: null,
+    rightExpression: 'neutral',
+    activeSide: 'left',
+    dialogueText: '',
+    audioPath: '',
+    stageCueJson: backdropOverride ? { backdropOverride } : {},
+    layers: [],
+    bubbles: [],
+    bottom_deck: { mode: 'hidden', header: '', body: '' },
+  };
 }
 
 export function parseCutsceneAssetDragPayload(
@@ -99,13 +120,14 @@ export const BUBBLE_STYLE_OPTIONS: Array<{ value: CutsceneBubbleStyle; label: st
 ];
 
 export const BOTTOM_DECK_MODE_OPTIONS: Array<{ value: CutsceneBottomDeckMode; label: string }> = [
+  { value: 'hidden', label: 'Hidden' },
   { value: 'monologue', label: 'Monologue' },
   { value: 'datadoc', label: 'Datadoc' },
-  { value: 'hidden', label: 'Hidden' },
 ];
 
 export const BACKDROP_PRESETS = [
   { value: '', label: 'Use Cutscene Default' },
+  { value: 'blank', label: 'Blank Canvas' },
   { value: 'nebula_cyan', label: 'Nebula Cyan' },
   { value: 'nebula_amber', label: 'Nebula Amber' },
   { value: 'nebula_violet', label: 'Nebula Violet' },
@@ -122,16 +144,6 @@ export const AURA_MODE_OPTIONS: Array<{ value: SpriteAuraStyle['mode']; label: s
 
 export const AURA_CYCLE: SpriteAuraStyle['mode'][] = ['none', 'outline', 'aura', 'both'];
 
-export const INSPECTOR_SIDE_OPTIONS = [
-  { value: 'left' as const, label: 'Left' },
-  { value: 'right' as const, label: 'Right' },
-];
-
-export const ACTIVE_SIDE_OPTIONS = [
-  { value: 'left' as const, label: 'L Speaks' },
-  { value: 'right' as const, label: 'R Speaks' },
-];
-
 export function cloneBeatWithFreshIds(
   src: CutsceneBeat,
   options?: { keepBubbles?: boolean }
@@ -140,29 +152,27 @@ export function cloneBeatWithFreshIds(
   const copy: CutsceneBeat = {
     ...src,
     id: 0,
+    leftCharacterId: null,
+    rightCharacterId: null,
+    dialogueText: '',
     stageCueJson: src.stageCueJson ? JSON.parse(JSON.stringify(src.stageCueJson)) : {},
+    layers: Array.isArray(src.layers)
+      ? src.layers.map((l) => ({
+          ...JSON.parse(JSON.stringify(l)),
+          id: createStudioItemId('lyr'),
+        }))
+      : [],
+    bubbles:
+      keepBubbles && Array.isArray(src.bubbles)
+        ? src.bubbles.map((b) => ({
+            ...JSON.parse(JSON.stringify(b)),
+            id: createStudioItemId('bbl'),
+          }))
+        : [],
+    bottom_deck: src.bottom_deck
+      ? { ...src.bottom_deck }
+      : { mode: 'hidden', header: '', body: '' },
   };
-  if (Array.isArray(src.layers) && src.layers.length > 0) {
-    copy.layers = src.layers.map((l) => ({
-      ...JSON.parse(JSON.stringify(l)),
-      id: createStudioItemId('lyr'),
-    }));
-  } else {
-    delete copy.layers;
-  }
-  if (keepBubbles && Array.isArray(src.bubbles) && src.bubbles.length > 0) {
-    copy.bubbles = src.bubbles.map((b) => ({
-      ...JSON.parse(JSON.stringify(b)),
-      id: createStudioItemId('bbl'),
-    }));
-  } else {
-    delete copy.bubbles;
-  }
-  if (src.bottom_deck) {
-    copy.bottom_deck = { ...src.bottom_deck };
-  } else {
-    delete copy.bottom_deck;
-  }
   return copy;
 }
 
@@ -174,20 +184,12 @@ export function cloneCutscene(c: Cutscene): Cutscene {
       .map((b) => ({
         ...b,
         stageCueJson: b.stageCueJson ? JSON.parse(JSON.stringify(b.stageCueJson)) : {},
-        ...(b.layers ? { layers: JSON.parse(JSON.stringify(b.layers)) } : {}),
-        ...(b.bubbles ? { bubbles: JSON.parse(JSON.stringify(b.bubbles)) } : {}),
-        ...(b.bottom_deck ? { bottom_deck: JSON.parse(JSON.stringify(b.bottom_deck)) } : {}),
+        layers: b.layers ? JSON.parse(JSON.stringify(b.layers)) : [],
+        bubbles: b.bubbles ? JSON.parse(JSON.stringify(b.bubbles)) : [],
+        bottom_deck: b.bottom_deck
+          ? JSON.parse(JSON.stringify(b.bottom_deck))
+          : { mode: 'hidden', header: '', body: '' },
       })),
-  };
-}
-
-export function getAuraStyle(cue: CutsceneStageCue, side: 'left' | 'right'): SpriteAuraStyle {
-  const raw = side === 'left' ? cue.leftAura : cue.rightAura;
-  return {
-    mode: raw?.mode ?? 'none',
-    color: raw?.color,
-    thickness: typeof raw?.thickness === 'number' ? raw.thickness : 2,
-    glowRadius: typeof raw?.glowRadius === 'number' ? raw.glowRadius : 16,
   };
 }
 
@@ -197,12 +199,10 @@ export function matchCharacterBySpeakerToken(
 ): NarrativeCharacter | null {
   const clean = token.trim().toLowerCase();
   if (!clean) return null;
-  // 1. Exact slug or display name
   const exact = characters.find(
     (c) => c.slug.toLowerCase() === clean || c.name.toLowerCase() === clean
   );
   if (exact) return exact;
-  // 2. Word match on name or slug parts
   const wordMatch = characters.find((c) => {
     const words = [
       ...c.name.toLowerCase().split(/[\s._-]+/),
@@ -211,7 +211,6 @@ export function matchCharacterBySpeakerToken(
     return words.includes(clean);
   });
   if (wordMatch) return wordMatch;
-  // 3. Substring inclusion
   return (
     characters.find(
       (c) => c.name.toLowerCase().includes(clean) || c.slug.toLowerCase().includes(clean)

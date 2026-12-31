@@ -1,9 +1,11 @@
 // src/components/admin/campaign/cutsceneSequencer/CutsceneMetadataHeader.tsx
-// Zone 1 compact metadata bar: rail toggle, title/slug, backdrop/music pickers, script/writer/preview/delete actions.
+// Zone 1 compact metadata bar: rail toggle, title/slug, backdrop/music pickers,
+// floating Beat Studio & Dialogue Writer toggles, script paste, preview, and delete actions.
 import React from 'react';
 import {
   ClipboardPaste,
   Image as ImageIcon,
+  Layers,
   MessageSquareText,
   Music,
   PanelLeftClose,
@@ -11,6 +13,7 @@ import {
   Play,
   Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Cutscene } from '../../../../services/campaignService';
 import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
@@ -23,6 +26,8 @@ export interface CutsceneMetadataHeaderProps {
   onUpdateDraft: (updater: (prev: Cutscene) => Cutscene) => void;
   onMediaRefresh?: () => void;
   onOpenPasteScript: () => void;
+  beatStudioOpen: boolean;
+  onToggleBeatStudio: () => void;
   writerOpen: boolean;
   onToggleWriter: () => void;
   isPlayingPreview: boolean;
@@ -38,6 +43,8 @@ export const CutsceneMetadataHeader: React.FC<CutsceneMetadataHeaderProps> = ({
   onUpdateDraft,
   onMediaRefresh,
   onOpenPasteScript,
+  beatStudioOpen,
+  onToggleBeatStudio,
   writerOpen,
   onToggleWriter,
   isPlayingPreview,
@@ -45,6 +52,10 @@ export const CutsceneMetadataHeader: React.FC<CutsceneMetadataHeaderProps> = ({
   busy,
   onRequestDelete,
 }) => {
+  const hasBackdrop = Boolean(
+    draft.defaultBackdropPath && draft.defaultBackdropPath !== 'blank'
+  );
+
   return (
     <header className="shrink-0 px-3 py-2 bg-[var(--spa-surface-bulkhead)] border-b-2 border-[var(--spa-border-dim)] flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
@@ -81,30 +92,44 @@ export const CutsceneMetadataHeader: React.FC<CutsceneMetadataHeaderProps> = ({
           className="spa-input-deck h-7 w-32 sm:w-40 px-2 font-mono text-[11px]"
         />
 
-        <DeckButton
-          type="button"
-          size="sm"
-          variant={draft.defaultBackdropPath ? 'secondary' : 'outline'}
-          title={`Default Backdrop: ${draft.defaultBackdropPath || 'nebula_cyan'}`}
-          onClick={() =>
-            useMediaLibraryStore.getState().open({
-              category: 'backdrop',
-              lockCategory: false,
-              mode: 'browse',
-              title: 'Choose Cutscene Backdrop',
-              currentValue: draft.defaultBackdropPath,
-              autoSelectOnUpload: true,
-              onSelect: (asset) => {
-                onUpdateDraft((p) => ({ ...p, defaultBackdropPath: asset.filePath }));
-                onMediaRefresh?.();
-              },
-              onUploaded: () => onMediaRefresh?.(),
-            })
-          }
-        >
-          <ImageIcon className="size-3 text-[var(--spa-cyan)]" />
-          <span>Backdrop</span>
-        </DeckButton>
+        <div className="inline-flex items-center gap-0.5">
+          <DeckButton
+            type="button"
+            size="sm"
+            variant={hasBackdrop ? 'secondary' : 'outline'}
+            title={`Default Backdrop: ${hasBackdrop ? draft.defaultBackdropPath : 'Blank Canvas'}`}
+            onClick={() =>
+              useMediaLibraryStore.getState().open({
+                category: 'backdrop',
+                lockCategory: false,
+                mode: 'browse',
+                title: 'Choose Cutscene Backdrop',
+                currentValue: hasBackdrop ? draft.defaultBackdropPath : '',
+                autoSelectOnUpload: true,
+                onSelect: (asset) => {
+                  onUpdateDraft((p) => ({ ...p, defaultBackdropPath: asset.filePath }));
+                  onMediaRefresh?.();
+                },
+                onUploaded: () => onMediaRefresh?.(),
+              })
+            }
+          >
+            <ImageIcon className="size-3 text-[var(--spa-cyan)]" />
+            <span>{hasBackdrop ? 'Backdrop' : 'Blank'}</span>
+          </DeckButton>
+          {hasBackdrop && (
+            <DeckIconButton
+              type="button"
+              size="sm"
+              variant="secondary"
+              ariaLabel="Clear backdrop to blank canvas"
+              title="Reset backdrop to Blank Canvas"
+              onClick={() => onUpdateDraft((p) => ({ ...p, defaultBackdropPath: 'blank' }))}
+            >
+              <X className="size-3" />
+            </DeckIconButton>
+          )}
+        </div>
 
         <DeckButton
           type="button"
@@ -133,6 +158,17 @@ export const CutsceneMetadataHeader: React.FC<CutsceneMetadataHeaderProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <DeckButton
+          type="button"
+          size="sm"
+          variant={beatStudioOpen ? 'primary' : 'secondary'}
+          onClick={onToggleBeatStudio}
+          title="Toggle Floating Beat & Layer Studio Window"
+        >
+          <Layers className="size-3" />
+          <span>Beat Studio</span>
+        </DeckButton>
+
         <DeckButton
           type="button"
           size="sm"

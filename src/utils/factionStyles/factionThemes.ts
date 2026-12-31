@@ -71,8 +71,11 @@ export function getFactionTheme(frameStyle?: string | null): FactionFrameTheme {
 }
 
 export function resolveBackdropStyle(backdropPath?: string | null): string {
-  const key = (backdropPath || 'nebula_cyan').trim();
+  const key = (backdropPath || '').trim();
   switch (key) {
+    case '':
+    case 'blank':
+      return '#050811';
     case 'nebula_amber':
       return 'radial-gradient(ellipse 75% 65% at 75% 28%, rgba(249,115,22,0.24), transparent 65%), radial-gradient(ellipse 65% 60% at 22% 72%, rgba(245,158,11,0.16), transparent 65%), #060811';
     case 'nebula_violet':
@@ -81,6 +84,7 @@ export function resolveBackdropStyle(backdropPath?: string | null): string {
       return 'radial-gradient(ellipse 75% 65% at 70% 25%, rgba(251,191,36,0.24), transparent 65%), radial-gradient(ellipse 65% 60% at 25% 78%, rgba(244,63,94,0.14), transparent 65%), #08070f';
     case 'nebula_crimson':
       return 'radial-gradient(ellipse 75% 65% at 72% 28%, rgba(244,63,94,0.28), transparent 65%), radial-gradient(ellipse 65% 60% at 25% 75%, rgba(251,191,36,0.16), transparent 65%), #0b060d';
+    case 'nebula_cyan':
     default:
       return 'radial-gradient(ellipse 75% 65% at 74% 28%, rgba(34,211,238,0.22), transparent 65%), radial-gradient(ellipse 65% 60% at 24% 72%, rgba(52,211,153,0.16), transparent 65%), #050811';
   }

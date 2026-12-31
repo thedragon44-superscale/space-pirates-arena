@@ -1,14 +1,15 @@
 // src/components/admin/campaign/cutsceneSequencer/CutsceneStageZone.tsx
-// 16:9 Live Stage zone: CutsceneStageCanvas + interactive authoring overlay (DnD spawning,
-// layer drag/scale/rotate/toolbar, bubble drag/resize/draggable tail handle, and legacy L/R fallback).
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+// Full-bleed 16:9 Cutscene Stage with deep viewport zoom (10%-800%), pan,
+// DnD spawning, persistent layer/bubble selection gizmos, and inverse-scaled handles.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Copy,
   FlipHorizontal2,
+  Hand,
   ImagePlus,
-  Layers,
+  Maximize,
   Maximize2,
   MessageSquarePlus,
   Plus,
@@ -18,6 +19,8 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { narrativeAudio } from '../../../../audio/narrativeAudio';
 import { useSettingsStore } from '../../../../config/settingsStore';
@@ -25,14 +28,11 @@ import {
   Cutscene,
   CutsceneBeat,
   CutsceneSpeechBubble,
-  CutsceneStageCue,
   CutsceneStageLayer,
   NarrativeCharacter,
-  SpriteFraming,
 } from '../../../../services/campaignService';
 import { cn } from '@/lib/utils';
 import { CutsceneStageCanvas } from '../../../campaign/CutsceneStageCanvas';
-import { getFactionTheme } from '@/utils/factionStyles';
 import { DeckButton } from '../../ui';
 import {
   AURA_CYCLE,
@@ -41,17 +41,21 @@ import {
   CUTSCENE_ASSET_DND_MIME,
   CutsceneAssetDragPayload,
   SelectedStageItem,
-  getAuraStyle,
   parseCutsceneAssetDragPayload,
 } from './sequencerUtils';
+
+export const STAGE_MIN_ZOOM = 0.1;
+export const STAGE_MAX_ZOOM = 8.0;
+export const LAYER_MIN_SCALE = 0.05;
+export const LAYER_MAX_SCALE = 12.0;
+
+const ZOOM_PRESETS = [0.25, 0.5, 1, 2, 4, 8] as const;
 
 export interface CutsceneStageZoneProps {
   draft: Cutscene;
   selectedBeat: CutsceneBeat | null;
   selectedBeatIdx: number;
   characters: NarrativeCharacter[];
-  leftChar: NarrativeCharacter | null;
-  rightChar: NarrativeCharacter | null;
   isPlayingPreview: boolean;
   revealedCount: number;
   previewTypingDone: boolean;
@@ -62,15 +66,9 @@ export interface CutsceneStageZoneProps {
   onStopPreview: () => void;
   onOpenDialogueWriter: () => void;
   onAddBeat: () => void;
-  onSelectAuraSide: (side: 'left' | 'right') => void;
-  getEffectiveFraming: (beat: CutsceneBeat, side: 'left' | 'right') => SpriteFraming;
-  onUpdateBeatFraming: (beatIdx: number, side: 'left' | 'right', framing: SpriteFraming) => void;
-  onToggleBeatFlip: (beatIdx: number, side: 'left' | 'right') => void;
-  onCycleBeatAura: (beatIdx: number, side: 'left' | 'right') => void;
   onSpawnAssetLayer: (payload: CutsceneAssetDragPayload, xPct: number, yPct: number) => void;
   onOpenMediaPickerForStage: () => void;
   onAddBubble: () => void;
-  onPromoteLegacyToLayers: () => void;
   onUpdateLayer: (
     beatIdx: number,
     layerId: string,
@@ -90,13 +88,17 @@ export interface CutsceneStageZoneProps {
 const clampPct = (v: number, min = 2, max = 98) =>
   Number(Math.max(min, Math.min(max, v)).toFixed(1));
 
+const clampZoom = (z: number) =>
+  Number(Math.max(STAGE_MIN_ZOOM, Math.min(STAGE_MAX_ZOOM, z)).toFixed(3));
+
+const clampLayerScale = (s: number) =>
+  Number(Math.max(LAYER_MIN_SCALE, Math.min(LAYER_MAX_SCALE, s)).toFixed(2));
+
 export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
   draft,
   selectedBeat,
   selectedBeatIdx,
   characters,
-  leftChar,
-  rightChar,
   isPlayingPreview,
   revealedCount,
   previewTypingDone,
@@ -107,15 +109,9 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
   onStopPreview,
   onOpenDialogueWriter,
   onAddBeat,
-  onSelectAuraSide,
-  getEffectiveFraming,
-  onUpdateBeatFraming,
-  onToggleBeatFlip,
-  onCycleBeatAura,
   onSpawnAssetLayer,
   onOpenMediaPickerForStage,
   onAddBubble,
-  onPromoteLegacyToLayers,
   onUpdateLayer,
   onDuplicateLayer,
   onDeleteLayer,
@@ -123,17 +119,19 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
   onUpdateBubble,
   onDeleteBubble,
 }) => {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageBoxRef = useRef<HTMLDivElement | null>(null);
+  const justInteractedRef = useRef<boolean>(false);
+
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const setSetting = useSettingsStore((s) => s.setSetting);
-  const [dragOverStage, setDragOverStage] = useState<boolean>(false);
 
-  // Smooth live drag preview without flooding undo stack
-  const [dragFramingPreview, setDragFramingPreview] = useState<{
-    beatIdx: number;
-    side: 'left' | 'right';
-    framing: SpriteFraming;
-  } | null>(null);
+  const [dragOverStage, setDragOverStage] = useState<boolean>(false);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 960, h: 540 });
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [spaceHeld, setSpaceHeld] = useState<boolean>(false);
+  const [isPanning, setIsPanning] = useState<boolean>(false);
 
   const [liveLayerPreview, setLiveLayerPreview] = useState<{
     beatIdx: number;
@@ -148,78 +146,186 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     aimingTail?: boolean;
   } | null>(null);
 
-  // Direct Manipulation (Legacy): Drag sprite on 16:9 stage to update offsetX / offsetY
-  const handleStageSpritePointerDown = useCallback(
-    (side: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || !selectedBeat) return;
+  const markInteracted = useCallback(() => {
+    justInteractedRef.current = true;
+    window.requestAnimationFrame(() => {
+      justInteractedRef.current = false;
+    });
+  }, []);
+
+  // Measure available canvas viewport so 100% zoom cleanly fills the workspace at 16:9
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const sync = () => {
+      setViewportSize({
+        w: Math.max(320, el.clientWidth),
+        h: Math.max(180, el.clientHeight),
+      });
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Reset zoom & pan to crisp Fit during live playback preview
+  useEffect(() => {
+    if (isPlayingPreview) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    }
+  }, [isPlayingPreview]);
+
+  // Track Spacebar for Space+Drag canvas panning (only outside form inputs)
+  useEffect(() => {
+    if (isPlayingPreview) {
+      setSpaceHeld(false);
+      return;
+    }
+    const isTypingTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement &&
+      target.closest('input, textarea, select, [contenteditable="true"]') !== null;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat && !isTypingTarget(e.target)) {
+        setSpaceHeld(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpaceHeld(false);
+    };
+    const onBlur = () => setSpaceHeld(false);
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [isPlayingPreview]);
+
+  // Compute natural fit 16:9 dimensions inside viewport
+  const fitDims = useMemo(() => {
+    const padX = isPlayingPreview ? 8 : 28;
+    const padY = isPlayingPreview ? 8 : 28;
+    const availW = Math.max(240, viewportSize.w - padX);
+    const availH = Math.max(135, viewportSize.h - padY);
+    if (availW / availH >= 16 / 9) {
+      const h = availH;
+      return { w: Math.round((h * 16) / 9), h: Math.round(h) };
+    }
+    const w = availW;
+    return { w: Math.round(w), h: Math.round((w * 9) / 16) };
+  }, [viewportSize.w, viewportSize.h, isPlayingPreview]);
+
+  const resetView = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const zoomAtPoint = useCallback(
+    (nextZoomRaw: number, clientX?: number, clientY?: number) => {
+      const nextZoom = clampZoom(nextZoomRaw);
+      const vp = viewportRef.current;
+      if (!vp || clientX === undefined || clientY === undefined) {
+        setZoom((prevZoom) => {
+          const ratio = nextZoom / prevZoom;
+          setPan((p) => ({ x: p.x * ratio, y: p.y * ratio }));
+          return nextZoom;
+        });
+        return;
+      }
+
+      const rect = vp.getBoundingClientRect();
+      const cx = clientX - (rect.left + rect.width / 2);
+      const cy = clientY - (rect.top + rect.height / 2);
+
+      setZoom((prevZoom) => {
+        if (Math.abs(nextZoom - prevZoom) < 0.0005) return prevZoom;
+        const ratio = nextZoom / prevZoom;
+        setPan((prevPan) => ({
+          x: cx - (cx - prevPan.x) * ratio,
+          y: cy - (cy - prevPan.y) * ratio,
+        }));
+        return nextZoom;
+      });
+    },
+    []
+  );
+
+  // Viewport wheel: zoom-to-cursor (10% - 800%)
+  const handleViewportWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (isPlayingPreview) return;
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      zoomAtPoint(zoom * factor, e.clientX, e.clientY);
+    },
+    [isPlayingPreview, zoom, zoomAtPoint]
+  );
+
+  // Start canvas pan (middle click, Space+left click, or left click on outer matte)
+  const startPanDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
       e.preventDefault();
       e.stopPropagation();
-
-      onSelectAuraSide(side);
-      const startFraming = getEffectiveFraming(selectedBeat, side);
       const startX = e.clientX;
       const startY = e.clientY;
-      const slotRect = e.currentTarget.getBoundingClientRect();
-      const refW = Math.max(80, slotRect.width);
-      const refH = Math.max(80, slotRect.height);
-
-      let latestFraming: SpriteFraming = startFraming;
+      const originPanX = pan.x;
+      const originPanY = pan.y;
       let moved = false;
+      setIsPanning(true);
 
       const onMove = (ev: PointerEvent) => {
-        const dxPct = ((ev.clientX - startX) / refW) * 100;
-        const dyPct = ((ev.clientY - startY) / refH) * 100;
-        if (Math.abs(ev.clientX - startX) > 2 || Math.abs(ev.clientY - startY) > 2) {
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) {
           moved = true;
         }
-        latestFraming = {
-          ...startFraming,
-          offsetX: Math.round(Math.max(-100, Math.min(100, startFraming.offsetX + dxPct))),
-          offsetY: Math.round(Math.max(-100, Math.min(100, startFraming.offsetY + dyPct))),
-        };
-        setDragFramingPreview({
-          beatIdx: selectedBeatIdx,
-          side,
-          framing: latestFraming,
-        });
+        setPan({ x: originPanX + dx, y: originPanY + dy });
       };
 
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
-        setDragFramingPreview(null);
-        if (moved) {
-          onUpdateBeatFraming(selectedBeatIdx, side, latestFraming);
-        }
+        setIsPanning(false);
+        if (moved) markInteracted();
       };
 
       window.addEventListener('pointermove', onMove);
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeat, selectedBeatIdx, onSelectAuraSide, getEffectiveFraming, onUpdateBeatFraming]
+    [pan.x, pan.y, markInteracted]
   );
 
-  // Direct Manipulation (Legacy): Mouse-wheel over sprite adjusts scale (0.5 - 3.0)
-  const handleStageSpriteWheel = useCallback(
-    (side: 'left' | 'right', e: React.WheelEvent<HTMLDivElement>) => {
-      if (!selectedBeat) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const current = getEffectiveFraming(selectedBeat, side);
-      const delta = e.deltaY < 0 ? 0.05 : -0.05;
-      const nextScale = Number(Math.max(0.5, Math.min(3.0, current.scale + delta)).toFixed(2));
-      if (nextScale !== current.scale) {
-        onUpdateBeatFraming(selectedBeatIdx, side, { ...current, scale: nextScale });
+  const handleViewportPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (isPlayingPreview) return;
+      // Middle-mouse drag OR Space+Left drag anywhere in viewport
+      if (e.button === 1 || (e.button === 0 && spaceHeld)) {
+        startPanDrag(e);
+        return;
+      }
+      // Left-drag on empty outer canvas matte outside the 16:9 stage
+      if (e.button === 0 && e.target === e.currentTarget) {
+        startPanDrag(e);
       }
     },
-    [selectedBeat, selectedBeatIdx, getEffectiveFraming, onUpdateBeatFraming]
+    [isPlayingPreview, spaceHeld, startPanDrag]
   );
 
-  // Direct Manipulation (Studio Layers): Drag to move
+  // Direct Manipulation (Studio Layers): Drag to move; selection stays active on release
   const handleLayerPointerDown = useCallback(
     (layer: CutsceneStageLayer, e: React.PointerEvent<HTMLDivElement>) => {
+      if (spaceHeld || e.button === 1) {
+        startPanDrag(e);
+        return;
+      }
       if (e.button !== 0 || layer.locked || !stageBoxRef.current) return;
       e.preventDefault();
       e.stopPropagation();
@@ -235,12 +341,16 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       const onMove = (ev: PointerEvent) => {
         const dxPct = ((ev.clientX - startClientX) / Math.max(1, rect.width)) * 100;
         const dyPct = ((ev.clientY - startClientY) / Math.max(1, rect.height)) * 100;
-        if (!latestPatch && Math.abs(ev.clientX - startClientX) < 2 && Math.abs(ev.clientY - startClientY) < 2) {
+        if (
+          !latestPatch &&
+          Math.abs(ev.clientX - startClientX) < 2 &&
+          Math.abs(ev.clientY - startClientY) < 2
+        ) {
           return;
         }
         latestPatch = {
-          x: clampPct(startX + dxPct, -20, 120),
-          y: clampPct(startY + dyPct, -20, 120),
+          x: clampPct(startX + dxPct, -50, 150),
+          y: clampPct(startY + dyPct, -50, 150),
         };
         setLiveLayerPreview({ beatIdx: selectedBeatIdx, layerId: layer.id, patch: latestPatch });
       };
@@ -250,6 +360,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveLayerPreview(null);
+        markInteracted();
         if (latestPatch) {
           onUpdateLayer(selectedBeatIdx, layer.id, latestPatch);
         }
@@ -259,17 +370,21 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onSelectStageItem, onUpdateLayer]
+    [spaceHeld, startPanDrag, selectedBeatIdx, onSelectStageItem, onUpdateLayer, markInteracted]
   );
 
-  // Direct Manipulation (Studio Layers): Wheel to scale
+  // Direct Manipulation (Studio Layers): Wheel scales layer; Ctrl/Cmd+Wheel zooms canvas
   const handleLayerWheel = useCallback(
     (layer: CutsceneStageLayer, e: React.WheelEvent<HTMLDivElement>) => {
+      if (e.ctrlKey || e.metaKey) {
+        // Allow Ctrl/Cmd+Wheel to bubble to viewport zoom
+        return;
+      }
       if (layer.locked) return;
       e.preventDefault();
       e.stopPropagation();
-      const delta = e.deltaY < 0 ? 0.06 : -0.06;
-      const nextScale = Number(Math.max(0.2, Math.min(4.0, (layer.scale ?? 1) + delta)).toFixed(2));
+      const factor = e.deltaY < 0 ? 1.07 : 1 / 1.07;
+      const nextScale = clampLayerScale((layer.scale ?? 1) * factor);
       if (nextScale !== layer.scale) {
         onUpdateLayer(selectedBeatIdx, layer.id, { scale: nextScale });
       }
@@ -277,7 +392,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     [selectedBeatIdx, onUpdateLayer]
   );
 
-  // Corner handle: Scale selected layer
+  // Corner handle: Scale selected layer (0.05x - 12.0x)
   const handleLayerScalePointerDown = useCallback(
     (layer: CutsceneStageLayer, e: React.PointerEvent<HTMLButtonElement>) => {
       if (e.button !== 0 || !stageBoxRef.current) return;
@@ -287,16 +402,14 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       const rect = stageBoxRef.current.getBoundingClientRect();
       const centerX = rect.left + (layer.x / 100) * rect.width;
       const centerY = rect.top + (layer.y / 100) * rect.height;
-      const startDist = Math.max(16, Math.hypot(e.clientX - centerX, e.clientY - centerY));
+      const startDist = Math.max(12, Math.hypot(e.clientX - centerX, e.clientY - centerY));
       const startScale = layer.scale ?? 1;
       let latestScale = startScale;
       let moved = false;
 
       const onMove = (ev: PointerEvent) => {
-        const curDist = Math.max(8, Math.hypot(ev.clientX - centerX, ev.clientY - centerY));
-        latestScale = Number(
-          Math.max(0.2, Math.min(4.0, startScale * (curDist / startDist))).toFixed(2)
-        );
+        const curDist = Math.max(6, Math.hypot(ev.clientX - centerX, ev.clientY - centerY));
+        latestScale = clampLayerScale(startScale * (curDist / startDist));
         moved = true;
         setLiveLayerPreview({
           beatIdx: selectedBeatIdx,
@@ -310,6 +423,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveLayerPreview(null);
+        markInteracted();
         if (moved) {
           onUpdateLayer(selectedBeatIdx, layer.id, { scale: latestScale });
         }
@@ -319,7 +433,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onUpdateLayer]
+    [selectedBeatIdx, onUpdateLayer, markInteracted]
   );
 
   // Top handle: Rotate selected layer
@@ -339,11 +453,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         let deg = (Math.atan2(ev.clientY - centerY, ev.clientX - centerX) * 180) / Math.PI + 90;
         while (deg > 180) deg -= 360;
         while (deg < -180) deg += 360;
-        if (ev.shiftKey) {
-          deg = Math.round(deg / 15) * 15;
-        } else {
-          deg = Math.round(deg);
-        }
+        deg = ev.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg);
         latestRot = deg;
         moved = true;
         setLiveLayerPreview({
@@ -358,6 +468,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveLayerPreview(null);
+        markInteracted();
         if (moved) {
           onUpdateLayer(selectedBeatIdx, layer.id, { rotation: latestRot });
         }
@@ -367,12 +478,16 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onUpdateLayer]
+    [selectedBeatIdx, onUpdateLayer, markInteracted]
   );
 
   // Direct Manipulation (Bubbles): Drag bubble body (+ tail delta unless Alt held)
   const handleBubblePointerDown = useCallback(
     (bubble: CutsceneSpeechBubble, e: React.PointerEvent<HTMLDivElement>) => {
+      if (spaceHeld || e.button === 1) {
+        startPanDrag(e);
+        return;
+      }
       if (e.button !== 0 || !stageBoxRef.current) return;
       e.preventDefault();
       e.stopPropagation();
@@ -390,7 +505,11 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       const onMove = (ev: PointerEvent) => {
         const dxPct = ((ev.clientX - startClientX) / Math.max(1, rect.width)) * 100;
         const dyPct = ((ev.clientY - startClientY) / Math.max(1, rect.height)) * 100;
-        if (!latestPatch && Math.abs(ev.clientX - startClientX) < 2 && Math.abs(ev.clientY - startClientY) < 2) {
+        if (
+          !latestPatch &&
+          Math.abs(ev.clientX - startClientX) < 2 &&
+          Math.abs(ev.clientY - startClientY) < 2
+        ) {
           return;
         }
         const nextX = clampPct(startX + dxPct, 4, 96);
@@ -415,6 +534,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveBubblePreview(null);
+        markInteracted();
         if (latestPatch) {
           onUpdateBubble(selectedBeatIdx, bubble.id, latestPatch);
         }
@@ -424,7 +544,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onSelectStageItem, onUpdateBubble]
+    [spaceHeld, startPanDrag, selectedBeatIdx, onSelectStageItem, onUpdateBubble, markInteracted]
   );
 
   // Bubble edge handle: Resize max_width
@@ -455,6 +575,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveBubblePreview(null);
+        markInteracted();
         if (moved) {
           onUpdateBubble(selectedBeatIdx, bubble.id, { max_width: latestWidth });
         }
@@ -464,7 +585,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onUpdateBubble]
+    [selectedBeatIdx, onUpdateBubble, markInteracted]
   );
 
   // Draggable Tail Tip Handle: Aim speech tail at any stage coordinate
@@ -500,6 +621,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         window.removeEventListener('pointerup', onUp);
         window.removeEventListener('pointercancel', onUp);
         setLiveBubblePreview(null);
+        markInteracted();
         if (moved) {
           onUpdateBubble(selectedBeatIdx, bubble.id, { tail: latestTail });
         }
@@ -509,7 +631,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
       window.addEventListener('pointerup', onUp);
       window.addEventListener('pointercancel', onUp);
     },
-    [selectedBeatIdx, onUpdateBubble]
+    [selectedBeatIdx, onUpdateBubble, markInteracted]
   );
 
   // HTML5 Drag & Drop Spawning from CutsceneRosterRail and UnifiedMediaLibraryWindow
@@ -537,24 +659,15 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     if (!payload) return;
     e.preventDefault();
     const rect = stageBoxRef.current.getBoundingClientRect();
-    const xPct = clampPct(((e.clientX - rect.left) / Math.max(1, rect.width)) * 100, 6, 94);
-    const yPct = clampPct(((e.clientY - rect.top) / Math.max(1, rect.height)) * 100, 8, 92);
+    const xPct = clampPct(((e.clientX - rect.left) / Math.max(1, rect.width)) * 100, 4, 96);
+    const yPct = clampPct(((e.clientY - rect.top) / Math.max(1, rect.height)) * 100, 4, 96);
     onSpawnAssetLayer(payload, xPct, yPct);
   };
 
-  // Apply live drag preview framing / layers / bubbles to rendered stage beat
+  // Apply live drag preview layers / bubbles to rendered stage beat
   const stageBeat = useMemo<CutsceneBeat | null>(() => {
     if (!selectedBeat) return null;
     let next: CutsceneBeat = selectedBeat;
-
-    if (dragFramingPreview && dragFramingPreview.beatIdx === selectedBeatIdx) {
-      const cue = (next.stageCueJson || {}) as CutsceneStageCue;
-      const key = dragFramingPreview.side === 'left' ? 'leftFraming' : 'rightFraming';
-      next = {
-        ...next,
-        stageCueJson: { ...cue, [key]: dragFramingPreview.framing },
-      };
-    }
 
     if (liveLayerPreview && liveLayerPreview.beatIdx === selectedBeatIdx && next.layers) {
       next = {
@@ -575,10 +688,7 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     }
 
     return next;
-  }, [selectedBeat, selectedBeatIdx, dragFramingPreview, liveLayerPreview, liveBubblePreview]);
-
-  const selectedCue = (selectedBeat?.stageCueJson || {}) as CutsceneStageCue;
-  const hasStudioLayers = Boolean(stageBeat?.layers && stageBeat.layers.length > 0);
+  }, [selectedBeat, selectedBeatIdx, liveLayerPreview, liveBubblePreview]);
 
   const selectedLayer = useMemo<CutsceneStageLayer | null>(() => {
     if (!stageBeat?.layers || selectedStageItem?.kind !== 'layer') return null;
@@ -590,79 +700,36 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     return stageBeat.bubbles.find((b) => b.id === selectedStageItem.id) ?? null;
   }, [stageBeat?.bubbles, selectedStageItem]);
 
-  const renderStageSpriteOverlay = (side: 'left' | 'right') => {
-    if (!selectedBeat) return null;
-    const ch = side === 'left' ? leftChar : rightChar;
-    if (!ch) return null;
-    const theme = getFactionTheme(ch.frameStyle);
-    const framing = getEffectiveFraming(selectedBeat, side);
-    const aura = getAuraStyle(selectedCue, side);
-    const auraColor = aura.color || theme.accentHex;
-    return (
-      <div className="inline-flex items-center gap-1 px-1 py-0.5 bg-[#060912]/88 border border-white/15 backdrop-blur-xs shadow-md">
-        <button
-          type="button"
-          onClick={() => onToggleBeatFlip(selectedBeatIdx, side)}
-          title={`Flip ${side} sprite horizontally`}
-          className={cn(
-            'inline-flex items-center gap-0.5 h-5 px-1.5 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap',
-            framing.flipX
-              ? 'bg-[var(--spa-cyan)] text-[#06070a]'
-              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
-          )}
-        >
-          <FlipHorizontal2 className="size-2.5" />
-          <span>Flip</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onSelectAuraSide(side);
-            onCycleBeatAura(selectedBeatIdx, side);
-          }}
-          title="Cycle Silhouette Outline / Aura mode"
-          className={cn(
-            'inline-flex items-center gap-1 h-5 px-1.5 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap',
-            aura.mode !== 'none'
-              ? 'bg-[var(--spa-amber)] text-[#06070a]'
-              : 'bg-white/[0.06] text-slate-200 hover:bg-white/[0.14]'
-          )}
-        >
-          <span
-            className="size-2 shrink-0 border border-black/40"
-            style={{ backgroundColor: auraColor }}
-          />
-          <span>{aura.mode === 'none' ? 'Aura: Off' : aura.mode}</span>
-        </button>
-      </div>
-    );
-  };
+  // Inverse scale so handles & floating toolbars keep a crisp constant screen size across 10%-800% zoom
+  const invZoom = 1 / Math.max(0.1, zoom);
 
   const renderAuthoringOverlay = () => {
     if (isPlayingPreview || !stageBeat) return null;
 
     const layerBoxW = selectedLayer
-      ? Math.max(8, Math.min(44, (selectedLayer.kind === 'character' ? 18 : 16) * (selectedLayer.scale ?? 1)))
+      ? Math.max(4, (selectedLayer.kind === 'character' ? 18 : 16) * (selectedLayer.scale ?? 1))
       : 0;
     const layerBoxH = selectedLayer
-      ? Math.max(12, Math.min(68, (selectedLayer.kind === 'character' ? 42 : 26) * (selectedLayer.scale ?? 1)))
+      ? Math.max(6, (selectedLayer.kind === 'character' ? 48 : 30) * (selectedLayer.scale ?? 1))
       : 0;
 
     return (
       <div className="pointer-events-none absolute inset-0 z-[260] overflow-visible">
         {/* Drop Target Visual Feedback */}
         {dragOverStage && (
-          <div className="absolute inset-2 border-2 border-dashed border-[var(--spa-cyan)] bg-cyan-500/10 flex items-center justify-center">
-            <span className="px-3 py-1 bg-[#050812]/92 border border-[var(--spa-cyan)] font-mono text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+          <div className="absolute inset-1 border-2 border-dashed border-[var(--spa-cyan)] bg-cyan-500/10 flex items-center justify-center">
+            <span
+              style={{ transform: `scale(${invZoom})` }}
+              className="px-3 py-1 bg-[#050812]/92 border border-[var(--spa-cyan)] font-mono text-xs font-bold uppercase tracking-wider text-[var(--spa-cyan)]"
+            >
               Drop to Spawn Layer Here
             </span>
           </div>
         )}
 
-        {/* Selected Layer Gizmos (Rotate, Corner Scale, Floating Action Bar) */}
-        {selectedLayer && !selectedLayer.hidden && !selectedLayer.locked && (
+        {/* Selected Layer Gizmos (Persistent Blue Border, Rotate, Corner Scale, Floating Action Bar) */}
+        {selectedLayer && !selectedLayer.hidden && (
           <>
-            {/* Rotated Bounds Box + Top Rotate Handle + Bottom-Right Scale Handle */}
             <div
               style={{
                 left: `${selectedLayer.x}%`,
@@ -670,43 +737,63 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
                 width: `${layerBoxW}%`,
                 height: `${layerBoxH}%`,
                 transform: `translate(-50%, -50%) rotate(${selectedLayer.rotation ?? 0}deg)`,
+                borderWidth: `${Math.max(1, 1.5 * invZoom)}px`,
               }}
-              className="absolute border border-dashed border-cyan-400/80 pointer-events-none"
+              className={cn(
+                'absolute border-dashed pointer-events-none',
+                selectedLayer.locked ? 'border-amber-400/80' : 'border-cyan-400/90'
+              )}
             >
-              {/* Top Rotation Stem + Handle */}
-              <div className="absolute -top-6 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
-                <button
-                  type="button"
-                  onPointerDown={(e) => handleLayerRotatePointerDown(selectedLayer, e)}
-                  title="Drag to rotate (Shift snaps 15°)"
-                  className="size-5 rounded-full bg-[#060a14] border-2 border-cyan-400 text-cyan-300 hover:bg-cyan-400 hover:text-[#06070a] flex items-center justify-center shadow cursor-grab active:cursor-grabbing touch-none"
-                >
-                  <RotateCw className="size-2.5" />
-                </button>
-                <div className="w-px h-1.5 bg-cyan-400/80" />
-              </div>
+              {!selectedLayer.locked && (
+                <>
+                  {/* Top Rotation Stem + Handle */}
+                  <div
+                    style={{
+                      transform: `translate(-50%, -100%) scale(${invZoom})`,
+                      transformOrigin: 'bottom center',
+                    }}
+                    className="absolute top-0 left-1/2 flex flex-col items-center pointer-events-auto pb-1"
+                  >
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleLayerRotatePointerDown(selectedLayer, e)}
+                      onClick={(e) => e.stopPropagation()}
+                      title="Drag to rotate (Shift snaps 15°)"
+                      className="size-5 rounded-full bg-[#060a14] border-2 border-cyan-400 text-cyan-300 hover:bg-cyan-400 hover:text-[#06070a] flex items-center justify-center shadow cursor-grab active:cursor-grabbing touch-none"
+                    >
+                      <RotateCw className="size-2.5" />
+                    </button>
+                    <div className="w-px h-2 bg-cyan-400/85" />
+                  </div>
 
-              {/* Bottom-Right Corner Scale Handle */}
-              <button
-                type="button"
-                onPointerDown={(e) => handleLayerScalePointerDown(selectedLayer, e)}
-                title="Drag corner to scale layer"
-                className="pointer-events-auto absolute -right-2 -bottom-2 size-4 bg-cyan-400 border border-[#050811] text-[#050811] hover:bg-amber-300 flex items-center justify-center shadow cursor-nwse-resize touch-none"
-              >
-                <Maximize2 className="size-2.5" />
-              </button>
+                  {/* Bottom-Right Corner Scale Handle */}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleLayerScalePointerDown(selectedLayer, e)}
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      transform: `translate(50%, 50%) scale(${invZoom})`,
+                    }}
+                    title="Drag corner to scale layer (0.05× – 12.0×)"
+                    className="pointer-events-auto absolute right-0 bottom-0 size-4 bg-cyan-400 border border-[#050811] text-[#050811] hover:bg-amber-300 flex items-center justify-center shadow cursor-nwse-resize touch-none"
+                  >
+                    <Maximize2 className="size-2.5" />
+                  </button>
+                </>
+              )}
             </div>
 
-            {/* Compact Floating Layer Action Bar */}
+            {/* Persistent Floating Layer Action Bar */}
             <div
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
               style={{
-                left: `${Math.max(18, Math.min(82, selectedLayer.x))}%`,
-                top: `${Math.max(6, Math.min(86, selectedLayer.y - layerBoxH / 2 - 8))}%`,
-                transform: 'translate(-50%, -100%)',
+                left: `${Math.max(4, Math.min(96, selectedLayer.x))}%`,
+                top: `${Math.max(2, Math.min(94, selectedLayer.y - Math.min(48, layerBoxH / 2)))}%`,
+                transform: `translate(-50%, calc(-100% - ${10 * invZoom}px)) scale(${invZoom})`,
+                transformOrigin: 'bottom center',
               }}
-              className="pointer-events-auto absolute inline-flex items-center gap-0.5 px-1 py-0.5 bg-[#050914]/94 border border-cyan-400/75 shadow-lg whitespace-nowrap"
+              className="pointer-events-auto absolute inline-flex items-center gap-0.5 px-1 py-0.5 bg-[#050914]/95 border border-cyan-400/85 shadow-xl whitespace-nowrap"
             >
               <button
                 type="button"
@@ -810,7 +897,6 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
         {/* Selected Bubble Gizmos (Width Handle, Draggable Tail Tip Handle, Mini Bar) */}
         {selectedBubble && (
           <>
-            {/* Aiming guide line while dragging tail */}
             {liveBubblePreview?.aimingTail &&
               liveBubblePreview.bubbleId === selectedBubble.id && (
                 <svg
@@ -834,11 +920,12 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
             <button
               type="button"
               onPointerDown={(e) => handleBubbleWidthPointerDown(selectedBubble, e)}
+              onClick={(e) => e.stopPropagation()}
               title={`Drag to adjust bubble max width (${selectedBubble.max_width || 28}%)`}
               style={{
                 left: `${Math.min(97, selectedBubble.x + (selectedBubble.max_width || 28) / 2 + 1)}%`,
                 top: `${selectedBubble.y}%`,
-                transform: 'translate(-50%, -50%)',
+                transform: `translate(-50%, -50%) scale(${invZoom})`,
               }}
               className="pointer-events-auto absolute h-6 w-2 bg-amber-400 hover:bg-cyan-300 border border-[#050811] cursor-ew-resize shadow touch-none"
             />
@@ -848,9 +935,10 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
               style={{
-                left: `${Math.max(16, Math.min(84, selectedBubble.x))}%`,
-                top: `${Math.max(6, selectedBubble.y - 10)}%`,
-                transform: 'translate(-50%, -100%)',
+                left: `${Math.max(12, Math.min(88, selectedBubble.x))}%`,
+                top: `${Math.max(4, selectedBubble.y - 8)}%`,
+                transform: `translate(-50%, -100%) scale(${invZoom})`,
+                transformOrigin: 'bottom center',
               }}
               className="pointer-events-auto absolute inline-flex items-center gap-0.5 px-1 py-0.5 bg-[#050914]/94 border border-amber-400/80 shadow-lg whitespace-nowrap"
             >
@@ -914,11 +1002,12 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
               <button
                 type="button"
                 onPointerDown={(e) => handleBubbleTailPointerDown(selectedBubble, e)}
+                onClick={(e) => e.stopPropagation()}
                 title="Drag tail tip to aim at speaker or ship"
                 style={{
                   left: `${selectedBubble.tail.tip_x}%`,
                   top: `${selectedBubble.tail.tip_y}%`,
-                  transform: 'translate(-50%, -50%)',
+                  transform: `translate(-50%, -50%) scale(${invZoom})`,
                 }}
                 className="pointer-events-auto absolute size-4 rounded-full bg-amber-400 border-2 border-[#050811] ring-2 ring-cyan-300/90 hover:scale-125 transition-transform cursor-move shadow-[0_0_12px_rgba(251,191,36,0.9)] touch-none"
               />
@@ -929,11 +1018,13 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
     );
   };
 
+  const isViewTransformed = Math.abs(zoom - 1) > 0.005 || Math.abs(pan.x) > 1 || Math.abs(pan.y) > 1;
+
   return (
-    <section className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center p-2 bg-[#04060c] overflow-hidden gap-1.5">
+    <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#04060c] overflow-hidden">
       {/* Compact Studio Stage Toolbar (hidden during live preview) */}
       {!isPlayingPreview && selectedBeat && (
-        <div className="w-full max-w-[1200px] shrink-0 flex flex-wrap items-center justify-between gap-1.5 px-1">
+        <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[var(--spa-border-dim)] bg-[#060912]">
           <div className="flex flex-wrap items-center gap-1.5">
             <DeckButton
               type="button"
@@ -955,154 +1046,241 @@ export const CutsceneStageZone: React.FC<CutsceneStageZoneProps> = ({
               <ImagePlus className="size-3 text-[var(--spa-cyan)]" />
               <span>+ Prop / VFX</span>
             </DeckButton>
-            {!hasStudioLayers && (leftChar || rightChar) && (
-              <DeckButton
+          </div>
+
+          {/* Deep Viewport Zoom & Pan Controls (10% - 800%) */}
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={() => zoomAtPoint(zoom / 1.25)}
+              title="Zoom Out (Canvas)"
+              aria-label="Zoom out"
+              className="h-6 w-6 inline-flex items-center justify-center border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-cyan)] text-slate-200 cursor-pointer"
+            >
+              <ZoomOut className="size-3" />
+            </button>
+
+            <span className="min-w-[48px] text-center font-mono text-[10px] font-bold text-[var(--spa-cyan)] spa-tabular">
+              {Math.round(zoom * 100)}%
+            </span>
+
+            <button
+              type="button"
+              onClick={() => zoomAtPoint(zoom * 1.25)}
+              title="Zoom In (Canvas)"
+              aria-label="Zoom in"
+              className="h-6 w-6 inline-flex items-center justify-center border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-cyan)] text-slate-200 cursor-pointer"
+            >
+              <ZoomIn className="size-3" />
+            </button>
+
+            <div className="hidden md:inline-flex items-center gap-0.5 ml-1">
+              {ZOOM_PRESETS.map((preset) => {
+                const active = Math.abs(zoom - preset) < 0.02;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      if (preset === 1) {
+                        resetView();
+                      } else {
+                        zoomAtPoint(preset);
+                      }
+                    }}
+                    className={cn(
+                      'h-6 px-1.5 font-mono text-[9px] font-bold uppercase border cursor-pointer spa-tabular',
+                      active
+                        ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-white'
+                    )}
+                  >
+                    {Math.round(preset * 100)}%
+                  </button>
+                );
+              })}
+            </div>
+
+            {isViewTransformed && (
+              <button
                 type="button"
-                size="sm"
-                variant="emerald"
-                onClick={onPromoteLegacyToLayers}
-                title="Convert legacy Left/Right speakers into freeform positioned layers"
+                onClick={resetView}
+                title="Reset Zoom & Pan to Fit"
+                className="h-6 px-1.5 ml-0.5 inline-flex items-center gap-1 border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 font-mono text-[9px] font-bold uppercase cursor-pointer"
               >
-                <Layers className="size-3" />
-                <span>Convert L/R → Layers</span>
-              </DeckButton>
+                <Maximize className="size-2.5" />
+                <span>Fit</span>
+              </button>
             )}
           </div>
-          <span className="font-mono text-[10px] text-[var(--spa-text-muted)] hidden sm:inline">
-            Drag from Cast tab or Media Library onto stage
-          </span>
         </div>
       )}
 
+      {/* Interactive Zoomable / Pannable Infinite Canvas Matte */}
       <div
-        ref={stageBoxRef}
-        onDragOver={handleStageDragOver}
-        onDragLeave={handleStageDragLeave}
-        onDrop={handleStageDrop}
+        ref={viewportRef}
+        onWheel={handleViewportWheel}
+        onPointerDown={handleViewportPointerDown}
+        onClick={(e) => {
+          if (isPlayingPreview || justInteractedRef.current) return;
+          if (e.target === e.currentTarget && selectedStageItem) {
+            onSelectStageItem(null);
+          }
+        }}
         className={cn(
-          'w-full max-w-[1200px] aspect-video max-h-[calc(100%-52px)] border-2 shadow-[0_20px_50px_rgba(0,0,0,0.85)] overflow-hidden bg-[#050811] transition-colors',
-          dragOverStage
-            ? 'border-[var(--spa-cyan)] ring-2 ring-cyan-400/50'
-            : isPlayingPreview
-            ? 'border-[var(--spa-emerald)]'
-            : 'border-[var(--spa-border-bright)]'
+          'relative flex-1 min-w-0 min-h-0 flex items-center justify-center overflow-hidden select-none',
+          isPanning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default'
         )}
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.12) 1px, transparent 0)',
+          backgroundSize: '20px 20px',
+        }}
       >
-        {stageBeat ? (
-          <CutsceneStageCanvas
-            cutscene={draft}
-            beat={stageBeat}
-            beatIdx={selectedBeatIdx}
-            totalBeats={draft.beats.length}
-            characters={characters}
-            interactive={!isPlayingPreview}
-            embedded
-            previewPlaying={isPlayingPreview}
-            revealedCount={isPlayingPreview ? revealedCount : undefined}
-            isTypingDone={isPlayingPreview ? previewTypingDone : true}
-            shaking={isPlayingPreview ? previewShaking : false}
-            audioMuted={audioMuted}
-            selectedLayerId={
-              selectedStageItem?.kind === 'layer' ? selectedStageItem.id : null
-            }
-            selectedBubbleId={
-              selectedStageItem?.kind === 'bubble' ? selectedStageItem.id : null
-            }
-            onStageClick={
-              isPlayingPreview
-                ? onPreviewAdvance
-                : () => {
-                    if (selectedStageItem) onSelectStageItem(null);
-                  }
-            }
-            onDialogueClick={isPlayingPreview ? undefined : onOpenDialogueWriter}
-            onSpritePointerDown={isPlayingPreview ? undefined : handleStageSpritePointerDown}
-            onSpriteWheel={isPlayingPreview ? undefined : handleStageSpriteWheel}
-            renderSpriteOverlay={isPlayingPreview ? undefined : renderStageSpriteOverlay}
-            onLayerPointerDown={isPlayingPreview ? undefined : handleLayerPointerDown}
-            onLayerWheel={isPlayingPreview ? undefined : handleLayerWheel}
-            onBubblePointerDown={isPlayingPreview ? undefined : handleBubblePointerDown}
-            overlaySlot={renderAuthoringOverlay()}
-            headerSlot={
-              isPlayingPreview ? (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="relative z-30 px-3 py-1.5 flex items-center justify-between gap-2 bg-gradient-to-b from-[#03060f]/90 to-transparent"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase tracking-wider shrink-0">
-                      LIVE PREVIEW
-                    </span>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-200/90 spa-tabular truncate">
-                      Beat {selectedBeatIdx + 1} / {draft.beats.length}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const nextMuted = !audioMuted;
-                        setSetting('audioMuted', nextMuted);
-                        if (nextMuted) narrativeAudio.stop();
-                      }}
-                      title={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-                      aria-label={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
-                      className={cn(
-                        'h-6 w-6 inline-flex items-center justify-center border cursor-pointer spa-snap',
-                        audioMuted
-                          ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
-                          : 'bg-black/50 border-white/20 text-slate-200 hover:border-cyan-400'
-                      )}
+        <div
+          ref={stageBoxRef}
+          onDragOver={handleStageDragOver}
+          onDragLeave={handleStageDragLeave}
+          onDrop={handleStageDrop}
+          style={{
+            width: `${fitDims.w}px`,
+            height: `${fitDims.h}px`,
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+            transformOrigin: 'center center',
+          }}
+          className={cn(
+            'relative shrink-0 border-2 shadow-[0_24px_64px_rgba(0,0,0,0.88)] bg-[#050811] transition-colors',
+            dragOverStage
+              ? 'border-[var(--spa-cyan)] ring-2 ring-cyan-400/50'
+              : isPlayingPreview
+              ? 'border-[var(--spa-emerald)]'
+              : 'border-[var(--spa-border-bright)]'
+          )}
+        >
+          {stageBeat ? (
+            <>
+              <CutsceneStageCanvas
+                cutscene={draft}
+                beat={stageBeat}
+                beatIdx={selectedBeatIdx}
+                totalBeats={draft.beats.length}
+                characters={characters}
+                interactive={!isPlayingPreview}
+                embedded
+                previewPlaying={isPlayingPreview}
+                revealedCount={isPlayingPreview ? revealedCount : undefined}
+                isTypingDone={isPlayingPreview ? previewTypingDone : true}
+                shaking={isPlayingPreview ? previewShaking : false}
+                audioMuted={audioMuted}
+                selectedLayerId={
+                  selectedStageItem?.kind === 'layer' ? selectedStageItem.id : null
+                }
+                selectedBubbleId={
+                  selectedStageItem?.kind === 'bubble' ? selectedStageItem.id : null
+                }
+                onStageClick={
+                  isPlayingPreview
+                    ? onPreviewAdvance
+                    : () => {
+                        if (justInteractedRef.current) return;
+                        if (selectedStageItem) onSelectStageItem(null);
+                      }
+                }
+                onDialogueClick={isPlayingPreview ? undefined : onOpenDialogueWriter}
+                onLayerPointerDown={isPlayingPreview ? undefined : handleLayerPointerDown}
+                onLayerWheel={isPlayingPreview ? undefined : handleLayerWheel}
+                onBubblePointerDown={isPlayingPreview ? undefined : handleBubblePointerDown}
+                headerSlot={
+                  isPlayingPreview ? (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="relative z-30 px-3 py-1.5 flex items-center justify-between gap-2 bg-gradient-to-b from-[#03060f]/90 to-transparent"
                     >
-                      {audioMuted ? (
-                        <VolumeX className="size-3" />
-                      ) : (
-                        <Volume2 className="size-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onStopPreview}
-                      className="h-6 px-2 inline-flex items-center gap-1 border border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap"
-                    >
-                      <Square className="size-2.5" />
-                      <span>Stop (ESC)</span>
-                    </button>
-                  </div>
-                </div>
-              ) : undefined
-            }
-            className="w-full h-full"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-[var(--spa-text-secondary)]">
-            <span>No beat selected.</span>
-            <DeckButton type="button" size="sm" variant="emerald" onClick={onAddBeat}>
-              <Plus className="size-3" />
-              <span>Add First Beat</span>
-            </DeckButton>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase tracking-wider shrink-0">
+                          LIVE PREVIEW
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-cyan-200/90 spa-tabular truncate">
+                          Beat {selectedBeatIdx + 1} / {draft.beats.length}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextMuted = !audioMuted;
+                            setSetting('audioMuted', nextMuted);
+                            if (nextMuted) narrativeAudio.stop();
+                          }}
+                          title={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                          aria-label={audioMuted ? 'Unmute preview audio' : 'Mute preview audio'}
+                          className={cn(
+                            'h-6 w-6 inline-flex items-center justify-center border cursor-pointer spa-snap',
+                            audioMuted
+                              ? 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                              : 'bg-black/50 border-white/20 text-slate-200 hover:border-cyan-400'
+                          )}
+                        >
+                          {audioMuted ? (
+                            <VolumeX className="size-3" />
+                          ) : (
+                            <Volume2 className="size-3" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onStopPreview}
+                          className="h-6 px-2 inline-flex items-center gap-1 border border-rose-400/60 bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 font-mono text-[9px] font-bold uppercase cursor-pointer spa-snap"
+                        >
+                          <Square className="size-2.5" />
+                          <span>Stop (ESC)</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : undefined
+                }
+                className="w-full h-full"
+              />
+              {/* Unclipped Interactive Authoring Overlay (gizmos & toolbars float cleanly outside 16:9 edges too) */}
+              {renderAuthoringOverlay()}
+            </>
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-xs font-mono text-[var(--spa-text-secondary)]">
+              <span>No beat selected.</span>
+              <DeckButton type="button" size="sm" variant="emerald" onClick={onAddBeat}>
+                <Plus className="size-3" />
+                <span>Add First Beat</span>
+              </DeckButton>
+            </div>
+          )}
+        </div>
+
+        {/* Pan Mode Indicator Badge */}
+        {!isPlayingPreview && spaceHeld && (
+          <div className="pointer-events-none absolute bottom-2 left-2 px-2 py-0.5 bg-[#060a14]/90 border border-cyan-400/60 font-mono text-[10px] text-cyan-200 inline-flex items-center gap-1">
+            <Hand className="size-3" />
+            <span>Pan Canvas (Drag)</span>
           </div>
         )}
       </div>
 
-      <div className="shrink-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] font-mono text-[var(--spa-text-muted)]">
+      {/* Slim Bottom Hint Bar */}
+      <div className="shrink-0 px-2.5 py-1 border-t border-[var(--spa-border-dim)] bg-[#060912] flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 text-[10px] font-mono text-[var(--spa-text-muted)]">
         {isPlayingPreview ? (
           <>
             <span>Click stage or SPACE: advance</span>
-            <span>·</span>
-            <span>Click beat in filmstrip: jump</span>
             <span>·</span>
             <span>ESC: stop preview</span>
           </>
         ) : (
           <>
-            <span>Drag layer/bubble: move (Alt pins tail)</span>
+            <span>Wheel / Ctrl+Wheel: zoom canvas (10%–800%)</span>
             <span>·</span>
-            <span>Wheel / Corner: scale</span>
+            <span>Space+Drag / Middle-Drag: pan</span>
             <span>·</span>
-            <span>Top handle: rotate</span>
+            <span>Wheel on layer: scale (0.05×–12×)</span>
             <span>·</span>
-            <span>Ctrl+Enter: next beat</span>
+            <span>Arrows: nudge · Del: remove</span>
           </>
         )}
       </div>
