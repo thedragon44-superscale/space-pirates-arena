@@ -150,8 +150,8 @@
   --spa-skin-select-trigger-width: 0 27px 0 27px;
 
   --spa-skin-header-bar-img: url('../assets/frames/header_bar.webp');
-  --spa-skin-header-bar-slice: 0 687 0 687 fill;
-  --spa-skin-header-bar-width: 0 40px 0 40px;
+  --spa-skin-header-bar-slice: 0 700 0 700 fill;
+  --spa-skin-header-bar-width: 0 41px 0 41px;
 
   --spa-skin-footer-bar-img: url('../assets/frames/footer_bar.webp');
   --spa-skin-footer-bar-slice: 0 686 0 686 fill;
@@ -803,7 +803,7 @@ textarea.spa-input-deck {
   border-image-slice: var(--spa-skin-header-bar-slice);
   border-image-width: var(--spa-skin-header-bar-width);
   border-image-repeat: stretch;
-  filter: brightness(0.28) contrast(1.24) saturate(0.35);
+  filter: none;
 }
 
 .spa-rail-bottom-bg {
@@ -852,6 +852,51 @@ textarea.spa-input-deck {
 
 .spa-nav-pill-bg-sm {
   border-image-width: 0 24px 0 24px;
+}
+
+/* Standalone Hardware Nav Keys & Dark Status Plates over White-Leather Header */
+.spa-nav-key-plate {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-btn-secondary-img);
+  border-image-slice: var(--spa-skin-btn-secondary-slice);
+  border-image-width: 0 27px 0 27px;
+  border-image-repeat: stretch;
+  filter: brightness(0.36) contrast(1.24) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+  transition: filter 75ms linear;
+}
+
+.spa-nav-key-plate-sm {
+  border-image-width: 0 20px 0 20px;
+}
+
+.group\/nav:hover > .spa-nav-key-plate,
+.group\/nav:focus-visible > .spa-nav-key-plate {
+  filter: brightness(0.52) contrast(1.20) drop-shadow(0 0 5px rgba(0, 229, 255, 0.48));
+}
+
+.spa-nav-key-plate-active {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-btn-primary-img);
+  border-image-slice: var(--spa-skin-btn-primary-slice);
+  border-image-width: 0 27px 0 27px;
+  border-image-repeat: stretch;
+  filter: brightness(0.96) contrast(1.08) sepia(0.28) saturate(1.55) hue-rotate(-14deg) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
+  transition: filter 75ms linear;
+}
+
+.group\/nav:hover > .spa-nav-key-plate-active,
+.group\/nav:focus-visible > .spa-nav-key-plate-active {
+  filter: brightness(1.04) contrast(1.10) sepia(0.30) saturate(1.68) hue-rotate(-14deg) drop-shadow(0 0 6px rgba(0, 229, 255, 0.55));
 }
 
 .spa-sub-tray-bg {
@@ -2235,6 +2280,8 @@ select:autofill {
   .spa-selectable-tile-chrome,
   .spa-btn-plate,
   .spa-nav-pill-bg,
+  .spa-nav-key-plate,
+  .spa-nav-key-plate-active,
   .spa-alert-bay-bg,
   .spa-icon-bezel-btn,
   .spa-icon-bezel-btn::after,

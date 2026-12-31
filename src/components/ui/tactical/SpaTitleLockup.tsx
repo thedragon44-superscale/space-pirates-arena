@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 export interface SpaTitleLockupProps {
   mode?: 'compact' | 'hero';
   showBadge?: boolean;
+  surface?: 'dark' | 'light';
   subtitle?: string;
   className?: string;
 }
@@ -12,6 +13,7 @@ export interface SpaTitleLockupProps {
 export const SpaTitleLockup: React.FC<SpaTitleLockupProps> = ({
   mode = 'compact',
   showBadge = true,
+  surface = 'dark',
   subtitle,
   className,
 }) => {
@@ -54,10 +56,24 @@ export const SpaTitleLockup: React.FC<SpaTitleLockupProps> = ({
         </span>
       )}
       <div className="flex items-baseline gap-1.5 min-w-0 truncate">
-        <span className="spa-title-chrome !tracking-[0.04em] text-xs sm:text-sm uppercase leading-none truncate">
+        <span
+          className={cn(
+            surface === 'light'
+              ? 'font-display font-bold text-[var(--spa-ink-dark)] [text-shadow:none]'
+              : 'spa-title-chrome',
+            '!tracking-[0.04em] text-xs sm:text-sm uppercase leading-none truncate'
+          )}
+        >
           SPACE PIRATE&apos;S
         </span>
-        <span className="spa-title-molten !tracking-[0.04em] text-xs sm:text-sm uppercase leading-none shrink-0">
+        <span
+          className={cn(
+            surface === 'light'
+              ? 'font-display font-bold text-[var(--spa-ink-dark)] [text-shadow:none]'
+              : 'spa-title-molten',
+            '!tracking-[0.04em] text-xs sm:text-sm uppercase leading-none shrink-0'
+          )}
+        >
           ARENA
         </span>
       </div>

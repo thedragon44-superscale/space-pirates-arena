@@ -89,10 +89,7 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   type="button"
                   aria-label="Deck Ops — Engineering Bay Suites"
                   className={cn(
-                    'group/btn relative h-8 px-3.5 inline-flex items-center gap-1.5 font-display text-[10px] font-bold uppercase tracking-[0.12em] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
-                    hasActiveEngineeringView || open
-                      ? 'text-[#fff3d1]'
-                      : 'text-[var(--spa-amber-hot)] hover:text-white'
+                    'group/btn relative h-8 px-3.5 inline-flex items-center gap-1.5 border-0 bg-transparent outline-none font-sans text-[11px] font-extrabold uppercase tracking-[0.06em] leading-none text-[var(--spa-ink-dark)] [text-shadow:none] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-amber)]'
                   )}
                 />
               }
@@ -102,10 +99,9 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
           <span
             aria-hidden="true"
             className={cn(
-              'spa-btn-plate spa-btn-plate-sm',
-              hasActiveEngineeringView || open
-                ? 'spa-btn-plate-primary brightness-115'
-                : 'spa-btn-plate-primary opacity-90'
+              'spa-btn-plate spa-btn-plate-sm spa-btn-plate-primary',
+              (hasActiveEngineeringView || open) &&
+                'brightness-110 drop-shadow-[0_0_5px_rgba(255,176,0,0.55)]'
             )}
           />
           <Wrench className="relative z-10 size-3.5 shrink-0" />

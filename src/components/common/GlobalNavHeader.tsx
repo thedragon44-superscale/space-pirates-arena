@@ -111,11 +111,15 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
   const gunshipRot = getUnitDisplayRotationDeg('assault_gunship', -35);
   const isHomeRoute =
     activeMode === 'play' && !submodeTag && !activeDeckOpsSuite && !commsDrawerOpen;
+  const playActive = activeMode === 'play' && !commsDrawerOpen;
+  const fleetActive = activeMode === 'fleet' && !commsDrawerOpen;
+  const armoryActive = activeMode === 'armory' && !commsDrawerOpen;
+  const commsActive = commsDrawerOpen;
 
   return (
     <TooltipProvider delay={150}>
-      <header className="relative z-30 h-12 shrink-0 bg-[var(--spa-bg-obsidian)] px-4 sm:px-6 flex items-center justify-between gap-3 select-none overflow-hidden">
-        {/* 3-slice armored top bulkhead rail */}
+      <header className="relative z-30 h-12 shrink-0 bg-transparent px-4 sm:px-6 flex items-center justify-between gap-3 select-none overflow-hidden">
+        {/* 3-slice bright white-leather armored top bulkhead rail */}
         <span aria-hidden="true" className="spa-rail-top-bg" />
 
         {/* Left Zone: Modular Home Bezel + Static Nameplate + Dynamic Submode Breadcrumb */}
@@ -159,55 +163,49 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <SpaTitleLockup
             mode="compact"
             showBadge={false}
+            surface="light"
             className="hidden sm:inline-flex"
           />
 
           {submodeTag && (
             <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[var(--spa-text-muted)] font-mono text-xs select-none">/</span>
-              <span className="relative h-6 px-3.5 inline-flex items-center text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--spa-cyan)] truncate">
-                <span aria-hidden="true" className="spa-nav-pill-bg spa-nav-pill-bg-sm" />
+              <span className="text-[var(--spa-ink-dark-muted)] font-mono text-xs font-bold select-none">/</span>
+              <span className="relative h-6 px-3.5 inline-flex items-center text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--spa-cyan)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] truncate">
+                <span aria-hidden="true" className="spa-nav-key-plate spa-nav-key-plate-sm" />
                 <span className="relative z-10 truncate">{submodeTag}</span>
               </span>
             </div>
           )}
         </div>
 
-        {/* Center Zone: Armored Center Nav Dock + 4 Nav Pill Plates (PLAY, FLEET, ARMORY, COMMS) */}
+        {/* Center Zone: 4 Standalone Hardware Keys Mounted Directly on White-Leather Header Bar */}
         <nav
           aria-label="Primary Cockpit Navigation"
-          className="relative z-10 flex items-center gap-1 h-11 px-7 sm:px-9 shrink-0"
+          className="relative z-10 flex items-center justify-center gap-2 shrink-0"
         >
-          <span aria-hidden="true" className="spa-nav-dock-bg" />
-
           {/* 1. PLAY (Cyan) */}
           <button
             type="button"
             onClick={onOpenPlayModal ?? onSelectPlay}
-            aria-current={activeMode === 'play' && !commsDrawerOpen ? 'page' : undefined}
+            aria-current={playActive ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
-              activeMode === 'play'
-                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
-                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              playActive
+                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
               aria-hidden="true"
-              className={cn(
-                'spa-nav-pill-bg',
-                activeMode === 'play'
-                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
-              )}
+              className={playActive ? 'spa-nav-key-plate-active' : 'spa-nav-key-plate'}
             />
-            {activeMode === 'play' && (
+            {playActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-3 bottom-0.5 z-10 h-[2px] bg-[var(--spa-cyan)] shadow-[0_0_6px_var(--spa-cyan)]"
+                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-cyan)] shadow-[0_0_6px_var(--spa-cyan)]"
               />
             )}
-            <Crosshair className="relative z-10 size-3.5" />
+            <Crosshair className="relative z-10 size-3.5 shrink-0" />
             <span className="relative z-10">Play</span>
           </button>
 
@@ -215,30 +213,25 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <button
             type="button"
             onClick={onSelectFleet}
-            aria-current={activeMode === 'fleet' && !commsDrawerOpen ? 'page' : undefined}
+            aria-current={fleetActive ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
-              activeMode === 'fleet'
-                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
-                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              fleetActive
+                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
               aria-hidden="true"
-              className={cn(
-                'spa-nav-pill-bg',
-                activeMode === 'fleet'
-                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
-              )}
+              className={fleetActive ? 'spa-nav-key-plate-active' : 'spa-nav-key-plate'}
             />
-            {activeMode === 'fleet' && (
+            {fleetActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-3 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
+                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
               />
             )}
-            <Users className="relative z-10 size-3.5" />
+            <Users className="relative z-10 size-3.5 shrink-0" />
             <span className="relative z-10">Fleet</span>
           </button>
 
@@ -246,30 +239,25 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           <button
             type="button"
             onClick={onSelectArmory}
-            aria-current={activeMode === 'armory' && !commsDrawerOpen ? 'page' : undefined}
+            aria-current={armoryActive ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
-              activeMode === 'armory'
-                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
-                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              armoryActive
+                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
               aria-hidden="true"
-              className={cn(
-                'spa-nav-pill-bg',
-                activeMode === 'armory'
-                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
-              )}
+              className={armoryActive ? 'spa-nav-key-plate-active' : 'spa-nav-key-plate'}
             />
-            {activeMode === 'armory' && (
+            {armoryActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-3 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
+                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
               />
             )}
-            <ShoppingBag className="relative z-10 size-3.5" />
+            <ShoppingBag className="relative z-10 size-3.5 shrink-0" />
             <span className="relative z-10">Armory</span>
             {cartCount > 0 && (
               <span className="relative z-10 ml-0.5 px-1.5 py-0 rounded-full bg-[var(--spa-amber)] text-[#05070d] font-mono text-[9px] font-bold leading-4 spa-tabular [text-shadow:none]">
@@ -291,32 +279,27 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                 <button
                   type="button"
                   onClick={onToggleComms}
-                  aria-pressed={commsDrawerOpen}
+                  aria-pressed={commsActive}
                   className={cn(
-                    'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
-                    commsDrawerOpen
-                      ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
-                      : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
+                    'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+                    commsActive
+                      ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                      : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
                   )}
                 />
               }
             >
               <span
                 aria-hidden="true"
-                className={cn(
-                  'spa-nav-pill-bg',
-                  commsDrawerOpen
-                    ? 'brightness-100 drop-shadow-[0_0_5px_rgba(34,245,158,0.45)]'
-                    : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
-                )}
+                className={commsActive ? 'spa-nav-key-plate-active' : 'spa-nav-key-plate'}
               />
-              {commsDrawerOpen && (
+              {commsActive && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-3 bottom-0.5 z-10 h-[2px] bg-[var(--spa-emerald)] shadow-[0_0_6px_var(--spa-emerald)]"
+                  className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-emerald)] shadow-[0_0_6px_var(--spa-emerald)]"
                 />
               )}
-              <Lock className="relative z-10 size-3.5" />
+              <Lock className="relative z-10 size-3.5 shrink-0" />
               <span className="relative z-10">Comms</span>
               {commsUnread > 0 && (
                 <span className="relative z-10 ml-0.5 px-1.5 py-0 rounded-full bg-[var(--spa-emerald)] text-[#05070d] font-mono text-[9px] font-bold leading-4 spa-tabular [text-shadow:none]">
@@ -340,20 +323,17 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                   type="button"
                   aria-label="Open Account and Graphics Settings"
                   onClick={onOpenClientSettings}
-                  className="group/pill relative inline-flex items-center gap-2 h-8 px-4 max-w-[228px] spa-snap cursor-pointer shrink-0 [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
+                  className="group/nav relative inline-flex items-center gap-2 h-8 px-4 max-w-[228px] border-0 bg-transparent outline-none spa-snap cursor-pointer shrink-0 active:translate-y-[1px] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]"
                 />
               }
             >
-              <span
-                aria-hidden="true"
-                className="spa-nav-pill-bg group-hover/pill:brightness-120 group-hover/pill:drop-shadow-[0_0_5px_rgba(0,229,255,0.4)]"
-              />
+              <span aria-hidden="true" className="spa-nav-key-plate" />
               <span className="relative z-10 size-1.5 bg-[var(--spa-emerald)] shrink-0" />
-              <span className="relative z-10 hidden md:inline text-[11px] font-mono font-semibold text-[var(--spa-text-primary)] truncate">
+              <span className="relative z-10 hidden md:inline text-[11px] font-mono font-semibold text-[#f4f5f0] truncate">
                 {player.username}
               </span>
               {isAdmin && (
-                <span className="relative z-10 hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,157,0,0.22)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
+                <span className="relative z-10 hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,176,0,0.22)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
                   <Crown className="size-2.5" />
                   <span>Admin</span>
                 </span>
@@ -506,7 +486,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                 />
               }
             >
-              <span aria-hidden="true" className="spa-nav-pill-bg opacity-90" />
+              <span aria-hidden="true" className="spa-nav-key-plate" />
               <Lock className="relative z-10 size-3 shrink-0" />
               <span className="relative z-10 hidden xl:inline">Fullscreen: Locked</span>
             </TooltipTrigger>
