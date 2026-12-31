@@ -125,10 +125,10 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
     <div className={cn('flex flex-col gap-1.5', className)}>
       <div
         className={cn(
-          'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden p-[2px]',
+          'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden',
           heightCls,
           insufficientFunds && 'spa-input-chrome-danger',
-          !insufficientFunds && dirty && 'spa-input-chrome-amber shadow-[inset_3px_0_0_var(--spa-amber)]',
+          !insufficientFunds && dirty && 'spa-input-chrome-amber spa-input-chrome-dirty',
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
@@ -196,7 +196,7 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
             }
           }}
           className={cn(
-            'relative z-10 h-full flex-1 min-w-0 bg-transparent px-2 text-right font-mono font-bold text-[var(--spa-text-primary)] spa-tabular outline-none',
+            'relative z-10 h-full flex-1 min-w-0 rounded-none border-0 bg-transparent px-2 text-right font-mono font-bold text-[var(--spa-text-primary)] spa-tabular shadow-none outline-none',
             inputTextCls
           )}
         />

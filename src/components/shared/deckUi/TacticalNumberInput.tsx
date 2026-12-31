@@ -97,9 +97,9 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
   return (
     <div
       className={cn(
-        'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden p-[2px]',
+        'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden',
         heightCls,
-        dirty && 'spa-input-chrome-amber shadow-[inset_3px_0_0_var(--spa-amber)]',
+        dirty && 'spa-input-chrome-amber spa-input-chrome-dirty',
         disabled && 'opacity-50 pointer-events-none',
         className
       )}

@@ -78,6 +78,8 @@ export const BufferedNumberInput: React.FC<BufferedNumberInputProps> = ({
 
   return (
     <Input
+      bare={bare}
+      chromeSize={bare ? undefined : 'sm'}
       type="text"
       inputMode={integer ? 'numeric' : 'decimal'}
       aria-label={ariaLabel}
@@ -154,8 +156,8 @@ export const BufferedNumberInput: React.FC<BufferedNumberInputProps> = ({
       }}
       className={cn(
         bare
-          ? '[border-image:none] border-0 bg-transparent text-[var(--spa-text-primary)] shadow-none focus-visible:shadow-none focus:shadow-none'
-          : 'spa-input-skin-sm px-2',
+          ? 'text-[var(--spa-text-primary)]'
+          : 'px-2',
         className
       )}
     />

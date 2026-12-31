@@ -416,7 +416,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           required
                           autoComplete="username"
                           placeholder="Enter username"
-                          className="spa-input-deck h-9 px-3 rounded-none text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
+                          className="h-9 px-2.5 text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
                         />
                       </div>
 
@@ -436,7 +436,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                           required
                           autoComplete={isRegister ? 'new-password' : 'current-password'}
                           placeholder="Enter password"
-                          className="spa-input-deck h-9 px-3 rounded-none text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
+                          className="h-9 px-2.5 text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
                         />
                       </div>
 
@@ -457,7 +457,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                             required
                             autoComplete="new-password"
                             placeholder="Re-enter password"
-                            className="spa-input-deck h-9 px-3 rounded-none text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
+                            className="h-9 px-2.5 text-sm font-mono text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
                           />
                         </div>
                       )}

@@ -549,11 +549,12 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
             <div className="spa-input-chrome-sm flex items-center h-8">
               <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
               <Input
+                bare
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search chats or commanders..."
-                className="relative z-10 h-full pl-8 pr-7 text-xs font-mono [border-image:none] border-0 bg-transparent text-[#f4f5f0] focus:shadow-none focus-visible:shadow-none"
+                className="relative z-10 h-full pl-7 pr-7 text-xs font-mono text-[#f4f5f0]"
               />
               {searchQuery && (
                 <button

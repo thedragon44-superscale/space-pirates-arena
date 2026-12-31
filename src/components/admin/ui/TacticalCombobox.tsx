@@ -183,7 +183,7 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
           {/* Search Input */}
           <div className="relative z-10 p-2 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
             <div className="spa-input-chrome-sm flex items-center h-7">
-              <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2 z-10 pointer-events-none" />
+              <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2.5 z-10 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -200,7 +200,7 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
                   }
                 }}
                 placeholder={searchPlaceholder}
-                className="relative z-10 w-full h-full pl-7 pr-2 bg-transparent font-mono text-[11px] text-[#f4f5f0] placeholder:text-[var(--spa-text-muted)] outline-none"
+                className="relative z-10 w-full h-full rounded-none border-0 pl-7 pr-2 bg-transparent font-mono text-[11px] text-[#f4f5f0] placeholder:text-[var(--spa-text-muted)] shadow-none outline-none"
               />
             </div>
           </div>
