@@ -4,116 +4,124 @@ import { ADMIN_CONFIG_TAB_LABELS, type VariableDoc } from './types';
 
 export const SPAWN_POOLS_DOCS: readonly VariableDoc[] = [
   // =========================================================================
-  // TAB 4: MAP SPAWN POOLS (SpacePiratesArenaMapPoolPanel)
+  // 4.1 MAP-LEVEL FLOATING SETTINGS
   // =========================================================================
   {
     id: 'pool.maxFloatingObjects',
     key: 'maxFloatingObjects',
-    label: 'Max Floaters',
+    label: 'Maximum Floating Objects',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.1 Map-Level Floating Settings',
-    range: 'Integer (0–30)',
+    range: 'Integer (0–30 objects)',
+    plainEnglish: 'Total cap on how many drifting asteroids, nebulae, or hazards can be on this map at the same time.',
     impact:
-      'Maximum number of drifting environmental objects allowed on this Arena map simultaneously (0 = static landmarks only).',
+      'Set to 0 for a static map with only permanent landmarks. Higher numbers make the arena busier with more moving cover and drifting resource nodes.',
   },
   {
     id: 'pool.floatSpawnIntervalSec',
     key: 'floatSpawnIntervalSec',
-    label: 'Spawn Interval (s)',
+    label: 'Floating Object Spawn Interval (seconds)',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.1 Map-Level Floating Settings',
-    range: 'Integer (1–300)',
-    impact:
-      'Seconds between server attempts to spawn a new floating object when below maxFloatingObjects.',
+    range: 'Integer (1–300 s)',
+    plainEnglish: 'How often the server tries to drift a new object onto the map when below the cap.',
+    impact: 'Shorter interval refills the map quickly after objects drift off; longer interval keeps spawns sparse.',
   },
+
+  // =========================================================================
+  // 4.2 PER-BLUEPRINT POOL ENTRY SETTINGS
+  // =========================================================================
   {
     id: 'pool.blueprintId',
     key: 'blueprintId',
-    label: 'Blueprint',
+    label: 'Celestial Blueprint',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Env Blueprint Selector',
-    impact:
-      'The environmental object blueprint (asteroid, nebula, rift, etc.) eligible to drift across this map.',
+    range: 'Environment Blueprint Selector',
+    plainEnglish: 'The specific asteroid, nebula, rift, or hazard blueprint you are adding to this map’s spawn pool.',
+    impact: 'Only blueprints added to the table below can drift onto this map during matches.',
   },
   {
     id: 'pool.spawnWeight',
     key: 'spawnWeight',
-    label: 'Wt',
+    label: 'Spawn Weight',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
     range: 'Integer (1–500)',
-    impact:
-      'Relative weighted chance this blueprint is chosen when the map spawns a new floater.',
+    plainEnglish: 'How likely this blueprint is to be picked compared to the other rows in the pool.',
+    impact: 'The live Share % bar updates automatically—higher weight means this object shows up more often.',
+    keywords: ['wt', 'weight', 'share', 'chance'],
   },
   {
     id: 'pool.maxConcurrent',
     key: 'maxConcurrent',
-    label: 'Max',
+    label: 'Maximum Simultaneous Copies',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
     range: 'Integer (1–20)',
-    impact:
-      'Cap on how many simultaneous copies of this specific blueprint can exist on the map at once.',
+    plainEnglish: 'Hard cap on how many copies of this specific blueprint can exist on the map at once.',
+    impact: 'Prevents rare hazards (like gravity rifts) from flooding the map even if their weight rolls twice in a row.',
   },
   {
     id: 'pool.scaleOverride',
     key: 'scaleOverride',
-    label: 'Scale',
+    label: 'Size Scale Override',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Float (0.20–3.00 or blank)',
-    impact:
-      "Overrides the blueprint's default physical size/collision scale for this map. Leave blank (auto) to use blueprint default.",
+    range: 'Float (0.20×–3.00×, or blank = blueprint default)',
+    plainEnglish: 'Makes this object bigger or smaller specifically on this map.',
+    impact: 'Leave blank to use the blueprint’s default size (`def:`). Scales both visuals and collision hitbox.',
   },
   {
     id: 'pool.speedMin',
     key: 'speedMin',
-    label: 'SpdMin',
+    label: 'Minimum Drift Speed',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Float (0–20 or blank)',
-    impact:
-      'Overrides the minimum drift velocity for spawned instances. Leave blank (auto) for blueprint default.',
+    range: 'Float (0–20, or blank = blueprint default)',
+    plainEnglish: 'Slowest speed this object can drift across the map.',
+    impact: 'Leave blank for blueprint default. Set to 0 to allow nearly stationary drifters.',
+    keywords: ['spdmin', 'speed', 'drift'],
   },
   {
     id: 'pool.speedMax',
     key: 'speedMax',
-    label: 'SpdMax',
+    label: 'Maximum Drift Speed',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Float (0–20 or blank)',
-    impact:
-      'Overrides the maximum drift velocity for spawned instances. Leave blank (auto) for blueprint default.',
+    range: 'Float (0–20, or blank = blueprint default)',
+    plainEnglish: 'Fastest speed this object can drift across the map.',
+    impact: 'Higher speeds turn asteroids into fast-moving hazards that ships have to dodge.',
+    keywords: ['spdmax', 'speed', 'drift'],
   },
   {
     id: 'pool.wraps',
     key: 'minWraps / maxWraps',
-    label: 'Wraps (min – max)',
+    label: 'Arena Edge Wraps (Min – Max)',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Integer (0–20 or blank)',
-    impact:
-      'Minimum and maximum number of times a drifting object wraps across arena edges before despawning.',
+    range: 'Integer (0–20, or blank = blueprint default)',
+    plainEnglish: 'How many times a drifting object loops back to the opposite side of the map before despawning.',
+    impact: '0 = leaves the map permanently after one pass; higher numbers keep the object circulating longer.',
   },
   {
     id: 'pool.isEnabled',
     key: 'isEnabled',
-    label: 'On',
+    label: 'Active in Spawn Pool',
     tab: 'spawn-pools',
     tabLabel: ADMIN_CONFIG_TAB_LABELS['spawn-pools'],
     section: '4.2 Per-Blueprint Pool Entry Settings',
-    range: 'Boolean',
-    impact:
-      "Temporarily enables or disables this blueprint in the map's spawn pool without deleting its tuning row.",
+    range: 'Boolean (On / Off)',
+    plainEnglish: 'Temporarily turns this blueprint on or off without deleting its row.',
+    impact: 'Useful for testing how a map feels without a specific hazard while keeping your tuned numbers saved.',
   },
 ];

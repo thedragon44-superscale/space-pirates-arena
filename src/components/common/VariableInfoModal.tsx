@@ -113,6 +113,8 @@ const TAB_ACCENT_CLASS: Record<AdminConfigTab, string> = {
   units: 'bg-[var(--spa-amber-dim)] border-[var(--spa-amber)] text-[var(--spa-amber-hot)]',
   'spawn-pools': 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]',
   'lore-ai': 'bg-[var(--spa-magenta-dim)] border-[var(--spa-border-magenta)] text-[var(--spa-magenta)]',
+  'pilot-creator': 'bg-purple-500/15 border-purple-400 text-purple-300',
+  'dev-tuning': 'bg-[var(--spa-emerald-dim)] border-[var(--spa-emerald)] text-[var(--spa-emerald)]',
 };
 
 export interface ConfigHelpTriggerProps {
@@ -130,6 +132,8 @@ export const ConfigHelpTrigger: React.FC<ConfigHelpTriggerProps> = React.memo(
     const openDoc = useVariableInfoStore((s) => s.openDoc);
     const doc = getVariableDoc(fieldKey);
     if (!doc) return null;
+
+    const hoverSummary = doc.plainEnglish || doc.impact;
 
     return (
       <Tooltip>
@@ -154,7 +158,7 @@ export const ConfigHelpTrigger: React.FC<ConfigHelpTriggerProps> = React.memo(
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="z-[110] w-64 p-2.5 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000] font-mono text-[10px]"
+          className="z-[110] w-72 p-2.5 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[3px_3px_0px_#000000] font-mono text-[10px]"
         >
           <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-1">
@@ -165,10 +169,10 @@ export const ConfigHelpTrigger: React.FC<ConfigHelpTriggerProps> = React.memo(
             </div>
             <div className="text-[9px] text-[var(--spa-amber-hot)] font-bold">{doc.range}</div>
             <p className="font-sans text-[11px] leading-snug text-[var(--spa-text-secondary)]">
-              {doc.impact}
+              {hoverSummary}
             </p>
             <div className="pt-1 border-t border-[var(--spa-border-dim)] text-[9px] text-[var(--spa-text-muted)]">
-              Click ? to open full Config Reference
+              Click ? for gameplay impact{doc.options?.length ? ' & option list' : ''}
             </div>
           </div>
         </TooltipContent>
@@ -355,7 +359,7 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                     close();
                   }
                 }}
-                placeholder="Search variables by name, DB key, range, or effect (e.g. cryo, harvester, clinch, leash, wraps)..."
+                placeholder="Search variables by name, DB key, range, or effect (e.g. cryo, payload, harvester, clinch, leash)..."
                 aria-label="Search SPA Admin configuration variables"
                 className="h-8 pl-8 pr-8 rounded-none border-2 border-[var(--spa-border-cyan)] bg-[var(--spa-surface-well)] focus-visible:border-[var(--spa-cyan)] font-mono text-xs text-[var(--spa-text-primary)]"
               />
@@ -480,14 +484,50 @@ export const VariableInfoModal: React.FC<VariableInfoModalProps> = ({
                     </div>
                   </div>
 
+                  {activeDoc.plainEnglish && (
+                    <TelemetryWell contentClassName="p-4 flex flex-col gap-1.5 font-sans">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                        What It Is (Plain English)
+                      </span>
+                      <p className="text-xs sm:text-sm text-[var(--spa-text-primary)] leading-relaxed">
+                        {activeDoc.plainEnglish}
+                      </p>
+                    </TelemetryWell>
+                  )}
+
                   <TelemetryWell contentClassName="p-4 flex flex-col gap-1.5 font-sans">
                     <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-                      Live Gameplay Impact
+                      How It Affects Gameplay
                     </span>
                     <p className="text-xs sm:text-sm text-[var(--spa-text-primary)] leading-relaxed">
                       {activeDoc.impact}
                     </p>
                   </TelemetryWell>
+
+                  {activeDoc.options && activeDoc.options.length > 0 && (
+                    <TelemetryWell contentClassName="p-4 flex flex-col gap-2 font-sans">
+                      <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--spa-magenta)]">
+                        Available Options ({activeDoc.options.length})
+                      </span>
+                      <div className="flex flex-col divide-y divide-[var(--spa-border-dim)]">
+                        {activeDoc.options.map((opt) => (
+                          <div key={opt.value} className="py-2 first:pt-0 last:pb-0 flex flex-col gap-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-display text-xs font-bold uppercase text-[var(--spa-text-primary)]">
+                                {opt.label}
+                              </span>
+                              <span className="font-mono text-[10px] text-[var(--spa-cyan)]">
+                                {opt.value || 'none'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[var(--spa-text-secondary)] leading-snug">
+                              {opt.plainEnglish}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    </TelemetryWell>
+                  )}
 
                   <TelemetryWell
                     tone="emerald"

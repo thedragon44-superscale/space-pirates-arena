@@ -1,36 +1,52 @@
 // src/constants/variableDocs/index.ts
-// Authoritative SPA Admin Configuration Reference Dictionary (synced 1:1 with src/context_docs/config_reference.md).
-// Powers inline `?` tooltips, the universal VariableInfoModal, and the Admin Console Search Engine.
+// Unified SPA Admin Configuration Reference Dictionary + Search Engine.
+import { DEV_TUNING_DOCS } from './devTuningDocs';
+import { GAME_MODES_DOCS } from './gameModesDocs';
 import { LORE_AI_DOCS } from './loreAiDocs';
+import { PILOT_CREATOR_DOCS } from './pilotCreatorDocs';
 import { RESOURCES_DOCS } from './resourcesDocs';
 import { RULESETS_DOCS } from './rulesetsDocs';
 import { SPAWN_POOLS_DOCS } from './spawnPoolsDocs';
-import { type AdminConfigTab, type VariableDoc } from './types';
+import {
+  ADMIN_CONFIG_TAB_LABELS,
+  type AdminConfigTab,
+  type VariableDoc,
+  type VariableDocOption,
+} from './types';
 import { UNITS_DOCS } from './unitsDocs';
 
-export { ADMIN_CONFIG_TAB_LABELS, type AdminConfigTab, type VariableDoc } from './types';
+export {
+  ADMIN_CONFIG_TAB_LABELS,
+  type AdminConfigTab,
+  type VariableDoc,
+  type VariableDocOption,
+};
 
 export const SPA_CONFIG_DOCS: readonly VariableDoc[] = [
   ...RULESETS_DOCS,
+  ...GAME_MODES_DOCS,
   ...RESOURCES_DOCS,
   ...UNITS_DOCS,
   ...SPAWN_POOLS_DOCS,
   ...LORE_AI_DOCS,
+  ...PILOT_CREATOR_DOCS,
+  ...DEV_TUNING_DOCS,
 ];
 
-export const VARIABLE_DOCS: Record<string, VariableDoc> = Object.fromEntries(
-  SPA_CONFIG_DOCS.map((doc) => [doc.id, doc])
-);
+const DOC_BY_ID = new Map<string, VariableDoc>();
+const DOC_BY_KEY = new Map<string, VariableDoc>();
 
-export function getVariableDoc(idOrKey: string): VariableDoc | null {
-  if (VARIABLE_DOCS[idOrKey]) return VARIABLE_DOCS[idOrKey];
-  return SPA_CONFIG_DOCS.find((d) => d.key === idOrKey) || null;
+for (const doc of SPA_CONFIG_DOCS) {
+  DOC_BY_ID.set(doc.id, doc);
+  if (!DOC_BY_KEY.has(doc.key)) {
+    DOC_BY_KEY.set(doc.key, doc);
+  }
 }
 
-/**
- * Instant ranked search engine across all SPA Admin configuration variables.
- * Scores exact key/label hits highest, followed by prefix, substring, and impact matches.
- */
+export function getVariableDoc(idOrKey: string): VariableDoc | undefined {
+  return DOC_BY_ID.get(idOrKey) ?? DOC_BY_KEY.get(idOrKey);
+}
+
 export function searchVariableDocs(
   query: string,
   tabFilter: AdminConfigTab | 'all' = 'all'
@@ -38,46 +54,40 @@ export function searchVariableDocs(
   const pool =
     tabFilter === 'all'
       ? SPA_CONFIG_DOCS
-      : SPA_CONFIG_DOCS.filter((doc) => doc.tab === tabFilter);
+      : SPA_CONFIG_DOCS.filter((d) => d.tab === tabFilter);
 
-  const trimmed = query.trim().toLowerCase();
-  if (!trimmed) return [...pool];
+  const q = query.trim().toLowerCase();
+  if (!q) return [...pool];
 
-  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  const terms = q.split(/\s+/).filter(Boolean);
   const scored: Array<{ doc: VariableDoc; score: number }> = [];
 
   for (const doc of pool) {
-    const keyLow = doc.key.toLowerCase();
-    const labelLow = doc.label.toLowerCase();
-    const sectionLow = doc.section.toLowerCase();
-    const tabLow = doc.tabLabel.toLowerCase();
-    const rangeLow = doc.range.toLowerCase();
-    const impactLow = doc.impact.toLowerCase();
-    const keywordsLow = (doc.keywords || []).join(' ').toLowerCase();
-    const combined = `${keyLow} ${labelLow} ${sectionLow} ${tabLow} ${rangeLow} ${impactLow} ${keywordsLow}`;
+    const labelL = doc.label.toLowerCase();
+    const keyL = doc.key.toLowerCase();
+    const sectionL = doc.section.toLowerCase();
+    const rangeL = doc.range.toLowerCase();
+    const plainL = (doc.plainEnglish ?? '').toLowerCase();
+    const impactL = doc.impact.toLowerCase();
+    const kwL = (doc.keywords ?? []).join(' ').toLowerCase();
+    const optsL = (doc.options ?? [])
+      .map((o) => `${o.value} ${o.label} ${o.plainEnglish}`)
+      .join(' ')
+      .toLowerCase();
 
-    // Every whitespace token must appear somewhere in the variable's metadata
-    let allMatch = true;
+    const haystack = `${labelL} ${keyL} ${sectionL} ${rangeL} ${plainL} ${impactL} ${kwL} ${optsL}`;
+    if (!terms.every((t) => haystack.includes(t))) continue;
+
     let score = 0;
+    if (labelL === q || keyL === q) score += 100;
+    else if (labelL.startsWith(q) || keyL.startsWith(q)) score += 60;
+    else if (labelL.includes(q) || keyL.includes(q)) score += 40;
+    if (plainL.includes(q)) score += 20;
+    if (kwL.includes(q)) score += 15;
+    if (optsL.includes(q)) score += 10;
+    if (impactL.includes(q)) score += 5;
 
-    for (const tok of tokens) {
-      if (!combined.includes(tok)) {
-        allMatch = false;
-        break;
-      }
-      if (keyLow === tok || labelLow === tok) score += 100;
-      else if (keyLow.startsWith(tok) || labelLow.startsWith(tok)) score += 60;
-      else if (labelLow.includes(tok)) score += 40;
-      else if (keyLow.includes(tok)) score += 35;
-      else if (keywordsLow.includes(tok)) score += 25;
-      else if (sectionLow.includes(tok) || tabLow.includes(tok)) score += 15;
-      else if (rangeLow.includes(tok)) score += 10;
-      else score += 5;
-    }
-
-    if (allMatch) {
-      scored.push({ doc, score });
-    }
+    scored.push({ doc, score });
   }
 
   scored.sort((a, b) => b.score - a.score || a.doc.label.localeCompare(b.doc.label));

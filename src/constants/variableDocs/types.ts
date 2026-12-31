@@ -7,14 +7,25 @@ export type AdminConfigTab =
   | 'resources'
   | 'units'
   | 'spawn-pools'
-  | 'lore-ai';
+  | 'lore-ai'
+  | 'pilot-creator'
+  | 'dev-tuning';
+
+export interface VariableDocOption {
+  /** Exact stored enum / DB value */
+  value: string;
+  /** Human-readable option label */
+  label: string;
+  /** Plain-English explanation of what this option does in a match */
+  plainEnglish: string;
+}
 
 export interface VariableDoc {
   /** Unique lookup ID (prefixed when a DB key appears in multiple tabs) */
   id: string;
   /** Exact frontend / PostgreSQL field key */
   key: string;
-  /** Displayed UI label */
+  /** Full, un-truncated English name (never abbreviated) */
   label: string;
   /** Parent SPA Admin tab */
   tab: AdminConfigTab;
@@ -24,8 +35,12 @@ export interface VariableDoc {
   section: string;
   /** Valid type, range, step, or enum options */
   range: string;
-  /** Live gameplay impact description */
+  /** Everyday layman's explanation of what this setting is (shown in hover tooltip + modal) */
+  plainEnglish?: string;
+  /** Concrete gameplay effect when raised/lowered or toggled */
   impact: string;
+  /** Optional option-by-option breakdown for dropdowns & segmented controls */
+  options?: readonly VariableDocOption[];
   /** Optional extra search aliases */
   keywords?: string[];
 }
@@ -37,4 +52,6 @@ export const ADMIN_CONFIG_TAB_LABELS: Record<AdminConfigTab, string> = {
   units: 'Units Roster',
   'spawn-pools': 'Map Spawn Pools',
   'lore-ai': 'Lore & AI Commanders',
+  'pilot-creator': 'Pilot Creator',
+  'dev-tuning': 'Dev Tuning',
 };
