@@ -60,7 +60,7 @@ export function TacticalSegmentedControl<T extends string = string>({
         }
       }}
       className={cn(
-        'relative inline-flex items-stretch bg-[var(--spa-surface-well)] p-[5px] gap-0.5',
+        'spa-segment-tray-shell relative inline-flex items-stretch border-0 p-[5px] gap-0.5',
         fullWidth && 'w-full',
         className
       )}
@@ -75,11 +75,11 @@ export function TacticalSegmentedControl<T extends string = string>({
             disabled={disabled || opt.disabled}
             title={opt.title}
             className={cn(
-              'relative isolate z-10 inline-flex items-center justify-center gap-1 rounded-none border border-transparent font-mono font-bold uppercase tracking-[0.06em] spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none',
-              size === 'sm' ? 'h-6 px-2.5 text-[10px]' : 'h-7 px-3 text-[11px]',
-              fullWidth && 'flex-1 min-w-0',
+              'relative isolate z-10 inline-flex min-w-0 items-center justify-center gap-1 rounded-none border-0 bg-transparent font-sans font-bold uppercase tracking-[0.04em] leading-none spa-snap cursor-pointer outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)] disabled:opacity-40 disabled:cursor-not-allowed',
+              size === 'sm' ? 'h-6 px-3 text-[10px]' : 'h-7 px-3.5 text-[11px]',
+              fullWidth && 'flex-1',
               isActive
-                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                ? 'text-[var(--spa-ink-dark)] font-bold [text-shadow:none]'
                 : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
@@ -89,13 +89,13 @@ export function TacticalSegmentedControl<T extends string = string>({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'pointer-events-none absolute inset-x-1.5 bottom-0 z-10 h-[2px]',
+                    'pointer-events-none absolute inset-x-2 bottom-0 z-10 h-[2px]',
                     PRESSED_ACCENT_BAR[accent]
                   )}
                 />
               </>
             )}
-            <span className="relative z-10 inline-flex items-center gap-1 min-w-0">
+            <span className="relative z-10 inline-flex items-center justify-center gap-1 min-w-0 max-w-full truncate leading-none">
               {opt.icon && <span className="shrink-0 inline-flex items-center">{opt.icon}</span>}
               <span className="truncate">{opt.label}</span>
             </span>

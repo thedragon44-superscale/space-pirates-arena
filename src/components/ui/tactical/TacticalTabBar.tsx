@@ -45,10 +45,10 @@ export function TacticalTabBar<T extends string = string>({
       role="tablist"
       aria-orientation={orientation}
       className={cn(
-        'flex gap-1',
+        'flex gap-1 border-0',
         isVertical
           ? 'flex-col'
-          : 'flex-row flex-wrap items-end border-b border-[var(--spa-border-dim)]',
+          : 'flex-row flex-wrap items-end',
         className
       )}
     >
@@ -65,15 +65,15 @@ export function TacticalTabBar<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative isolate inline-flex items-center gap-2 font-display uppercase spa-snap select-none overflow-hidden',
-              isVertical ? 'w-full justify-between text-left' : '',
+              'relative isolate inline-flex items-center gap-1.5 rounded-none border-0 bg-transparent font-sans uppercase leading-none tracking-[0.04em] spa-snap select-none overflow-hidden outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              isVertical ? 'w-full justify-between text-left' : 'justify-center',
               size === 'sm'
-                ? 'px-3.5 py-1.5 text-[10px] tracking-[0.05em]'
-                : 'px-4 py-2 text-[11px] tracking-[0.06em]',
+                ? 'px-3.5 py-1.5 text-[10px]'
+                : 'px-4 py-2 text-[11px]',
               item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
               active
-                ? 'border-0 bg-transparent text-[var(--spa-ink-dark)] font-bold [text-shadow:none]'
-                : 'border-0 bg-transparent font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                ? 'text-[var(--spa-ink-dark)] font-bold [text-shadow:none]'
+                : 'font-semibold text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
             <SkinChrome
@@ -89,19 +89,19 @@ export function TacticalTabBar<T extends string = string>({
                 aria-hidden="true"
                 className={cn(
                   'pointer-events-none absolute z-10',
-                  isVertical ? 'inset-y-0 left-0 w-[3px]' : 'inset-x-0 bottom-0 h-[2px]',
+                  isVertical ? 'inset-y-0 left-0 w-[3px]' : 'inset-x-2 bottom-0 h-[2px]',
                   ACCENT_BAR[accent]
                 )}
               />
             )}
 
-            <span className="relative z-10 inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span className="relative z-10 inline-flex items-center gap-1.5 min-w-0 max-w-full truncate leading-none">
               {item.icon && <span className="shrink-0">{item.icon}</span>}
               <span className="truncate">{item.label}</span>
             </span>
 
             {item.badge !== undefined && (
-              <span className="relative z-10 shrink-0 spa-tabular text-[9px]">{item.badge}</span>
+              <span className="relative z-10 shrink-0 spa-tabular text-[9px] leading-none">{item.badge}</span>
             )}
           </button>
         );

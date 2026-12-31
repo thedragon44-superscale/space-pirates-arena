@@ -4,22 +4,21 @@ import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
-import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
+import { SkinChrome, type SkinChromeTone } from "@/components/ui/tactical/SkinChrome"
 
 const toggleVariants = cva(
-  "relative isolate inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-none border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-75 ease-linear outline-none select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:pointer-events-none disabled:opacity-50 aria-pressed:text-[var(--spa-ink-dark)] aria-pressed:font-extrabold aria-pressed:[text-shadow:none] data-pressed:text-[var(--spa-ink-dark)] data-pressed:font-extrabold data-pressed:[text-shadow:none] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+  "relative isolate inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-sans font-semibold uppercase tracking-[0.04em] leading-none whitespace-nowrap transition-[color,filter,opacity] duration-75 ease-linear outline-none select-none hover:text-foreground focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)] disabled:pointer-events-none disabled:opacity-50 aria-pressed:text-[var(--spa-ink-dark)] aria-pressed:font-bold aria-pressed:[text-shadow:none] data-pressed:text-[var(--spa-ink-dark)] data-pressed:font-bold data-pressed:[text-shadow:none] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       variant: {
-        default: "bg-transparent text-muted-foreground",
-        outline:
-          "bg-transparent text-muted-foreground hover:text-foreground data-pressed:text-[var(--spa-ink-dark)] data-pressed:font-extrabold data-pressed:[text-shadow:none]",
+        default: "text-muted-foreground",
+        outline: "text-muted-foreground hover:text-foreground",
       },
       size: {
-        default: "h-8 min-w-8 px-2.5",
-        sm: "h-7 min-w-7 px-2 text-[11px]",
-        xs: "h-6 min-w-6 px-1.5 text-[10px]",
-        lg: "h-9 min-w-9 px-3",
+        default: "h-8 min-w-8 px-3 text-[11px]",
+        sm: "h-7 min-w-7 px-3 text-[10px]",
+        xs: "h-6 min-w-6 px-2.5 text-[10px]",
+        lg: "h-9 min-w-9 px-3.5 text-xs",
       },
     },
     defaultVariants: {
@@ -58,8 +57,8 @@ function ToggleGroup({
       data-spacing={spacing}
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
-        "group/toggle-group relative flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-none data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch",
-        spacing === 0 && "bg-[var(--spa-surface-well)] p-1",
+        "group/toggle-group relative flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-none border-0 data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch",
+        spacing === 0 && "spa-segment-tray-shell p-[5px] gap-0.5",
         className
       )}
       {...props}
@@ -77,8 +76,12 @@ function ToggleGroupItem({
   children,
   variant,
   size,
+  tone = "cyan",
   ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: TogglePrimitive.Props &
+  VariantProps<typeof toggleVariants> & {
+    tone?: SkinChromeTone
+  }) {
   const context = React.useContext(ToggleGroupContext)
 
   return (
@@ -92,13 +95,15 @@ function ToggleGroupItem({
           variant: variant ?? context.variant,
           size: size ?? context.size,
         }),
-        "z-10 shrink-0 focus:z-20 focus-visible:z-20 group-data-[spacing=0]/toggle-group:group-data-[orientation=horizontal]/toggle-group:-ml-px group-data-[spacing=0]/toggle-group:group-data-[orientation=horizontal]/toggle-group:first:ml-0 group-data-[spacing=0]/toggle-group:group-data-[orientation=vertical]/toggle-group:-mt-px group-data-[spacing=0]/toggle-group:group-data-[orientation=vertical]/toggle-group:first:mt-0",
+        "z-10 min-w-0 shrink-0 focus-visible:z-20",
         className
       )}
       {...props}
     >
-      <SkinChrome slot="segment-active" tone="cyan" size="xs" underlay />
-      <span className="relative z-10 inline-flex items-center gap-1.5">{children}</span>
+      <SkinChrome slot="segment-active" tone={tone} size="xs" underlay />
+      <span className="relative z-10 inline-flex min-w-0 max-w-full items-center justify-center gap-1.5 truncate leading-none">
+        {children}
+      </span>
     </TogglePrimitive>
   )
 }

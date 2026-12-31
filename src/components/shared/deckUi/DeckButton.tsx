@@ -77,7 +77,8 @@ export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          'group/btn relative isolate inline-flex items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-mono uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
+          'group/btn relative isolate inline-flex items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-mono uppercase tracking-[0.04em] leading-none whitespace-nowrap cursor-pointer outline-none active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
+          isPlated && 'focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
           size === 'sm' ? 'h-7 px-3.5 text-[10px]' : 'h-8 px-4 text-[11px]',
           TEXT_BY_VARIANT[variant],
           !isPlated && active && 'border-[var(--spa-border-bright)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)]',
@@ -99,7 +100,7 @@ export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
             )}
           />
         )}
-        <span className="relative z-10 inline-flex items-center justify-center gap-1.5">
+        <span className="relative z-10 inline-flex min-w-0 max-w-full items-center justify-center gap-1.5 truncate leading-none">
           {children}
         </span>
       </button>
@@ -135,10 +136,10 @@ export const DeckIconButton = React.forwardRef<HTMLButtonElement, DeckIconButton
         type={type}
         aria-label={ariaLabel ?? rest['aria-label']}
         className={cn(
-          'shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+          'shrink-0 cursor-pointer outline-none disabled:opacity-45 disabled:cursor-not-allowed',
           variant === 'ghost'
             ? 'inline-flex items-center justify-center border border-transparent hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-well)] spa-snap'
-            : 'spa-icon-bezel-btn',
+            : 'spa-icon-bezel-btn border-0 focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
           size === 'sm' ? 'h-7 w-7' : 'h-8 w-8',
           ICON_TONE_CLASS[variant],
           active && 'brightness-125',

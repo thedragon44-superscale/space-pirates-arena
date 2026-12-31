@@ -1129,6 +1129,29 @@ textarea.spa-input-deck {
   filter: brightness(1) contrast(1.04);
 }
 
+.spa-skin-segment-active.spa-skin-size-xs,
+.spa-skin-segment-active.spa-skin-size-sm {
+  border-image-width: 0 12px 0 12px;
+}
+
+/* Inset well shell for segment_tray.webp (zero square outer corner bleed) */
+.spa-segment-tray-shell {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border: 0;
+  background-color: transparent;
+}
+
+.spa-segment-tray-shell::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 3px 5px;
+  z-index: 0;
+  background-color: var(--spa-surface-well);
+}
+
 /* Bright White Leather — Never Dimmed (Pair with --spa-ink-dark) */
 .spa-skin-select-trigger {
   z-index: 0;
@@ -1827,6 +1850,28 @@ select:autofill {
 [data-slot="toggle-group-item"][data-pressed] > .spa-skin-segment-active,
 [data-slot="toggle-group-item"][aria-pressed="true"] > .spa-skin-segment-active {
   opacity: 1;
+}
+
+/* Enforce zero rectangular borders & dark ink on compact plated segment buttons */
+[data-slot="toggle-group-item"]:not(.h-auto) {
+  border-width: 0 !important;
+  border-color: transparent !important;
+  outline: none !important;
+}
+
+[data-slot="toggle-group-item"]:not(.h-auto)[data-pressed],
+[data-slot="toggle-group-item"]:not(.h-auto)[aria-pressed="true"] {
+  background-color: transparent !important;
+  color: var(--spa-ink-dark) !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+}
+
+[data-slot="toggle-group-item"]:focus-visible,
+[data-slot="tabs-trigger"]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  filter: brightness(1.15) drop-shadow(0 0 5px var(--spa-cyan));
 }
 
 /* --- Native Skinned Checkbox (checkbox_box.webp) --- */

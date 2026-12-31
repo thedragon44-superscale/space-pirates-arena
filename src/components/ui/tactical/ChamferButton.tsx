@@ -13,10 +13,10 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
 }
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
-  xs: 'h-6 px-3 text-[10px] tracking-[0.04em] gap-1',
-  sm: 'h-8 px-4 text-[11px] tracking-[0.05em] gap-1.5',
-  md: 'h-10 px-5 text-xs tracking-[0.06em] gap-2',
-  lg: 'h-12 px-7 text-sm tracking-[0.07em] gap-2.5',
+  xs: 'h-6 px-4 text-[10px] font-sans font-bold tracking-[0.04em] leading-none gap-1',
+  sm: 'h-8 px-4 text-[11px] font-sans font-bold tracking-[0.04em] leading-none gap-1.5',
+  md: 'h-10 px-5 text-xs font-display tracking-[0.06em] leading-none gap-2',
+  lg: 'h-12 px-7 text-sm font-display tracking-[0.07em] leading-none gap-2.5',
 };
 
 const PLATE_SIZE_CLASS: Record<ChamferButtonSize, string> = {
@@ -60,11 +60,11 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
     const isPlated = variant !== 'ghost';
 
     const outerClasses = cn(
-      'group/btn relative inline-flex spa-snap select-none',
+      'group/btn relative inline-flex spa-snap select-none outline-none',
       isPlated
-        ? 'bg-transparent'
-        : 'p-[1px] spa-chamfer-sm bg-transparent hover:bg-[var(--spa-border-dim)]',
-      'active:translate-y-[1px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)]',
+        ? 'border-0 bg-transparent focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]'
+        : 'p-[1px] spa-chamfer-sm bg-transparent hover:bg-[var(--spa-border-dim)] focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)]',
+      'active:translate-y-[1px]',
       disabled ? 'opacity-45 pointer-events-none' : 'cursor-pointer',
       className
     );
@@ -84,7 +84,7 @@ export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonPr
 
         <span
           className={cn(
-            'relative z-10 w-full h-full inline-flex items-center justify-center uppercase font-display spa-snap',
+            'relative z-10 w-full h-full min-w-0 max-w-full inline-flex items-center justify-center uppercase overflow-hidden spa-snap',
             !isPlated && 'spa-chamfer-sm-inner',
             SIZE_CLASSES[size],
             INNER_TEXT_VARIANT[variant]

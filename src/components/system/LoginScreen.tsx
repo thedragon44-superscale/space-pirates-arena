@@ -347,7 +347,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                     {/* Mode Toggle Segmented Control */}
                     <ToggleGroup
                       multiple={false}
-                      spacing={1}
+                      spacing={0}
                       value={[mode]}
                       onValueChange={(nextValues) => {
                         if (nextValues.length === 0) return;
@@ -359,17 +359,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                         }
                       }}
                       aria-label="Authentication Mode"
-                      className="w-full grid grid-cols-2 rounded-none p-0.5 gap-1 bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)]"
+                      className="w-full grid grid-cols-2"
                     >
                       <ToggleGroupItem
                         value="login"
-                        className="h-8 rounded-none font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:text-[var(--spa-cyan)] data-pressed:border data-pressed:border-[var(--spa-border-cyan)] spa-snap cursor-pointer"
+                        tone="cyan"
+                        className="h-8 w-full px-3 font-sans text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]"
                       >
                         Sign In
                       </ToggleGroupItem>
                       <ToggleGroupItem
                         value="register"
-                        className="h-8 rounded-none font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-pressed:bg-[var(--spa-amber-dim)] data-pressed:text-[var(--spa-amber-hot)] data-pressed:border data-pressed:border-[var(--spa-border-amber)] spa-snap cursor-pointer"
+                        tone="amber"
+                        className="h-8 w-full px-3 font-sans text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]"
                       >
                         Create Account
                       </ToggleGroupItem>
