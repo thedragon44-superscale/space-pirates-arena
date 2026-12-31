@@ -383,7 +383,7 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	if !requireDevTesterOrAdminAuthoring(w, r) {
 		return
 	}
 
@@ -570,7 +570,7 @@ func AdminListNarrativeAssetsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	if !requireDevTesterOrAdminAuthoring(w, r) {
 		return
 	}
 
@@ -589,12 +589,10 @@ func AdminListNarrativeAssetsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminNarrativeAssetByIDHandler serves DELETE /api/admin/narrative/assets/:id[?force=true].
+// Deletion remains strictly house_admin/super_admin only.
 func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
-		return
-	}
-	if !requireAdminAuthoring(w, r) {
 		return
 	}
 
@@ -602,6 +600,10 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	idStr := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
 	if idStr == "upload" {
 		AdminUploadNarrativeAssetHandler(w, r)
+		return
+	}
+
+	if !requireAdminAuthoring(w, r) {
 		return
 	}
 

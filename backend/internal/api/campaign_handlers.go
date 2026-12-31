@@ -29,6 +29,20 @@ func requireAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+// requireDevTesterOrAdminAuthoring gates non-destructive asset pipeline operations (media library browse & upload)
+// behind ENABLE_ADMIN_AUTHORING and a live PostgreSQL role of dev_tester, house_admin, or super_admin.
+func requireDevTesterOrAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
+	flag := strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_ADMIN_AUTHORING")))
+	if flag == "false" || flag == "0" || flag == "no" || flag == "off" {
+		http.Error(w, "Forbidden: campaign authoring is disabled on this server", http.StatusForbidden)
+		return false
+	}
+	if _, ok := requireDevTesterOrAdmin(w, r); !ok {
+		return false
+	}
+	return true
+}
+
 // ============================================================================
 // PLAYER CAMPAIGN RUNTIME ENDPOINTS
 // ============================================================================

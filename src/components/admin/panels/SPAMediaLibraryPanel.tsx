@@ -135,6 +135,8 @@ export interface SPAMediaLibraryPanelProps {
   initialFile?: File | null;
   initialFiles?: File[];
   autoSelectOnUpload?: boolean;
+  canDelete?: boolean;
+  canManageSfxBindings?: boolean;
   onModeChange: (mode: MediaLibraryMode) => void;
   onSelect?: (asset: NarrativeAsset) => void;
   onUploaded?: (created: NarrativeAsset[]) => void;
@@ -149,6 +151,8 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   initialFile = null,
   initialFiles,
   autoSelectOnUpload = false,
+  canDelete = true,
+  canManageSfxBindings = true,
   onModeChange,
   onSelect,
   onUploaded,
@@ -386,6 +390,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   };
 
   const handleDelete = async (asset: NarrativeAsset, force = false) => {
+    if (!canDelete) return;
     setError(null);
     try {
       const res = await adminDeleteNarrativeAsset(asset.id, force);
@@ -421,7 +426,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   };
 
   const handleAssignSfxCue = async (asset: NarrativeAsset, cueKey: string) => {
-    if (!cueKey) return;
+    if (!canManageSfxBindings || !cueKey) return;
     setError(null);
     setBusyBindingAssetId(asset.id);
     try {
@@ -435,6 +440,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   };
 
   const handleUnbindSfxCue = async (cueKey: string, assetId: number) => {
+    if (!canManageSfxBindings) return;
     setError(null);
     setArmedUnbind(null);
     setBusyBindingAssetId(assetId);
@@ -820,6 +826,16 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
 
                         {category === 'sfx' &&
                           boundCues.map((cueKey) => {
+                            if (!canManageSfxBindings) {
+                              return (
+                                <span
+                                  key={cueKey}
+                                  className="inline-flex items-center h-4 px-1.5 text-[9px] font-mono border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]"
+                                >
+                                  {cueKey}
+                                </span>
+                              );
+                            }
                             const isArmed =
                               armedUnbind?.assetId === asset.id &&
                               armedUnbind?.cueKey === cueKey;
@@ -892,7 +908,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                         </DeckButton>
                       )}
 
-                      {category === 'sfx' && (
+                      {category === 'sfx' && canManageSfxBindings && (
                         <TacticalSelect
                           size="sm"
                           searchable
@@ -925,12 +941,14 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                         )}
                       </DeckIconButton>
 
-                      <InlineConfirmArm
-                        iconOnly
-                        confirmPrompt="DEL?"
-                        ariaLabel={`Delete ${asset.label}`}
-                        onConfirm={() => void handleDelete(asset, false)}
-                      />
+                      {canDelete && (
+                        <InlineConfirmArm
+                          iconOnly
+                          confirmPrompt="DEL?"
+                          ariaLabel={`Delete ${asset.label}`}
+                          onConfirm={() => void handleDelete(asset, false)}
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1082,12 +1100,14 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                             <Copy className="size-3" />
                           )}
                         </DeckIconButton>
-                        <InlineConfirmArm
-                          iconOnly
-                          confirmPrompt="DEL?"
-                          ariaLabel={`Delete ${asset.label}`}
-                          onConfirm={() => void handleDelete(asset, false)}
-                        />
+                        {canDelete && (
+                          <InlineConfirmArm
+                            iconOnly
+                            confirmPrompt="DEL?"
+                            ariaLabel={`Delete ${asset.label}`}
+                            onConfirm={() => void handleDelete(asset, false)}
+                          />
+                        )}
                       </div>
                     </div>
                     {onSelect && (

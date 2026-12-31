@@ -1041,13 +1041,17 @@ export default function App() {
         />
       )}
 
-      {/* Shell-level Floating Unified Media Library & Pre-Save Cutout Uploader (admin only) */}
+      {/* Shell-level Floating Unified Media Library & Pre-Save Cutout Uploader (dev_tester upload/browse, admin delete) */}
       {__ENABLE_ADMIN_TOOLS__ &&
-        playerIsAdmin &&
+        playerCanAccessDev &&
         mediaLibraryOpen &&
         LazyUnifiedMediaLibraryWindow && (
           <Suspense fallback={null}>
-            <LazyUnifiedMediaLibraryWindow boundsRef={shellContainerRef} />
+            <LazyUnifiedMediaLibraryWindow
+              boundsRef={shellContainerRef}
+              canDelete={playerIsAdmin}
+              canManageSfxBindings={playerIsAdmin}
+            />
           </Suspense>
         )}
 

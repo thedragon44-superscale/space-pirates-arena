@@ -210,47 +210,6 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   STUDIO
                 </span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  useMediaLibraryStore.getState().open({
-                    category: 'portrait',
-                    lockCategory: false,
-                    mode: 'browse',
-                    title: 'Media Library & Uploader',
-                  });
-                }}
-                className={cn(
-                  'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
-                  mediaLibraryOpen
-                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
-                    : 'spa-surface-well border-transparent hover:border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <FolderKanban className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-                  <span className="flex flex-col min-w-0">
-                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
-                      Media Library
-                    </span>
-                    <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
-                      Floating Library, Pre-Save Cutout &amp; Audio
-                    </span>
-                  </span>
-                </span>
-                <span
-                  className={cn(
-                    'px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase border shrink-0',
-                    mediaLibraryOpen
-                      ? 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                      : 'border-[var(--spa-border-dim)] text-[var(--spa-cyan)]'
-                  )}
-                >
-                  {mediaLibraryOpen ? 'OPEN' : 'MEDIA'}
-                </span>
-              </button>
             </>
           )}
 
@@ -343,6 +302,47 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
               )}
             >
               {diagnosticsOpen ? 'ON' : 'OFF'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              useMediaLibraryStore.getState().open({
+                category: 'portrait',
+                lockCategory: false,
+                mode: 'browse',
+                title: 'Media Library & Uploader',
+              });
+            }}
+            className={cn(
+              'w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border spa-snap cursor-pointer',
+              mediaLibraryOpen
+                ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                : 'spa-surface-well border-transparent hover:border-[var(--spa-border-cyan)] text-[var(--spa-text-primary)]'
+            )}
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <FolderKanban className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+              <span className="flex flex-col min-w-0">
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
+                  Media Library
+                </span>
+                <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
+                  Floating Library, Pre-Save Cutout &amp; Audio
+                </span>
+              </span>
+            </span>
+            <span
+              className={cn(
+                'px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase border shrink-0',
+                mediaLibraryOpen
+                  ? 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                  : 'border-[var(--spa-border-dim)] text-[var(--spa-cyan)]'
+              )}
+            >
+              {mediaLibraryOpen ? 'OPEN' : 'MEDIA'}
             </span>
           </button>
 

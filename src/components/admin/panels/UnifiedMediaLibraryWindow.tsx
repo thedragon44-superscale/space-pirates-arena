@@ -22,6 +22,8 @@ import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 
 export interface UnifiedMediaLibraryWindowProps {
   boundsRef: React.RefObject<HTMLElement | null>;
+  canDelete?: boolean;
+  canManageSfxBindings?: boolean;
 }
 
 const CATEGORY_TABS: ReadonlyArray<{
@@ -38,6 +40,8 @@ const CATEGORY_TABS: ReadonlyArray<{
 
 export const UnifiedMediaLibraryWindow: React.FC<UnifiedMediaLibraryWindowProps> = ({
   boundsRef,
+  canDelete = true,
+  canManageSfxBindings = true,
 }) => {
   const isOpen = useMediaLibraryStore((s) => s.isOpen);
   const category = useMediaLibraryStore((s) => s.category);
@@ -141,6 +145,8 @@ export const UnifiedMediaLibraryWindow: React.FC<UnifiedMediaLibraryWindowProps>
               initialFile={initialFile}
               initialFiles={initialFiles}
               autoSelectOnUpload={autoSelectOnUpload}
+              canDelete={canDelete}
+              canManageSfxBindings={canManageSfxBindings}
               onModeChange={setMode}
               onUploaded={onUploaded}
               onConsumedInitialMedia={clearInitialMedia}
