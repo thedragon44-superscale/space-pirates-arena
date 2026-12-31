@@ -19,15 +19,19 @@ import {
   type PilotProfile,
   type PilotRank,
   adminGrantPlayerPilotInventory,
+  cloneAdminPilotToDraft,
+  deactivateAdminPilot,
   deleteAdminDoctrine,
   deleteAdminPerk,
   deleteAdminPilot,
   deleteAdminSkill,
+  publishAdminPilot,
   saveAdminDoctrine,
   saveAdminPerk,
   saveAdminPilot,
   saveAdminPilotRank,
   saveAdminSkill,
+  setAdminPilotSandboxActive,
 } from '../../../services/pilotAdminService';
 import { defaultSpriteFraming, mergeSpriteFraming } from '@/utils/factionStyles';
 import {
@@ -283,6 +287,10 @@ export function usePilotCreatorActions({
       const isNewDraftKit = Boolean(normalizedKitPayload && normalizedKitPayload.id === 0);
       const payload: PilotProfile = {
         ...pilotDraft,
+        isPublished:
+          pilotDraft.pilotId > 0
+            ? pilotDraft.isPublished
+            : state.isAdmin && state.laneScope === 'live',
         cosmeticKitId: isNewDraftKit ? 0 : pilotDraft.cosmeticKitId,
         cosmeticKitWireId: isNewDraftKit ? 0 : pilotDraft.cosmeticKitWireId,
         doctrineIds: pilotDraft.doctrineIds.filter((id) => legalDoctrineIdSet.has(id)),
@@ -297,7 +305,7 @@ export function usePilotCreatorActions({
           flipX: Boolean(framing.flipX),
         },
       };
-      const res = await saveAdminPilot(payload, normalizedKitPayload);
+      const res = await saveAdminPilot(payload, normalizedKitPayload, state.scopeQuery);
       applyCatalogUpdate(res.catalog);
 
       let latestKits = cosmeticKits;
@@ -349,7 +357,7 @@ export function usePilotCreatorActions({
     setStatusMsg(null);
     try {
       if (target.kind === 'pilot') {
-        const res = await deleteAdminPilot(target.id);
+        const res = await deleteAdminPilot(target.id, state.scopeQuery);
         applyCatalogUpdate(res.catalog);
         if (pilotDraft.pilotId === target.id) {
           resetPilotDraftTo(emptyPilot(res.catalog.ranks[0]?.rankSlug ?? 'ensign'));
@@ -675,6 +683,76 @@ export function usePilotCreatorActions({
     }
   };
 
+  const handleClonePilotToDraft = async () => {
+    if (pilotDraft.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await cloneAdminPilotToDraft(pilotDraft.pilotId, { scope: 'drafts' });
+      state.setLaneScope('drafts');
+      applyCatalogUpdate(res.catalog);
+      const cloned = res.catalog.pilots.find((p) => p.pilotId === res.pilotId);
+      if (cloned) resetPilotDraftTo(cloned);
+      setStatusMsg({ kind: 'ok', text: `Cloned pilot into My Drafts (#${res.pilotId}).` });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTogglePilotSandbox = async (next: boolean) => {
+    if (pilotDraft.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      const res = await setAdminPilotSandboxActive(pilotDraft.pilotId, next, state.scopeQuery);
+      applyCatalogUpdate(res.catalog);
+      const updated = res.catalog.pilots.find((p) => p.pilotId === pilotDraft.pilotId);
+      if (updated) setPilotDraft(updated);
+      setStatusMsg({
+        kind: 'ok',
+        text: next ? 'Pilot enabled in Practice Sandbox.' : 'Pilot disabled in Practice Sandbox.',
+      });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishPilot = async () => {
+    if (pilotDraft.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      await publishAdminPilot(pilotDraft.pilotId);
+      await state.loadCatalog();
+      await onConfigChanged?.();
+      setStatusMsg({ kind: 'ok', text: 'Published pilot to Live.' });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivatePilot = async () => {
+    if (pilotDraft.pilotId <= 0) return;
+    setBusy(true);
+    setStatusMsg(null);
+    try {
+      await deactivateAdminPilot(pilotDraft.pilotId);
+      await state.loadCatalog();
+      await onConfigChanged?.();
+      setStatusMsg({ kind: 'ok', text: 'Deactivated pilot to Drafts.' });
+    } catch (err) {
+      setStatusMsg({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return {
     handleDronePilotSlugChange,
     handleRankChange,
@@ -687,6 +765,10 @@ export function usePilotCreatorActions({
     handleChangeCosmeticDraft,
     handleBindExistingCosmeticKit,
     handleCosmeticCatalogUpdated,
+    handleClonePilotToDraft,
+    handleTogglePilotSandbox,
+    handlePublishPilot,
+    handleDeactivatePilot,
     resetCatalogViewDraft,
     executeCatalogNav,
     requestCatalogViewChange,

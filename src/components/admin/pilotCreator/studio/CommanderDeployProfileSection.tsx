@@ -348,7 +348,7 @@ export const CommanderDeployProfileSection: React.FC<CommanderDeployProfileSecti
         <TacticalField
           fieldId="lore.capitalClinchHoldPct"
           helpKey="lore.capitalClinchHoldPct"
-          label="Clinch Hold"
+          label="Capital Clinch Hold"
           dirty={pDirty('capitalClinchHoldPct')}
           delta={fmtDelta(
             savedBaseline?.deployProfile.capitalClinchHoldPct,
@@ -379,7 +379,7 @@ export const CommanderDeployProfileSection: React.FC<CommanderDeployProfileSecti
         <TacticalField
           fieldId="lore.baseDefenseTriggerPct"
           helpKey="lore.baseDefenseTriggerPct"
-          label="Base Def Trigger"
+          label="Base Defense Trigger"
           dirty={pDirty('baseDefenseTriggerPct')}
           delta={fmtDelta(
             savedBaseline?.deployProfile.baseDefenseTriggerPct,

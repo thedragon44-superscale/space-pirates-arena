@@ -89,11 +89,11 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
   }> = [
     {
       id: 'spa-admin',
-      label: 'SPA Admin',
-      shortLabel: 'Admin',
+      label: canHouse ? 'SPA Admin' : 'Authoring Studio',
+      shortLabel: canHouse ? 'Admin' : 'Studio',
       icon: <Shield className="size-3" />,
       accent: 'amber',
-      visible: canHouse,
+      visible: canDev,
     },
     {
       id: 'admin-practice-lab',
@@ -101,7 +101,7 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
       shortLabel: 'Lab',
       icon: <Crosshair className="size-3" />,
       accent: 'amber',
-      visible: canHouse,
+      visible: canDev,
     },
     {
       id: 'campaign-builder',
@@ -109,7 +109,7 @@ export const EngineeringSuitePills: React.FC<EngineeringSuitePillsProps> = ({
       shortLabel: 'Campaign',
       icon: <Clapperboard className="size-3" />,
       accent: 'amber',
-      visible: canHouse,
+      visible: canDev,
     },
     {
       id: 'accounts-admin',

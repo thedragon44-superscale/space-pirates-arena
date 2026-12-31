@@ -12,9 +12,14 @@ import type { PilotProfile, PilotRank } from '../../../services/pilotAdminServic
 import {
   type LoreNation,
   type SPACosmeticKit,
+  cloneAdminSPACosmeticKitToDraft,
   createAdminSPACosmeticKit,
+  deactivateAdminSPACosmeticKit,
   deleteAdminSPACosmeticKit,
+  fetchAdminSPACosmeticKits,
   fetchSPALoreAI,
+  publishAdminSPACosmeticKit,
+  setAdminSPACosmeticKitSandboxActive,
   updateAdminSPACosmeticKit,
 } from '../../../services/spaService';
 import {
@@ -31,9 +36,14 @@ import { UnitWebGLInspect } from '@/components/common/unitInspect';
 import {
   DeckButton,
   DeckIconButton,
+  DraftActionBar,
   InlineConfirmArm,
+  type LaneScope,
+  LaneScopeBar,
+  type LaneSortBy,
   TacticalSegmentedControl,
   type TacticalSelectOption,
+  useDevAuthors,
 } from '@/components/admin/ui';
 import {
   type ColorHarmonyMode,
@@ -65,6 +75,7 @@ export interface PilotCosmeticKitStudioProps {
   allKits: readonly SPACosmeticKit[];
   draftKit: SPACosmeticKit | null;
   busy?: boolean;
+  isAdmin?: boolean;
   onChangeDraft: (next: SPACosmeticKit | null) => void;
   onBindExistingKit: (kit: SPACosmeticKit | null) => void;
   onCatalogUpdated: (kits: SPACosmeticKit[], boundKit: SPACosmeticKit | null) => void;
@@ -78,12 +89,41 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   allKits,
   draftKit,
   busy = false,
+  isAdmin = true,
   onChangeDraft,
   onBindExistingKit,
   onCatalogUpdated,
   onStatus,
 }) => {
   const viewportBoundsRef = useRef<HTMLDivElement | null>(null);
+
+  const [kitLaneScope, setKitLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [kitAuthorFilter, setKitAuthorFilter] = useState<number | null>(null);
+  const [kitSortBy, setKitSortBy] = useState<LaneSortBy>('updated_desc');
+  const [scopedKits, setScopedKits] = useState<SPACosmeticKit[] | null>(null);
+  const devAuthors = useDevAuthors(isAdmin);
+  const kitScopeQuery = useMemo(
+    () => ({ scope: kitLaneScope, authorId: isAdmin ? kitAuthorFilter : null, sortBy: kitSortBy }),
+    [kitLaneScope, isAdmin, kitAuthorFilter, kitSortBy]
+  );
+
+  const refreshScopedKits = useCallback(async () => {
+    try {
+      const res = await fetchAdminSPACosmeticKits(kitScopeQuery);
+      setScopedKits(res.kits);
+    } catch {
+      // keep existing list
+    }
+  }, [kitScopeQuery]);
+
+  useEffect(() => {
+    void refreshScopedKits();
+  }, [refreshScopedKits]);
+
+  const effectiveKits = scopedKits ?? allKits;
+  const isReadOnlyLiveKit = Boolean(
+    !isAdmin && draftKit && draftKit.id > 0 && draftKit.isPublished !== false
+  );
 
   const [savingKit, setSavingKit] = useState(false);
   const [stageReady, setStageReady] = useState(false);
@@ -166,18 +206,18 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
         metaRight: 'UNSAVED',
       });
     }
-    for (const k of allKits) {
+    for (const k of effectiveKits) {
       base.push({
         value: String(k.id),
         label: k.displayName,
         colorDot: k.primaryHex || '#22d3ee',
-        badge: k.rarity.toUpperCase(),
-        metaRight: `#${k.wireId}${k.teamFactionKey ? ` · ${k.teamFactionKey}` : ''}`,
-        searchText: `${k.slug} ${k.teamFactionKey || ''} ${k.rarity}`,
+        badge: k.isPublished === false ? (k.isSandboxActive ? 'SANDBOX' : 'DRAFT') : k.rarity.toUpperCase(),
+        metaRight: `#${k.wireId}${k.authorUsername ? ` · @${k.authorUsername}` : k.teamFactionKey ? ` · ${k.teamFactionKey}` : ''}`,
+        searchText: `${k.slug} ${k.teamFactionKey || ''} ${k.rarity} ${k.authorUsername || ''}`,
       });
     }
     return base;
-  }, [allKits, draftKit]);
+  }, [effectiveKits, draftKit]);
 
   const nationSelectOptions = useMemo<TacticalSelectOption[]>(() => {
     const opts: TacticalSelectOption[] = [
@@ -349,7 +389,7 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   );
 
   const handleSaveKitDirect = async () => {
-    if (!draftKit || !jsonValid) return;
+    if (!draftKit || !jsonValid || isReadOnlyLiveKit) return;
     if (!draftKit.displayName.trim() || !draftKit.slug.trim()) {
       onStatus?.({
         kind: 'err',
@@ -363,13 +403,15 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     try {
       const payload: SPACosmeticKit = {
         ...draftKit,
+        isPublished: draftKit.id > 0 ? draftKit.isPublished : isAdmin && kitLaneScope === 'live',
         extendedFx: normalizeSPACosmeticKitExtendedFX(draftKit.extendedFx),
       };
       const res =
         payload.id > 0
-          ? await updateAdminSPACosmeticKit(payload.id, payload)
-          : await createAdminSPACosmeticKit(payload);
+          ? await updateAdminSPACosmeticKit(payload.id, payload, kitScopeQuery)
+          : await createAdminSPACosmeticKit(payload, kitScopeQuery);
       invalidateSkinnedThumbnailCache();
+      setScopedKits(res.kits);
       onCatalogUpdated(res.kits, res.kit);
       onStatus?.({
         kind: 'ok',
@@ -386,15 +428,16 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
   };
 
   const handleDeactivateKit = async () => {
-    if (!draftKit || draftKit.id <= 0) return;
+    if (!draftKit || draftKit.id <= 0 || isReadOnlyLiveKit) return;
     setSavingKit(true);
     try {
-      const res = await deleteAdminSPACosmeticKit(draftKit.id, false);
+      const res = await deleteAdminSPACosmeticKit(draftKit.id, false, kitScopeQuery);
       invalidateSkinnedThumbnailCache();
+      setScopedKits(res.kits);
       onCatalogUpdated(res.kits, null);
       onStatus?.({
         kind: 'ok',
-        text: `Deactivated signature kit #${draftKit.id}.`,
+        text: `Deleted signature kit #${draftKit.id}.`,
       });
     } catch (err) {
       onStatus?.({
@@ -406,13 +449,76 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
     }
   };
 
+  const handleCloneKitToDraft = async () => {
+    if (!draftKit || draftKit.id <= 0) return;
+    setSavingKit(true);
+    try {
+      const res = await cloneAdminSPACosmeticKitToDraft(draftKit.id, { scope: 'drafts' });
+      setKitLaneScope('drafts');
+      setScopedKits(res.kits);
+      onCatalogUpdated(res.kits, res.kit);
+      onStatus?.({ kind: 'ok', text: `Cloned kit into My Drafts ("${res.kit.displayName}").` });
+    } catch (err) {
+      onStatus?.({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
+  const handleToggleKitSandbox = async (next: boolean) => {
+    if (!draftKit || draftKit.id <= 0) return;
+    setSavingKit(true);
+    try {
+      const res = await setAdminSPACosmeticKitSandboxActive(draftKit.id, next, kitScopeQuery);
+      setScopedKits(res.kits);
+      const updated = res.kits.find((k) => k.id === draftKit.id) ?? { ...draftKit, isSandboxActive: next };
+      onChangeDraft(updated);
+      onStatus?.({ kind: 'ok', text: next ? 'Kit active in Sandbox.' : 'Kit disabled in Sandbox.' });
+    } catch (err) {
+      onStatus?.({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
+  const handlePublishKit = async () => {
+    if (!draftKit || draftKit.id <= 0) return;
+    setSavingKit(true);
+    try {
+      const res = await publishAdminSPACosmeticKit(draftKit.id);
+      invalidateSkinnedThumbnailCache();
+      await refreshScopedKits();
+      onChangeDraft(res.kit);
+      onStatus?.({ kind: 'ok', text: `Published kit "${res.kit.displayName}" to Live.` });
+    } catch (err) {
+      onStatus?.({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
+  const handleUnpublishKit = async () => {
+    if (!draftKit || draftKit.id <= 0) return;
+    setSavingKit(true);
+    try {
+      await deactivateAdminSPACosmeticKit(draftKit.id);
+      invalidateSkinnedThumbnailCache();
+      await refreshScopedKits();
+      onStatus?.({ kind: 'ok', text: `Deactivated kit #${draftKit.id} to Drafts.` });
+    } catch (err) {
+      onStatus?.({ kind: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSavingKit(false);
+    }
+  };
+
   const handleSelectKitValue = (val: string) => {
     if (val === '__draft__') return;
     const id = Number(val);
     if (id === 0) {
       onBindExistingKit(null);
     } else {
-      const found = allKits.find((k) => k.id === id) ?? null;
+      const found = effectiveKits.find((k) => k.id === id) ?? allKits.find((k) => k.id === id) ?? null;
       onBindExistingKit(found ? { ...found } : null);
       if (found) setConfigOpen(true);
     }
@@ -469,13 +575,15 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                 <DeckButton
                   size="sm"
                   variant="emerald"
-                  disabled={busy || savingKit || !jsonValid}
+                  disabled={busy || savingKit || !jsonValid || isReadOnlyLiveKit}
                   onClick={() => void handleSaveKitDirect()}
                   className="flex-1"
                 >
                   <Save className="size-3.5" />
                   <span>
-                    {savingKit
+                    {isReadOnlyLiveKit
+                      ? 'Read-Only'
+                      : savingKit
                       ? 'Saving...'
                       : draftKit.id > 0
                       ? 'Save Kit'
@@ -512,12 +620,12 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
                 >
                   <Unlink className="size-3.5" />
                 </DeckIconButton>
-                {draftKit.id > 0 && (
+                {draftKit.id > 0 && !isReadOnlyLiveKit && (
                   <InlineConfirmArm
                     disabled={busy || savingKit}
                     busy={savingKit}
-                    ariaLabel="Deactivate kit"
-                    confirmPrompt="DEACTIVATE?"
+                    ariaLabel="Delete kit"
+                    confirmPrompt="DELETE?"
                     onConfirm={() => void handleDeactivateKit()}
                   />
                 )}
@@ -546,6 +654,28 @@ export const PilotCosmeticKitStudio: React.FC<PilotCosmeticKitStudioProps> = ({
           </div>
         ) : (
           <div className="flex flex-col gap-3 p-3">
+            <LaneScopeBar
+              compact
+              scope={kitLaneScope}
+              onScopeChange={setKitLaneScope}
+              authorFilter={kitAuthorFilter}
+              onAuthorFilterChange={setKitAuthorFilter}
+              sortBy={kitSortBy}
+              onSortChange={setKitSortBy}
+              devAuthors={devAuthors}
+              isAdmin={isAdmin}
+            />
+            {draftKit.id > 0 && (
+              <DraftActionBar
+                item={draftKit}
+                isAdmin={isAdmin}
+                busy={busy || savingKit}
+                onCloneToDraft={() => void handleCloneKitToDraft()}
+                onToggleSandbox={(next) => void handleToggleKitSandbox(next)}
+                onPublish={isAdmin ? () => void handlePublishKit() : undefined}
+                onDeactivate={isAdmin ? () => void handleUnpublishKit() : undefined}
+              />
+            )}
             <TacticalSegmentedControl
               value={activeTab}
               onValueChange={setActiveTab}

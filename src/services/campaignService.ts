@@ -112,6 +112,11 @@ export interface Cutscene {
   defaultBackdropPath: string;
   musicTrack: string;
   beats: CutsceneBeat[];
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
 }
 
 export interface TelemetryBark {
@@ -155,6 +160,12 @@ export interface CampaignMission {
   rewardPackCount: number;
   rewardCraftingResources: CraftingResourceBundle;
   missionOverridesJson: MissionOverrides | Record<string, unknown>;
+  isDraft?: boolean;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
 }
 
 export interface Campaign {

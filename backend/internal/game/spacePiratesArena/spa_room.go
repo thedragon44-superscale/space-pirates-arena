@@ -155,9 +155,32 @@ func sanitizeRoomID(raw string) string {
 	return sb.String()
 }
 
+// BuildPracticeConfigSnapshot clones SPACache and optionally overlays an author's active sandbox drafts.
+// Must ALWAYS be called outside room locks (runs DB queries when sandboxAuthorID > 0).
+func BuildPracticeConfigSnapshot(sandboxAuthorID int) (models.SPAConfigSnapshot, string) {
+	cfg := db.SnapshotSPAConfig()
+	cfg.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfg.Ruleset.Tuning)
+	if sandboxAuthorID <= 0 {
+		return cfg, ""
+	}
+	bundle, err := db.LoadPracticeSandboxBundle(sandboxAuthorID)
+	if err != nil || bundle == nil {
+		return cfg, ""
+	}
+	db.ApplyPracticeSandboxBundle(&cfg, bundle)
+	cfg.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfg.Ruleset.Tuning)
+	return cfg, bundle.AuthorUsername
+}
+
 // CreateRoomForHost spawns and registers a new ArenaRoom owned by hostPlayerID.
 // When hostPlayerID > 0, the host cannot be transferred and disconnecting closes the room.
 func CreateRoomForHost(roomID, matchMode string, hostPlayerID int, hostUsername string) *ArenaRoom {
+	return CreateRoomForHostWithSandbox(roomID, matchMode, hostPlayerID, hostUsername, 0)
+}
+
+// CreateRoomForHostWithSandbox spawns and registers an ArenaRoom, applying a room-local
+// sandbox draft overlay ONLY when matchMode == ModePractice and sandboxAuthorID > 0.
+func CreateRoomForHostWithSandbox(roomID, matchMode string, hostPlayerID int, hostUsername string, sandboxAuthorID int) *ArenaRoom {
 	roomsMu.Lock()
 	if room, ok := activeRooms[roomID]; ok && !room.stopped {
 		roomsMu.Unlock()
@@ -165,10 +188,28 @@ func CreateRoomForHost(roomID, matchMode string, hostPlayerID int, hostUsername 
 	}
 	roomsMu.Unlock()
 
+	// Hard invariant: non-Practice rooms NEVER receive sandbox overlays.
+	if matchMode != ModePractice {
+		sandboxAuthorID = 0
+	}
+
 	// Construct room and hydrate initial map world outside roomsMu so PostgreSQL reads never block other rooms.
-	room := NewArenaRoom(roomID, matchMode, db.SnapshotSPAConfig())
+	var (
+		cfgSnap        models.SPAConfigSnapshot
+		sandboxAuthorU string
+	)
+	if sandboxAuthorID > 0 {
+		cfgSnap, sandboxAuthorU = BuildPracticeConfigSnapshot(sandboxAuthorID)
+	} else {
+		cfgSnap = db.SnapshotSPAConfig()
+	}
+	room := NewArenaRoom(roomID, matchMode, cfgSnap)
 	room.hostPlayerID = hostPlayerID
 	room.hostUsername = strings.TrimSpace(hostUsername)
+	if sandboxAuthorID > 0 {
+		room.sandboxAuthorID = sandboxAuthorID
+		room.sandboxAuthorUsername = sandboxAuthorU
+	}
 
 	roomsMu.Lock()
 	if existing, ok := activeRooms[roomID]; ok && !existing.stopped {
@@ -179,8 +220,19 @@ func CreateRoomForHost(roomID, matchMode string, hostPlayerID int, hostUsername 
 	roomsMu.Unlock()
 
 	go room.Run()
-	log.Printf("⚔️ Spawned Space Pirate's Arena room %q (%s, host=%d)", roomID, matchMode, hostPlayerID)
+	if sandboxAuthorID > 0 {
+		log.Printf("⚔️ Spawned Practice Sandbox room %q (host=%d, sandboxAuthor=%d @%s)", roomID, hostPlayerID, sandboxAuthorID, sandboxAuthorU)
+	} else {
+		log.Printf("⚔️ Spawned Space Pirate's Arena room %q (%s, host=%d)", roomID, matchMode, hostPlayerID)
+	}
 	return room
+}
+
+// SandboxAuthorInfo returns the room's active sandbox author ID and username (0, "" for Live Baseline).
+func (r *ArenaRoom) SandboxAuthorInfo() (int, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sandboxAuthorID, r.sandboxAuthorUsername
 }
 
 // GetRoom returns the live ArenaRoom for roomID, or nil if it does not exist.
@@ -590,7 +642,9 @@ type ArenaRoom struct {
 	timerMilestoneIdx     int
 
 	// Practice Mode isolated controller (nil for PvE / PvP / Campaign rooms)
-	practiceCtrl *practice.Controller
+	practiceCtrl          *practice.Controller
+	sandboxAuthorID       int
+	sandboxAuthorUsername string
 
 	stopCh         chan struct{}
 	stopped        bool

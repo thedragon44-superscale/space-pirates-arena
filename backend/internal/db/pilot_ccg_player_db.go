@@ -184,7 +184,7 @@ func ensureStarterPilotsOwnedWithExec(exec sqlExecer, playerID int) error {
 		INSERT INTO public.spa_player_pilots (player_id, pilot_id, owned_count, updated_at)
 		SELECT $1, p.pilot_id, 1, NOW()
 		  FROM public.spa_pilots p
-		 WHERE p.is_starter = TRUE AND p.is_enabled = TRUE
+		 WHERE p.is_starter = TRUE AND p.is_enabled = TRUE AND p.is_published = TRUE
 		ON CONFLICT (player_id, pilot_id) DO UPDATE SET
 			owned_count = GREATEST(public.spa_player_pilots.owned_count, 1),
 			updated_at  = CASE
@@ -201,7 +201,7 @@ func ensureStarterPilotsOwnedWithExec(exec sqlExecer, playerID int) error {
 		  FROM (
 			SELECT p.pilot_id
 			  FROM public.spa_pilots p
-			 WHERE p.is_fleet_commander = TRUE AND p.is_enabled = TRUE
+			 WHERE p.is_fleet_commander = TRUE AND p.is_enabled = TRUE AND p.is_published = TRUE
 			 ORDER BY p.is_starter DESC, p.pilot_id ASC
 			 LIMIT 1
 		  ) fc

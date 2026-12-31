@@ -19,14 +19,14 @@ func (r *ArenaRoom) handlePracticeInitAction(client *arenaClient, act DecodedCli
 	isHost := r.hostPlayerID == 0 || client.authPlayerID == r.hostPlayerID
 	cfgSnap := r.config
 	curMapID := r.mapID
+	sandboxAuthorID := r.sandboxAuthorID
 	r.mu.Unlock()
 	if !isPractice || !isHost {
 		return
 	}
 	configReloaded := false
 	if db.IsSPACacheLoaded() {
-		cfgSnap = db.SnapshotSPAConfig()
-		cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
+		cfgSnap, _ = BuildPracticeConfigSnapshot(sandboxAuthorID)
 		configReloaded = true
 	}
 	cfg := *act.PracticeConfig
@@ -80,6 +80,7 @@ func (r *ArenaRoom) handlePracticeCommandAction(client *arenaClient, act Decoded
 	isGuest := !isHost && r.findSeatByClientLocked(client) == practiceGuestSeat
 	cfgSnap := r.config
 	curMapID := r.mapID
+	sandboxAuthorID := r.sandboxAuthorID
 	r.mu.Unlock()
 	if !isPractice || (!isHost && !isGuest) {
 		return
@@ -113,8 +114,7 @@ func (r *ArenaRoom) handlePracticeCommandAction(client *arenaClient, act Decoded
 		(cmd.Action == SpacePiratesArena.PracticeActionSWAP_LOADOUT ||
 			cmd.Action == SpacePiratesArena.PracticeActionSPAWN_WAVE ||
 			cmd.Action == SpacePiratesArena.PracticeActionRESET_PLAYER) {
-		cfgSnap = db.SnapshotSPAConfig()
-		cfgSnap.Ruleset.Tuning = models.NormalizeSPATuningConfig(cfgSnap.Ruleset.Tuning)
+		cfgSnap, _ = BuildPracticeConfigSnapshot(sandboxAuthorID)
 		configReloaded = true
 	}
 	if act.SeatIndex == practiceGuestSeat {

@@ -10,6 +10,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import {
   Activity,
   Compass,
+  FlaskConical,
   Gamepad2,
   LogOut,
 } from 'lucide-react';
@@ -47,6 +48,9 @@ export interface PracticeHudOverlayProps {
   isDialogOpen: boolean;
   /** Toggle visibility of compact on-canvas DPS/Accuracy/TTK dock */
   showCompactDps?: boolean;
+  /** Active Practice sandbox bundle author metadata (null/empty when Live Baseline) */
+  sandboxAuthorId?: number | null;
+  sandboxAuthorUsername?: string | null;
   onSendCommand: (cmd: PracticeCommandInput) => void;
   onSetFlagshipNav: (mode: FlagshipNavMode) => void;
 }
@@ -64,6 +68,8 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
   latestStateRef,
   isDialogOpen,
   showCompactDps = true,
+  sandboxAuthorId = null,
+  sandboxAuthorUsername = null,
   onSendCommand,
   onSetFlagshipNav,
 }) => {
@@ -148,6 +154,21 @@ export const PracticeHudOverlay: React.FC<PracticeHudOverlayProps> = ({
 
   return (
     <>
+      {/* Persistent Sandbox Bundle Indicator Pill (top-left whenever sandbox_author_id is active) */}
+      {sandboxAuthorId != null && sandboxAuthorId > 0 && (
+        <div
+          aria-label="Active Sandbox Bundle"
+          className="fixed top-3 left-3 z-30 pointer-events-none select-none"
+        >
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/80 bg-amber-950/90 px-3 py-1 font-mono text-[11px] font-extrabold uppercase tracking-[0.1em] text-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.35)]">
+            <FlaskConical className="size-3.5 text-amber-300 shrink-0" />
+            <span>
+              SANDBOX: @{sandboxAuthorUsername || `dev_${sandboxAuthorId}`}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* Optional Compact Right-Side Practice Combat Telemetry Dock (under ArenaMatchHud trigger pill) */}
       {showCompactDps && telemetry && (
         <div

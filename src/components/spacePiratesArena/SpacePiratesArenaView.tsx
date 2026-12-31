@@ -188,6 +188,14 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     activePracticeConfig,
     showCompactPracticeDps,
     setShowCompactPracticeDps,
+    selectedSandboxAuthorId,
+    setSelectedSandboxAuthorId,
+    activeSandboxAuthorId,
+    activeSandboxAuthorUsername,
+    sandboxBundle,
+    sandboxLoading,
+    effectivePracticeConfig,
+    effectivePracticeMaps,
     consumeAutoOpenLabMenu,
     resetAdminPracticeLabState,
     cancelPendingPractice,
@@ -197,6 +205,8 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
     handleBackFromPracticeToLobby,
     handlePracticeClickWorldPoint,
   } = usePracticeSession({
+    playerId: player.id,
+    playerUsername: player.username,
     playerRole: player.role,
     initialAdminPracticeLab,
     onConsumedInitialAdminPracticeLab,
@@ -488,9 +498,16 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
   if (practiceStagingOpen) {
     return (
       <PracticeLobbyView
-        config={config}
+        config={effectivePracticeConfig ?? config}
         loadouts={loadouts}
-        initialArenaMaps={effectiveArenaMaps}
+        initialArenaMaps={effectivePracticeMaps}
+        playerRole={player.role}
+        playerId={player.id}
+        playerUsername={player.username}
+        sandboxAuthorId={selectedSandboxAuthorId}
+        onSandboxAuthorIdChange={setSelectedSandboxAuthorId}
+        sandboxBundle={sandboxBundle}
+        sandboxLoading={sandboxLoading}
         launching={practiceLaunching}
         launchError={practiceLaunchError}
         onBackToLobby={handleBackFromPracticeToLobby}
@@ -619,7 +636,7 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       status={status}
       roomId={roomId}
       matchMode={matchMode}
-      config={config}
+      config={matchMode === 'practice' && effectivePracticeConfig ? effectivePracticeConfig : config}
       hud={hud}
       displayHud={displayHud}
       mySeat={mySeat}
@@ -632,12 +649,27 @@ export const SpacePiratesArenaView: React.FC<SpacePiratesArenaViewProps> = ({
       latestCommsEvent={latestCommsEvent}
       seatColors={seatColors}
       loadouts={loadouts}
-      effectiveArenaMaps={effectiveArenaMaps}
+      effectiveArenaMaps={matchMode === 'practice' ? effectivePracticeMaps : effectiveArenaMaps}
       loreAI={loreAI}
       selectedLoadoutSlot={selectedLoadoutSlot}
       activeLoadout={activeLoadout}
       selectedMap={selectedMap}
       activePracticeConfig={activePracticeConfig}
+      sandboxAuthorId={matchMode === 'practice' ? activeSandboxAuthorId : null}
+      sandboxAuthorUsername={matchMode === 'practice' ? activeSandboxAuthorUsername : null}
+      sandboxPilotsOverride={
+        matchMode === 'practice' && activeSandboxAuthorId && activeSandboxAuthorId > 0
+          ? (sandboxBundle?.pilots ?? null)
+          : null
+      }
+      sandboxMapsOverride={
+        matchMode === 'practice' &&
+        activeSandboxAuthorId &&
+        activeSandboxAuthorId > 0 &&
+        sandboxBundle?.maps?.length
+          ? sandboxBundle.maps
+          : null
+      }
       showCompactPracticeDps={showCompactPracticeDps}
       adminPracticeLabMode={adminPracticeLabMode}
       matchMenuOpen={matchMenuOpen}

@@ -30,6 +30,7 @@ export interface WorkbenchCommitBarProps {
   onDiscard?: () => void;
   onCommit: () => void;
   commitLabel?: string;
+  commitDisabled?: boolean;
   /** Optional multi-record Save All action (e.g. Units Roster / Resources) */
   saveAllCount?: number;
   onSaveAll?: () => void;
@@ -52,6 +53,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
   onDiscard,
   onCommit,
   commitLabel = 'COMMIT',
+  commitDisabled = false,
   saveAllCount,
   onSaveAll,
   alwaysVisible = false,
@@ -59,7 +61,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
   className,
 }) => {
   const isDirty = dirtyCount > 0;
-  const blocked = hasInvalidJson || Boolean(invalidReason);
+  const blocked = hasInvalidJson || Boolean(invalidReason) || commitDisabled;
   const canCommit = isDirty && !saving && !blocked;
 
   useHotkeys(
@@ -111,20 +113,20 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
           <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[#ffb4c2] text-[10px] font-bold uppercase tracking-wider [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
             <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-danger" />
             <AlertTriangle className="relative z-10 size-3 text-[var(--spa-danger)]" />
-            <span className="relative z-10">[ {invalidReason || 'INVALID JSON — FIX TO SAVE'} ]</span>
+            <span className="relative z-10">{invalidReason || 'INVALID JSON — FIX TO SAVE'}</span>
           </span>
         ) : isDirty ? (
           <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[var(--spa-amber-hot)] text-[10px] font-bold uppercase tracking-wider spa-tabular [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
             <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-amber" />
             <span className="relative z-10">
-              [ {dirtyCount} UNSAVED {dirtyCount === 1 ? 'CHANGE' : 'CHANGES'} ]
+              {dirtyCount} UNSAVED {dirtyCount === 1 ? 'CHANGE' : 'CHANGES'}
             </span>
           </span>
         ) : (
           <span className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[var(--spa-emerald)] text-[10px] font-bold uppercase tracking-wider [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]">
             <span aria-hidden="true" className="spa-alert-bay-bg spa-inlet-tone-emerald" />
             <CheckCircle2 className="relative z-10 size-3" />
-            <span className="relative z-10">[ SYNCED ]</span>
+            <span className="relative z-10">SYNCED</span>
           </span>
         )}
       </div>
@@ -174,7 +176,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
             onClick={onUndo}
           >
             <Undo2 className="size-3" />
-            <span>[UNDO CTRL+Z]</span>
+            <span>UNDO CTRL+Z</span>
           </DeckButton>
         )}
 
@@ -186,7 +188,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
             onClick={onDiscard}
           >
             <RotateCcw className="size-3" />
-            <span>[DISCARD]</span>
+            <span>DISCARD</span>
           </DeckButton>
         )}
 
@@ -198,7 +200,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
             onClick={onSaveAll}
           >
             <Save className="size-3" />
-            <span>[SAVE ALL ({saveAllCount})]</span>
+            <span>SAVE ALL ({saveAllCount})</span>
           </DeckButton>
         )}
 
@@ -209,7 +211,7 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
           onClick={onCommit}
         >
           <Save className="size-3" />
-          <span>{saving ? '[SAVING...]' : `[${commitLabel} CTRL+S]`}</span>
+          <span>{saving ? 'SAVING...' : `${commitLabel} CTRL+S`}</span>
         </DeckButton>
       </div>
     </div>

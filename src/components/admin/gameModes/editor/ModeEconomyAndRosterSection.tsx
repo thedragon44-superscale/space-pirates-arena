@@ -168,7 +168,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.unitCostMult"
             helpKey="mode.unitCostMult"
-            label="Unit Cost Mult"
+            label="Unit Cost Multiplier"
             dirty={isRuleDirty('unitCostMult')}
             delta={fmtNumDelta(savedSelected?.rules.unitCostMult, draft.rules.unitCostMult)}
             onUndo={
@@ -192,7 +192,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.harvestYieldMult"
             helpKey="mode.harvestYieldMult"
-            label="Harvest Yield Mult"
+            label="Harvest Yield Multiplier"
             dirty={isRuleDirty('harvestYieldMult')}
             delta={fmtNumDelta(
               savedSelected?.rules.harvestYieldMult,
@@ -220,7 +220,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.damageMult"
             helpKey="mode.damageMult"
-            label="Weapon Dmg Mult"
+            label="Weapon Damage Multiplier"
             dirty={isRuleDirty('damageMult')}
             delta={fmtNumDelta(savedSelected?.rules.damageMult, draft.rules.damageMult)}
             onUndo={
@@ -244,7 +244,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.speedMult"
             helpKey="mode.speedMult"
-            label="Ship Speed Mult"
+            label="Ship Speed Multiplier"
             dirty={isRuleDirty('speedMult')}
             delta={fmtNumDelta(savedSelected?.rules.speedMult, draft.rules.speedMult)}
             onUndo={
@@ -268,7 +268,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.flagshipHpMult"
             helpKey="mode.flagshipHpMult"
-            label="Flagship HP Mult"
+            label="Flagship Health Multiplier"
             dirty={isRuleDirty('flagshipHpMult')}
             delta={fmtNumDelta(
               savedSelected?.rules.flagshipHpMult,
@@ -295,7 +295,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.baseHpMult"
             helpKey="mode.baseHpMult"
-            label="Base HP Mult"
+            label="Base Health Multiplier"
             dirty={isRuleDirty('baseHpMult')}
             delta={fmtNumDelta(savedSelected?.rules.baseHpMult, draft.rules.baseHpMult)}
             onUndo={
@@ -319,7 +319,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="mode.deployCooldownMult"
             helpKey="mode.deployCooldownMult"
-            label="Deploy CD Mult"
+            label="Deploy Cooldown Multiplier"
             dirty={isRuleDirty('deployCooldownMult')}
             delta={fmtNumDelta(
               savedSelected?.rules.deployCooldownMult,
@@ -408,7 +408,7 @@ export const ModeEconomyAndRosterSection: React.FC<ModeEconomyAndRosterSectionPr
           <TacticalField
             fieldId="baseRaidDamagePerDrop"
             helpKey="baseRaidDamagePerDrop"
-            label="Raid Dmg / Drop"
+            label="Base Raid Damage / Drop"
             dirty={isRuleDirty('baseRaidDamagePerDrop')}
             delta={fmtNumDelta(
               savedSelected?.rules.baseRaidDamagePerDrop,

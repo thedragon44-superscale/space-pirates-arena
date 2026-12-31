@@ -174,7 +174,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
         </div>
         <div data-config-field="pilot.perk.minRankOrder">
           <div className="flex items-center justify-between gap-1.5 mb-1">
-            <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+            <Label className={`${fieldLabelCls} mb-0`}>Minimum Pilot Rank (1–6)</Label>
             <ConfigHelpTrigger fieldKey="pilot.perk.minRankOrder" />
           </div>
           <TacticalNumberInput

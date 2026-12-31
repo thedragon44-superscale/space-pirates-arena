@@ -8,18 +8,28 @@ import { fetchMaps, type MapDefinition } from '../../../services/mapService';
 import {
   type SPAGameMode,
   type SPAUnitConfig,
+  adminCloneSPAGameModeDraft,
+  adminDeactivateSPAGameMode,
   adminDeleteSPAGameMode,
+  adminListSPAGameModes,
+  adminPublishSPAGameMode,
   adminSaveSPAGameMode,
+  adminSetSPAGameModeSandbox,
 } from '../../../services/spaService';
 import { fetchPlayerPilotCatalog } from '../../../services/pilotFleetService';
 import type { PilotProfile } from '../../../services/pilotAdminService';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
 import {
   AdminConfirmDialog,
+  DraftActionBar,
+  LaneScopeBar,
   type TacticalChipOption,
   UnsavedChangesGuardDialog,
   WorkbenchCommitBar,
+  useDevAuthors,
   useUndoStack,
+  type LaneScope,
+  type LaneSortBy,
 } from '../ui';
 import {
   MODE_BLUEPRINT_TEMPLATES,
@@ -41,6 +51,8 @@ export interface SPAGameModesEditorProps {
   gameModes: SPAGameMode[];
   units: Record<string, SPAUnitConfig>;
   onModesChanged: () => Promise<void> | void;
+  isAdmin?: boolean;
+  playerId?: number;
 }
 
 type PendingNavAction =
@@ -52,7 +64,43 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   gameModes,
   units,
   onModesChanged,
+  isAdmin = true,
+  playerId,
 }) => {
+  const [laneScope, setLaneScope] = useState<LaneScope>('live');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const devAuthors = useDevAuthors(isAdmin);
+  const [draftLaneModes, setDraftLaneModes] = useState<SPAGameMode[]>([]);
+
+  const loadDraftModes = useCallback(async () => {
+    try {
+      const list = await adminListSPAGameModes({
+        scope: 'drafts',
+        authorId: isAdmin ? authorFilter : undefined,
+        sortBy,
+      });
+      setDraftLaneModes(list);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to load draft game modes');
+    }
+  }, [isAdmin, authorFilter, sortBy]);
+
+  useEffect(() => {
+    if (laneScope !== 'drafts') return;
+    void loadDraftModes();
+  }, [laneScope, loadDraftModes]);
+
+  const activeModes = laneScope === 'live' ? gameModes : draftLaneModes;
+
+  const refreshActiveLane = useCallback(async () => {
+    if (laneScope === 'drafts') {
+      await loadDraftModes();
+    } else {
+      await onModesChanged();
+    }
+  }, [laneScope, loadDraftModes, onModesChanged]);
+
   const [selectedKey, setSelectedKey] = useState<string>(() => gameModes[0]?.modeKey ?? '');
   const draftStack = useUndoStack<SPAGameMode | null>(
     gameModes[0] ? hydrateMode(gameModes[0]) : null
@@ -110,7 +158,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     if (isCreatingNew) return;
     const pendingKey = pendingCreatedKeyRef.current;
     if (pendingKey) {
-      const pendingFound = gameModes.find((m) => m.modeKey === pendingKey);
+      const pendingFound = activeModes.find((m) => m.modeKey === pendingKey);
       if (!pendingFound) return;
       pendingCreatedKeyRef.current = null;
       lastSyncedKeyRef.current = pendingFound.modeKey;
@@ -118,7 +166,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       draftStack.reset(hydrateMode(pendingFound));
       return;
     }
-    const exactMatch = gameModes.find((m) => m.modeKey === selectedKey) ?? null;
+    const exactMatch = activeModes.find((m) => m.modeKey === selectedKey) ?? null;
     const keyChanged = selectedKey !== lastSyncedKeyRef.current;
     if (exactMatch) {
       if (!keyChanged && (dirtyFieldCountRef.current > 0 || draftStack.canUndo)) {
@@ -128,7 +176,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       draftStack.reset(hydrateMode(exactMatch));
       return;
     }
-    const fallback = gameModes[0] ?? null;
+    const fallback = activeModes[0] ?? null;
     if (fallback) {
       lastSyncedKeyRef.current = fallback.modeKey;
       setSelectedKey(fallback.modeKey);
@@ -138,13 +186,21 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       draftStack.reset(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameModes, selectedKey, isCreatingNew]);
+  }, [activeModes, selectedKey, isCreatingNew]);
 
   const savedSelected = useMemo(() => {
     if (isCreatingNew) return null;
-    const raw = gameModes.find((m) => m.modeKey === selectedKey) ?? null;
+    const raw = activeModes.find((m) => m.modeKey === selectedKey) ?? null;
     return raw ? hydrateMode(raw) : null;
-  }, [gameModes, selectedKey, isCreatingNew]);
+  }, [activeModes, selectedKey, isCreatingNew]);
+
+  const canCreate = isAdmin || laneScope === 'drafts';
+  const canMutateSelected = useMemo(() => {
+    if (isCreatingNew) return canCreate;
+    if (!savedSelected) return false;
+    if (isAdmin) return true;
+    return savedSelected.isPublished === false && (!playerId || savedSelected.authorId === playerId);
+  }, [isCreatingNew, canCreate, savedSelected, isAdmin, playerId]);
 
   const isRuleDirty = <K extends keyof SPAGameMode['rules']>(key: K): boolean =>
     Boolean(
@@ -234,14 +290,14 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     setErrorMsg(null);
     setShowTemplateTray(false);
     if (action.kind === 'select') {
-      const target = gameModes.find((m) => m.modeKey === action.modeKey) ?? null;
+      const target = activeModes.find((m) => m.modeKey === action.modeKey) ?? null;
       setIsCreatingNew(false);
       setSelectedKey(action.modeKey);
       lastSyncedKeyRef.current = action.modeKey;
       draftStack.reset(target ? hydrateMode(target) : null);
     } else if (action.kind === 'duplicate' && draft) {
       const nextOrder =
-        gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
+        activeModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
       const cloned = hydrateMode({
         ...draft,
         modeKey: `${draft.modeKey}_copy_${Date.now().toString(36).slice(-3)}`,
@@ -255,7 +311,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       draftStack.reset(cloned);
     } else if (action.kind === 'new') {
       const nextOrder =
-        gameModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
+        activeModes.reduce((max, m) => Math.max(max, m.displayOrder || 0), 0) + 10;
       const tmpl =
         MODE_BLUEPRINT_TEMPLATES.find((t) => t.id === action.templateId) ||
         MODE_BLUEPRINT_TEMPLATES[0];
@@ -296,7 +352,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     setStatusMsg(null);
     setErrorMsg(null);
     if (isCreatingNew) {
-      const fallback = gameModes[0] ?? null;
+      const fallback = activeModes[0] ?? null;
       setIsCreatingNew(false);
       if (fallback) {
         setSelectedKey(fallback.modeKey);
@@ -317,14 +373,18 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   );
 
   const handleSave = async (): Promise<boolean> => {
-    if (!draft) return false;
+    if (!draft || !canMutateSelected) return false;
     const trimmedKey = draft.modeKey.trim();
     const trimmedName = draft.displayName.trim();
     if (!trimmedKey || !trimmedName) {
       setErrorMsg('Mode Key and Display Name are required.');
       return false;
     }
-    if (isCreatingNew && gameModes.some((m) => m.modeKey === trimmedKey)) {
+    if (
+      isCreatingNew &&
+      (gameModes.some((m) => m.modeKey === trimmedKey) ||
+        activeModes.some((m) => m.modeKey === trimmedKey))
+    ) {
       setErrorMsg(
         `Mode Key "${trimmedKey}" already exists. Choose a unique key instead of overwriting an existing mode.`
       );
@@ -349,15 +409,19 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
     setStatusMsg(null);
     setErrorMsg(null);
     try {
-      const res = await adminSaveSPAGameMode({
-        ...draft,
-        modeKey: trimmedKey,
-        displayName: trimmedName,
-      });
+      const res = await adminSaveSPAGameMode(
+        {
+          ...draft,
+          modeKey: trimmedKey,
+          displayName: trimmedName,
+          isPublished: isCreatingNew ? laneScope === 'live' && isAdmin : draft.isPublished,
+        },
+        { scope: laneScope }
+      );
       pendingCreatedKeyRef.current = res.mode.modeKey;
       setSelectedKey(res.mode.modeKey);
       draftStack.reset(hydrateMode(res.mode));
-      await onModesChanged();
+      await refreshActiveLane();
       setIsCreatingNew(false);
       setStatusMsg(`Saved game mode "${res.mode.displayName}".`);
       return true;
@@ -371,7 +435,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   };
 
   const handleDelete = async () => {
-    if (!draft || draft.isBuiltin || isCreatingNew) return;
+    if (!draft || draft.isBuiltin || isCreatingNew || !canMutateSelected) return;
     setBusy(true);
     setStatusMsg(null);
     setErrorMsg(null);
@@ -379,10 +443,85 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
       await adminDeleteSPAGameMode(draft.modeKey);
       setDeleteDialogOpen(false);
       setSelectedKey('');
-      await onModesChanged();
+      await refreshActiveLane();
       setStatusMsg(`Deleted game mode "${draft.displayName}".`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to delete game mode');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloneModeToDraft = async () => {
+    if (!draft || isCreatingNew) return;
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await adminCloneSPAGameModeDraft(draft.modeKey);
+      setLaneScope('drafts');
+      pendingCreatedKeyRef.current = res.mode.modeKey;
+      await loadDraftModes();
+      setSelectedKey(res.mode.modeKey);
+      setStatusMsg(`Cloned "${draft.displayName}" to your drafts.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to clone game mode to draft');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleModeSandbox = async (next: boolean) => {
+    if (!draft || isCreatingNew) return;
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      await adminSetSPAGameModeSandbox(draft.modeKey, next);
+      await loadDraftModes();
+      setStatusMsg(
+        next
+          ? `"${draft.displayName}" active in Practice Sandbox.`
+          : `"${draft.displayName}" disabled in Practice Sandbox.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to toggle sandbox state');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishMode = async () => {
+    if (!draft || isCreatingNew || !isAdmin) return;
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await adminPublishSPAGameMode(draft.modeKey);
+      await Promise.all([onModesChanged(), loadDraftModes()]);
+      setStatusMsg(
+        draft.baseId
+          ? `Merged draft "${draft.displayName}" into live mode "${res.mode?.modeKey ?? draft.baseId}".`
+          : `Published "${draft.displayName}" to Live.`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to publish game mode');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivateMode = async () => {
+    if (!draft || isCreatingNew || !isAdmin || draft.isBuiltin) return;
+    setBusy(true);
+    setStatusMsg(null);
+    setErrorMsg(null);
+    try {
+      await adminDeactivateSPAGameMode(draft.modeKey);
+      await Promise.all([onModesChanged(), loadDraftModes()]);
+      setStatusMsg(`Moved "${draft.displayName}" back to drafts.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to deactivate game mode');
     } finally {
       setBusy(false);
     }
@@ -437,11 +576,11 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
   );
 
   const enabledModeCount = useMemo(
-    () => gameModes.filter((m) => m.isEnabled).length,
-    [gameModes]
+    () => activeModes.filter((m) => m.isEnabled).length,
+    [activeModes]
   );
   const isLastEnabledMode = Boolean(
-    !isCreatingNew && savedSelected?.isEnabled && enabledModeCount <= 1
+    laneScope === 'live' && !isCreatingNew && savedSelected?.isEnabled && enabledModeCount <= 1
   );
 
   const mapsDirty = Boolean(
@@ -457,8 +596,47 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
 
   return (
     <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
+      <div className="shrink-0 z-20 border-b border-[var(--spa-border-dim)] bg-[#070c16] px-4 py-1.5 flex flex-wrap items-center gap-3">
+        <div className="w-full max-w-md">
+          <LaneScopeBar
+            compact
+            scope={laneScope}
+            onScopeChange={(next) => {
+              setLaneScope(next);
+              setIsCreatingNew(false);
+              setShowTemplateTray(false);
+              setStatusMsg(null);
+              setErrorMsg(null);
+            }}
+            authorFilter={authorFilter}
+            onAuthorFilterChange={setAuthorFilter}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            devAuthors={devAuthors}
+            isAdmin={isAdmin}
+          />
+        </div>
+        {!isCreatingNew && draft && (
+          <div className="flex-1 min-w-[260px]">
+            <DraftActionBar
+              item={savedSelected ?? draft}
+              isAdmin={isAdmin}
+              busy={busy}
+              onCloneToDraft={() => void handleCloneModeToDraft()}
+              onToggleSandbox={
+                canMutateSelected ? (next) => void handleToggleModeSandbox(next) : undefined
+              }
+              onPublish={isAdmin ? () => void handlePublishMode() : undefined}
+              onDeactivate={
+                isAdmin && !draft.isBuiltin ? () => void handleDeactivateMode() : undefined
+              }
+            />
+          </div>
+        )}
+      </div>
+
       <ModeHeaderAndTemplates
-        gameModes={gameModes}
+        gameModes={activeModes}
         selectedKey={selectedKey}
         draft={draft}
         isCreatingNew={isCreatingNew}
@@ -471,6 +649,8 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         onToggleTemplateTray={() => setShowTemplateTray((v) => !v)}
         onCloseTemplateTray={() => setShowTemplateTray(false)}
         onCreateFromTemplate={handleCreateFromTemplate}
+        canCreate={canCreate}
+        canMutate={canMutateSelected}
       />
 
       {/* Scrollable Editor Deck */}
@@ -478,7 +658,9 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         <div className="max-w-7xl mx-auto w-full flex flex-col gap-4 pb-2">
           {!draft ? (
             <div className="py-16 text-center font-mono text-xs text-[var(--spa-text-muted)]">
-              Select a Game Mode or create a new one from a Blueprint Template.
+              {laneScope === 'drafts'
+                ? 'No draft game modes yet. Switch to Live and click "Clone to My Drafts", or click "New Mode" to build a fresh draft.'
+                : 'Select a Game Mode or create a new one from a Blueprint Template.'}
             </div>
           ) : (
             <>
@@ -572,6 +754,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         alwaysVisible
         dirtyCount={dirtyFieldCount}
         saving={busy}
+        commitDisabled={!canMutateSelected}
         statusMessage={statusMsg}
         errorMessage={errorMsg}
         onDismissToast={() => {
@@ -583,7 +766,7 @@ export const SPAGameModesEditor: React.FC<SPAGameModesEditorProps> = ({
         onDiscard={handleDiscard}
         onCommit={() => void handleSave()}
         commitLabel={isCreatingNew ? 'CREATE MODE' : 'COMMIT MODE'}
-        hotkeysDisabled={deleteDialogOpen || pendingNav !== null}
+        hotkeysDisabled={deleteDialogOpen || pendingNav !== null || !canMutateSelected}
       />
 
       <AdminConfirmDialog

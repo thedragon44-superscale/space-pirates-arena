@@ -10,7 +10,7 @@ import {
   adminFetchCampaignMedia,
   adminFetchCampaignSnapshot,
 } from '../../../services/campaignAdminService';
-import { MapDefinition, fetchMaps } from '../../../services/mapService';
+import { MapDefinition, fetchScopedMaps } from '../../../services/mapService';
 import {
   type PilotAdminCatalogResponse,
   fetchAdminPilotCatalog,
@@ -22,7 +22,11 @@ import {
   adminFetchSPAConfig,
   fetchSPALoreAI,
 } from '../../../services/spaService';
-import { PlayerSession, isHouseAdminRole } from '../../../services/walletService';
+import {
+  PlayerSession,
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../../services/walletService';
 import { SecondaryWorkbenchBar } from '@/components/ui/tactical';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
@@ -32,6 +36,9 @@ import {
   DeckButton,
   EngineeringBayBackdrop,
   EngineeringSuitePills,
+  type LaneScope,
+  type LaneSortBy,
+  useDevAuthors,
 } from '../ui';
 import { CastAudioBrowserPanel } from './CastAudioBrowserPanel';
 import { CutsceneSequencerPanel } from './CutsceneSequencerPanel';
@@ -81,21 +88,44 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
   >(null);
 
   const isAdmin = isHouseAdminRole(player.role);
+  const canAuthor = isDevTesterOrAdminRole(player.role);
+  const [laneScope, setLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const [pickerCutscenes, setPickerCutscenes] = useState<CampaignAdminSnapshot['cutscenes']>([]);
+  const devAuthors = useDevAuthors(isAdmin);
+
+  const effectivePickerSandboxAuthorId =
+    laneScope === 'drafts' ? (isAdmin ? authorFilter ?? player.id : player.id) : null;
+
+  const scopeQuery = useMemo(
+    () => ({
+      scope: laneScope,
+      authorId: isAdmin ? authorFilter : player.id,
+      sortBy,
+    }),
+    [laneScope, isAdmin, authorFilter, player.id, sortBy]
+  );
 
   const refreshAll = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canAuthor) return;
     setLoading(true);
     setError(null);
+    const pickerQuery = effectivePickerSandboxAuthorId
+      ? { includeSandboxAuthorId: effectivePickerSandboxAuthorId }
+      : { scope: 'live' as const };
     try {
-      const [snap, med, cfg, lore, mapList, pilotCat] = await Promise.all([
-        adminFetchCampaignSnapshot(),
+      const [snap, pickerSnap, med, cfg, lore, mapList, pilotCat] = await Promise.all([
+        adminFetchCampaignSnapshot(scopeQuery),
+        adminFetchCampaignSnapshot(pickerQuery).catch(() => null),
         adminFetchCampaignMedia().catch(() => ({ portraits: [], audioFiles: [] })),
         adminFetchSPAConfig(),
         fetchSPALoreAI(true),
-        fetchMaps('arena').catch(() => [] as MapDefinition[]),
-        fetchAdminPilotCatalog().catch(() => null),
+        fetchScopedMaps(pickerQuery, 'arena').catch(() => [] as MapDefinition[]),
+        fetchAdminPilotCatalog(pickerQuery).catch(() => null),
       ]);
       setSnapshot(snap);
+      setPickerCutscenes(pickerSnap?.cutscenes ?? snap.cutscenes);
       setMedia(med);
       setSpaConfig(cfg);
       setLoreAI(lore);
@@ -108,7 +138,7 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [canAuthor, scopeQuery, effectivePickerSandboxAuthorId]);
 
   useEffect(() => {
     refreshAll();
@@ -170,11 +200,11 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
     }
   }, [pendingNav, refreshAll, onSelectSuite]);
 
-  if (!isAdmin) {
+  if (!canAuthor) {
     return (
       <div className="relative h-full w-full bg-[var(--spa-bg-obsidian)] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
         <div className="text-[var(--spa-danger)] font-display text-xl font-bold uppercase tracking-[0.12em]">
-          Studio Admin Access Required
+          Studio Authoring Access Required
         </div>
         <DeckButton type="button" variant="outline" size="md" onClick={onExit}>
           Command Bridge
@@ -328,6 +358,16 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
                     onDirtyChange={setActivePanelDirty}
+                    isAdmin={isAdmin}
+                    laneScope={laneScope}
+                    onLaneScopeChange={setLaneScope}
+                    authorFilter={authorFilter}
+                    onAuthorFilterChange={setAuthorFilter}
+                    sortBy={sortBy}
+                    onSortChange={setSortBy}
+                    devAuthors={devAuthors}
+                    scopeQuery={scopeQuery}
+                    onRefreshAll={refreshAll}
                   />
                 )}
 
@@ -353,11 +393,22 @@ export const CampaignBuilderStudio: React.FC<CampaignBuilderStudioProps> = ({
                     fleetCommanders={fleetCommanders}
                     ranks={pilotRanks}
                     packConfigs={packConfigs}
+                    pickerCutscenes={pickerCutscenes}
                     refreshNonce={refreshNonce}
                     onSnapshotUpdated={setSnapshot}
                     onMediaRefresh={refreshMedia}
                     onDirtyChange={setActivePanelDirty}
                     onLaunchTestMission={onLaunchTestMission}
+                    isAdmin={isAdmin}
+                    laneScope={laneScope}
+                    onLaneScopeChange={setLaneScope}
+                    authorFilter={authorFilter}
+                    onAuthorFilterChange={setAuthorFilter}
+                    sortBy={sortBy}
+                    onSortChange={setSortBy}
+                    devAuthors={devAuthors}
+                    scopeQuery={scopeQuery}
+                    onRefreshAll={refreshAll}
                   />
                 )}
               </>

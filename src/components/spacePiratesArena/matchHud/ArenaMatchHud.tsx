@@ -21,7 +21,10 @@ import {
   SeatKind,
 } from '../../../parsers/spacePiratesArenaCodec';
 import { useCommsBadgeStore } from '../../../services/commsService';
-import { isHouseAdminRole } from '../../../services/walletService';
+import {
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../../services/walletService';
 import { E2EECommsView } from '../../comms/E2EECommsView';
 import { cn } from '@/lib/utils';
 import {
@@ -101,6 +104,10 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
     loadouts = [],
     arenaMaps = [],
     activePracticeConfig = null,
+    sandboxAuthorId = null,
+    sandboxAuthorUsername = null,
+    sandboxPilotsOverride = null,
+    sandboxMapsOverride = null,
     showCompactPracticeDps = true,
     onToggleCompactPracticeDps,
     onSendPracticeCommand,
@@ -123,7 +130,7 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
         isPracticeMode &&
         isHost &&
         adminPracticeLab &&
-        isHouseAdminRole(player.role) &&
+        isDevTesterOrAdminRole(player.role) &&
         LazyAdminPracticeUnitsTab
     );
 
@@ -456,6 +463,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                         <LazyAdminPracticeUnitsTab
                           dialogOpen={open}
                           initialSelectedUnitClass={editingUnitClass ?? livePilotedUnitClass}
+                          isAdmin={isHouseAdminRole(player.role)}
+                          playerId={player.id}
                           onPilotUnitLive={handlePilotSoloUnit}
                           onSpawnEnemyUnit={handleSpawnEnemyUnit}
                           onUnitsConfigSaved={async () => {
@@ -473,10 +482,17 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                   {isPracticeMode && activeTab === 'unit-library' && config && (
                     <PracticeUnitLibraryPanel
                       config={config}
-                      allUnits={isAdminLabActive ? adminAllUnits : null}
+                      allUnits={
+                        sandboxAuthorId && sandboxAuthorId > 0
+                          ? null
+                          : isAdminLabActive
+                          ? adminAllUnits
+                          : null
+                      }
                       activeUnitClass={livePilotedUnitClass}
                       isHost={isHost}
                       guestSeat={guestSeat}
+                      sandboxAuthorUsername={sandboxAuthorUsername}
                       onPilotSoloUnit={handlePilotSoloUnit}
                       onSpawnEnemyUnit={isHost ? handleSpawnEnemyUnit : undefined}
                       onSetGuestUnit={isHost && guestSeat ? handleSetGuestUnit : undefined}
@@ -504,6 +520,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       loadouts={loadouts}
                       initialPilotId={inspectingPilotId}
                       activeUnitClass={livePilotedUnitClass}
+                      sandboxPilotsOverride={sandboxPilotsOverride}
+                      sandboxAuthorUsername={sandboxAuthorUsername}
                       onTestPilotSolo={handleTestPilotSolo}
                     />
                   )}
@@ -515,6 +533,8 @@ export const ArenaMatchHud: React.FC<ArenaMatchHudProps> = React.memo(
                       loadouts={loadouts}
                       initialArenaMaps={arenaMaps}
                       initialConfig={activePracticeConfig}
+                      sandboxPilotsOverride={sandboxPilotsOverride}
+                      sandboxMapsOverride={sandboxMapsOverride}
                       showInlineApplyBar
                       applyLabel="Apply & Respawn Live"
                       onApplyConfig={(cfg, map) => onApplyPracticeConfig(cfg, map, true)}

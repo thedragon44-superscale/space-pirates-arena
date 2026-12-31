@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -236,8 +237,9 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				portrait_framing_json = $13::jsonb,
 				background_asset_key = $14, card_frame_color = $15, card_rail_color = $16,
 				comms_pack_key = $17, is_starter = $18, is_enabled = $19, cosmetic_kit_id = $20,
-				is_fleet_commander = $21, fleet_commander_config = $22::jsonb, updated_at = NOW()
-			 WHERE pilot_id = $23
+				is_fleet_commander = $21, fleet_commander_config = $22::jsonb,
+				is_sandbox_active = $23, updated_at = NOW()
+			 WHERE pilot_id = $24
 			 RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
@@ -245,7 +247,7 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID,
-			p.IsFleetCommander, fcConfigStr, p.PilotID).Scan(&pilotID)
+			p.IsFleetCommander, fcConfigStr, p.IsSandboxActive, p.PilotID).Scan(&pilotID)
 	} else {
 		err = tx.QueryRow(`
 			INSERT INTO public.spa_pilots (
@@ -254,8 +256,9 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 				command_ship_aux_cap, command_ship_aux_unit_class,
 				portrait_asset_key, portrait_framing_json, background_asset_key, card_frame_color, card_rail_color,
 				comms_pack_key, is_starter, is_enabled, cosmetic_kit_id,
-				is_fleet_commander, fleet_commander_config, updated_at
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,NOW())
+				is_fleet_commander, fleet_commander_config,
+				author_id, is_published, is_sandbox_active, base_id, updated_at
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14,$15,$16,$17,$18,$19,$20,$21,$22::jsonb,$23,$24,$25,$26,NOW())
 			RETURNING pilot_id
 		`, p.Slug, strings.TrimSpace(p.LoreCharacterGroup), p.Name, strings.TrimSpace(p.Callsign), p.Bio,
 			strings.TrimSpace(p.FactionSlug), p.RankSlug, prefUnit,
@@ -263,7 +266,8 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 			auxUnit, strings.TrimSpace(p.PortraitAssetKey), portraitFramingStr,
 			strings.TrimSpace(p.BackgroundAssetKey), strings.TrimSpace(p.CardFrameColor), strings.TrimSpace(p.CardRailColor),
 			strings.TrimSpace(p.CommsPackKey), p.IsStarter, p.IsEnabled, kitID,
-			p.IsFleetCommander, fcConfigStr).Scan(&pilotID)
+			p.IsFleetCommander, fcConfigStr,
+			p.AuthorID, p.IsPublished, p.IsSandboxActive, p.BaseID).Scan(&pilotID)
 	}
 	if err != nil {
 		return 0, fmt.Errorf("upsert spa_pilots (%s): %w", p.Slug, err)
@@ -374,6 +378,9 @@ func UpsertPilotWithKitAndCosmetic(p *models.PilotProfile, inlineKit *models.SPA
 			kitPayload.IsActive = true
 			persisted, err = UpdateSPACosmeticKitTx(tx, targetKitID, kitPayload)
 		} else {
+			kitPayload.AuthorID = p.AuthorID
+			kitPayload.IsPublished = p.IsPublished
+			kitPayload.IsSandboxActive = p.IsSandboxActive
 			persisted, err = CreateSPACosmeticKitTx(tx, kitPayload)
 		}
 		if err != nil {
@@ -871,4 +878,117 @@ func SavePlayerFleetPilotsTx(playerID int, slots []models.PlayerFleetPilotSlot) 
 		return fmt.Errorf("commit fleet pilots tx: %w", err)
 	}
 	return nil
+}
+
+// ClonePilotToDraft clones a live/existing pilot and its kit bindings into a new unpublished draft owned by authorID.
+func ClonePilotToDraft(sourcePilotID int, authorID int) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	src, err := GetPilotByIDFromDB(sourcePilotID)
+	if err != nil {
+		return 0, err
+	}
+	draftSlug := fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	baseRef := sourcePilotID
+	authorRef := authorID
+	cp := *src
+	cp.PilotID = 0
+	cp.Slug = draftSlug
+	cp.Name = strings.TrimSpace(src.Name) + " (Draft)"
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseRef
+	return UpsertPilotWithKit(&cp)
+}
+
+// SetPilotSandboxActive toggles is_sandbox_active on an unpublished pilot draft.
+func SetPilotSandboxActive(pilotID int, active bool) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	_, err := Conn.Exec(`
+		UPDATE public.spa_pilots
+		   SET is_sandbox_active = $1, updated_at = NOW()
+		 WHERE pilot_id = $2 AND is_published = FALSE
+	`, active, pilotID)
+	return err
+}
+
+// PublishPilot publishes a draft pilot (admin only):
+// - If base_id IS NULL: marks is_published = TRUE, is_sandbox_active = FALSE.
+// - If base_id IS NOT NULL: copies all editable fields & kit bindings into the live base_id row
+//   (preserving live slug), remaps campaign_missions.enemy_commander_id, deletes the draft row, and reloads SPACache.
+func PublishPilot(pilotID int) (int, error) {
+	if Conn == nil {
+		return 0, fmt.Errorf("database connection not initialized")
+	}
+	draft, err := GetPilotByIDFromDB(pilotID)
+	if err != nil {
+		return 0, err
+	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
+	targetID := pilotID
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID = *draft.BaseID
+		live, err := GetPilotByIDFromDB(targetID)
+		if err != nil {
+			return 0, fmt.Errorf("base pilot %d not found: %w", targetID, err)
+		}
+		merged := *draft
+		merged.PilotID = targetID
+		merged.Slug = live.Slug
+		merged.Name = cleanName
+		merged.AuthorID = live.AuthorID
+		merged.IsPublished = true
+		merged.IsSandboxActive = false
+		merged.BaseID = nil
+
+		if _, err := upsertPilotWithKitInTx(tx, &merged); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE public.spa_pilots SET is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW() WHERE pilot_id = $1`, targetID); err != nil {
+			return 0, err
+		}
+		_, _ = tx.Exec(`UPDATE public.campaign_missions SET enemy_commander_id = $1 WHERE enemy_commander_id = $2`, targetID, pilotID)
+		_, _ = tx.Exec(`UPDATE public.telemetry_barks SET commander_id = $1 WHERE commander_id = $2`, targetID, pilotID)
+		if _, err := tx.Exec(`DELETE FROM public.spa_pilots WHERE pilot_id = $1`, pilotID); err != nil {
+			return 0, err
+		}
+	} else {
+		if _, err := tx.Exec(`
+			UPDATE public.spa_pilots
+			   SET name = $1, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			 WHERE pilot_id = $2
+		`, cleanName, pilotID); err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return targetID, err
+	}
+	return targetID, nil
+}
+
+// DeactivatePilot unpublishes a live pilot back to is_published = FALSE and reloads SPACache.
+func DeactivatePilot(pilotID int) error {
+	if Conn == nil {
+		return fmt.Errorf("database connection not initialized")
+	}
+	if _, err := Conn.Exec(`UPDATE public.spa_pilots SET is_published = FALSE, updated_at = NOW() WHERE pilot_id = $1`, pilotID); err != nil {
+		return err
+	}
+	return ReloadPilotCatalogCache()
 }

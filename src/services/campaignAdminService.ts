@@ -14,6 +14,25 @@ import {
   normalizeCampaignList,
 } from './campaignService';
 import { getAuthHeaders } from './walletService';
+import {
+  type ContentScopeQuery,
+  appendContentScopeParams,
+} from '../components/shared/deckUi/LaneScopeBar';
+
+export interface UnpublishedDependency {
+  type: 'map' | 'pilot' | 'cutscene';
+  id: number;
+  label: string;
+  authorUsername?: string;
+}
+
+export interface PublishMissionResult {
+  success: boolean;
+  id?: number;
+  requiresCascade?: boolean;
+  message?: string;
+  unpublishedDependencies?: UnpublishedDependency[];
+}
 
 export interface CampaignAdminSnapshot {
   campaigns: Campaign[];
@@ -36,8 +55,12 @@ function normalizeAdminSnapshot(data: CampaignAdminSnapshot | null | undefined):
   };
 }
 
-export async function adminFetchCampaignSnapshot(): Promise<CampaignAdminSnapshot> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/snapshot`, {
+export async function adminFetchCampaignSnapshot(
+  scopeQuery?: ContentScopeQuery
+): Promise<CampaignAdminSnapshot> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/snapshot${qs}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to load campaign builder snapshot'));
@@ -108,9 +131,12 @@ export async function adminDeleteExpression(
 }
 
 export async function adminSaveCutscene(
-  cutscene: Omit<Cutscene, 'id'> & { id?: number }
+  cutscene: Omit<Cutscene, 'id'> & { id?: number },
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; id: number; snapshot: CampaignAdminSnapshot }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene${qs}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(cutscene),
@@ -121,15 +147,70 @@ export async function adminSaveCutscene(
 }
 
 export async function adminDeleteCutscene(
-  id: number
+  id: number,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams({ id: String(id) }), scopeQuery);
   const res = await fetch(
-    `${getApiBaseUrl()}/api/admin/campaign/cutscene?id=${encodeURIComponent(id)}`,
+    `${getApiBaseUrl()}/api/admin/campaign/cutscene?${params.toString()}`,
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete cutscene'));
   const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
   return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminCloneCutsceneToDraft(
+  id: number,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; id: number; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene/clone-draft${qs}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to clone cutscene to drafts'));
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminSetCutsceneSandboxActive(
+  id: number,
+  isSandboxActive: boolean,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene/sandbox${qs}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id, isSandboxActive }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to update cutscene sandbox state'));
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminPublishCutscene(id: number): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to publish cutscene'));
+  return (await res.json()) as { success: boolean; id: number };
+}
+
+export async function adminDeactivateCutscene(id: number): Promise<{ success: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/cutscene/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to deactivate cutscene'));
+  return (await res.json()) as { success: boolean };
 }
 
 export async function adminSaveTelemetryBark(
@@ -183,9 +264,12 @@ export async function adminDeleteCampaign(
 }
 
 export async function adminSaveMission(
-  mission: Omit<CampaignMission, 'id'> & { id?: number }
+  mission: Omit<CampaignMission, 'id'> & { id?: number },
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; id: number; snapshot: CampaignAdminSnapshot }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission${qs}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(mission),
@@ -196,15 +280,77 @@ export async function adminSaveMission(
 }
 
 export async function adminDeleteMission(
-  id: number
+  id: number,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams({ id: String(id) }), scopeQuery);
   const res = await fetch(
-    `${getApiBaseUrl()}/api/admin/campaign/mission?id=${encodeURIComponent(id)}`,
+    `${getApiBaseUrl()}/api/admin/campaign/mission?${params.toString()}`,
     { method: 'DELETE', headers: getAuthHeaders() }
   );
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to delete mission'));
   const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
   return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminCloneMissionToDraft(
+  id: number,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; id: number; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission/clone-draft${qs}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to clone mission to drafts'));
+  const data = (await res.json()) as { success: boolean; id: number; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminSetMissionSandboxActive(
+  id: number,
+  isSandboxActive: boolean,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; snapshot: CampaignAdminSnapshot }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission/sandbox${qs}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id, isSandboxActive }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to update mission sandbox state'));
+  const data = (await res.json()) as { success: boolean; snapshot: CampaignAdminSnapshot };
+  return { ...data, snapshot: normalizeAdminSnapshot(data.snapshot) };
+}
+
+export async function adminPublishMission(
+  id: number,
+  cascade = false
+): Promise<PublishMissionResult> {
+  const qs = cascade ? '?cascade=true' : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission/publish${qs}`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id, cascade }),
+  });
+  if (res.status === 409) {
+    return (await res.json()) as PublishMissionResult;
+  }
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to publish mission'));
+  return (await res.json()) as PublishMissionResult;
+}
+
+export async function adminDeactivateMission(id: number): Promise<{ success: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/campaign/mission/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ id }),
+  });
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to deactivate mission'));
+  return (await res.json()) as { success: boolean };
 }
 
 // ============================================================================
@@ -224,6 +370,11 @@ export interface NarrativeAsset {
   fileSizeBytes: number;
   durationMs: number | null;
   tags: string[];
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
   createdAt: string;
 }
 
@@ -243,11 +394,13 @@ export interface DeleteNarrativeAssetResult {
 
 export async function adminListNarrativeAssets(
   category?: NarrativeAssetCategory | 'all',
-  q?: string
+  q?: string,
+  scopeQuery?: ContentScopeQuery
 ): Promise<NarrativeAsset[]> {
   const params = new URLSearchParams();
   if (category && category !== 'all') params.set('category', category);
   if (q && q.trim()) params.set('q', q.trim());
+  appendContentScopeParams(params, scopeQuery);
   const qs = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(`${getApiBaseUrl()}/api/admin/narrative/assets${qs}`, {
     headers: getAuthHeaders(),
@@ -255,6 +408,50 @@ export async function adminListNarrativeAssets(
   if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to list narrative assets'));
   const data = (await res.json()) as { assets?: NarrativeAsset[] };
   return Array.isArray(data.assets) ? data.assets : [];
+}
+
+export async function adminCloneNarrativeAssetToDraft(id: number): Promise<NarrativeAsset> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/narrative/assets/${encodeURIComponent(id)}/clone-draft`,
+    { method: 'POST', headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to clone media asset to drafts'));
+  const data = (await res.json()) as { asset: NarrativeAsset };
+  return data.asset;
+}
+
+export async function adminSetNarrativeAssetSandboxActive(
+  id: number,
+  isSandboxActive: boolean
+): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/narrative/assets/${encodeURIComponent(id)}/sandbox`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ isSandboxActive }),
+    }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to update asset sandbox state'));
+  return (await res.json()) as { success: boolean };
+}
+
+export async function adminPublishNarrativeAsset(id: number): Promise<{ success: boolean; id: number }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/narrative/assets/${encodeURIComponent(id)}/publish`,
+    { method: 'POST', headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to publish narrative asset'));
+  return (await res.json()) as { success: boolean; id: number };
+}
+
+export async function adminDeactivateNarrativeAsset(id: number): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/narrative/assets/${encodeURIComponent(id)}/deactivate`,
+    { method: 'POST', headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readAdminErr(res, 'Failed to deactivate narrative asset'));
+  return (await res.json()) as { success: boolean };
 }
 
 async function probeAudioDurationMs(file: File): Promise<number | null> {
@@ -286,6 +483,8 @@ export async function adminUploadNarrativeAsset(opts: {
   category: NarrativeAssetCategory;
   label?: string;
   tags?: string[];
+  scope?: 'live' | 'drafts';
+  isSandboxActive?: boolean;
   onProgress?: (pct: number) => void;
 }): Promise<NarrativeAsset> {
   const form = new FormData();
@@ -299,6 +498,12 @@ export async function adminUploadNarrativeAsset(opts: {
   }
   if (opts.tags && opts.tags.length > 0) {
     form.append('tags', JSON.stringify(opts.tags));
+  }
+  if (opts.scope) {
+    form.append('scope', opts.scope);
+  }
+  if (typeof opts.isSandboxActive === 'boolean') {
+    form.append('isSandboxActive', String(opts.isSandboxActive));
   }
   if (opts.category === 'voice' || opts.category === 'music' || opts.category === 'sfx') {
     const probed = await probeAudioDurationMs(opts.file);

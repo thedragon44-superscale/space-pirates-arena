@@ -278,6 +278,7 @@ type SPACosmeticKit struct {
 	ExtendedFX SPACosmeticKitExtendedFX `json:"extendedFx"`
 
 	IsActive  bool      `json:"isActive"`
+	DraftMeta
 	CreatedAt time.Time `json:"createdAt,omitempty"`
 	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }

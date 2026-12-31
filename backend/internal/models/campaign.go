@@ -72,6 +72,7 @@ type Cutscene struct {
 	DefaultBackdropPath string         `json:"defaultBackdropPath"`
 	MusicTrack          string         `json:"musicTrack"`
 	Beats               []CutsceneBeat `json:"beats"`
+	DraftMeta
 	CreatedAt           time.Time      `json:"createdAt,omitempty"`
 	UpdatedAt           time.Time      `json:"updatedAt,omitempty"`
 }
@@ -106,24 +107,34 @@ type MissionOverrides struct {
 
 // CampaignMission mirrors a row in public.campaign_missions.
 type CampaignMission struct {
-	ID                     int             `json:"id"`
-	CampaignID             int             `json:"campaignId"`
-	MissionOrder           int             `json:"missionOrder"`
-	Title                  string          `json:"title"`
-	BriefingText           string          `json:"briefingText"`
-	MapID                  *int            `json:"mapId"`
-	RulesetID              *int            `json:"rulesetId"`
-	EnemyCommanderID       *int            `json:"enemyCommanderId"`
-	PreCutsceneID          *int            `json:"preCutsceneId"`
-	PostCutsceneID         *int            `json:"postCutsceneId"`
+	ID                      int                    `json:"id"`
+	CampaignID              int                    `json:"campaignId"`
+	MissionOrder            int                    `json:"missionOrder"`
+	Title                   string                 `json:"title"`
+	BriefingText            string                 `json:"briefingText"`
+	MapID                   *int                   `json:"mapId"`
+	RulesetID               *int                   `json:"rulesetId"`
+	EnemyCommanderID        *int                   `json:"enemyCommanderId"`
+	PreCutsceneID           *int                   `json:"preCutsceneId"`
+	PostCutsceneID          *int                   `json:"postCutsceneId"`
 	AllowedUnitClassIDs     []string               `json:"allowedUnitClassIds"`
 	RewardUnitClassIDs      []string               `json:"rewardUnitClassIds"`
 	RewardPackSlug          string                 `json:"rewardPackSlug,omitempty"`
 	RewardPackCount         int                    `json:"rewardPackCount"`
 	RewardCraftingResources CraftingResourceBundle `json:"rewardCraftingResources"`
 	MissionOverridesJSON    json.RawMessage        `json:"missionOverridesJson"`
-	CreatedAt              time.Time       `json:"createdAt,omitempty"`
-	UpdatedAt              time.Time       `json:"updatedAt,omitempty"`
+	IsDraft                 bool                   `json:"isDraft,omitempty"`
+	DraftMeta
+	CreatedAt               time.Time              `json:"createdAt,omitempty"`
+	UpdatedAt               time.Time              `json:"updatedAt,omitempty"`
+}
+
+// UnpublishedDependency describes a referenced map/pilot/cutscene that is still a draft when publishing a mission.
+type UnpublishedDependency struct {
+	Type           string `json:"type"` // "map" | "pilot" | "cutscene"
+	ID             int    `json:"id"`
+	Label          string `json:"label"`
+	AuthorUsername string `json:"authorUsername,omitempty"`
 }
 
 // ParseOverrides parses MissionOverridesJSON into a typed MissionOverrides struct.
@@ -228,6 +239,7 @@ type NarrativeAsset struct {
 	FileSizeBytes int64     `json:"fileSizeBytes"`
 	DurationMs    *int      `json:"durationMs"`
 	Tags          []string  `json:"tags"`
+	DraftMeta
 	CreatedAt     time.Time `json:"createdAt"`
 }
 

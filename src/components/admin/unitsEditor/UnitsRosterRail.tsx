@@ -33,6 +33,10 @@ export interface UnitsRosterRailProps {
   onSelectUnit: (unitClass: string) => void;
   onToggleAvailable: (u: SPAUnitConfig, nextEnabled: boolean) => void;
   onRequestDeleteUnit: (u: SPAUnitConfig) => void;
+  laneScopeSlot?: React.ReactNode;
+  canMutateUnit?: (u: SPAUnitConfig) => boolean;
+  addDisabled?: boolean;
+  addDisabledReason?: string;
 }
 
 export const UnitsRosterRail: React.FC<UnitsRosterRailProps> = ({
@@ -55,11 +59,16 @@ export const UnitsRosterRail: React.FC<UnitsRosterRailProps> = ({
   onSelectUnit,
   onToggleAvailable,
   onRequestDeleteUnit,
+  laneScopeSlot,
+  canMutateUnit,
+  addDisabled = false,
+  addDisabledReason,
 }) => {
   return (
     <aside className="w-[300px] xl:w-[360px] shrink-0 border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] flex flex-col min-h-0">
       {/* Pinned Top Controls */}
       <div className="shrink-0 p-2.5 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col gap-2">
+        {laneScopeSlot}
         {/* Add Hull Row */}
         <div className="flex items-center gap-1.5">
           <div className="flex-1 min-w-0">
@@ -77,7 +86,8 @@ export const UnitsRosterRail: React.FC<UnitsRosterRailProps> = ({
           <DeckButton
             size="sm"
             variant="cyan"
-            disabled={!activeTemplateKey || busyKey === 'add'}
+            disabled={addDisabled || !activeTemplateKey || busyKey === 'add'}
+            title={addDisabled ? addDisabledReason : undefined}
             onClick={onAddUnit}
             className="shrink-0"
           >
@@ -176,6 +186,7 @@ export const UnitsRosterRail: React.FC<UnitsRosterRailProps> = ({
               const draft = drafts[u.unitClass] || u;
               const isDirty = Boolean(drafts[u.unitClass]);
               const isFirstNonBase = u.unitClass === firstNonBaseKey;
+              const canMutate = canMutateUnit ? canMutateUnit(u) : true;
 
               return (
                 <UnitCcgCard
@@ -209,38 +220,44 @@ export const UnitsRosterRail: React.FC<UnitsRosterRailProps> = ({
                                 size="sm"
                                 accent="emerald"
                                 checked={u.isEnabled}
-                                disabled={isBusy}
+                                disabled={isBusy || !canMutate}
                                 ariaLabel={`Toggle ${u.displayName || u.unitClass} availability`}
                                 onCheckedChange={(checked) => onToggleAvailable(u, checked)}
                               />
                             </TooltipTrigger>
                             <TooltipContent side="top" className="z-[110] font-mono text-[10px]">
-                              {u.isEnabled ? 'Available in new rooms' : 'Disabled in new rooms'}
+                              {!canMutate
+                                ? 'Read-only (Clone to My Drafts to edit)'
+                                : u.isEnabled
+                                  ? 'Available in new rooms'
+                                  : 'Disabled in new rooms'}
                             </TooltipContent>
                           </Tooltip>
                         </div>
 
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <DeckIconButton
-                                size="sm"
-                                variant="danger"
-                                disabled={isBusy}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onRequestDeleteUnit(u);
-                                }}
-                                aria-label={`Remove ${u.displayName || u.unitClass}`}
-                              />
-                            }
-                          >
-                            <Trash2 className="size-3" />
-                          </TooltipTrigger>
-                          <TooltipContent side="top" className="z-[110] font-mono text-[10px]">
-                            Remove from Arena
-                          </TooltipContent>
-                        </Tooltip>
+                        {canMutate && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <DeckIconButton
+                                  size="sm"
+                                  variant="danger"
+                                  disabled={isBusy}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onRequestDeleteUnit(u);
+                                  }}
+                                  aria-label={`Remove ${u.displayName || u.unitClass}`}
+                                />
+                              }
+                            >
+                              <Trash2 className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="z-[110] font-mono text-[10px]">
+                              Remove from Arena
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
                       </div>
                     ) : undefined
                   }

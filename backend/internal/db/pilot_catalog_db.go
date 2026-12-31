@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"space-pirates-arena-server/internal/models"
@@ -194,7 +195,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		return snap, fmt.Errorf("iterate spa_catalog_perks: %w", err)
 	}
 
-	// 5. Pilots
+	// 5. Pilots (LIVE / PUBLISHED ONLY in SPACache.PilotCatalog so regular players, packs & matchmaking never see drafts)
 	pilotRows, err := Conn.Query(`
 		SELECT p.pilot_id, p.slug, p.lore_character_group, p.name, p.callsign, p.bio, p.faction_slug,
 		       p.rank_slug, p.preferred_unit_class, p.formation_placement_pref,
@@ -204,11 +205,14 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		       COALESCE(p.card_frame_color, ''), COALESCE(p.card_rail_color, ''),
 		       p.comms_pack_key, p.is_starter, p.is_enabled,
 		       COALESCE(p.is_fleet_commander, FALSE), COALESCE(p.fleet_commander_config, '{}'::jsonb),
+		       p.author_id, COALESCE(u.username, ''), p.is_published, p.is_sandbox_active, p.base_id,
 		       p.updated_at,
 		       COALESCE(p.cosmetic_kit_id, 0),
 		       COALESCE(k.wire_id, 0)
 		  FROM public.spa_pilots p
+		  LEFT JOIN public.players u ON u.id = p.author_id
 		  LEFT JOIN public.sp_cosmetic_kits k ON k.id = p.cosmetic_kit_id AND k.is_active = TRUE
+		 WHERE p.is_published = TRUE
 		 ORDER BY p.pilot_id ASC
 	`)
 	if err != nil {
@@ -219,6 +223,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 	for pilotRows.Next() {
 		var p models.PilotProfile
 		var prefUnit, auxUnit sql.NullString
+		var authorID, baseID sql.NullInt64
 		var portraitFramingRaw []byte
 		var fcConfigRaw []byte
 		var kitWireID int16
@@ -230,10 +235,19 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 			&p.CardFrameColor, &p.CardRailColor,
 			&p.CommsPackKey, &p.IsStarter, &p.IsEnabled,
 			&p.IsFleetCommander, &fcConfigRaw,
+			&authorID, &p.AuthorUsername, &p.IsPublished, &p.IsSandboxActive, &baseID,
 			&p.UpdatedAt,
 			&p.CosmeticKitID, &kitWireID,
 		); err != nil {
 			return snap, fmt.Errorf("scan spa_pilots: %w", err)
+		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			p.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			p.BaseID = &v
 		}
 		if kitWireID > 0 {
 			p.CosmeticKitWireID = uint16(kitWireID)
@@ -809,5 +823,194 @@ func DeleteCatalogPerk(id int) error {
 		return fmt.Errorf("delete spa_catalog_perks: %w", err)
 	}
 	return ReloadPilotCatalogCache()
+}
+
+func hydratePilotKitsByID(byID map[int]*models.PilotProfile) error {
+	if len(byID) == 0 {
+		return nil
+	}
+	load := func(table, col string, apply func(p *models.PilotProfile, id int)) error {
+		rows, err := Conn.Query(`SELECT pilot_id, ` + col + ` FROM public.` + table + ` ORDER BY pilot_id ASC, slot_order ASC, ` + col + ` ASC`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var pid, val int
+			if err := rows.Scan(&pid, &val); err != nil {
+				return err
+			}
+			if p, ok := byID[pid]; ok {
+				apply(p, val)
+			}
+		}
+		return rows.Err()
+	}
+	if err := load("spa_pilot_kit_doctrines", "doctrine_id", func(p *models.PilotProfile, id int) { p.DoctrineIDs = append(p.DoctrineIDs, id) }); err != nil {
+		return err
+	}
+	if err := load("spa_pilot_kit_skills", "skill_id", func(p *models.PilotProfile, id int) { p.SkillIDs = append(p.SkillIDs, id) }); err != nil {
+		return err
+	}
+	if err := load("spa_pilot_kit_perks", "perk_id", func(p *models.PilotProfile, id int) { p.PerkIDs = append(p.PerkIDs, id) }); err != nil {
+		return err
+	}
+	return nil
+}
+
+const selectPilotFullCols = `
+	SELECT p.pilot_id, p.slug, p.lore_character_group, p.name, p.callsign, p.bio, p.faction_slug,
+	       p.rank_slug, p.preferred_unit_class, p.formation_placement_pref,
+	       p.command_ship_aux_cap, p.command_ship_aux_unit_class,
+	       p.portrait_asset_key, COALESCE(p.portrait_framing_json, '{}'::jsonb),
+	       COALESCE(p.background_asset_key, ''),
+	       COALESCE(p.card_frame_color, ''), COALESCE(p.card_rail_color, ''),
+	       p.comms_pack_key, p.is_starter, p.is_enabled,
+	       COALESCE(p.is_fleet_commander, FALSE), COALESCE(p.fleet_commander_config, '{}'::jsonb),
+	       p.author_id, COALESCE(u.username, ''), p.is_published, p.is_sandbox_active, p.base_id,
+	       p.updated_at,
+	       COALESCE(p.cosmetic_kit_id, 0),
+	       COALESCE(k.wire_id, 0)
+	  FROM public.spa_pilots p
+	  LEFT JOIN public.players u ON u.id = p.author_id
+	  LEFT JOIN public.sp_cosmetic_kits k ON k.id = p.cosmetic_kit_id AND k.is_active = TRUE
+`
+
+func scanPilotFullRow(scan func(dest ...interface{}) error) (models.PilotProfile, error) {
+	var p models.PilotProfile
+	var prefUnit, auxUnit sql.NullString
+	var authorID, baseID sql.NullInt64
+	var portraitFramingRaw []byte
+	var fcConfigRaw []byte
+	var kitWireID int16
+	if err := scan(
+		&p.PilotID, &p.Slug, &p.LoreCharacterGroup, &p.Name, &p.Callsign, &p.Bio, &p.FactionSlug,
+		&p.RankSlug, &prefUnit, &p.FormationPlacementPref,
+		&p.CommandShipAuxCap, &auxUnit,
+		&p.PortraitAssetKey, &portraitFramingRaw, &p.BackgroundAssetKey,
+		&p.CardFrameColor, &p.CardRailColor,
+		&p.CommsPackKey, &p.IsStarter, &p.IsEnabled,
+		&p.IsFleetCommander, &fcConfigRaw,
+		&authorID, &p.AuthorUsername, &p.IsPublished, &p.IsSandboxActive, &baseID,
+		&p.UpdatedAt,
+		&p.CosmeticKitID, &kitWireID,
+	); err != nil {
+		return p, err
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		p.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		p.BaseID = &v
+	}
+	if kitWireID > 0 {
+		p.CosmeticKitWireID = uint16(kitWireID)
+	}
+	if len(portraitFramingRaw) > 0 {
+		p.PortraitFraming = json.RawMessage(append([]byte(nil), portraitFramingRaw...))
+	} else {
+		p.PortraitFraming = json.RawMessage(`{}`)
+	}
+	if p.IsFleetCommander && len(fcConfigRaw) > 0 {
+		var cfg models.FleetCommanderConfig
+		if err := json.Unmarshal(fcConfigRaw, &cfg); err == nil {
+			p.FleetCommanderConfig = &cfg
+		}
+	} else if p.IsFleetCommander {
+		p.FleetCommanderConfig = &models.FleetCommanderConfig{}
+	}
+	if prefUnit.Valid {
+		p.PreferredUnitClass = prefUnit.String
+	}
+	if auxUnit.Valid {
+		p.CommandShipAuxUnitClass = auxUnit.String
+	}
+	p.DoctrineIDs = make([]int, 0)
+	p.SkillIDs = make([]int, 0)
+	p.PerkIDs = make([]int, 0)
+	return p, nil
+}
+
+// GetPilotByIDFromDB fetches any pilot (live or draft) with kit bindings directly from PostgreSQL.
+func GetPilotByIDFromDB(pilotID int) (*models.PilotProfile, error) {
+	if Conn == nil || pilotID <= 0 {
+		return nil, sql.ErrNoRows
+	}
+	p, err := scanPilotFullRow(Conn.QueryRow(selectPilotFullCols+` WHERE p.pilot_id = $1`, pilotID).Scan)
+	if err != nil {
+		return nil, err
+	}
+	if err := hydratePilotKitsByID(map[int]*models.PilotProfile{p.PilotID: &p}); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// ListPilotsScoped queries public.spa_pilots filtered by ContentScopeFilter (live, drafts, or nested sandbox picker).
+func ListPilotsScoped(filter models.ContentScopeFilter) ([]models.PilotProfile, error) {
+	if Conn == nil {
+		return nil, fmt.Errorf("database connection not initialized")
+	}
+	where := ""
+	args := make([]interface{}, 0, 1)
+	if filter.IncludeAuthorSandboxID > 0 {
+		where = ` WHERE (p.is_published = TRUE OR (p.is_published = FALSE AND p.is_sandbox_active = TRUE AND p.author_id = $1))`
+		args = append(args, filter.IncludeAuthorSandboxID)
+	} else if filter.Scope == "drafts" {
+		if filter.AuthorID > 0 {
+			where = ` WHERE p.is_published = FALSE AND p.author_id = $1`
+			args = append(args, filter.AuthorID)
+		} else {
+			where = ` WHERE p.is_published = FALSE`
+		}
+	} else {
+		where = ` WHERE p.is_published = TRUE`
+	}
+
+	rows, err := Conn.Query(selectPilotFullCols+where+` ORDER BY p.pilot_id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.PilotProfile, 0)
+	for rows.Next() {
+		p, err := scanPilotFullRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	byID := make(map[int]*models.PilotProfile, len(list))
+	for i := range list {
+		byID[list[i].PilotID] = &list[i]
+	}
+	if err := hydratePilotKitsByID(byID); err != nil {
+		return nil, err
+	}
+
+	sort.SliceStable(list, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
+		case "author_asc":
+			if strings.ToLower(list[i].AuthorUsername) != strings.ToLower(list[j].AuthorUsername) {
+				return strings.ToLower(list[i].AuthorUsername) < strings.ToLower(list[j].AuthorUsername)
+			}
+			return list[i].PilotID < list[j].PilotID
+		default:
+			if filter.Scope == "drafts" && !list[i].UpdatedAt.Equal(list[j].UpdatedAt) {
+				return list[i].UpdatedAt.After(list[j].UpdatedAt)
+			}
+			return list[i].PilotID < list[j].PilotID
+		}
+	})
+	return list, nil
 }
 

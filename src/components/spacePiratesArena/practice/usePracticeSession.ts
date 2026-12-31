@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/practice/usePracticeSession.ts
 import type React from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   SPAConnectionStatus,
   SPAHudState,
@@ -16,15 +16,22 @@ import {
 } from '../../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../../services/mapService';
 import {
+  type PracticeSandboxBundleResponse,
   type SPAConfigSnapshot,
   createSPARoom,
+  fetchPracticeSandboxBundle,
   fetchSPAConfig,
   invalidateSPAConfigCache,
 } from '../../../services/spaService';
-import { isHouseAdminRole } from '../../../services/walletService';
+import {
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../../services/walletService';
 import type { PendingPracticeConfig } from '../match/useArenaRoomBootstrap';
 
 export interface UsePracticeSessionParams {
+  playerId: number;
+  playerUsername: string;
   playerRole: string;
   initialAdminPracticeLab: boolean;
   onConsumedInitialAdminPracticeLab?: () => void;
@@ -56,6 +63,8 @@ export interface UsePracticeSessionParams {
 }
 
 export function usePracticeSession({
+  playerId,
+  playerUsername,
   playerRole,
   initialAdminPracticeLab,
   onConsumedInitialAdminPracticeLab,
@@ -85,6 +94,9 @@ export function usePracticeSession({
   pendingPracticeConfigRef,
   onExitToMenu,
 }: UsePracticeSessionParams) {
+  const isAdmin = isHouseAdminRole(playerRole);
+  const canUseSandbox = isDevTesterOrAdminRole(playerRole);
+
   const [practiceStagingOpen, setPracticeStagingOpen] = useState<boolean>(false);
   const [practiceLaunching, setPracticeLaunching] = useState<boolean>(false);
   const [practiceLaunchError, setPracticeLaunchError] = useState<string | null>(null);
@@ -93,6 +105,88 @@ export function usePracticeSession({
     useState<PracticeRoomConfigInput | null>(null);
   const [showCompactPracticeDps, setShowCompactPracticeDps] = useState<boolean>(true);
   const autoOpenLabMenuOnActiveRef = useRef<boolean>(false);
+
+  // Sandbox Bundle selection:
+  // - dev_tester defaults to their own bundle (can switch to Live Baseline)
+  // - admin defaults to Live Baseline (can pick any dev's bundle)
+  const [selectedSandboxAuthorId, setSelectedSandboxAuthorId] = useState<number | null>(() =>
+    canUseSandbox && !isAdmin && playerId > 0 ? playerId : null
+  );
+  const [activeSandboxAuthorId, setActiveSandboxAuthorId] = useState<number | null>(null);
+  const [activeSandboxAuthorUsername, setActiveSandboxAuthorUsername] = useState<string>('');
+  const [sandboxBundle, setSandboxBundle] = useState<PracticeSandboxBundleResponse | null>(null);
+  const [sandboxLoading, setSandboxLoading] = useState<boolean>(false);
+
+  const loadSandboxBundle = useCallback(
+    async (authorId: number | null) => {
+      if (!canUseSandbox || !authorId || authorId <= 0) {
+        setSandboxBundle(null);
+        return;
+      }
+      setSandboxLoading(true);
+      try {
+        const res = await fetchPracticeSandboxBundle(authorId);
+        setSandboxBundle(res);
+      } catch {
+        setSandboxBundle(null);
+      } finally {
+        setSandboxLoading(false);
+      }
+    },
+    [canUseSandbox]
+  );
+
+  // Fetch sandbox bundle whenever staging or active Practice has a selected sandbox author
+  useEffect(() => {
+    const targetAuthorId =
+      matchMode === 'practice' ? activeSandboxAuthorId : selectedSandboxAuthorId;
+    if (!canUseSandbox || (!practiceStagingOpen && matchMode !== 'practice')) {
+      return;
+    }
+    void loadSandboxBundle(targetAuthorId);
+  }, [
+    canUseSandbox,
+    practiceStagingOpen,
+    matchMode,
+    selectedSandboxAuthorId,
+    activeSandboxAuthorId,
+    loadSandboxBundle,
+  ]);
+
+  const effectivePracticeConfig = useMemo<SPAConfigSnapshot | null>(() => {
+    if (!config) return null;
+    const targetAuthorId =
+      matchMode === 'practice' ? activeSandboxAuthorId : selectedSandboxAuthorId;
+    if (
+      !targetAuthorId ||
+      targetAuthorId <= 0 ||
+      !sandboxBundle ||
+      sandboxBundle.sandboxAuthorId !== targetAuthorId
+    ) {
+      return config;
+    }
+    return {
+      ...config,
+      ruleset: sandboxBundle.ruleset,
+      units: sandboxBundle.units,
+      gameModes: sandboxBundle.gameModes,
+    };
+  }, [config, matchMode, activeSandboxAuthorId, selectedSandboxAuthorId, sandboxBundle]);
+
+  const effectivePracticeMaps = useMemo<MapDefinition[]>(() => {
+    const targetAuthorId =
+      matchMode === 'practice' ? activeSandboxAuthorId : selectedSandboxAuthorId;
+    if (
+      targetAuthorId &&
+      targetAuthorId > 0 &&
+      sandboxBundle &&
+      sandboxBundle.sandboxAuthorId === targetAuthorId &&
+      sandboxBundle.maps.length > 0
+    ) {
+      return sandboxBundle.maps;
+    }
+    return arenaMaps;
+  }, [arenaMaps, matchMode, activeSandboxAuthorId, selectedSandboxAuthorId, sandboxBundle]);
 
   // 1. Send pending PracticeInit payload ONLY once the new Practice room WebSocket is truly OPEN
   // and has delivered its first snapshot (hud.tick > 0), avoiding the stale 'connected' race from the prior room.
@@ -170,7 +264,9 @@ export function usePracticeSession({
           }
           return;
         }
-        const created = await createSPARoom('practice');
+        const created = await createSPARoom('practice', {
+          sandboxAuthorId: canUseSandbox ? selectedSandboxAuthorId : null,
+        });
         if (created.mode !== 'practice') {
           setPracticeLaunching(false);
           setPracticeLaunchError(
@@ -178,6 +274,18 @@ export function usePracticeSession({
           );
           return;
         }
+        const resolvedSandboxId =
+          created.sandboxAuthorId && created.sandboxAuthorId > 0
+            ? created.sandboxAuthorId
+            : null;
+        setActiveSandboxAuthorId(resolvedSandboxId);
+        setActiveSandboxAuthorUsername(
+          resolvedSandboxId
+            ? created.sandboxAuthorUsername ||
+                sandboxBundle?.sandboxAuthorUsername ||
+                (resolvedSandboxId === playerId ? playerUsername : `dev_${resolvedSandboxId}`)
+            : ''
+        );
         if (isHost && matchMode === 'pvp' && roomId) {
           intentionalCloseRef.current = true;
           closeRoom();
@@ -213,6 +321,11 @@ export function usePracticeSession({
       intentionalCloseRef,
       autoSeatedRoomRef,
       autoMappedRoomRef,
+      canUseSandbox,
+      selectedSandboxAuthorId,
+      sandboxBundle?.sandboxAuthorUsername,
+      playerId,
+      playerUsername,
       pendingPracticeConfigRef,
     ]
   );
@@ -220,7 +333,7 @@ export function usePracticeSession({
   // 2. Auto-enter Admin Practice & Unit Config Lab directly from the global Deck Ops dropdown
   useEffect(() => {
     if (!initialAdminPracticeLab || !config) return;
-    if (!__ENABLE_ADMIN_TOOLS__ || !isHouseAdminRole(playerRole)) {
+    if (!__ENABLE_ADMIN_TOOLS__ || !isDevTesterOrAdminRole(playerRole)) {
       onConsumedInitialAdminPracticeLab?.();
       return;
     }
@@ -273,6 +386,9 @@ export function usePracticeSession({
     } catch {
       // non-fatal
     }
+    if (activeSandboxAuthorId && activeSandboxAuthorId > 0) {
+      await loadSandboxBundle(activeSandboxAuthorId);
+    }
     if (matchMode === 'practice' && status === 'connected') {
       if (activePracticeConfig) {
         sendPracticeCommand({
@@ -283,7 +399,15 @@ export function usePracticeSession({
         sendPracticeCommand({ action: PracticeAction.RESET_PLAYER });
       }
     }
-  }, [matchMode, status, activePracticeConfig, sendPracticeCommand, setConfig]);
+  }, [
+    matchMode,
+    status,
+    activePracticeConfig,
+    activeSandboxAuthorId,
+    loadSandboxBundle,
+    sendPracticeCommand,
+    setConfig,
+  ]);
 
   const handleAdminUnitsConfigSaved = useCallback(async () => {
     await handleRespawnPracticeWithLatestConfig();
@@ -293,6 +417,8 @@ export function usePracticeSession({
     setPracticeStagingOpen(false);
     setMatchMenuOpen(false);
     setAdminPracticeLabMode(false);
+    setActiveSandboxAuthorId(null);
+    setActiveSandboxAuthorUsername('');
     autoOpenLabMenuOnActiveRef.current = false;
     if (matchMode === 'practice') {
       intentionalCloseRef.current = true;
@@ -369,6 +495,14 @@ export function usePracticeSession({
     activePracticeConfig,
     showCompactPracticeDps,
     setShowCompactPracticeDps,
+    selectedSandboxAuthorId,
+    setSelectedSandboxAuthorId,
+    activeSandboxAuthorId,
+    activeSandboxAuthorUsername,
+    sandboxBundle,
+    sandboxLoading,
+    effectivePracticeConfig,
+    effectivePracticeMaps,
     consumeAutoOpenLabMenu,
     resetAdminPracticeLabState,
     cancelPendingPractice,

@@ -3,7 +3,8 @@
 // Reuses PilotKitLibraryWorkspace (3-col roster, 3D WebGL2 viewer, 2:3 PilotCcgCard, Brain/Cosmetic/Evo)
 // and adds 1-click "Test Pilot in Solo Ship" live Practice deployment.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Crosshair, Sparkles } from 'lucide-react';
+import { Crosshair, FlaskConical, Sparkles } from 'lucide-react';
+import type { PilotProfile } from '../../../services/pilotAdminService';
 import {
   type PlayerPilotCatalogResponse,
   type PlayerPilotInventory,
@@ -24,6 +25,8 @@ export interface PracticePilotLibraryPanelProps {
   loadouts: SPAPlayerLoadout[];
   initialPilotId?: number | null;
   activeUnitClass?: string | null;
+  sandboxPilotsOverride?: PilotProfile[] | null;
+  sandboxAuthorUsername?: string | null;
   onTestPilotSolo: (unitClass: string, pilotId: number, resumeAfter?: boolean) => void;
 }
 
@@ -32,9 +35,11 @@ export const PracticePilotLibraryPanel: React.FC<PracticePilotLibraryPanelProps>
   loadouts,
   initialPilotId = null,
   activeUnitClass = null,
+  sandboxPilotsOverride = null,
+  sandboxAuthorUsername = null,
   onTestPilotSolo,
 }) => {
-  const [catalog, setCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
+  const [rawCatalog, setRawCatalog] = useState<PlayerPilotCatalogResponse | null>(null);
   const [inventory, setInventory] = useState<PlayerPilotInventory | null>(null);
   const [selectedPilotId, setSelectedPilotId] = useState<number>(initialPilotId ?? 0);
   const [overrideHull, setOverrideHull] = useState<string>('');
@@ -47,7 +52,7 @@ export const PracticePilotLibraryPanel: React.FC<PracticePilotLibraryPanelProps>
     ]).then(([cat, inv]) => {
       if (!active) return;
       if (cat) {
-        setCatalog(cat);
+        setRawCatalog(cat);
         setSelectedPilotId((prev) => prev || cat.pilots[0]?.pilotId || 0);
       }
       if (inv) setInventory(inv);
@@ -56,6 +61,15 @@ export const PracticePilotLibraryPanel: React.FC<PracticePilotLibraryPanelProps>
       active = false;
     };
   }, []);
+
+  const catalog = useMemo<PlayerPilotCatalogResponse | null>(() => {
+    if (!rawCatalog) return null;
+    if (!sandboxPilotsOverride || sandboxPilotsOverride.length === 0) return rawCatalog;
+    return {
+      ...rawCatalog,
+      pilots: sandboxPilotsOverride,
+    };
+  }, [rawCatalog, sandboxPilotsOverride]);
 
   const playableUnits = useMemo(
     () =>
@@ -138,6 +152,12 @@ export const PracticePilotLibraryPanel: React.FC<PracticePilotLibraryPanelProps>
             <TelemetryWell compact tone="emerald" contentClassName="px-2 py-0.5 text-[9px] font-mono">
               Pref: {config.units[selectedPilot.preferredUnitClass]?.displayName || selectedPilot.preferredUnitClass}
             </TelemetryWell>
+          )}
+          {sandboxAuthorUsername && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-950/75 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-200">
+              <FlaskConical className="size-2.5 text-amber-300" />
+              <span>SANDBOX: @{sandboxAuthorUsername}</span>
+            </span>
           )}
         </div>
 

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
+	"time"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -295,8 +297,9 @@ func UpdateSPARuleset(rs *models.SPARuleset) error {
 		    tuning = $30::jsonb,
 		    bgm_track = $31,
 		    menu_bgm_track = $32,
+		    is_sandbox_active = $33,
 		    updated_at = NOW()
-		WHERE ruleset_id = $33
+		WHERE ruleset_id = $34
 	`,
 		strings.TrimSpace(rs.Name),
 		rs.TargetClusterCount,
@@ -330,6 +333,7 @@ func UpdateSPARuleset(rs *models.SPARuleset) error {
 		string(tuningJSON),
 		rs.BGMTrack,
 		rs.MenuBGMTrack,
+		rs.IsSandboxActive,
 		rs.RulesetID,
 	)
 	if err != nil {
@@ -368,7 +372,8 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 			passive_capital_per_sec, cargo_drop_pct, full_cargo_offload_bonus_pct,
 			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
 			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
-			reload_config_on_rematch, default_arena_map_id, tuning, bgm_track, menu_bgm_track
+			reload_config_on_rematch, default_arena_map_id, tuning, bgm_track, menu_bgm_track,
+			author_id, is_published, is_sandbox_active, base_id
 		) VALUES (
 			$1, $2, $3, $4,
 			$5, $6, $7,
@@ -382,7 +387,8 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 			$21, $22, $23,
 			$24, $25, $26,
 			$27, $28, $29,
-			$30, $31, $32::jsonb, $33, $34
+			$30, $31, $32::jsonb, $33, $34,
+			$35, $36, $37, $38
 		)
 		RETURNING ruleset_id
 	`,
@@ -399,6 +405,7 @@ func CreateSPARuleset(rs *models.SPARuleset, activate bool) (int, error) {
 		rs.AllowInstantRematch, rs.RematchCountdownSec, rs.RematchMapMode,
 		rs.ReloadConfigOnRematch, nullableMapIDParam(rs.DefaultArenaMapID), string(tuningJSON),
 		rs.BGMTrack, rs.MenuBGMTrack,
+		rs.AuthorID, rs.IsPublished, rs.IsSandboxActive, rs.BaseID,
 	).Scan(&newID)
 	if err != nil {
 		return 0, err
@@ -968,7 +975,8 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			speed, turn_rate,
 			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
 			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius,
-			is_enabled, default_base_loop_slug, compatible_doctrines, extended_stats, updated_at
+			is_enabled, default_base_loop_slug, compatible_doctrines, extended_stats,
+			author_id, is_published, is_sandbox_active, base_id, updated_at
 		) VALUES (
 			$1,$2,$3,$4,$5,$6,
 			$7,$8,$9,$10,
@@ -978,7 +986,8 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			$22,$23,
 			$24,$25,$26,$27,$28,
 			$29,$30,$31,$32,$33,
-			$34,NULLIF($35, ''),$36::jsonb,$37::jsonb,NOW()
+			$34,NULLIF($35, ''),$36::jsonb,$37::jsonb,
+			$38,$39,$40,$41,NOW()
 		)
 		ON CONFLICT (unit_class)
 		DO UPDATE SET
@@ -1018,6 +1027,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 			default_base_loop_slug = EXCLUDED.default_base_loop_slug,
 			compatible_doctrines = EXCLUDED.compatible_doctrines,
 			extended_stats = EXCLUDED.extended_stats,
+			is_sandbox_active = EXCLUDED.is_sandbox_active,
 			updated_at = NOW()
 	`,
 		hydrated.UnitClass, hydrated.DisplayName, hydrated.RoleTag, hydrated.WeightClass, hydrated.UnitSizePx, hydrated.ResourceCost,
@@ -1029,6 +1039,7 @@ func UpsertSPAUnitConfig(u *models.SPAUnitConfig) error {
 		hydrated.DamagePerShot, hydrated.MaxCooldown, hydrated.ProjectileSpeed, hydrated.ProjectileRange, hydrated.OptimalRange,
 		hydrated.MaxAmmo, hydrated.CryoRadius, hydrated.CryoDurationSeconds, hydrated.CryoSlowFactor, hydrated.RallyAuraRadius,
 		hydrated.IsEnabled, hydrated.DefaultBaseLoopSlug, string(compatJSON), string(extJSON),
+		hydrated.AuthorID, hydrated.IsPublished, hydrated.IsSandboxActive, hydrated.BaseID,
 	)
 	if err != nil {
 		return err
@@ -1064,9 +1075,9 @@ func UpsertSPAGameMode(m *models.SPAGameMode) error {
 	if norm.ModeKey == "" {
 		return errors.New("modeKey is required")
 	}
-	if !norm.IsEnabled {
+	if norm.IsPublished && !norm.IsEnabled {
 		var otherEnabled int
-		if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_enabled = TRUE AND mode_key <> $1`, norm.ModeKey).Scan(&otherEnabled); err != nil {
+		if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_published = TRUE AND is_enabled = TRUE AND mode_key <> $1`, norm.ModeKey).Scan(&otherEnabled); err != nil {
 			return err
 		}
 		if otherEnabled == 0 {
@@ -1094,12 +1105,14 @@ func UpsertSPAGameMode(m *models.SPAGameMode) error {
 			mode_key, display_name, description, accent_color,
 			is_builtin, is_enabled, display_order,
 			requires_base_anchors, compatible_map_ids, min_seats, max_seats,
-			rules, win_conditions, showcase_scene, showcase_units, updated_at
+			rules, win_conditions, showcase_scene, showcase_units,
+			author_id, is_published, is_sandbox_active, base_id, updated_at
 		) VALUES (
 			$1, $2, $3, $4,
 			FALSE, $5, $6,
 			$7, $8::jsonb, $9, $10,
-			$11::jsonb, $12::jsonb, $13, $14::jsonb, NOW()
+			$11::jsonb, $12::jsonb, $13, $14::jsonb,
+			$15, $16, $17, $18, NOW()
 		)
 		ON CONFLICT (mode_key)
 		DO UPDATE SET
@@ -1116,12 +1129,14 @@ func UpsertSPAGameMode(m *models.SPAGameMode) error {
 			win_conditions = EXCLUDED.win_conditions,
 			showcase_scene = EXCLUDED.showcase_scene,
 			showcase_units = EXCLUDED.showcase_units,
+			is_sandbox_active = EXCLUDED.is_sandbox_active,
 			updated_at = NOW()
 	`,
 		norm.ModeKey, norm.DisplayName, norm.Description, norm.AccentColor,
 		norm.IsEnabled, norm.DisplayOrder,
 		norm.RequiresBaseAnchors, string(mapsJSON), norm.MinSeats, norm.MaxSeats,
 		string(rulesJSON), string(winJSON), norm.ShowcaseScene, string(showJSON),
+		norm.AuthorID, norm.IsPublished, norm.IsSandboxActive, norm.BaseID,
 	)
 	if err != nil {
 		return err
@@ -1159,5 +1174,782 @@ func DeleteSPAGameMode(modeKey string) error {
 		return err
 	}
 	return LoadSPAConfigCache()
+}
+
+// ============================================================================
+// PHASE 2: SIM CONFIG SCOPED QUERIES, DRAFT CLONE, SANDBOX & MERGE-ON-PUBLISH
+// ============================================================================
+
+const selectSPAUnitFullCols = `
+	SELECT
+		uc.unit_class, uc.display_name, uc.role_tag, uc.weight_class, uc.unit_size_px, uc.resource_cost,
+		uc.is_base, uc.unified_vitals, uc.is_harvester, uc.is_command_ship,
+		uc.cargo_capacity, uc.harvest_rate_per_sec,
+		uc.ai_behavior, uc.proj_type, uc.can_fire,
+		uc.shield_base, uc.hull_base, uc.shield_regen_rate, uc.shield_regen_delay_sec, uc.heal_rate_per_sec, uc.max_heal_supply,
+		uc.speed, uc.turn_rate,
+		uc.damage_per_shot, uc.max_cooldown, uc.projectile_speed, uc.projectile_range, uc.optimal_range,
+		uc.max_ammo, uc.cryo_radius, uc.cryo_duration_seconds, uc.cryo_slow_factor, uc.rally_aura_radius, uc.is_enabled,
+		COALESCE(uc.default_base_loop_slug, ''),
+		COALESCE(uc.compatible_doctrines, '[]'::jsonb),
+		COALESCE(uc.extended_stats, '{}'::jsonb),
+		uc.author_id, COALESCE(u.username, ''), uc.is_published, uc.is_sandbox_active, uc.base_id
+	FROM spa_unit_configs uc
+	LEFT JOIN players u ON u.id = uc.author_id
+`
+
+func scanSPAUnitFullRow(scan func(dest ...interface{}) error) (models.SPAUnitConfig, error) {
+	var u models.SPAUnitConfig
+	var compatRaw, extRaw []byte
+	var authorID sql.NullInt64
+	var baseID sql.NullString
+	if err := scan(
+		&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
+		&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
+		&u.CargoCapacity, &u.HarvestRatePerSec,
+		&u.AIBehavior, &u.ProjType, &u.CanFire,
+		&u.ShieldBase, &u.HullBase, &u.ShieldRegenRate, &u.ShieldRegenDelaySec, &u.HealRatePerSec, &u.MaxHealSupply,
+		&u.Speed, &u.TurnRate,
+		&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
+		&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
+		&u.DefaultBaseLoopSlug, &compatRaw, &extRaw,
+		&authorID, &u.AuthorUsername, &u.IsPublished, &u.IsSandboxActive, &baseID,
+	); err != nil {
+		return u, err
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		u.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := baseID.String
+		u.BaseID = &v
+	}
+	u.CompatibleDoctrines = []string{}
+	if len(compatRaw) > 0 {
+		_ = json.Unmarshal(compatRaw, &u.CompatibleDoctrines)
+	}
+	u.ExtendedStats = models.DefaultSPAUnitExtendedStats()
+	if len(extRaw) > 0 {
+		_ = json.Unmarshal(extRaw, &u.ExtendedStats)
+	}
+	u = NormalizeSPAUnitConfig(u)
+	return u, nil
+}
+
+func GetSPAUnitConfigByClass(unitClass string) (models.SPAUnitConfig, error) {
+	if Conn == nil {
+		return models.SPAUnitConfig{}, errors.New("database connection is nil")
+	}
+	return scanSPAUnitFullRow(Conn.QueryRow(selectSPAUnitFullCols+` WHERE uc.unit_class = $1`, strings.TrimSpace(unitClass)).Scan)
+}
+
+func ListSPAUnitsScoped(filter models.ContentScopeFilter) (map[string]models.SPAUnitConfig, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	where := ` WHERE uc.is_published = TRUE`
+	args := make([]interface{}, 0, 1)
+	if filter.IncludeAuthorSandboxID > 0 {
+		where = ` WHERE (uc.is_published = TRUE OR (uc.is_published = FALSE AND uc.is_sandbox_active = TRUE AND uc.author_id = $1))`
+		args = append(args, filter.IncludeAuthorSandboxID)
+	} else if filter.Scope == "drafts" {
+		where = ` WHERE uc.is_published = FALSE`
+		if filter.AuthorID > 0 {
+			where += ` AND uc.author_id = $1`
+			args = append(args, filter.AuthorID)
+		}
+	}
+	rows, err := Conn.Query(selectSPAUnitFullCols+where+` ORDER BY uc.weight_class ASC, uc.resource_cost ASC, uc.unit_class ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]models.SPAUnitConfig)
+	for rows.Next() {
+		u, err := scanSPAUnitFullRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out[u.UnitClass] = u
+	}
+	return out, rows.Err()
+}
+
+func CloneSPAUnitToDraft(sourceUnitClass string, authorID int) (models.SPAUnitConfig, error) {
+	src, err := GetSPAUnitConfigByClass(sourceUnitClass)
+	if err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	baseKey := src.UnitClass
+	draftKey := fmt.Sprintf("%s__d%d_%d", src.UnitClass, authorID, time.Now().Unix()%100000)
+	if len(draftKey) > 60 {
+		draftKey = draftKey[len(draftKey)-60:]
+	}
+	authorRef := authorID
+	cp := src
+	cp.UnitClass = draftKey
+	cp.DisplayName = strings.TrimSpace(src.DisplayName) + " (Draft)"
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseKey
+	if err := UpsertSPAUnitConfig(&cp); err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	return GetSPAUnitConfigByClass(draftKey)
+}
+
+func SetSPAUnitSandboxActive(unitClass string, active bool) error {
+	_, err := Conn.Exec(`UPDATE spa_unit_configs SET is_sandbox_active = $1, updated_at = NOW() WHERE unit_class = $2 AND is_published = FALSE`, active, strings.TrimSpace(unitClass))
+	return err
+}
+
+// PublishSPAUnitConfig publishes a unit draft (admin only).
+// If base_id IS NOT NULL, transactionally merges all config columns into the live base_id row,
+// deletes the draft row, and reloads SPACache.
+func PublishSPAUnitConfig(unitClass string) (models.SPAUnitConfig, error) {
+	if Conn == nil {
+		return models.SPAUnitConfig{}, errors.New("database connection is nil")
+	}
+	draft, err := GetSPAUnitConfigByClass(unitClass)
+	if err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	cleanName := strings.TrimSuffix(draft.DisplayName, " (Draft)")
+	compatJSON, err := json.Marshal(draft.CompatibleDoctrines)
+	if err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	extJSON, err := json.Marshal(draft.ExtendedStats)
+	if err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	targetClass := draft.UnitClass
+	if draft.BaseID != nil && strings.TrimSpace(*draft.BaseID) != "" {
+		targetClass = strings.TrimSpace(*draft.BaseID)
+		res, err := tx.Exec(`
+			UPDATE spa_unit_configs SET
+				display_name = $1, role_tag = $2, weight_class = $3, unit_size_px = $4, resource_cost = $5,
+				is_base = $6, unified_vitals = $7, is_harvester = $8, is_command_ship = $9,
+				cargo_capacity = $10, harvest_rate_per_sec = $11,
+				ai_behavior = $12, proj_type = $13, can_fire = $14,
+				shield_base = $15, hull_base = $16, shield_regen_rate = $17, shield_regen_delay_sec = $18,
+				heal_rate_per_sec = $19, max_heal_supply = $20,
+				speed = $21, turn_rate = $22,
+				damage_per_shot = $23, max_cooldown = $24, projectile_speed = $25, projectile_range = $26, optimal_range = $27,
+				max_ammo = $28, cryo_radius = $29, cryo_duration_seconds = $30, cryo_slow_factor = $31, rally_aura_radius = $32,
+				is_enabled = $33, default_base_loop_slug = NULLIF($34, ''), compatible_doctrines = $35::jsonb, extended_stats = $36::jsonb,
+				is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE unit_class = $37
+		`,
+			cleanName, draft.RoleTag, draft.WeightClass, draft.UnitSizePx, draft.ResourceCost,
+			draft.IsBase, draft.UnifiedVitals, draft.IsHarvester, draft.IsCommandShip,
+			draft.CargoCapacity, draft.HarvestRatePerSec,
+			draft.AIBehavior, draft.ProjType, draft.CanFire,
+			draft.ShieldBase, draft.HullBase, draft.ShieldRegenRate, draft.ShieldRegenDelaySec,
+			draft.HealRatePerSec, draft.MaxHealSupply,
+			draft.Speed, draft.TurnRate,
+			draft.DamagePerShot, draft.MaxCooldown, draft.ProjectileSpeed, draft.ProjectileRange, draft.OptimalRange,
+			draft.MaxAmmo, draft.CryoRadius, draft.CryoDurationSeconds, draft.CryoSlowFactor, draft.RallyAuraRadius,
+			draft.IsEnabled, draft.DefaultBaseLoopSlug, string(compatJSON), string(extJSON),
+			targetClass,
+		)
+		if err != nil {
+			return models.SPAUnitConfig{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return models.SPAUnitConfig{}, fmt.Errorf("base unit %q not found", targetClass)
+		}
+		if _, err := tx.Exec(`DELETE FROM spa_unit_configs WHERE unit_class = $1`, draft.UnitClass); err != nil {
+			return models.SPAUnitConfig{}, err
+		}
+	} else {
+		if _, err := tx.Exec(`
+			UPDATE spa_unit_configs
+			SET display_name = $1, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE unit_class = $2
+		`, cleanName, draft.UnitClass); err != nil {
+			return models.SPAUnitConfig{}, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	if err := LoadSPAConfigCache(); err != nil {
+		return models.SPAUnitConfig{}, err
+	}
+	return GetSPAUnitConfigByClass(targetClass)
+}
+
+func DeactivateSPAUnitConfig(unitClass string) error {
+	cls := strings.TrimSpace(unitClass)
+	if cls == "corner_base" || cls == "flagship" {
+		return errors.New("cannot deactivate core base/flagship unit")
+	}
+	if _, err := Conn.Exec(`UPDATE spa_unit_configs SET is_published = FALSE, updated_at = NOW() WHERE unit_class = $1`, cls); err != nil {
+		return err
+	}
+	return LoadSPAConfigCache()
+}
+
+// --- RULESETS SCOPED & MERGE-ON-PUBLISH ---
+
+const selectSPARulesetFullCols = `
+	SELECT
+		r.ruleset_id, r.name, r.arena_width, r.arena_height, r.target_cluster_count,
+		r.starting_resource, r.max_resource_meter, r.max_active_units_per_seat,
+		r.cargo_drop_ttl_sec, r.base_offload_radius,
+		r.squad_cost_multiplier, r.battalion_cost_multiplier,
+		r.deploy_cooldown_ticks, r.countdown_sec,
+		r.base_shield_regen_per_sec, r.base_regen_delay_sec,
+		r.is_active, r.updated_at,
+		r.enable_capital_victory, r.enable_base_destruction_victory, r.enable_bankruptcy_elimination,
+		r.match_time_limit_sec, r.tiebreaker_mode,
+		r.passive_capital_per_sec, r.cargo_drop_pct, r.full_cargo_offload_bonus_pct,
+		r.min_players_to_start, r.base_safe_zone_radius, r.base_point_defense_enabled,
+		r.allow_instant_rematch, r.rematch_countdown_sec, r.rematch_map_mode,
+		r.reload_config_on_rematch, r.default_arena_map_id, COALESCE(r.tuning, '{}'::jsonb),
+		COALESCE(r.bgm_track, 'none'), COALESCE(r.menu_bgm_track, 'none'),
+		COALESCE(r.dev_tuning, '{}'::jsonb),
+		r.author_id, COALESCE(u.username, ''), r.is_published, r.is_sandbox_active, r.base_id
+	FROM spa_rulesets r
+	LEFT JOIN players u ON u.id = r.author_id
+`
+
+func GetSPARulesetByIDFromDB(rulesetID int) (models.SPARuleset, error) {
+	if Conn == nil {
+		return models.SPARuleset{}, errors.New("database connection is nil")
+	}
+	return scanSPARulesetRow(Conn.QueryRow(selectSPARulesetFullCols+` WHERE r.ruleset_id = $1`, rulesetID).Scan)
+}
+
+func ListSPARulesetsScoped(filter models.ContentScopeFilter) ([]models.SPARuleset, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	where := ` WHERE r.is_published = TRUE`
+	args := make([]interface{}, 0, 1)
+	if filter.IncludeAuthorSandboxID > 0 {
+		where = ` WHERE (r.is_published = TRUE OR (r.is_published = FALSE AND r.is_sandbox_active = TRUE AND r.author_id = $1))`
+		args = append(args, filter.IncludeAuthorSandboxID)
+	} else if filter.Scope == "drafts" {
+		where = ` WHERE r.is_published = FALSE`
+		if filter.AuthorID > 0 {
+			where += ` AND r.author_id = $1`
+			args = append(args, filter.AuthorID)
+		}
+	}
+	rows, err := Conn.Query(selectSPARulesetFullCols+where+` ORDER BY r.is_active DESC, r.updated_at DESC, r.ruleset_id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.SPARuleset, 0)
+	for rows.Next() {
+		item, err := scanSPARulesetRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		case "author_asc":
+			if strings.ToLower(out[i].AuthorUsername) != strings.ToLower(out[j].AuthorUsername) {
+				return strings.ToLower(out[i].AuthorUsername) < strings.ToLower(out[j].AuthorUsername)
+			}
+			return out[i].RulesetID < out[j].RulesetID
+		default:
+			if filter.Scope == "drafts" && !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+				return out[i].UpdatedAt.After(out[j].UpdatedAt)
+			}
+			if out[i].IsActive != out[j].IsActive {
+				return out[i].IsActive
+			}
+			return out[i].RulesetID < out[j].RulesetID
+		}
+	})
+	return out, rows.Err()
+}
+
+func CloneSPARulesetToDraft(sourceRulesetID int, authorID int) (models.SPARuleset, error) {
+	src, err := GetSPARulesetByIDFromDB(sourceRulesetID)
+	if err != nil {
+		return models.SPARuleset{}, err
+	}
+	baseRef := sourceRulesetID
+	authorRef := authorID
+	cp := src
+	cp.RulesetID = 0
+	cp.Name = strings.TrimSpace(src.Name) + " (Draft)"
+	cp.IsActive = false
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseRef
+	newID, err := CreateSPARuleset(&cp, false)
+	if err != nil {
+		return models.SPARuleset{}, err
+	}
+	return GetSPARulesetByIDFromDB(newID)
+}
+
+func SetSPARulesetSandboxActive(rulesetID int, active bool) error {
+	_, err := Conn.Exec(`UPDATE spa_rulesets SET is_sandbox_active = $1, updated_at = NOW() WHERE ruleset_id = $2 AND is_published = FALSE`, active, rulesetID)
+	return err
+}
+
+func PublishSPARuleset(rulesetID int) (models.SPARuleset, error) {
+	if Conn == nil {
+		return models.SPARuleset{}, errors.New("database connection is nil")
+	}
+	draft, err := GetSPARulesetByIDFromDB(rulesetID)
+	if err != nil {
+		return models.SPARuleset{}, err
+	}
+	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
+	tuningJSON, err := json.Marshal(draft.Tuning)
+	if err != nil {
+		return models.SPARuleset{}, err
+	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPARuleset{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	targetID := rulesetID
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID = *draft.BaseID
+		res, err := tx.Exec(`
+			UPDATE spa_rulesets SET
+				name = $1, target_cluster_count = $2, starting_resource = $3, max_resource_meter = $4,
+				max_active_units_per_seat = $5, cargo_drop_ttl_sec = $6, base_offload_radius = $7,
+				squad_cost_multiplier = $8, battalion_cost_multiplier = $9,
+				deploy_cooldown_ticks = $10, countdown_sec = $11,
+				base_shield_regen_per_sec = $12, base_regen_delay_sec = $13,
+				enable_capital_victory = $14, enable_base_destruction_victory = $15, enable_bankruptcy_elimination = $16,
+				match_time_limit_sec = $17, tiebreaker_mode = $18,
+				passive_capital_per_sec = $19, cargo_drop_pct = $20, full_cargo_offload_bonus_pct = $21,
+				min_players_to_start = $22, base_safe_zone_radius = $23, base_point_defense_enabled = $24,
+				allow_instant_rematch = $25, rematch_countdown_sec = $26, rematch_map_mode = $27,
+				reload_config_on_rematch = $28, default_arena_map_id = $29, tuning = $30::jsonb,
+				bgm_track = $31, menu_bgm_track = $32,
+				is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE ruleset_id = $33
+		`,
+			cleanName, draft.TargetClusterCount, draft.StartingResource, draft.MaxResourceMeter,
+			draft.MaxActiveUnitsPerSeat, draft.CargoDropTTLSec, draft.BaseOffloadRadius,
+			draft.SquadCostMultiplier, draft.BattalionCostMultiplier,
+			draft.DeployCooldownTicks, draft.CountdownSec,
+			draft.BaseShieldRegenPerSec, draft.BaseRegenDelaySec,
+			draft.EnableCapitalVictory, draft.EnableBaseDestructionVictory, draft.EnableBankruptcyElimination,
+			draft.MatchTimeLimitSec, draft.TiebreakerMode,
+			draft.PassiveCapitalPerSec, draft.CargoDropPct, draft.FullCargoOffloadBonusPct,
+			draft.MinPlayersToStart, draft.BaseSafeZoneRadius, draft.BasePointDefenseEnabled,
+			draft.AllowInstantRematch, draft.RematchCountdownSec, draft.RematchMapMode,
+			draft.ReloadConfigOnRematch, nullableMapIDParam(draft.DefaultArenaMapID), string(tuningJSON),
+			draft.BGMTrack, draft.MenuBGMTrack, targetID,
+		)
+		if err != nil {
+			return models.SPARuleset{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return models.SPARuleset{}, fmt.Errorf("base ruleset %d not found", targetID)
+		}
+		if _, err := tx.Exec(`DELETE FROM spa_rulesets WHERE ruleset_id = $1`, rulesetID); err != nil {
+			return models.SPARuleset{}, err
+		}
+	} else {
+		if _, err := tx.Exec(`
+			UPDATE spa_rulesets
+			SET name = $1, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE ruleset_id = $2
+		`, cleanName, rulesetID); err != nil {
+			return models.SPARuleset{}, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return models.SPARuleset{}, err
+	}
+	if err := LoadSPAConfigCache(); err != nil {
+		return models.SPARuleset{}, err
+	}
+	return GetSPARulesetByIDFromDB(targetID)
+}
+
+func DeactivateSPARuleset(rulesetID int) error {
+	var isActive bool
+	if err := Conn.QueryRow(`SELECT is_active FROM spa_rulesets WHERE ruleset_id = $1`, rulesetID).Scan(&isActive); err != nil {
+		return err
+	}
+	if isActive {
+		return errors.New("cannot deactivate the currently active live ruleset; activate another ruleset first")
+	}
+	if _, err := Conn.Exec(`UPDATE spa_rulesets SET is_published = FALSE, updated_at = NOW() WHERE ruleset_id = $1`, rulesetID); err != nil {
+		return err
+	}
+	return LoadSPAConfigCache()
+}
+
+// --- GAME MODES SCOPED & MERGE-ON-PUBLISH ---
+
+const selectSPAGameModeFullCols = `
+	SELECT
+		gm.mode_key, gm.display_name, gm.description, gm.accent_color,
+		gm.is_builtin, gm.is_enabled, gm.display_order,
+		gm.requires_base_anchors, COALESCE(gm.compatible_map_ids, '[]'::jsonb), gm.min_seats, gm.max_seats,
+		COALESCE(gm.rules, '{}'::jsonb), COALESCE(gm.win_conditions, '{}'::jsonb),
+		gm.showcase_scene, COALESCE(gm.showcase_units, '[]'::jsonb), gm.updated_at,
+		gm.author_id, COALESCE(u.username, ''), gm.is_published, gm.is_sandbox_active, gm.base_id
+	FROM spa_game_modes gm
+	LEFT JOIN players u ON u.id = gm.author_id
+`
+
+func scanSPAGameModeFullRow(scan func(dest ...interface{}) error) (models.SPAGameMode, error) {
+	var m models.SPAGameMode
+	var mapsRaw, rulesRaw, winRaw, showRaw []byte
+	var authorID sql.NullInt64
+	var baseID sql.NullString
+	if err := scan(
+		&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
+		&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
+		&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
+		&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
+		&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
+	); err != nil {
+		return m, err
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		m.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := baseID.String
+		m.BaseID = &v
+	}
+	_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
+	_ = json.Unmarshal(rulesRaw, &m.Rules)
+	_ = json.Unmarshal(winRaw, &m.WinConditions)
+	_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
+	m = models.NormalizeSPAGameMode(m)
+	return m, nil
+}
+
+func GetSPAGameModeByKey(modeKey string) (models.SPAGameMode, error) {
+	if Conn == nil {
+		return models.SPAGameMode{}, errors.New("database connection is nil")
+	}
+	return scanSPAGameModeFullRow(Conn.QueryRow(selectSPAGameModeFullCols+` WHERE gm.mode_key = $1`, strings.TrimSpace(modeKey)).Scan)
+}
+
+func ListSPAGameModesScoped(filter models.ContentScopeFilter) ([]models.SPAGameMode, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	where := ` WHERE gm.is_published = TRUE`
+	args := make([]interface{}, 0, 1)
+	if filter.IncludeAuthorSandboxID > 0 {
+		where = ` WHERE (gm.is_published = TRUE OR (gm.is_published = FALSE AND gm.is_sandbox_active = TRUE AND gm.author_id = $1))`
+		args = append(args, filter.IncludeAuthorSandboxID)
+	} else if filter.Scope == "drafts" {
+		where = ` WHERE gm.is_published = FALSE`
+		if filter.AuthorID > 0 {
+			where += ` AND gm.author_id = $1`
+			args = append(args, filter.AuthorID)
+		}
+	}
+	rows, err := Conn.Query(selectSPAGameModeFullCols+where+` ORDER BY gm.display_order ASC, gm.mode_key ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]models.SPAGameMode, 0)
+	for rows.Next() {
+		m, err := scanSPAGameModeFullRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(out[i].DisplayName) < strings.ToLower(out[j].DisplayName)
+		case "author_asc":
+			if strings.ToLower(out[i].AuthorUsername) != strings.ToLower(out[j].AuthorUsername) {
+				return strings.ToLower(out[i].AuthorUsername) < strings.ToLower(out[j].AuthorUsername)
+			}
+			return out[i].ModeKey < out[j].ModeKey
+		default:
+			if filter.Scope == "drafts" && !out[i].UpdatedAt.Equal(out[j].UpdatedAt) {
+				return out[i].UpdatedAt.After(out[j].UpdatedAt)
+			}
+			if out[i].DisplayOrder != out[j].DisplayOrder {
+				return out[i].DisplayOrder < out[j].DisplayOrder
+			}
+			return out[i].ModeKey < out[j].ModeKey
+		}
+	})
+	return out, rows.Err()
+}
+
+func CloneSPAGameModeToDraft(sourceModeKey string, authorID int) (models.SPAGameMode, error) {
+	src, err := GetSPAGameModeByKey(sourceModeKey)
+	if err != nil {
+		return models.SPAGameMode{}, err
+	}
+	baseKey := src.ModeKey
+	draftKey := fmt.Sprintf("%s__d%d_%d", src.ModeKey, authorID, time.Now().Unix()%100000)
+	if len(draftKey) > 60 {
+		draftKey = draftKey[len(draftKey)-60:]
+	}
+	authorRef := authorID
+	cp := models.CloneSPAGameMode(src)
+	cp.ModeKey = draftKey
+	cp.DisplayName = strings.TrimSpace(src.DisplayName) + " (Draft)"
+	cp.IsBuiltin = false
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseKey
+	if err := UpsertSPAGameMode(&cp); err != nil {
+		return models.SPAGameMode{}, err
+	}
+	return GetSPAGameModeByKey(draftKey)
+}
+
+func SetSPAGameModeSandboxActive(modeKey string, active bool) error {
+	_, err := Conn.Exec(`UPDATE spa_game_modes SET is_sandbox_active = $1, updated_at = NOW() WHERE mode_key = $2 AND is_published = FALSE`, active, strings.TrimSpace(modeKey))
+	return err
+}
+
+func PublishSPAGameMode(modeKey string) (models.SPAGameMode, error) {
+	if Conn == nil {
+		return models.SPAGameMode{}, errors.New("database connection is nil")
+	}
+	draft, err := GetSPAGameModeByKey(modeKey)
+	if err != nil {
+		return models.SPAGameMode{}, err
+	}
+	cleanName := strings.TrimSuffix(draft.DisplayName, " (Draft)")
+	mapsJSON, _ := json.Marshal(draft.CompatibleMapIDs)
+	rulesJSON, _ := json.Marshal(draft.Rules)
+	winJSON, _ := json.Marshal(draft.WinConditions)
+	showJSON, _ := json.Marshal(draft.ShowcaseUnits)
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPAGameMode{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	targetKey := draft.ModeKey
+	if draft.BaseID != nil && strings.TrimSpace(*draft.BaseID) != "" {
+		targetKey = strings.TrimSpace(*draft.BaseID)
+		res, err := tx.Exec(`
+			UPDATE spa_game_modes SET
+				display_name = $1, description = $2, accent_color = $3,
+				is_enabled = $4, display_order = $5,
+				requires_base_anchors = $6, compatible_map_ids = $7::jsonb, min_seats = $8, max_seats = $9,
+				rules = $10::jsonb, win_conditions = $11::jsonb,
+				showcase_scene = $12, showcase_units = $13::jsonb,
+				is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE mode_key = $14
+		`,
+			cleanName, draft.Description, draft.AccentColor,
+			draft.IsEnabled, draft.DisplayOrder,
+			draft.RequiresBaseAnchors, string(mapsJSON), draft.MinSeats, draft.MaxSeats,
+			string(rulesJSON), string(winJSON), draft.ShowcaseScene, string(showJSON),
+			targetKey,
+		)
+		if err != nil {
+			return models.SPAGameMode{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return models.SPAGameMode{}, fmt.Errorf("base game mode %q not found", targetKey)
+		}
+		if _, err := tx.Exec(`DELETE FROM spa_game_modes WHERE mode_key = $1`, draft.ModeKey); err != nil {
+			return models.SPAGameMode{}, err
+		}
+	} else {
+		if _, err := tx.Exec(`
+			UPDATE spa_game_modes
+			SET display_name = $1, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			WHERE mode_key = $2
+		`, cleanName, draft.ModeKey); err != nil {
+			return models.SPAGameMode{}, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return models.SPAGameMode{}, err
+	}
+	if err := LoadSPAConfigCache(); err != nil {
+		return models.SPAGameMode{}, err
+	}
+	return GetSPAGameModeByKey(targetKey)
+}
+
+func DeactivateSPAGameMode(modeKey string) error {
+	key := strings.TrimSpace(modeKey)
+	var isBuiltin bool
+	if err := Conn.QueryRow(`SELECT is_builtin FROM spa_game_modes WHERE mode_key = $1`, key).Scan(&isBuiltin); err != nil {
+		return err
+	}
+	if isBuiltin {
+		return errors.New("cannot deactivate a built-in game mode")
+	}
+	var otherEnabled int
+	if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_published = TRUE AND is_enabled = TRUE AND mode_key <> $1`, key).Scan(&otherEnabled); err != nil {
+		return err
+	}
+	if otherEnabled == 0 {
+		return errors.New("cannot deactivate the last remaining live game mode")
+	}
+	if _, err := Conn.Exec(`UPDATE spa_game_modes SET is_published = FALSE, updated_at = NOW() WHERE mode_key = $1`, key); err != nil {
+		return err
+	}
+	return LoadSPAConfigCache()
+}
+
+// PracticeSandboxBundle holds a dev author's active draft overlays (is_published=false AND is_sandbox_active=true)
+// applied strictly to a single Practice room's cloned config snapshot (zero global cache mutation).
+type PracticeSandboxBundle struct {
+	AuthorID       int
+	AuthorUsername string
+	Units          []models.SPAUnitConfig
+	Ruleset        *models.SPARuleset
+	GameModes      []models.SPAGameMode
+	Pilots         []models.PilotProfile
+	Maps           []models.UniversalMapSummary
+}
+
+// LoadPracticeSandboxBundle queries an author's active drafts across units, rulesets, game modes, pilots, and maps.
+func LoadPracticeSandboxBundle(authorID int) (*PracticeSandboxBundle, error) {
+	if Conn == nil || authorID <= 0 {
+		return nil, errors.New("invalid authorId")
+	}
+	bundle := &PracticeSandboxBundle{
+		AuthorID: authorID,
+	}
+	_ = Conn.QueryRow(`SELECT username FROM players WHERE id = $1`, authorID).Scan(&bundle.AuthorUsername)
+
+	// 1. Active draft units
+	unitRows, err := Conn.Query(selectSPAUnitFullCols+` WHERE uc.is_published = FALSE AND uc.is_sandbox_active = TRUE AND uc.author_id = $1 ORDER BY uc.updated_at DESC`, authorID)
+	if err == nil {
+		defer unitRows.Close()
+		for unitRows.Next() {
+			if u, scanErr := scanSPAUnitFullRow(unitRows.Scan); scanErr == nil {
+				bundle.Units = append(bundle.Units, u)
+			}
+		}
+	}
+
+	// 2. Most recently updated active draft ruleset
+	if rs, rsErr := scanSPARulesetRow(Conn.QueryRow(selectSPARulesetFullCols+` WHERE r.is_published = FALSE AND r.is_sandbox_active = TRUE AND r.author_id = $1 ORDER BY r.updated_at DESC LIMIT 1`, authorID).Scan); rsErr == nil {
+		bundle.Ruleset = &rs
+	}
+
+	// 3. Active draft game modes
+	modeRows, mErr := Conn.Query(selectSPAGameModeFullCols+` WHERE gm.is_published = FALSE AND gm.is_sandbox_active = TRUE AND gm.author_id = $1 ORDER BY gm.updated_at DESC`, authorID)
+	if mErr == nil {
+		defer modeRows.Close()
+		for modeRows.Next() {
+			if m, scanErr := scanSPAGameModeFullRow(modeRows.Scan); scanErr == nil {
+				bundle.GameModes = append(bundle.GameModes, m)
+			}
+		}
+	}
+
+	// 4. Active draft pilots (with kit joins)
+	if pilots, pErr := ListPilotsScoped(models.ContentScopeFilter{Scope: "drafts", AuthorID: authorID}); pErr == nil {
+		for _, p := range pilots {
+			if p.IsSandboxActive {
+				bundle.Pilots = append(bundle.Pilots, p)
+			}
+		}
+	}
+
+	// 5. Active draft maps
+	if maps, mapErr := ListUniversalMapsScoped("arena", false, models.ContentScopeFilter{Scope: "drafts", AuthorID: authorID}); mapErr == nil {
+		for _, mp := range maps {
+			if mp.IsSandboxActive {
+				bundle.Maps = append(bundle.Maps, mp)
+			}
+		}
+	}
+
+	return bundle, nil
+}
+
+// ApplyPracticeSandboxBundle overlays bundle onto a cloned SPAConfigSnapshot without mutating SPACache.
+func ApplyPracticeSandboxBundle(snap *models.SPAConfigSnapshot, bundle *PracticeSandboxBundle) {
+	if snap == nil || bundle == nil {
+		return
+	}
+	if bundle.Ruleset != nil {
+		rs := *bundle.Ruleset
+		rs.DevTuning = snap.Ruleset.DevTuning
+		snap.Ruleset = rs
+	}
+	for _, du := range bundle.Units {
+		if du.BaseID != nil && strings.TrimSpace(*du.BaseID) != "" {
+			baseKey := strings.TrimSpace(*du.BaseID)
+			overlaid := du
+			overlaid.UnitClass = baseKey
+			overlaid.CompiledPayload = models.CompilePayloadSpec(overlaid)
+			snap.Units[baseKey] = overlaid
+		} else {
+			du.CompiledPayload = models.CompilePayloadSpec(du)
+			snap.Units[du.UnitClass] = du
+		}
+	}
+	for _, dm := range bundle.GameModes {
+		if dm.BaseID != nil && strings.TrimSpace(*dm.BaseID) != "" {
+			baseKey := strings.TrimSpace(*dm.BaseID)
+			replaced := false
+			for i := range snap.GameModes {
+				if snap.GameModes[i].ModeKey == baseKey {
+					overlaid := models.CloneSPAGameMode(dm)
+					overlaid.ModeKey = baseKey
+					snap.GameModes[i] = overlaid
+					replaced = true
+					break
+				}
+			}
+			if !replaced {
+				overlaid := models.CloneSPAGameMode(dm)
+				overlaid.ModeKey = baseKey
+				snap.GameModes = append(snap.GameModes, overlaid)
+			}
+		} else {
+			snap.GameModes = append(snap.GameModes, models.CloneSPAGameMode(dm))
+		}
+	}
+	for _, dp := range bundle.Pilots {
+		if dp.BaseID != nil && *dp.BaseID > 0 {
+			overlaid := dp
+			overlaid.PilotID = *dp.BaseID
+			snap.PilotCatalog.PilotsByID[overlaid.PilotID] = overlaid
+			snap.PilotCatalog.PilotsBySlug[overlaid.Slug] = overlaid.PilotID
+		} else {
+			snap.PilotCatalog.PilotsByID[dp.PilotID] = dp
+			snap.PilotCatalog.PilotsBySlug[dp.Slug] = dp.PilotID
+		}
+	}
 }
 

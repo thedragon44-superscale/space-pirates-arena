@@ -3,6 +3,10 @@ import { getApiBaseUrl } from '../config';
 import { readHttpError as readErr } from './httpClient';
 import { invalidateMapsCache } from './mapService';
 import { getAuthHeaders } from './walletService';
+import {
+  type ContentScopeQuery,
+  appendContentScopeParams,
+} from '../components/shared/deckUi/LaneScopeBar';
 
 export type SPResourceTier = 'common' | 'mid' | 'rare';
 export type ClusterSlotTier = SPResourceTier | 'any' | null;
@@ -110,6 +114,11 @@ export interface EnvBlueprint {
   ownerPlayerId?: number | null;
   ownerUsername?: string;
   isUniversal?: boolean;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
 }
 
 export interface MapEnvPlacement {
@@ -324,8 +333,14 @@ export function createBlankBlueprint(objectType: EnvObjectType): EnvBlueprint {
   return bp;
 }
 
-export async function fetchEnvBlueprints(includePrivate = false): Promise<EnvBlueprint[]> {
-  const qs = includePrivate ? '?includePrivate=true' : '';
+export async function fetchEnvBlueprints(
+  includePrivate = false,
+  scopeQuery?: ContentScopeQuery
+): Promise<EnvBlueprint[]> {
+  const params = new URLSearchParams();
+  if (includePrivate) params.set('includePrivate', 'true');
+  appendContentScopeParams(params, scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints${qs}`, {
     headers: getAuthHeaders(),
   });
@@ -335,14 +350,57 @@ export async function fetchEnvBlueprints(includePrivate = false): Promise<EnvBlu
 }
 
 export async function saveEnvBlueprint(
-  bp: EnvBlueprint
+  bp: EnvBlueprint,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; blueprintId: number; boundingRadius: number; isUniversal?: boolean }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints${qs}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(bp),
   });
   if (!res.ok) throw new Error(await readErr(res, 'Failed to save environment blueprint'));
+  invalidateMapsCache();
+  return await res.json();
+}
+
+export async function cloneEnvBlueprintToDraft(
+  blueprintId: number
+): Promise<{ success: boolean; blueprintId: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints/clone-draft`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ blueprintId }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to clone blueprint to drafts'));
+  invalidateMapsCache();
+  return await res.json();
+}
+
+export async function setEnvBlueprintSandboxActive(
+  blueprintId: number,
+  isSandboxActive: boolean
+): Promise<{ success: boolean; blueprintId: number; isSandboxActive: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/env/blueprints/sandbox`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ blueprintId, isSandboxActive }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to update blueprint sandbox state'));
+  invalidateMapsCache();
+  return await res.json();
+}
+
+export async function deactivateEnvBlueprint(
+  blueprintId: number
+): Promise<{ success: boolean; blueprintId: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/env/blueprints/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ blueprintId }),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to deactivate blueprint'));
   invalidateMapsCache();
   return await res.json();
 }

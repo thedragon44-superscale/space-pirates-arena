@@ -13,11 +13,16 @@ import {
   hydrateRulesetDefaults,
   hydrateUnitMapDefaults,
   type SPAConfigSnapshot,
+  type SPAGameMode,
   type SPALoadoutsResponse,
   type SPAPlayerLoadout,
   type SPARoomSummary,
+  type SPARuleset,
+  type SPAUnitConfig,
   type SaveSPALoadoutRequest,
 } from './spaTypes';
+import type { PilotProfile } from '../pilotAdminService';
+import type { MapDefinition } from '../mapService';
 
 // --- IN-MEMORY CACHE & IN-FLIGHT DEDUPLICATION FOR SEMI-STATIC ARENA PAYLOADS ---
 
@@ -124,15 +129,71 @@ export async function fetchSPARooms(): Promise<SPARoomSummary[]> {
   return Array.isArray(data) ? (data as SPARoomSummary[]) : [];
 }
 
+export interface PracticeSandboxBundleResponse {
+  sandboxAuthorId: number;
+  sandboxAuthorUsername: string;
+  ruleset: SPARuleset;
+  units: Record<string, SPAUnitConfig>;
+  gameModes: SPAGameMode[];
+  pilots: PilotProfile[];
+  maps: MapDefinition[];
+  activeDraftCounts: {
+    units: number;
+    ruleset: number;
+    gameModes: number;
+    pilots: number;
+    maps: number;
+  };
+}
+
+export async function fetchPracticeSandboxBundle(
+  authorId: number | null
+): Promise<PracticeSandboxBundleResponse> {
+  const qs = authorId && authorId > 0 ? `?author_id=${encodeURIComponent(authorId)}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/arena/sp/practice/sandbox-bundle${qs}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to load Practice sandbox bundle'));
+  }
+  const data = (await res.json()) as PracticeSandboxBundleResponse;
+  return {
+    ...data,
+    ruleset: hydrateRulesetDefaults(data.ruleset),
+    units: hydrateUnitMapDefaults(data.units || {}),
+    gameModes: Array.isArray(data.gameModes) ? data.gameModes : [],
+    pilots: Array.isArray(data.pilots) ? data.pilots : [],
+    maps: Array.isArray(data.maps) ? data.maps : [],
+    activeDraftCounts: data.activeDraftCounts ?? {
+      units: 0,
+      ruleset: 0,
+      gameModes: 0,
+      pilots: 0,
+      maps: 0,
+    },
+  };
+}
+
 export async function createSPARoom(
-  mode: 'pve' | 'pvp' | 'practice'
-): Promise<{ success: boolean; roomId: string; mode: 'pve' | 'pvp' | 'practice' }> {
+  mode: 'pve' | 'pvp' | 'practice',
+  options?: { sandboxAuthorId?: number | null }
+): Promise<{
+  success: boolean;
+  roomId: string;
+  mode: 'pve' | 'pvp' | 'practice';
+  sandboxAuthorId?: number;
+  sandboxAuthorUsername?: string;
+}> {
+  const payload: Record<string, unknown> = { mode };
+  if (mode === 'practice' && options?.sandboxAuthorId && options.sandboxAuthorId > 0) {
+    payload.sandboxAuthorId = options.sandboxAuthorId;
+  }
   const res = await fetchWithTimeout(
     `${getApiBaseUrl()}/api/arena/sp/rooms/create`,
     {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ mode }),
+      body: JSON.stringify(payload),
     },
     DEFAULT_MUTATION_TIMEOUT_MS,
     'Timed out creating Arena room. Please retry.'
@@ -144,6 +205,8 @@ export async function createSPARoom(
     success: boolean;
     roomId: string;
     mode: 'pve' | 'pvp' | 'practice';
+    sandboxAuthorId?: number;
+    sandboxAuthorUsername?: string;
   };
 }
 

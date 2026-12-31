@@ -70,8 +70,8 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {label && (
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] truncate">
-              [{label}]
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] whitespace-normal break-words leading-tight text-balance">
+              {label}
             </span>
           )}
           <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-primary)] spa-tabular">

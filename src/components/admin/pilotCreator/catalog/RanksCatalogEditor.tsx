@@ -132,11 +132,11 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                     {formatCommandScopeLabel(r)}
                   </span>
                 </div>
-                <div className="text-xs text-slate-400 mt-0.5 font-mono">
-                  Sq {r.maxPerSquad === 0 ? '∞' : r.maxPerSquad} · Bn{' '}
+                <div className="text-xs text-slate-400 mt-0.5 font-mono whitespace-normal break-words leading-snug">
+                  Squad {r.maxPerSquad === 0 ? '∞' : r.maxPerSquad} · Battalion{' '}
                   {r.maxPerBattalion == null || r.maxPerBattalion === 0 ? '∞' : r.maxPerBattalion} ·
-                  Fl {r.maxPerFleet == null || r.maxPerFleet === 0 ? '∞' : r.maxPerFleet}
-                  {r.isFlagshipOnly ? ' · Flagship Slot' : r.canPilotCommandShip ? ' · CmdShip' : ''}
+                  Fleet {r.maxPerFleet == null || r.maxPerFleet === 0 ? '∞' : r.maxPerFleet}
+                  {r.isFlagshipOnly ? ' · Flagship Slot' : r.canPilotCommandShip ? ' · Command Ship' : ''}
                 </div>
                 <div className="text-[10.5px] text-slate-400/90 mt-1 leading-snug">
                   {describeRankEchelonRole(r)}
@@ -423,7 +423,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                       onChangeRankDraft({ ...rankDraft, isAdmiralTier: v })
                     }
                   />
-                  AI Admiral Echelon (Fleet Perks / CoC)
+                  Admiral Tier (Fleet Chain of Command)
                 </label>
                 <ConfigHelpTrigger fieldKey="pilot.rank.isAdmiralTier" />
               </div>

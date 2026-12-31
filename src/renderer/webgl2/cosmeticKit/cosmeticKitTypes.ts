@@ -251,6 +251,11 @@ export interface SPACosmeticKit {
   extendedFx?: Partial<SPACosmeticKitExtendedFX>;
 
   isActive?: boolean;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
   createdAt?: string;
   updatedAt?: string;
 }

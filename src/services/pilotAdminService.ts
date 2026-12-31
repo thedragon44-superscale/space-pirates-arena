@@ -1,6 +1,10 @@
 // src/services/pilotAdminService.ts
 import { getApiBaseUrl } from '../config';
 import { getAuthHeaders } from './walletService';
+import {
+  type ContentScopeQuery,
+  appendContentScopeParams,
+} from '../components/shared/deckUi/LaneScopeBar';
 import type { SpriteFraming } from './campaignService';
 import {
   type AIDeployProfile,
@@ -225,6 +229,11 @@ export interface PilotProfile {
   doctrineIds: number[];
   skillIds: number[];
   perkIds: number[];
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
   updatedAt?: string;
 }
 
@@ -293,8 +302,12 @@ async function handleJson<T>(res: Response): Promise<T> {
 
 const base = () => `${getApiBaseUrl()}/api/admin/arena/sp/pilots`;
 
-export async function fetchAdminPilotCatalog(): Promise<PilotAdminCatalogResponse> {
-  const res = await fetch(`${base()}/catalog`, {
+export async function fetchAdminPilotCatalog(
+  scopeQuery?: ContentScopeQuery
+): Promise<PilotAdminCatalogResponse> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${base()}/catalog${qs}`, {
     method: 'GET',
     headers: getAuthHeaders(),
   });
@@ -303,7 +316,8 @@ export async function fetchAdminPilotCatalog(): Promise<PilotAdminCatalogRespons
 
 export async function saveAdminPilot(
   pilot: PilotProfile,
-  cosmeticKit?: Partial<SPACosmeticKit> | null
+  cosmeticKit?: Partial<SPACosmeticKit> | null,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{
   success: boolean;
   pilotId: number;
@@ -311,8 +325,10 @@ export async function saveAdminPilot(
   cosmeticKit?: SPACosmeticKit;
   cosmeticCatalogVersion?: number;
 }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
   const payload = cosmeticKit ? { ...pilot, cosmeticKit } : pilot;
-  const res = await fetch(base(), {
+  const res = await fetch(`${base()}${qs}`, {
     method: pilot.pilotId > 0 ? 'PUT' : 'POST',
     headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
     body: JSON.stringify(payload),
@@ -330,13 +346,68 @@ export async function saveAdminPilot(
 }
 
 export async function deleteAdminPilot(
-  pilotId: number
+  pilotId: number,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
-  const res = await fetch(`${base()}?id=${encodeURIComponent(String(pilotId))}`, {
+  const params = appendContentScopeParams(new URLSearchParams({ id: String(pilotId) }), scopeQuery);
+  const res = await fetch(`${base()}?${params.toString()}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
   const data = await handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+  invalidatePlayerPilotCatalogCache();
+  invalidateSPALoreAICache();
+  return data;
+}
+
+export async function cloneAdminPilotToDraft(
+  pilotId: number,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; pilotId: number; catalog: PilotAdminCatalogResponse }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${base()}/clone-draft${qs}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ pilotId }),
+  });
+  return handleJson<{ success: boolean; pilotId: number; catalog: PilotAdminCatalogResponse }>(res);
+}
+
+export async function setAdminPilotSandboxActive(
+  pilotId: number,
+  isSandboxActive: boolean,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; catalog: PilotAdminCatalogResponse }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${base()}/sandbox${qs}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ pilotId, isSandboxActive }),
+  });
+  return handleJson<{ success: boolean; catalog: PilotAdminCatalogResponse }>(res);
+}
+
+export async function publishAdminPilot(pilotId: number): Promise<{ success: boolean; pilotId: number }> {
+  const res = await fetch(`${base()}/publish`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ pilotId }),
+  });
+  const data = await handleJson<{ success: boolean; pilotId: number }>(res);
+  invalidatePlayerPilotCatalogCache();
+  invalidateSPALoreAICache();
+  return data;
+}
+
+export async function deactivateAdminPilot(pilotId: number): Promise<{ success: boolean }> {
+  const res = await fetch(`${base()}/deactivate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify({ pilotId }),
+  });
+  const data = await handleJson<{ success: boolean }>(res);
   invalidatePlayerPilotCatalogCache();
   invalidateSPALoreAICache();
   return data;

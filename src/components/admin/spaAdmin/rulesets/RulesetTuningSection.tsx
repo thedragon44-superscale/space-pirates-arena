@@ -62,7 +62,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
             <TacticalField
               fieldId="cargoPickupRadius"
               helpKey="cargoPickupRadius"
-              label="Cargo Pickup Rad"
+              label="Cargo Pickup Radius"
               dirty={tnDirty('cargoPickupRadius')}
               delta={fmtRsDelta(
                 savedRuleset?.tuning.cargoPickupRadius,
@@ -260,7 +260,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
             <TacticalSliderField
               fieldId="cryoDamageMult"
               helpKey="cryoDamageMult"
-              label="Cryo Cloud Damage Mult"
+              label="Cryo Cloud Damage Multiplier"
               min={0.1}
               max={5}
               step={0.1}
@@ -283,7 +283,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
             <TacticalSliderField
               fieldId="cryoBaseDamageMult"
               helpKey="cryoBaseDamageMult"
-              label="Cryo vs Base Damage Mult"
+              label="Cryo vs. Base Damage Multiplier"
               min={0}
               max={2}
               step={0.05}
@@ -343,7 +343,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
             <TacticalField
               fieldId="squadLeashRadius"
               helpKey="squadLeashRadius"
-              label="Squad Leash Rad"
+              label="Squad Leash Radius"
               dirty={tnDirty('squadLeashRadius')}
               delta={fmtRsDelta(
                 savedRuleset?.tuning.squadLeashRadius,
@@ -431,7 +431,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
             <TacticalField
               fieldId="multiplayerReadyTimerSec"
               helpKey="multiplayerReadyTimerSec"
-              label="MP Ready Timer"
+              label="Multiplayer Ready Timer"
               dirty={tnDirty('multiplayerReadyTimerSec')}
               delta={fmtRsDelta(
                 savedRuleset?.tuning.multiplayerReadyTimerSec ?? 45,

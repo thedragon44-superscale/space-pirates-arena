@@ -21,6 +21,8 @@ import {
 export interface AdminPracticeUnitsTabProps {
   dialogOpen: boolean;
   initialSelectedUnitClass?: string | null;
+  isAdmin?: boolean;
+  playerId?: number;
   onPilotUnitLive: (unitClass: string, resumeAfter?: boolean) => void;
   onSpawnEnemyUnit: (unitClass: string, count: number) => void;
   onUnitsConfigSaved: () => Promise<void>;
@@ -31,6 +33,8 @@ export interface AdminPracticeUnitsTabProps {
 export const AdminPracticeUnitsTab: React.FC<AdminPracticeUnitsTabProps> = ({
   dialogOpen,
   initialSelectedUnitClass = null,
+  isAdmin = true,
+  playerId,
   onPilotUnitLive,
   onSpawnEnemyUnit,
   onUnitsConfigSaved,
@@ -169,6 +173,8 @@ export const AdminPracticeUnitsTab: React.FC<AdminPracticeUnitsTabProps> = ({
           defaultArenaMapId={adminCfg.ruleset?.defaultArenaMapId ?? 0}
           panelOpen={dialogOpen}
           initialSelectedUnitClass={initialSelectedUnitClass}
+          isAdmin={isAdmin}
+          playerId={playerId}
           onSelectedUnitClassChange={setSelectedUnitClass}
           onDirtyCountChange={setDirtyCount}
           onConfigChanged={handleConfigChanged}

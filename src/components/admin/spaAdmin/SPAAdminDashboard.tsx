@@ -22,7 +22,11 @@ import {
   adminFetchSPAConfig,
   fetchSPALoreAI,
 } from '../../../services/spaService';
-import { PlayerSession, isHouseAdminRole } from '../../../services/walletService';
+import {
+  PlayerSession,
+  isDevTesterOrAdminRole,
+  isHouseAdminRole,
+} from '../../../services/walletService';
 import { useDiagnosticsModalStore } from '../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -146,6 +150,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
 
   const openSearch = useVariableInfoStore((s) => s.openSearch);
   const isAdmin = isHouseAdminRole(player.role);
+  const canAuthor = isDevTesterOrAdminRole(player.role);
 
   useSubmodeTag(getAdminSubmodeLabel(navRoute));
 
@@ -262,7 +267,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
       openSearch('all');
     },
     {
-      enabled: isAdmin && !anyModalOpen,
+      enabled: canAuthor && !anyModalOpen,
       preventDefault: true,
       enableOnFormTags: true,
       ignoreEventWhen: (e) => e.repeat,
@@ -270,7 +275,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
   );
 
   const refreshConfig = useCallback(async () => {
-    if (!isAdmin) return;
+    if (!canAuthor) return;
     setLoading(true);
     setError(null);
     try {
@@ -287,17 +292,17 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [isAdmin]);
+  }, [canAuthor]);
 
   useEffect(() => {
     void refreshConfig();
   }, [refreshConfig]);
 
-  if (!isAdmin) {
+  if (!canAuthor) {
     return (
       <div className="relative h-full w-full bg-[#06070a] text-[var(--spa-text-primary)] flex flex-col items-center justify-center gap-4 p-6">
         <div className="text-[var(--spa-danger)] font-display text-xl font-bold uppercase tracking-wider">
-          Admin Access Required
+          Authoring Access Required
         </div>
         <Button
           type="button"
@@ -465,6 +470,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
           onSelectRoute={updateNavRoute}
           activeRulesetName={spaAdminConfig?.ruleset.name}
           onOpenSearch={() => openSearch('all')}
+          isAdmin={isAdmin}
         />
 
         {/* Viewport-Locked Engineering Bay Split: Docked 52px/260px Rail + Active Workspace */}
@@ -474,6 +480,7 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
             onToggleExpanded={() => setRailExpanded((v) => !v)}
             route={navRoute}
             onSelectRoute={updateNavRoute}
+            isAdmin={isAdmin}
           />
 
           <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
@@ -496,6 +503,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     onDirtyCountChange={setDirtyUnitCount}
                     onConfigChanged={refreshConfig}
                     onOpenGameModes={openGameModes}
+                    isAdmin={isAdmin}
+                    playerId={player.id}
                   />
                 </div>
               </div>
@@ -509,6 +518,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                 onOpenGameModes={openGameModes}
                 onDirtyStateChange={setRulesetDirtyInfo}
                 onModalOpenChange={setRulesetModalOpen}
+                isAdmin={isAdmin}
+                playerId={player.id}
               />
             ) : activeTab === 'rulesets' && arenaConfigSubTab === 'modes' && spaAdminConfig ? (
               <div className="flex-1 min-h-0 w-full flex flex-col overflow-hidden">
@@ -516,6 +527,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                   gameModes={spaAdminConfig.gameModes ?? []}
                   units={spaAdminConfig.units}
                   onModesChanged={refreshConfig}
+                  isAdmin={isAdmin}
+                  playerId={player.id}
                 />
               </div>
             ) : activeTab === 'resources' && spaAdminConfig ? (
@@ -560,6 +573,8 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
                     activeSubTab={navRoute.pilotSubTab}
                     loreNations={loreSnapshot.nations}
                     activeRuleset={spaAdminConfig.ruleset}
+                    isAdmin={isAdmin}
+                    playerId={player.id}
                     onConfigChanged={refreshConfig}
                   />
                 )}

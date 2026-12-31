@@ -87,10 +87,10 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--spa-bg-deck)] hover:bg-[var(--spa-surface-bulkhead)] font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] spa-snap cursor-pointer"
       >
-        <span className="flex items-center gap-1.5 min-w-0 truncate">
-          {open ? <ChevronDown className="size-3.5 shrink-0" /> : <ChevronRight className="size-3.5 shrink-0" />}
-          <Code2 className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
-          <span className="truncate">[{label}]</span>
+        <span className="flex items-start gap-1.5 min-w-0 text-left">
+          {open ? <ChevronDown className="size-3.5 shrink-0 mt-0.5" /> : <ChevronRight className="size-3.5 shrink-0 mt-0.5" />}
+          <Code2 className="size-3.5 text-[var(--spa-cyan)] shrink-0 mt-0.5" />
+          <span className="whitespace-normal break-words leading-tight tracking-[0.06em]">{label}</span>
         </span>
 
         {parseError ? (

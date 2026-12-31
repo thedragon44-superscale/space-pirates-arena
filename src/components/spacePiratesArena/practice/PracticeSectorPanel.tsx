@@ -21,6 +21,7 @@ import {
   type PracticeSlotSpecInput,
 } from '../../../parsers/spacePiratesArenaCodec';
 import { type MapDefinition, fetchMaps } from '../../../services/mapService';
+import type { PilotProfile } from '../../../services/pilotAdminService';
 import {
   type PlayerPilotCatalogResponse,
   type PlayerPilotInventory,
@@ -60,6 +61,10 @@ export interface PracticeSectorPanelProps {
   /** Optional pre-fetched pilot catalog & inventory */
   pilotCatalog?: PlayerPilotCatalogResponse | null;
   pilotInventory?: PlayerPilotInventory | null;
+  /** Optional overlaid pilots list when running a Practice sandbox bundle */
+  sandboxPilotsOverride?: PilotProfile[] | null;
+  /** Optional overlaid maps list when running a Practice sandbox bundle */
+  sandboxMapsOverride?: MapDefinition[] | null;
   /** Compact action bar inside Pause Menu vs external launch footer in PracticeLobbyView */
   showInlineApplyBar?: boolean;
   applyLabel?: string;
@@ -83,6 +88,8 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
   initialConfig = null,
   pilotCatalog: externalCatalog = null,
   pilotInventory: externalInventory = null,
+  sandboxPilotsOverride = null,
+  sandboxMapsOverride = null,
   showInlineApplyBar = true,
   applyLabel = 'Apply to Live Arena',
   busy = false,
@@ -165,6 +172,13 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
   }, [defaultUnitClass, soloUnitClass, squadSlots.length]);
 
   useEffect(() => {
+    if (sandboxMapsOverride && sandboxMapsOverride.length > 0) {
+      setArenaMaps(sandboxMapsOverride);
+      setSelectedMapId((prev) =>
+        sandboxMapsOverride.some((m) => m.id === prev) ? prev : sandboxMapsOverride[0].id
+      );
+      return;
+    }
     let active = true;
     Promise.all([
       externalCatalog ? Promise.resolve(externalCatalog) : fetchPlayerPilotCatalog(true).catch(() => null),
@@ -184,9 +198,19 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
     return () => {
       active = false;
     };
-  }, [initialArenaMaps, externalCatalog, externalInventory]);
+  }, [initialArenaMaps, externalCatalog, externalInventory, sandboxMapsOverride]);
 
   const ownedPilots = useMemo(() => {
+    if (sandboxPilotsOverride && sandboxPilotsOverride.length > 0) {
+      return [...sandboxPilotsOverride]
+        .filter((p) => p.isEnabled)
+        .sort((a, b) => {
+          const aDraft = a.isPublished === false ? 0 : 1;
+          const bDraft = b.isPublished === false ? 0 : 1;
+          if (aDraft !== bDraft) return aDraft - bDraft;
+          return a.name.localeCompare(b.name);
+        });
+    }
     if (!pilotCatalog) return [];
     const ownedMap = pilotInventory?.ownedCounts ?? {};
     const hasInventory = pilotInventory !== null;
@@ -197,7 +221,7 @@ export const PracticeSectorPanel: React.FC<PracticeSectorPanelProps> = ({
         return (ownedMap[String(p.pilotId)] ?? 0) > 0;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [pilotCatalog, pilotInventory]);
+  }, [pilotCatalog, pilotInventory, sandboxPilotsOverride]);
 
   const rankBySlug = useMemo(() => {
     const map = new Map<string, string>();

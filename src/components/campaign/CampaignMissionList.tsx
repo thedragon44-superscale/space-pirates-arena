@@ -94,6 +94,11 @@ export const CampaignMissionList: React.FC<CampaignMissionListProps> = ({
                   <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] font-display text-[10px] font-bold uppercase tracking-[0.12em]">
                     OP-{missionCode}
                   </span>
+                  {m.isDraft && (
+                    <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm bg-amber-500/20 border border-amber-400/60 text-amber-200 font-mono text-[10px] font-bold uppercase tracking-[0.08em]">
+                      [DRAFT]
+                    </span>
+                  )}
                   {completed && (
                     <span className="h-5 px-2 inline-flex items-center gap-1 spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[10px] font-bold uppercase">
                       <Check className="size-2.5" />

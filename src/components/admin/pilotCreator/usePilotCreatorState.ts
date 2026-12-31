@@ -9,8 +9,13 @@ import {
   type SPARuleset,
   type SPAUnitConfig,
   adminFetchSPAConfig,
-  fetchSPACosmeticKits,
+  fetchAdminSPACosmeticKits,
 } from '../../../services/spaService';
+import {
+  type LaneScope,
+  type LaneSortBy,
+  useDevAuthors,
+} from '@/components/admin/ui';
 import {
   buildUnitModifierRegistryMap,
   resolveUnitModifierRegistry,
@@ -65,14 +70,31 @@ export const DRONE_PILOT_NONE_VALUE = '__none__';
 export interface UsePilotCreatorStateParams {
   loreNations: LoreNation[];
   activeRuleset?: SPARuleset;
+  isAdmin?: boolean;
+  playerId?: number;
   onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
 }
 
 export function usePilotCreatorState({
   loreNations,
   activeRuleset,
+  isAdmin = true,
+  playerId = 0,
   onCatalogChanged,
 }: UsePilotCreatorStateParams) {
+  const [laneScope, setLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const devAuthors = useDevAuthors(isAdmin);
+
+  const scopeQuery = useMemo(
+    () => ({
+      scope: laneScope,
+      authorId: isAdmin ? authorFilter : playerId || null,
+      sortBy,
+    }),
+    [laneScope, isAdmin, authorFilter, playerId, sortBy]
+  );
   const [catalog, setCatalog] = useState<PilotAdminCatalogResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -147,7 +169,11 @@ export function usePilotCreatorState({
 
   useEffect(() => {
     let active = true;
-    void fetchSPACosmeticKits(true)
+    const kitQuery =
+      laneScope === 'drafts'
+        ? { includeSandboxAuthorId: isAdmin ? authorFilter ?? (playerId || null) : playerId || null }
+        : { scope: 'live' as const };
+    void fetchAdminSPACosmeticKits(kitQuery)
       .then((res) => {
         if (active) setCosmeticKits(res.kits);
       })
@@ -157,7 +183,7 @@ export function usePilotCreatorState({
     return () => {
       active = false;
     };
-  }, []);
+  }, [laneScope, isAdmin, authorFilter, playerId]);
 
   useEffect(() => {
     const syncKey = `${pilotDraft.pilotId}:${pilotDraft.cosmeticKitId ?? 0}`;
@@ -220,10 +246,14 @@ export function usePilotCreatorState({
 
   const loadCatalog = useCallback(async () => {
     setLoading(true);
+    const kitQuery =
+      laneScope === 'drafts'
+        ? { includeSandboxAuthorId: isAdmin ? authorFilter ?? (playerId || null) : playerId || null }
+        : { scope: 'live' as const };
     try {
       const [data, kitsRes] = await Promise.all([
-        fetchAdminPilotCatalog(),
-        fetchSPACosmeticKits(true).catch(() => null),
+        fetchAdminPilotCatalog(scopeQuery),
+        fetchAdminSPACosmeticKits(kitQuery).catch(() => null),
       ]);
       applyCatalogUpdate(data);
       if (kitsRes) {
@@ -234,7 +264,7 @@ export function usePilotCreatorState({
     } finally {
       setLoading(false);
     }
-  }, [applyCatalogUpdate]);
+  }, [applyCatalogUpdate, scopeQuery, laneScope, isAdmin, authorFilter, playerId]);
 
   useEffect(() => {
     void loadCatalog();
@@ -610,6 +640,18 @@ export function usePilotCreatorState({
     catalogDirtyByView,
     totalDirtyCount,
     activeCatalogValidationError,
+
+    // Editor-local lane scope state
+    isAdmin,
+    playerId,
+    laneScope,
+    setLaneScope,
+    authorFilter,
+    setAuthorFilter,
+    sortBy,
+    setSortBy,
+    devAuthors,
+    scopeQuery,
   };
 }
 

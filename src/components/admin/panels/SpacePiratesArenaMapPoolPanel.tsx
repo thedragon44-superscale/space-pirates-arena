@@ -177,14 +177,18 @@ const GridHeaderCell: React.FC<HeaderColProps> = ({ fieldId, label, align = 'lef
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] px-1 py-1',
-        align === 'right' && 'justify-end',
-        align === 'center' && 'justify-center',
+        'flex items-end gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] px-1 py-1',
+        align === 'right' && 'justify-end text-right',
+        align === 'center' && 'justify-center text-center',
         highlightClass
       )}
     >
-      <span>[{label}]</span>
-      {fieldId && <ConfigHelpTrigger fieldKey={fieldId} />}
+      <span className="whitespace-normal leading-tight">{label}</span>
+      {fieldId && (
+        <span className="shrink-0">
+          <ConfigHelpTrigger fieldKey={fieldId} />
+        </span>
+      )}
     </div>
   );
 };
@@ -493,7 +497,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
 
           <div className="md:col-span-3">
             <TacticalField
-              label="Max Floaters"
+              label="Max Floating Objects"
               fieldId="pool.maxFloatingObjects"
               helpKey="pool.maxFloatingObjects"
               dirty={draft.maxFloat !== baseline.maxFloat}
@@ -610,18 +614,18 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
               )}
             </div>
           ) : (
-            <div className="min-w-[880px]">
+            <div className="min-w-[960px]">
               {/* Sticky Column Headers */}
-              <div className="sticky top-0 z-10 grid grid-cols-[minmax(200px,1.5fr)_74px_68px_82px_82px_82px_124px_82px_48px] gap-2 items-center px-3 py-1.5 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)]">
+              <div className="sticky top-0 z-10 grid grid-cols-[minmax(200px,1.5fr)_74px_76px_82px_88px_88px_124px_82px_56px] gap-2 items-end px-3 py-1.5 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)]">
                 <GridHeaderCell label="Blueprint / Share" />
                 <GridHeaderCell fieldId="pool.spawnWeight" label="Weight" align="right" />
-                <GridHeaderCell fieldId="pool.maxConcurrent" label="Max" align="right" />
+                <GridHeaderCell fieldId="pool.maxConcurrent" label="Max Copies" align="right" />
                 <GridHeaderCell fieldId="pool.scaleOverride" label="Scale" align="right" />
-                <GridHeaderCell fieldId="pool.speedMin" label="Spd Min" align="right" />
-                <GridHeaderCell fieldId="pool.speedMax" label="Spd Max" align="right" />
+                <GridHeaderCell fieldId="pool.speedMin" label="Min Speed" align="right" />
+                <GridHeaderCell fieldId="pool.speedMax" label="Max Speed" align="right" />
                 <GridHeaderCell fieldId="pool.wraps" label="Wraps (Min–Max)" align="center" />
                 <GridHeaderCell fieldId="pool.isEnabled" label="Active" align="center" />
-                <GridHeaderCell label="Del" align="right" />
+                <GridHeaderCell label="Remove" align="right" />
               </div>
 
               {/* Pool Rows */}
@@ -649,7 +653,7 @@ export const SpacePiratesArenaMapPoolPanel: React.FC<SpacePiratesArenaMapPoolPan
                     <div
                       key={entry.poolId}
                       className={cn(
-                        'grid grid-cols-[minmax(200px,1.5fr)_74px_68px_82px_82px_82px_124px_82px_48px] gap-2 items-center px-3 py-2 spa-snap',
+                        'grid grid-cols-[minmax(200px,1.5fr)_74px_76px_82px_88px_88px_124px_82px_56px] gap-2 items-center px-3 py-2 spa-snap',
                         entry.isEnabled
                           ? 'bg-[var(--spa-surface-well)] hover:bg-[var(--spa-bg-deck)]/70'
                           : 'bg-[var(--spa-bg-obsidian)] opacity-65',

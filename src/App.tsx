@@ -584,12 +584,6 @@ export default function App() {
 
   const handleSelectDeckOpsSuite = (suite: DeckOpsSuiteId) => {
     if (!__ENABLE_ADMIN_TOOLS__ || !playerCanAccessDev) return;
-    if (
-      (suite === 'spa-admin' || suite === 'admin-practice-lab' || suite === 'campaign-builder') &&
-      !playerIsAdmin
-    ) {
-      return;
-    }
     if (suite === 'accounts-admin' && !playerIsSuperAdmin) return;
     useCommsUiStore.getState().closeModal();
 
@@ -723,7 +717,7 @@ export default function App() {
       );
     }
 
-    if (__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && view === 'spa-admin' && LazySPAAdminDashboard) {
+    if (__ENABLE_ADMIN_TOOLS__ && playerCanAccessDev && view === 'spa-admin' && LazySPAAdminDashboard) {
       return (
         <Suspense fallback={StudioFallback}>
           <LazySPAAdminDashboard
@@ -735,7 +729,7 @@ export default function App() {
       );
     }
 
-    if (__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && view === 'campaign-builder' && LazyCampaignBuilderStudio) {
+    if (__ENABLE_ADMIN_TOOLS__ && playerCanAccessDev && view === 'campaign-builder' && LazyCampaignBuilderStudio) {
       return (
         <Suspense fallback={StudioFallback}>
           <LazyCampaignBuilderStudio
@@ -794,7 +788,7 @@ export default function App() {
                 setArenaOverlay('universal-map-builder');
               }}
               onOpenAdmin={
-                __ENABLE_ADMIN_TOOLS__ && playerIsAdmin
+                __ENABLE_ADMIN_TOOLS__ && playerCanAccessDev
                   ? () => setArenaOverlay('spa-admin')
                   : undefined
               }
@@ -833,7 +827,7 @@ export default function App() {
             </Suspense>
           )}
 
-          {__ENABLE_ADMIN_TOOLS__ && playerIsAdmin && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
+          {__ENABLE_ADMIN_TOOLS__ && playerCanAccessDev && arenaOverlay === 'spa-admin' && LazySPAAdminDashboard && (
             <Suspense fallback={StudioFallback}>
               <LazySPAAdminDashboard
                 player={player}
@@ -845,7 +839,7 @@ export default function App() {
           )}
 
           {__ENABLE_ADMIN_TOOLS__ &&
-            playerIsAdmin &&
+            playerCanAccessDev &&
             arenaOverlay === 'campaign-builder' &&
             LazyCampaignBuilderStudio && (
               <Suspense fallback={StudioFallback}>

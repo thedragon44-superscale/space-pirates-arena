@@ -77,32 +77,43 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
   const { isHighlighted } = useConfigFieldHighlight(fieldId ?? '__none__');
   const deltaBadge = formatDeltaBadge(delta);
   const resolvedHelpKey = helpKey ?? fieldId;
+  const toneClass = error
+    ? 'spa-inlet-tone-danger'
+    : isHighlighted
+    ? 'spa-inlet-tone-cyan'
+    : dirty
+    ? 'spa-inlet-tone-amber'
+    : '';
 
   return (
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex flex-col gap-1.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2 spa-snap',
-        dirty && 'spa-field-dirty',
-        error && 'border-[var(--spa-danger)]',
-        isHighlighted && 'spa-field-highlight',
+        'relative h-full flex flex-col justify-between gap-1.5 rounded-none bg-[var(--spa-surface-well)] p-3 spa-snap',
+        dirty && 'bg-[rgba(255,176,0,0.07)]',
+        isHighlighted && 'bg-[var(--spa-cyan-dim)]',
         locked && 'opacity-80',
         className
       )}
     >
+      <span
+        aria-hidden="true"
+        className={cn('spa-inlet-chrome spa-inlet-chrome-compact', toneClass)}
+      />
+
       {/* Top Chyron Header */}
       <div
         className={cn(
-          'flex items-center justify-between gap-1.5 min-h-[18px]',
-          locked && 'spa-hazard-hatch -mx-2 -mt-2 px-2 py-1 border-b border-[var(--spa-border-dim)]'
+          'relative z-10 flex items-start justify-between gap-1.5 min-h-[18px]',
+          locked && 'spa-hazard-hatch px-1.5 py-1 border-b border-[var(--spa-border-dim)]'
         )}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-start gap-1.5 min-w-0">
           {locked && (
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <span className="inline-flex items-center text-[var(--spa-amber)] shrink-0">
+                  <span className="inline-flex items-center text-[var(--spa-amber)] shrink-0 mt-0.5">
                     <Lock className="size-3" />
                   </span>
                 }
@@ -114,9 +125,9 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
           )}
           <span
             title={label}
-            className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] truncate"
+            className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] whitespace-normal break-words leading-tight text-balance"
           >
-            [{label}]
+            {label}
           </span>
         </div>
 
@@ -164,15 +175,15 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
       </div>
 
       {/* Control Slot */}
-      <div className="min-w-0">{children}</div>
+      <div className="relative z-10 mt-auto pt-1 min-w-0">{children}</div>
 
       {/* Hint or Validation Error Footer */}
       {error ? (
-        <div className="font-mono text-[10px] font-semibold text-[var(--spa-danger)] leading-tight">
+        <div className="relative z-10 font-mono text-[10px] font-semibold text-[var(--spa-danger)] leading-tight">
           {error}
         </div>
       ) : hint ? (
-        <div className="font-mono text-[10px] text-[var(--spa-text-muted)] leading-tight">
+        <div className="relative z-10 font-mono text-[10px] text-[var(--spa-text-muted)] leading-tight">
           {hint}
         </div>
       ) : null}

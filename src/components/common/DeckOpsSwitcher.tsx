@@ -131,7 +131,7 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
         </PopoverHeader>
 
         <div className="p-2 flex flex-col gap-1">
-          {canAccessHouseAdmin && (
+          {canAccessDev && (
             <>
               <button
                 type="button"
@@ -147,15 +147,17 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   <Shield className="size-3.5 text-[var(--spa-amber-hot)] shrink-0" />
                   <span className="flex flex-col min-w-0">
                     <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] truncate">
-                      SPA Admin Dashboard
+                      {canAccessHouseAdmin ? 'SPA Admin Dashboard' : 'SPA Authoring Studio'}
                     </span>
                     <span className="font-mono text-[9px] text-[var(--spa-text-muted)] truncate">
-                      Rulesets, Units, Pilots &amp; Store
+                      {canAccessHouseAdmin
+                        ? 'Rulesets, Units, Pilots & Store'
+                        : 'Rulesets, Modes, Units & Pilots (Drafts)'}
                     </span>
                   </span>
                 </span>
                 <span className="font-mono text-[9px] uppercase text-[var(--spa-amber)] shrink-0">
-                  ADMIN
+                  {canAccessHouseAdmin ? 'ADMIN' : 'DRAFT'}
                 </span>
               </button>
 

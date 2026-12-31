@@ -85,6 +85,7 @@ export interface PilotInspectorPaneProps {
   onBindExistingCosmeticKit: (kit: SPACosmeticKit | null) => void;
   onCosmeticCatalogUpdated: (kits: SPACosmeticKit[], boundKit: SPACosmeticKit | null) => void;
   onStatus: (msg: StatusBanner | null) => void;
+  isAdmin?: boolean;
 }
 
 export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
@@ -123,6 +124,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
   onBindExistingCosmeticKit,
   onCosmeticCatalogUpdated,
   onStatus,
+  isAdmin = true,
 }) => {
   const isPilotFieldDirty = <K extends keyof PilotProfile>(key: K): boolean => {
     if (!savedPilot) return false;
@@ -288,6 +290,7 @@ export const PilotInspectorPane: React.FC<PilotInspectorPaneProps> = ({
             allKits={cosmeticKits}
             draftKit={cosmeticKitDraft}
             busy={busy}
+            isAdmin={isAdmin}
             onChangeDraft={onChangeCosmeticDraft}
             onBindExistingKit={onBindExistingCosmeticKit}
             onCatalogUpdated={onCosmeticCatalogUpdated}

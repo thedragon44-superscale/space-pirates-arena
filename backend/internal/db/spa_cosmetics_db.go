@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -354,6 +355,20 @@ func UpsertPlayerCosmeticLoadout(playerID int, unitType string, loadout models.S
 // ============================================================================
 
 const spCosmeticKitSelectCols = `
+	k.id, k.wire_id, k.slug, k.display_name, k.rarity, COALESCE(k.team_faction_key, ''),
+	k.primary_hex, k.secondary_hex, k.emissive_hex, k.emissive_gain,
+	k.roughness_bias, k.metallic_bias, k.finish_mode, k.pattern_type, COALESCE(k.pattern_key, ''),
+	k.pattern_scale, k.anim_speed, k.wear_amount, k.glb_asset_url,
+	k.shield_pattern, k.shield_hex_scale, k.shield_pulse_speed, k.shield_fresnel_power, k.shield_impact_hex,
+	k.trail_core_hex, k.trail_outer_hex, k.trail_width_scale, k.trail_length_scale, k.trail_style,
+	k.proj_core_hex, k.proj_glow_hex, k.tracer_hex, k.muzzle_hex, k.explosion_hex,
+	k.card_bg_preset, k.card_bg_hex_1, k.card_bg_hex_2, k.card_overlay_preset, k.card_frame_preset, k.card_foil_intensity,
+	COALESCE(k.extended_fx, '{}'::jsonb),
+	k.is_active, k.author_id, COALESCE(u.username, ''), k.is_published, k.is_sandbox_active, k.base_id,
+	k.created_at, k.updated_at
+`
+
+const spCosmeticKitReturningCols = `
 	id, wire_id, slug, display_name, rarity, COALESCE(team_faction_key, ''),
 	primary_hex, secondary_hex, emissive_hex, emissive_gain,
 	roughness_bias, metallic_bias, finish_mode, pattern_type, COALESCE(pattern_key, ''),
@@ -363,12 +378,14 @@ const spCosmeticKitSelectCols = `
 	proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
 	card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
 	COALESCE(extended_fx, '{}'::jsonb),
-	is_active, created_at, updated_at
+	is_active, author_id, ''::text, is_published, is_sandbox_active, base_id,
+	created_at, updated_at
 `
 
 func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosmeticKit, error) {
 	var k models.SPACosmeticKit
 	var wireID int16
+	var authorID, baseID sql.NullInt64
 	var extRaw []byte
 	err := scan(
 		&k.ID, &wireID, &k.Slug, &k.DisplayName, &k.Rarity, &k.TeamFactionKey,
@@ -380,10 +397,19 @@ func scanSPACosmeticKitRow(scan func(dest ...interface{}) error) (models.SPACosm
 		&k.ProjCoreHex, &k.ProjGlowHex, &k.TracerHex, &k.MuzzleHex, &k.ExplosionHex,
 		&k.CardBgPreset, &k.CardBgHex1, &k.CardBgHex2, &k.CardOverlayPreset, &k.CardFramePreset, &k.CardFoilIntensity,
 		&extRaw,
-		&k.IsActive, &k.CreatedAt, &k.UpdatedAt,
+		&k.IsActive, &authorID, &k.AuthorUsername, &k.IsPublished, &k.IsSandboxActive, &baseID,
+		&k.CreatedAt, &k.UpdatedAt,
 	)
 	if err != nil {
 		return k, err
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		k.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		k.BaseID = &v
 	}
 	if wireID > 0 {
 		k.WireID = uint16(wireID)
@@ -408,9 +434,10 @@ func querySPACosmeticKitsCatalog() (
 	}
 	rows, err := Conn.Query(`
 		SELECT ` + spCosmeticKitSelectCols + `
-		FROM public.sp_cosmetic_kits
-		WHERE is_active = TRUE
-		ORDER BY wire_id ASC, id ASC
+		FROM public.sp_cosmetic_kits k
+		LEFT JOIN public.players u ON u.id = k.author_id
+		WHERE k.is_active = TRUE AND k.is_published = TRUE
+		ORDER BY k.wire_id ASC, k.id ASC
 	`)
 	if err != nil {
 		return nil, nil, nil, err
@@ -642,7 +669,7 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 			trail_core_hex, trail_outer_hex, trail_width_scale, trail_length_scale, trail_style,
 			proj_core_hex, proj_glow_hex, tracer_hex, muzzle_hex, explosion_hex,
 			card_bg_preset, card_bg_hex_1, card_bg_hex_2, card_overlay_preset, card_frame_preset, card_foil_intensity,
-			extended_fx, is_active, created_at, updated_at
+			extended_fx, is_active, author_id, is_published, is_sandbox_active, base_id, created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9,
@@ -652,9 +679,9 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 			$24, $25, $26, $27, $28,
 			$29, $30, $31, $32, $33,
 			$34, $35, $36, $37, $38, $39,
-			$40::jsonb, TRUE, NOW(), NOW()
+			$40::jsonb, TRUE, $41, $42, $43, $44, NOW(), NOW()
 		)
-		RETURNING `+spCosmeticKitSelectCols,
+		RETURNING `+spCosmeticKitReturningCols,
 		int16(k.WireID), k.Slug, k.DisplayName, k.Rarity, k.TeamFactionKey,
 		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
 		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType, k.PatternKey,
@@ -663,7 +690,7 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
 		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
 		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
-		string(extJSON),
+		string(extJSON), k.AuthorID, k.IsPublished, k.IsSandboxActive, k.BaseID,
 	)
 	return scanSPACosmeticKitRow(row.Scan)
 }
@@ -718,9 +745,9 @@ func UpdateSPACosmeticKitTx(tx *sql.Tx, id int, k models.SPACosmeticKit) (models
 			trail_core_hex = $23, trail_outer_hex = $24, trail_width_scale = $25, trail_length_scale = $26, trail_style = $27,
 			proj_core_hex = $28, proj_glow_hex = $29, tracer_hex = $30, muzzle_hex = $31, explosion_hex = $32,
 			card_bg_preset = $33, card_bg_hex_1 = $34, card_bg_hex_2 = $35, card_overlay_preset = $36, card_frame_preset = $37, card_foil_intensity = $38,
-			extended_fx = $39::jsonb, is_active = $40, updated_at = NOW()
-		WHERE id = $41
-		RETURNING `+spCosmeticKitSelectCols,
+			extended_fx = $39::jsonb, is_active = $40, is_sandbox_active = $41, updated_at = NOW()
+		WHERE id = $42
+		RETURNING `+spCosmeticKitReturningCols,
 		k.Slug, k.DisplayName, k.Rarity, k.TeamFactionKey,
 		k.PrimaryHex, k.SecondaryHex, k.EmissiveHex, k.EmissiveGain,
 		k.RoughnessBias, k.MetallicBias, k.FinishMode, k.PatternType, k.PatternKey,
@@ -729,7 +756,7 @@ func UpdateSPACosmeticKitTx(tx *sql.Tx, id int, k models.SPACosmeticKit) (models
 		k.TrailCoreHex, k.TrailOuterHex, k.TrailWidthScale, k.TrailLengthScale, k.TrailStyle,
 		k.ProjCoreHex, k.ProjGlowHex, k.TracerHex, k.MuzzleHex, k.ExplosionHex,
 		k.CardBgPreset, k.CardBgHex1, k.CardBgHex2, k.CardOverlayPreset, k.CardFramePreset, k.CardFoilIntensity,
-		string(extJSON), k.IsActive, id,
+		string(extJSON), k.IsActive, k.IsSandboxActive, id,
 	)
 	return scanSPACosmeticKitRow(row.Scan)
 }
@@ -755,6 +782,170 @@ func DeleteSPACosmeticKit(id int, hardDelete bool) error {
 	}
 	if n, raErr := res.RowsAffected(); raErr == nil && n == 0 {
 		return sql.ErrNoRows
+	}
+	return ReloadSPACosmeticKitsCache()
+}
+
+// GetSPACosmeticKitByID fetches any cosmetic kit (live or draft) directly from PostgreSQL.
+func GetSPACosmeticKitByID(id int) (models.SPACosmeticKit, error) {
+	if Conn == nil || id <= 0 {
+		return models.SPACosmeticKit{}, sql.ErrNoRows
+	}
+	return scanSPACosmeticKitRow(Conn.QueryRow(`
+		SELECT `+spCosmeticKitSelectCols+`
+		FROM public.sp_cosmetic_kits k
+		LEFT JOIN public.players u ON u.id = k.author_id
+		WHERE k.id = $1
+	`, id).Scan)
+}
+
+// ListSPACosmeticKitsScoped queries public.sp_cosmetic_kits filtered by ContentScopeFilter.
+func ListSPACosmeticKitsScoped(filter models.ContentScopeFilter) ([]models.SPACosmeticKit, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	where := ` WHERE k.is_active = TRUE`
+	args := make([]interface{}, 0, 1)
+	if filter.IncludeAuthorSandboxID > 0 {
+		where += ` AND (k.is_published = TRUE OR (k.is_published = FALSE AND k.is_sandbox_active = TRUE AND k.author_id = $1))`
+		args = append(args, filter.IncludeAuthorSandboxID)
+	} else if filter.Scope == "drafts" {
+		where += ` AND k.is_published = FALSE`
+		if filter.AuthorID > 0 {
+			where += ` AND k.author_id = $1`
+			args = append(args, filter.AuthorID)
+		}
+	} else {
+		where += ` AND k.is_published = TRUE`
+	}
+
+	rows, err := Conn.Query(`
+		SELECT `+spCosmeticKitSelectCols+`
+		FROM public.sp_cosmetic_kits k
+		LEFT JOIN public.players u ON u.id = k.author_id
+	`+where+` ORDER BY k.wire_id ASC, k.id ASC`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.SPACosmeticKit, 0)
+	for rows.Next() {
+		k, err := scanSPACosmeticKitRow(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(list, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(list[i].DisplayName) < strings.ToLower(list[j].DisplayName)
+		case "author_asc":
+			if strings.ToLower(list[i].AuthorUsername) != strings.ToLower(list[j].AuthorUsername) {
+				return strings.ToLower(list[i].AuthorUsername) < strings.ToLower(list[j].AuthorUsername)
+			}
+			return list[i].ID < list[j].ID
+		default:
+			if filter.Scope == "drafts" && !list[i].UpdatedAt.Equal(list[j].UpdatedAt) {
+				return list[i].UpdatedAt.After(list[j].UpdatedAt)
+			}
+			return list[i].WireID < list[j].WireID
+		}
+	})
+	return list, nil
+}
+
+func CloneSPACosmeticKitToDraft(sourceID int, authorID int) (models.SPACosmeticKit, error) {
+	src, err := GetSPACosmeticKitByID(sourceID)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	baseRef := sourceID
+	authorRef := authorID
+	cp := src
+	cp.ID = 0
+	cp.WireID = 0 // auto-allocate fresh wire_id
+	cp.Slug = fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	cp.DisplayName = strings.TrimSpace(src.DisplayName) + " (Draft)"
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseRef
+	return CreateSPACosmeticKit(cp)
+}
+
+func SetSPACosmeticKitSandboxActive(id int, active bool) error {
+	_, err := Conn.Exec(`UPDATE public.sp_cosmetic_kits SET is_sandbox_active = $1, updated_at = NOW() WHERE id = $2 AND is_published = FALSE`, active, id)
+	return err
+}
+
+func PublishSPACosmeticKit(id int) (models.SPACosmeticKit, error) {
+	draft, err := GetSPACosmeticKitByID(id)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	cleanName := strings.TrimSuffix(draft.DisplayName, " (Draft)")
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var result models.SPACosmeticKit
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID := *draft.BaseID
+		live, err := GetSPACosmeticKitByID(targetID)
+		if err != nil {
+			return models.SPACosmeticKit{}, fmt.Errorf("base cosmetic kit %d not found: %w", targetID, err)
+		}
+		merged := draft
+		merged.ID = targetID
+		merged.WireID = live.WireID
+		merged.Slug = live.Slug
+		merged.DisplayName = cleanName
+		merged.IsActive = true
+		merged.IsPublished = true
+		merged.IsSandboxActive = false
+		result, err = UpdateSPACosmeticKitTx(tx, targetID, merged)
+		if err != nil {
+			return models.SPACosmeticKit{}, err
+		}
+		if _, err := tx.Exec(`UPDATE public.sp_cosmetic_kits SET is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW() WHERE id = $1`, targetID); err != nil {
+			return models.SPACosmeticKit{}, err
+		}
+		_, _ = tx.Exec(`UPDATE public.spa_pilots SET cosmetic_kit_id = $1 WHERE cosmetic_kit_id = $2`, targetID, id)
+		if _, err := tx.Exec(`DELETE FROM public.sp_cosmetic_kits WHERE id = $1`, id); err != nil {
+			return models.SPACosmeticKit{}, err
+		}
+	} else {
+		row := tx.QueryRow(`
+			UPDATE public.sp_cosmetic_kits
+			   SET display_name = $1, is_active = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			 WHERE id = $2
+			 RETURNING `+spCosmeticKitReturningCols,
+			cleanName, id,
+		)
+		result, err = scanSPACosmeticKitRow(row.Scan)
+		if err != nil {
+			return models.SPACosmeticKit{}, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	_ = ReloadSPACosmeticKitsCache()
+	return result, nil
+}
+
+func DeactivateSPACosmeticKit(id int) error {
+	if _, err := Conn.Exec(`UPDATE public.sp_cosmetic_kits SET is_published = FALSE, updated_at = NOW() WHERE id = $1`, id); err != nil {
+		return err
 	}
 	return ReloadSPACosmeticKitsCache()
 }

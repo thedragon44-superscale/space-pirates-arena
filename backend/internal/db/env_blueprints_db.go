@@ -7,6 +7,7 @@ import (
 	"log"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 
 	"space-pirates-arena-server/internal/models"
@@ -108,33 +109,54 @@ func LoadEnvCache() error {
 
 // GetAllEnvBlueprints fetches all blueprints from PostgreSQL (used by EnvCache).
 func GetAllEnvBlueprints(includeDisabled bool) ([]models.EnvBlueprint, error) {
-	return queryEnvBlueprints(includeDisabled, 0, true)
+	return queryEnvBlueprints(includeDisabled, 0, true, nil)
 }
 
 // ListEnvBlueprintsForViewer fetches blueprints visible to viewerPlayerID.
 // When includeAllPrivate is true (house_admin/super_admin), all private blueprints are included.
 func ListEnvBlueprintsForViewer(includeDisabled bool, viewerPlayerID int, includeAllPrivate bool) ([]models.EnvBlueprint, error) {
-	return queryEnvBlueprints(includeDisabled, viewerPlayerID, includeAllPrivate)
+	return queryEnvBlueprints(includeDisabled, viewerPlayerID, includeAllPrivate, nil)
 }
 
-func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPrivate bool) ([]models.EnvBlueprint, error) {
+// ListEnvBlueprintsScoped fetches blueprints filtered by ContentScopeFilter.
+func ListEnvBlueprintsScoped(includeDisabled bool, filter models.ContentScopeFilter) ([]models.EnvBlueprint, error) {
+	return queryEnvBlueprints(includeDisabled, 0, false, &filter)
+}
+
+func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPrivate bool, scopeFilter *models.ContentScopeFilter) ([]models.EnvBlueprint, error) {
 	query := `SELECT eb.blueprint_id, eb.name, eb.object_type, COALESCE(eb.visual_preset, ''),
 	                 eb.components, eb.orbiting_children, eb.physics_profile, eb.motion_profile,
 	                 eb.bounding_radius, eb.is_enabled, eb.owner_player_id,
-	                 COALESCE(u.username, ''), eb.is_universal
+	                 COALESCE(u.username, ''), eb.is_universal,
+	                 eb.author_id, COALESCE(au.username, COALESCE(u.username, '')),
+	                 eb.is_published, eb.is_sandbox_active, eb.base_id
 	          FROM env_blueprints eb
-	          LEFT JOIN players u ON u.id = eb.owner_player_id`
-	conds := make([]string, 0, 2)
-	args := make([]interface{}, 0, 1)
+	          LEFT JOIN players u ON u.id = eb.owner_player_id
+	          LEFT JOIN players au ON au.id = eb.author_id`
+	conds := make([]string, 0, 3)
+	args := make([]interface{}, 0, 2)
 	if !includeDisabled {
 		conds = append(conds, `eb.is_enabled = TRUE`)
 	}
-	if !includeAllPrivate {
+	if scopeFilter != nil {
+		if scopeFilter.IncludeAuthorSandboxID > 0 {
+			args = append(args, scopeFilter.IncludeAuthorSandboxID)
+			conds = append(conds, fmt.Sprintf(`(eb.is_published = TRUE OR (eb.is_published = FALSE AND eb.is_sandbox_active = TRUE AND eb.author_id = $%d))`, len(args)))
+		} else if scopeFilter.Scope == "drafts" {
+			conds = append(conds, `eb.is_published = FALSE`)
+			if scopeFilter.AuthorID > 0 {
+				args = append(args, scopeFilter.AuthorID)
+				conds = append(conds, fmt.Sprintf(`eb.author_id = $%d`, len(args)))
+			}
+		} else {
+			conds = append(conds, `eb.is_published = TRUE`)
+		}
+	} else if !includeAllPrivate {
 		if viewerPlayerID > 0 {
 			args = append(args, viewerPlayerID)
-			conds = append(conds, fmt.Sprintf(`(eb.is_universal = TRUE OR eb.owner_player_id = $%d)`, len(args)))
+			conds = append(conds, fmt.Sprintf(`(eb.is_published = TRUE OR eb.author_id = $%d OR eb.owner_player_id = $%d)`, len(args), len(args)))
 		} else {
-			conds = append(conds, `eb.is_universal = TRUE`)
+			conds = append(conds, `eb.is_published = TRUE`)
 		}
 	}
 	if len(conds) > 0 {
@@ -155,18 +177,27 @@ func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPriv
 	for rows.Next() {
 		var bp models.EnvBlueprint
 		var compRaw, childRaw, physRaw, motRaw []byte
-		var ownerID sql.NullInt64
+		var ownerID, authorID, baseID sql.NullInt64
 		if err := rows.Scan(
 			&bp.BlueprintID, &bp.Name, &bp.ObjectType, &bp.VisualPreset,
 			&compRaw, &childRaw, &physRaw, &motRaw,
 			&bp.BoundingRadius, &bp.IsEnabled, &ownerID,
 			&bp.OwnerUsername, &bp.IsUniversal,
+			&authorID, &bp.AuthorUsername, &bp.IsPublished, &bp.IsSandboxActive, &baseID,
 		); err != nil {
 			return nil, err
 		}
 		if ownerID.Valid {
 			v := int(ownerID.Int64)
 			bp.OwnerPlayerID = &v
+		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			bp.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			bp.BaseID = &v
 		}
 		bp.Components = make([]models.EnvComponentSpec, 0)
 		bp.OrbitingChildren = make([]models.OrbitingChildSpec, 0)
@@ -187,6 +218,21 @@ func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPriv
 			bp.MotionProfile.Mode = "drift_wrap"
 		}
 		list = append(list, bp)
+	}
+	if scopeFilter != nil {
+		sort.SliceStable(list, func(i, j int) bool {
+			switch scopeFilter.SortBy {
+			case "name_asc":
+				return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
+			case "author_asc":
+				if strings.ToLower(list[i].AuthorUsername) != strings.ToLower(list[j].AuthorUsername) {
+					return strings.ToLower(list[i].AuthorUsername) < strings.ToLower(list[j].AuthorUsername)
+				}
+				return list[i].BlueprintID < list[j].BlueprintID
+			default:
+				return list[i].BlueprintID < list[j].BlueprintID
+			}
+		})
 	}
 	return list, nil
 }
@@ -250,27 +296,31 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 			`UPDATE env_blueprints
 			 SET name = $1, object_type = $2, components = $3, orbiting_children = $4,
 			     physics_profile = $5, motion_profile = $6, bounding_radius = $7,
-			     is_enabled = $8, updated_at = NOW()
-			 WHERE blueprint_id = $9
+			     is_enabled = $8, is_sandbox_active = $9, updated_at = NOW()
+			 WHERE blueprint_id = $10
 			 RETURNING blueprint_id`,
 			bp.Name, bp.ObjectType, compBytes, childBytes,
-			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled, bp.BlueprintID,
+			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled, bp.IsSandboxActive, bp.BlueprintID,
 		).Scan(&id)
 	} else {
 		var ownerArg interface{}
-		if bp.OwnerPlayerID != nil && *bp.OwnerPlayerID > 0 {
+		if bp.AuthorID != nil && *bp.AuthorID > 0 {
+			ownerArg = *bp.AuthorID
+		} else if bp.OwnerPlayerID != nil && *bp.OwnerPlayerID > 0 {
 			ownerArg = *bp.OwnerPlayerID
 		}
 		err = Conn.QueryRow(
 			`INSERT INTO env_blueprints (
 				name, object_type, components, orbiting_children,
 				physics_profile, motion_profile, bounding_radius, is_enabled,
-				owner_player_id, is_universal
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+				owner_player_id, is_universal,
+				author_id, is_published, is_sandbox_active, base_id
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 			RETURNING blueprint_id`,
 			bp.Name, bp.ObjectType, compBytes, childBytes,
 			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled,
-			ownerArg, bp.IsUniversal,
+			ownerArg, bp.IsPublished,
+			bp.AuthorID, bp.IsPublished, bp.IsSandboxActive, bp.BaseID,
 		).Scan(&id)
 	}
 	if err != nil {

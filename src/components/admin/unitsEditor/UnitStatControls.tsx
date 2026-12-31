@@ -37,7 +37,7 @@ export const SubsystemCard: React.FC<SubsystemCardProps> = ({
     <header className="px-3.5 py-2 bg-[var(--spa-bg-deck)] border-b-2 border-[var(--spa-border-dim)] flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
         <span className={cn('w-1.5 h-3.5 shrink-0', accentClass)} />
-        <h3 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] truncate">
+        <h3 className="font-display text-xs font-bold uppercase tracking-[0.12em] text-[var(--spa-text-primary)] whitespace-normal break-words leading-tight">
           {title}
         </h3>
       </div>

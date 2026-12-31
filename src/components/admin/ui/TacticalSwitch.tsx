@@ -3,7 +3,10 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
+import {
+  ConfigHelpTrigger,
+  useConfigFieldHighlight,
+} from '@/components/common/VariableInfoModal';
 import {
   Tooltip,
   TooltipContent,
@@ -127,22 +130,43 @@ export const TacticalSwitchRow: React.FC<TacticalSwitchRowProps> = ({
   disabled = false,
   className,
 }) => {
+  const { isHighlighted } = useConfigFieldHighlight(fieldId ?? '__none__');
+  const resolvedHelpKey = helpKey ?? fieldId;
+  const toneClass = isHighlighted
+    ? 'spa-inlet-tone-cyan'
+    : dirty
+    ? 'spa-inlet-tone-amber'
+    : '';
+
   return (
     <div
       data-config-field={fieldId}
       className={cn(
-        'flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] spa-snap',
-        dirty && 'spa-field-dirty',
+        'relative h-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-none bg-[var(--spa-surface-well)] spa-snap',
+        dirty && 'bg-[rgba(255,176,0,0.07)]',
+        isHighlighted && 'bg-[var(--spa-cyan-dim)]',
         disabled && 'opacity-65',
         className
       )}
     >
-      <div className="flex flex-col gap-0.5 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] truncate">
-            [{label}]
+      <span
+        aria-hidden="true"
+        className={cn('spa-inlet-chrome spa-inlet-chrome-compact', toneClass)}
+      />
+
+      <div className="relative z-10 flex flex-col gap-0.5 min-w-0">
+        <div className="flex items-start gap-1.5 min-w-0">
+          <span
+            title={label}
+            className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-primary)] whitespace-normal break-words leading-tight text-balance"
+          >
+            {label}
           </span>
-          {helpKey && <ConfigHelpTrigger fieldKey={helpKey} />}
+          {resolvedHelpKey && (
+            <span className="shrink-0">
+              <ConfigHelpTrigger fieldKey={resolvedHelpKey} />
+            </span>
+          )}
         </div>
         {description && (
           <span className="font-sans text-[11px] text-[var(--spa-text-secondary)] leading-snug">
@@ -151,7 +175,7 @@ export const TacticalSwitchRow: React.FC<TacticalSwitchRowProps> = ({
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="relative z-10 flex items-center gap-1.5 shrink-0">
         {dirty && onUndo && !disabled && (
           <Tooltip>
             <TooltipTrigger
@@ -160,7 +184,7 @@ export const TacticalSwitchRow: React.FC<TacticalSwitchRowProps> = ({
                   type="button"
                   aria-label={`Revert ${label}`}
                   onClick={onUndo}
-                  className="inline-flex h-5 px-1 items-center justify-center rounded-none border border-[var(--spa-amber)]/60 bg-[var(--spa-bg-deck)] text-[var(--spa-amber)] hover:bg-[var(--spa-amber)] hover:text-[#06070a] spa-snap cursor-pointer"
+                  className="inline-flex h-5 px-1 items-center justify-center rounded-none border border-[var(--spa-amber)]/60 bg-[var(--spa-bg-deck)] text-[var(--spa-amber)] hover:bg-[var(--spa-amber)] hover:text-[#06070a] spa-snap cursor-pointer shrink-0"
                 >
                   <RotateCcw className="size-2.5" />
                 </button>

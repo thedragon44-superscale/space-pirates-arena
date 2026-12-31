@@ -5,6 +5,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Crosshair,
+  FlaskConical,
   Search,
   SlidersHorizontal,
   Swords,
@@ -43,6 +44,8 @@ export interface PracticeUnitLibraryPanelProps {
   onSetGuestUnit?: (unitClass: string) => void;
   /** Admin Lab only: open this hull directly inside the Unit Config editor tab */
   onEditUnitConfig?: (unitClass: string) => void;
+  /** Active sandbox author label when Practice room is running a sandbox overlay */
+  sandboxAuthorUsername?: string | null;
 }
 
 export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> = ({
@@ -55,6 +58,7 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
   onSpawnEnemyUnit,
   onSetGuestUnit,
   onEditUnitConfig,
+  sandboxAuthorUsername = null,
 }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<UnitLibraryFilter>('all');
@@ -182,6 +186,12 @@ export const PracticeUnitLibraryPanel: React.FC<PracticeUnitLibraryPanelProps> =
         {/* Selected Hull Quick Actions */}
         {selectedUnit && (
           <div className="flex flex-wrap items-center gap-1.5">
+            {sandboxAuthorUsername && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-amber-950/75 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-amber-200">
+                <FlaskConical className="size-2.5 text-amber-300" />
+                <span>SANDBOX: @{sandboxAuthorUsername}</span>
+              </span>
+            )}
             <TelemetryWell
               compact
               tone="cyan"

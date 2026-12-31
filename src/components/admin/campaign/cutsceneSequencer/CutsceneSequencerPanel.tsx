@@ -5,8 +5,12 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import {
   CampaignAdminSnapshot,
   StudioMediaListing,
+  adminCloneCutsceneToDraft,
+  adminDeactivateCutscene,
   adminDeleteCutscene,
+  adminPublishCutscene,
   adminSaveCutscene,
+  adminSetCutsceneSandboxActive,
 } from '../../../../services/campaignAdminService';
 import {
   Cutscene,
@@ -22,6 +26,12 @@ import {
 } from '@/utils/factionStyles';
 import {
   AdminConfirmDialog,
+  type ContentScopeQuery,
+  type DevAuthorOption,
+  DraftActionBar,
+  type LaneScope,
+  LaneScopeBar,
+  type LaneSortBy,
   UnsavedChangesGuardDialog,
   WorkbenchCommitBar,
   useUndoStack,
@@ -53,6 +63,16 @@ export interface CutsceneSequencerPanelProps {
   onSnapshotUpdated: (next: CampaignAdminSnapshot) => void;
   onMediaRefresh?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+  isAdmin?: boolean;
+  laneScope?: LaneScope;
+  onLaneScopeChange?: (next: LaneScope) => void;
+  authorFilter?: number | null;
+  onAuthorFilterChange?: (next: number | null) => void;
+  sortBy?: LaneSortBy;
+  onSortChange?: (next: LaneSortBy) => void;
+  devAuthors?: DevAuthorOption[];
+  scopeQuery?: ContentScopeQuery;
+  onRefreshAll?: () => Promise<void>;
 }
 
 export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
@@ -61,6 +81,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
+  isAdmin = true,
+  laneScope = 'live',
+  onLaneScopeChange,
+  authorFilter = null,
+  onAuthorFilterChange,
+  sortBy = 'updated_desc',
+  onSortChange,
+  devAuthors = [],
+  scopeQuery,
+  onRefreshAll,
 }) => {
   const workspaceBoundsRef = useRef<HTMLDivElement | null>(null);
 
@@ -643,8 +673,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     );
   };
 
+  const isReadOnlyLive = Boolean(!isAdmin && draft && draft.id > 0 && draft.isPublished !== false);
+
   const handleSave = async (): Promise<boolean> => {
-    if (!draft || hasInvalidJson) return false;
+    if (!draft || hasInvalidJson || isReadOnlyLive) return false;
     setBusy(true);
     setErr(null);
     setMsg(null);
@@ -654,11 +686,15 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         beatOrder: i + 1,
         stageCueJson: b.stageCueJson || {},
       }));
-      const res = await adminSaveCutscene({
-        ...draft,
-        id: draft.id > 0 ? draft.id : undefined,
-        beats: preparedBeats,
-      });
+      const res = await adminSaveCutscene(
+        {
+          ...draft,
+          id: draft.id > 0 ? draft.id : undefined,
+          isPublished: draft.id > 0 ? draft.isPublished : isAdmin && laneScope === 'live',
+          beats: preparedBeats,
+        },
+        scopeQuery
+      );
       onSnapshotUpdated(res.snapshot);
       setSelectedId(res.id);
       setMsg(`Saved cutscene "${draft.title}" (${preparedBeats.length} beats).`);
@@ -672,11 +708,11 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   };
 
   const handleConfirmDelete = async () => {
-    if (!draft || draft.id <= 0) return;
+    if (!draft || draft.id <= 0 || isReadOnlyLive) return;
     setBusy(true);
     setErr(null);
     try {
-      const res = await adminDeleteCutscene(draft.id);
+      const res = await adminDeleteCutscene(draft.id, scopeQuery);
       setDeleteDialogOpen(false);
       onSnapshotUpdated(res.snapshot);
       const nextCs = res.snapshot.cutscenes[0] ?? null;
@@ -686,6 +722,68 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       setMsg('Deleted cutscene.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to delete cutscene');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloneCutsceneToDraft = async () => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminCloneCutsceneToDraft(draft.id, { scope: 'drafts' });
+      onLaneScopeChange?.('drafts');
+      onSnapshotUpdated(res.snapshot);
+      setSelectedId(res.id);
+      setMsg('Cloned cutscene into My Drafts.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to clone cutscene');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleCutsceneSandbox = async (next: boolean) => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminSetCutsceneSandboxActive(draft.id, next, scopeQuery);
+      onSnapshotUpdated(res.snapshot);
+      setMsg(next ? 'Cutscene enabled in Sandbox.' : 'Cutscene disabled in Sandbox.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to update sandbox flag');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishCutscene = async () => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await adminPublishCutscene(draft.id);
+      await onRefreshAll?.();
+      setMsg('Published cutscene to Live.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to publish cutscene');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivateCutscene = async () => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await adminDeactivateCutscene(draft.id);
+      await onRefreshAll?.();
+      setMsg('Deactivated cutscene to Drafts.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to deactivate cutscene');
     } finally {
       setBusy(false);
     }
@@ -724,7 +822,25 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           cutscenes={snapshot.cutscenes}
           selectedId={selectedId}
           onSelect={(id) => requestSelect({ kind: 'id', id })}
-          onNew={() => requestSelect({ kind: 'new' })}
+          onNew={() => {
+            if (!isAdmin && laneScope === 'live') onLaneScopeChange?.('drafts');
+            requestSelect({ kind: 'new' });
+          }}
+          headerExtra={
+            onLaneScopeChange && onAuthorFilterChange && onSortChange ? (
+              <LaneScopeBar
+                compact
+                scope={laneScope}
+                onScopeChange={onLaneScopeChange}
+                authorFilter={authorFilter}
+                onAuthorFilterChange={onAuthorFilterChange}
+                sortBy={sortBy}
+                onSortChange={onSortChange}
+                devAuthors={devAuthors}
+                isAdmin={isAdmin}
+              />
+            ) : undefined
+          }
         />
       )}
 
@@ -732,6 +848,18 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
         {draft ? (
           <>
+            {draft.id > 0 && (
+              <DraftActionBar
+                item={draft}
+                isAdmin={isAdmin}
+                busy={busy}
+                onCloneToDraft={() => void handleCloneCutsceneToDraft()}
+                onToggleSandbox={(next) => void handleToggleCutsceneSandbox(next)}
+                onPublish={isAdmin ? () => void handlePublishCutscene() : undefined}
+                onDeactivate={isAdmin ? () => void handleDeactivateCutscene() : undefined}
+                className="shrink-0 border-x-0 border-t-0"
+              />
+            )}
             {/* Zone 1: Top Bar (Compact Metadata Strip) */}
             <CutsceneMetadataHeader
               draft={draft}
@@ -756,8 +884,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                   startInlinePreview();
                 }
               }}
-              busy={busy}
-              onRequestDelete={() => setDeleteDialogOpen(true)}
+              busy={busy || isReadOnlyLive}
+              onRequestDelete={() => {
+                if (!isReadOnlyLive) setDeleteDialogOpen(true);
+              }}
             />
 
             {/* Main 3-Zone Studio Body: Filmstrip | 16:9 Live Stage | Inspector */}
@@ -826,13 +956,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
               saving={busy}
               hasInvalidJson={hasInvalidJson || !draft.slug.trim() || !draft.title.trim()}
               invalidReason={
-                hasInvalidJson
+                isReadOnlyLive
+                  ? 'Live cutscenes are read-only — clone to My Drafts to edit'
+                  : hasInvalidJson
                   ? 'Fix invalid Stage Cue JSON before saving'
                   : !draft.slug.trim() || !draft.title.trim()
                   ? 'Slug and Title are required'
                   : null
               }
-              commitLabel="Save Cutscene"
+              commitLabel={isReadOnlyLive ? 'Read-Only' : 'Save Cutscene'}
+              commitDisabled={busy || isReadOnlyLive || hasInvalidJson || !draft.slug.trim() || !draft.title.trim()}
               canUndo={draftStack.canUndo}
               onUndo={draftStack.undo}
               onDiscard={handleDiscard}

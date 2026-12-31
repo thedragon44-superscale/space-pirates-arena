@@ -248,6 +248,11 @@ export interface SPARuleset {
   bgmTrack: string;
   menuBgmTrack: string;
   tuning: SPATuningConfig;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
 }
 
 export interface SPAResource {
@@ -516,6 +521,11 @@ export interface SPAUnitConfig {
   defaultBaseLoopSlug?: string | null;
   compatibleDoctrines?: SPASquadDoctrine[];
   extendedStats: SPAUnitExtendedStats;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: string | null;
 }
 
 export interface SPASquadComp {
@@ -664,6 +674,11 @@ export interface SPAGameMode {
   showcaseScene: SPAGameModeShowcaseScene;
   showcaseUnits: string[];
   updatedAt?: string;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: string | null;
 }
 
 export interface SPAConfigSnapshot {

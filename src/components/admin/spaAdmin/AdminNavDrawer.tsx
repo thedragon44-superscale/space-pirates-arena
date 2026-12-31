@@ -247,6 +247,7 @@ export interface AdminNavDrawerProps {
   onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
   activeRulesetName?: string;
   onOpenSearch?: () => void;
+  isAdmin?: boolean;
 }
 
 type ExpandableGroupKey = 'rulesets' | 'lore-ai' | 'lore-pilots';
@@ -269,6 +270,7 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
   onSelectRoute,
   activeRulesetName,
   onOpenSearch,
+  isAdmin = true,
 }) => {
   const [expanded, setExpanded] = useState<Record<ExpandableGroupKey, boolean>>({
     rulesets: true,
@@ -424,22 +426,24 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               )}
             </div>
 
-            {/* 2. RESOURCES (Direct) */}
-            <button
-              type="button"
-              onClick={() => navigate({ tab: 'resources' })}
-              className={cn(
-                'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
-                route.tab === 'resources'
-                  ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                  : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
-              )}
-            >
-              <Layers className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
-              <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
-                Resources
-              </span>
-            </button>
+            {/* 2. RESOURCES (Admin-only) */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigate({ tab: 'resources' })}
+                className={cn(
+                  'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'resources'
+                    ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <Layers className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                  Resources
+                </span>
+              </button>
+            )}
 
             {/* 3. UNITS ROSTER (Direct) */}
             <button
@@ -458,22 +462,24 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
               </span>
             </button>
 
-            {/* 4. MAP SPAWN POOLS (Direct) */}
-            <button
-              type="button"
-              onClick={() => navigate({ tab: 'spawn-pools' })}
-              className={cn(
-                'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
-                route.tab === 'spawn-pools'
-                  ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                  : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
-              )}
-            >
-              <Orbit className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
-              <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
-                Map Spawn Pools
-              </span>
-            </button>
+            {/* 4. MAP SPAWN POOLS (Admin-only) */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => navigate({ tab: 'spawn-pools' })}
+                className={cn(
+                  'w-full flex items-center gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                  route.tab === 'spawn-pools'
+                    ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                )}
+              >
+                <Orbit className="size-3.5 shrink-0 text-[var(--spa-amber-hot)]" />
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                  Map Spawn Pools
+                </span>
+              </button>
+            )}
 
             {/* 5. LORE, PILOTS & AI (Submenu with nested Pilot Creator items) */}
             <div>
@@ -529,7 +535,7 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
 
                     {expanded['lore-pilots'] && (
                       <div className="mt-0.5 ml-3 pl-2.5 border-l border-[var(--spa-border-dim)] flex flex-col gap-0.5">
-                        {PILOT_ITEMS.map((item) => {
+                        {PILOT_ITEMS.filter((it) => isAdmin || it.id === 'editor').map((item) => {
                           const active =
                             route.tab === 'lore-ai' &&
                             route.loreSubTab === 'pilots' &&
@@ -561,64 +567,70 @@ export const AdminNavDrawer: React.FC<AdminNavDrawerProps> = ({
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => navigate({ tab: 'lore-ai', loreSubTab: 'lore' })}
-                    className={cn(
-                      'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
-                      route.tab === 'lore-ai' && route.loreSubTab === 'lore'
-                        ? 'bg-amber-500/18 text-amber-200 border border-amber-400/50'
-                        : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
-                    )}
-                  >
-                    <Crown className="size-3 shrink-0 opacity-80" />
-                    <span className="truncate">Canon Lore Hierarchy</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => navigate({ tab: 'lore-ai', loreSubTab: 'lore' })}
+                      className={cn(
+                        'w-full flex items-center gap-2 px-2.5 py-1.5 spa-chamfer-sm text-left font-mono text-[11px] spa-snap cursor-pointer',
+                        route.tab === 'lore-ai' && route.loreSubTab === 'lore'
+                          ? 'bg-amber-500/18 text-amber-200 border border-amber-400/50'
+                          : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white hover:bg-white/[0.04]'
+                      )}
+                    >
+                      <Crown className="size-3 shrink-0 opacity-80" />
+                      <span className="truncate">Canon Lore Hierarchy</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* 6. LOGIN SPREAD */}
-            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
-              <button
-                type="button"
-                onClick={() => navigate({ tab: 'login-spread' })}
-                className={cn(
-                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
-                  route.tab === 'login-spread'
-                    ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
-                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <LayoutTemplate className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
-                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
-                    Login Spread
+            {/* 6. LOGIN SPREAD (Admin-only) */}
+            {isAdmin && (
+              <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+                <button
+                  type="button"
+                  onClick={() => navigate({ tab: 'login-spread' })}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                    route.tab === 'login-spread'
+                      ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]'
+                      : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <LayoutTemplate className="size-3.5 shrink-0 text-[var(--spa-cyan)]" />
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                      Login Spread
+                    </span>
                   </span>
-                </span>
-              </button>
-            </div>
+                </button>
+              </div>
+            )}
 
-            {/* 8. STOREFRONT & PROMOS */}
-            <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
-              <button
-                type="button"
-                onClick={() => navigate({ tab: 'store' })}
-                className={cn(
-                  'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
-                  route.tab === 'store'
-                    ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                    : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
-                )}
-              >
-                <span className="flex items-center gap-2 min-w-0">
-                  <ShoppingBag className="size-3.5 shrink-0 text-[var(--spa-amber)]" />
-                  <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
-                    Storefront &amp; Promos
+            {/* 8. STOREFRONT & PROMOS (Admin-only) */}
+            {isAdmin && (
+              <div className="pt-1 mt-1 border-t border-[var(--spa-border-dim)]/60">
+                <button
+                  type="button"
+                  onClick={() => navigate({ tab: 'store' })}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-2 px-2.5 py-2 spa-chamfer-sm border text-left spa-snap cursor-pointer',
+                    route.tab === 'store'
+                      ? 'bg-[rgba(255,157,0,0.14)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
+                      : 'border-transparent text-[var(--spa-text-primary)] hover:bg-white/[0.04] hover:border-[var(--spa-border-dim)]'
+                  )}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <ShoppingBag className="size-3.5 shrink-0 text-[var(--spa-amber)]" />
+                    <span className="font-display text-[11px] font-bold uppercase tracking-[0.11em] truncate">
+                      Storefront &amp; Promos
+                    </span>
                   </span>
-                </span>
-              </button>
-            </div>
+                </button>
+              </div>
+            )}
           </nav>
         </ScrollArea>
 
@@ -654,6 +666,7 @@ export interface AdminEngineeringRailProps {
   route: AdminNavRoute;
   onSelectRoute: (patch: Partial<AdminNavRoute>) => void;
   dirtyWorkspaceIds?: ReadonlySet<string>;
+  isAdmin?: boolean;
 }
 
 interface RailWorkspaceItem {
@@ -662,6 +675,7 @@ interface RailWorkspaceItem {
   shortTitle: string;
   icon: React.ReactNode;
   accent: 'amber' | 'cyan';
+  adminOnly?: boolean;
   isActive: (route: AdminNavRoute) => boolean;
   patch: Partial<AdminNavRoute>;
 }
@@ -716,6 +730,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Resources',
         icon: <Layers className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'resources',
         patch: { tab: 'resources' },
       },
@@ -725,6 +740,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Map Spawn Pools',
         icon: <Orbit className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'spawn-pools',
         patch: { tab: 'spawn-pools' },
       },
@@ -749,6 +765,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Evo Trees',
         icon: <GitBranch className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'evo',
         patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'evo' },
       },
@@ -758,6 +775,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Requisition Packs',
         icon: <Package className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'packs',
         patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'packs' },
       },
@@ -767,6 +785,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Ranks & Catalogs',
         icon: <Users className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'pilots' && r.pilotSubTab === 'catalog',
         patch: { tab: 'lore-ai', loreSubTab: 'pilots', pilotSubTab: 'catalog' },
       },
@@ -776,6 +795,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Canon Lore',
         icon: <Crown className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'lore-ai' && r.loreSubTab === 'lore',
         patch: { tab: 'lore-ai', loreSubTab: 'lore' },
       },
@@ -791,6 +811,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Storefront',
         icon: <ShoppingBag className="size-4" />,
         accent: 'amber',
+        adminOnly: true,
         isActive: (r) => r.tab === 'store',
         patch: { tab: 'store' },
       },
@@ -806,6 +827,7 @@ const RAIL_BAYS: readonly RailBayGroup[] = [
         shortTitle: 'Login Spread',
         icon: <LayoutTemplate className="size-4" />,
         accent: 'cyan',
+        adminOnly: true,
         isActive: (r) => r.tab === 'login-spread',
         patch: { tab: 'login-spread' },
       },
@@ -823,11 +845,17 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
   route,
   onSelectRoute,
   dirtyWorkspaceIds,
+  isAdmin = true,
 }) => {
   const dirtyWorkspaces = useShellStore((s) => s.dirtyWorkspaces);
 
   const isItemDirty = (itemId: string): boolean =>
     Boolean(dirtyWorkspaceIds?.has(itemId) || (dirtyWorkspaces[itemId] ?? 0) > 0);
+
+  const visibleBays = RAIL_BAYS.map((bay) => ({
+    ...bay,
+    items: bay.items.filter((it) => isAdmin || !it.adminOnly),
+  })).filter((bay) => bay.items.length > 0);
 
   return (
     <TooltipProvider delay={120}>
@@ -879,7 +907,7 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
         {/* Grouped 5-Bay Workspace Tree */}
         <ScrollArea className="flex-1 min-h-0">
           <nav className={cn('flex flex-col gap-2 py-2', expanded ? 'px-2' : 'px-1.5')}>
-            {RAIL_BAYS.map((bay, bayIdx) => {
+            {visibleBays.map((bay, bayIdx) => {
               const bayDirty = bay.items.some((it) => isItemDirty(it.id));
               return (
                 <div key={bay.id} className="flex flex-col gap-0.5">

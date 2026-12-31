@@ -123,7 +123,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
             </span>
           </div>
           <div>
-            <span className="text-[var(--spa-text-muted)] text-[9px] uppercase block">Est. DPS</span>
+            <span className="text-[var(--spa-text-muted)] text-[9px] uppercase block">Estimated DPS</span>
             <span className="text-cyan-300 font-bold">{summary.dps ?? 0}/s</span>
           </div>
           <div>
@@ -403,7 +403,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
           {effDeliveryType === 'raycast_beam' && (
             <TacticalField
               helpKey="units.ext.beamRaycastDuration"
@@ -502,7 +502,7 @@ export const FlagshipMovesetTab: React.FC<FlagshipMovesetTabProps> = ({
 
           <TacticalField
             helpKey="units.projectileSpeed"
-            label={`Proj Speed (stock ${baseProjSpeed})`}
+            label={`Projectile Speed (stock ${baseProjSpeed})`}
             dirty={overrides.projectileSpeed != null}
             delta={formatNumDelta(baseProjSpeed, overrides.projectileSpeed) ?? undefined}
             onUndo={

@@ -12,13 +12,20 @@ import {
   EnvComponentSpec,
   EnvObjectType,
   OrbitingChildSpec,
+  cloneEnvBlueprintToDraft,
   computeEnvBoundingRadius,
   createBlankBlueprint,
   deleteEnvBlueprint,
   fetchEnvBlueprints,
   saveEnvBlueprint,
+  setEnvBlueprintSandboxActive,
   setEnvBlueprintUniversal,
 } from '../../../services/envService';
+import {
+  type LaneScope,
+  type LaneSortBy,
+  useDevAuthors,
+} from '../../shared/deckUi';
 import { ConfirmDeleteDialog } from '../shared/ConfirmDeleteDialog';
 import { type CanvasToolMode } from '../shared/editorHotkeys';
 import { useUndoStack } from '../shared/useUndoStack';
@@ -92,6 +99,14 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
   onBlueprintsChanged,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
+  const [laneScope, setLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const devAuthors = useDevAuthors(isAdmin);
+  const scopeQuery = useMemo(
+    () => ({ scope: laneScope, authorId: isAdmin ? authorFilter : player.id, sortBy }),
+    [laneScope, isAdmin, authorFilter, player.id, sortBy]
+  );
   const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
   const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
   const boundsRef = useRef<HTMLDivElement | null>(null);
@@ -184,7 +199,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
     try {
       const [spaCfg, bpList] = await Promise.all([
         fetchSPAConfig(true).catch(() => null),
-        fetchEnvBlueprints(isAdmin),
+        fetchEnvBlueprints(false, scopeQuery),
       ]);
       if (!mountedRef.current || librarySeqRef.current !== seq) return;
       if (spaCfg?.resources) {
@@ -222,7 +237,7 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         setLoading(false);
       }
     }
-  }, [isAdmin]);
+  }, [isAdmin, scopeQuery]);
 
   useEffect(() => {
     loadLibrary();
@@ -725,8 +740,36 @@ export const BlueprintStudioView: React.FC<BlueprintStudioViewProps> = ({
         currentPlayerId={player.id}
         isAdmin={isAdmin}
         loading={loading}
+        laneScope={laneScope}
+        onLaneScopeChange={setLaneScope}
+        authorFilter={authorFilter}
+        onAuthorFilterChange={setAuthorFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        devAuthors={devAuthors}
         onSelect={handleSelectBlueprint}
         onDuplicate={handleDuplicate}
+        onCloneToDraft={(bp) => {
+          void cloneEnvBlueprintToDraft(bp.blueprintId)
+            .then(() => {
+              setLaneScope('drafts');
+              setStatusMessage(`Cloned "${bp.name}" into My Drafts.`);
+              onBlueprintsChanged?.();
+            })
+            .catch((e) => setErrorMessage(e instanceof Error ? e.message : String(e)));
+        }}
+        onToggleSandbox={(bp, active) => {
+          void setEnvBlueprintSandboxActive(bp.blueprintId, active)
+            .then(() => {
+              setBlueprints((prev) =>
+                prev.map((x) =>
+                  x.blueprintId === bp.blueprintId ? { ...x, isSandboxActive: active } : x
+                )
+              );
+              setStatusMessage(active ? 'Blueprint enabled in Sandbox.' : 'Blueprint disabled in Sandbox.');
+            })
+            .catch((e) => setErrorMessage(e instanceof Error ? e.message : String(e)));
+        }}
         onDelete={handleRequestDelete}
         onToggleUniversal={isAdmin ? handleToggleUniversal : undefined}
         onOpenNewPicker={() => handleCreateNew()}

@@ -118,7 +118,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
         <div className="grid grid-cols-4 gap-2 rounded border border-amber-400/25 bg-slate-950/75 px-3 py-2 mb-1">
           <div className="flex flex-col">
             <span className="font-mono text-[9px] uppercase tracking-wider text-slate-400">
-              Burst Dmg
+              Burst Damage
             </span>
             <span className="font-mono text-xs font-semibold text-amber-300">
               {telemetry.burstDmg.toFixed(1)}
@@ -142,7 +142,7 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
           </div>
           <div className="flex flex-col">
             <span className="font-mono text-[9px] uppercase tracking-wider text-slate-400">
-              Eff. Range
+              Effective Range
             </span>
             <span className="font-mono text-xs font-semibold text-sky-300">
               {Math.round(telemetry.effectiveRange)}px

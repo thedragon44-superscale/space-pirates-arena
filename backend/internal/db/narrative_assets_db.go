@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -23,10 +25,12 @@ func InsertNarrativeAsset(a *models.NarrativeAsset) (int, error) {
 	var id int
 	err := Conn.QueryRow(`
 		INSERT INTO narrative_assets (
-			category, label, slug, file_path, thumbnail_path, mime_type, file_size_bytes, duration_ms, tags_json
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
+			category, label, slug, file_path, thumbnail_path, mime_type, file_size_bytes, duration_ms, tags_json,
+			author_id, is_published, is_sandbox_active, base_id
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, $13)
 		RETURNING id, created_at
-	`, a.Category, a.Label, a.Slug, a.FilePath, a.ThumbnailPath, a.MimeType, a.FileSizeBytes, a.DurationMs, string(tagsJSON)).
+	`, a.Category, a.Label, a.Slug, a.FilePath, a.ThumbnailPath, a.MimeType, a.FileSizeBytes, a.DurationMs, string(tagsJSON),
+		a.AuthorID, a.IsPublished, a.IsSandboxActive, a.BaseID).
 		Scan(&id, &a.CreatedAt)
 	if err != nil {
 		return 0, err
@@ -35,19 +39,24 @@ func InsertNarrativeAsset(a *models.NarrativeAsset) (int, error) {
 	return id, nil
 }
 
-// ListNarrativeAssets returns narrative_assets filtered by optional category and search query, sorted newest-first.
+// ListNarrativeAssets returns published narrative_assets filtered by optional category and search query.
 func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error) {
+	return ListNarrativeAssetsScoped(category, query, models.ContentScopeFilter{Scope: "live"})
+}
+
+// ListNarrativeAssetsScoped returns narrative_assets filtered by category, search query, and ContentScopeFilter.
+func ListNarrativeAssetsScoped(category, query string, filter models.ContentScopeFilter) ([]models.NarrativeAsset, error) {
 	if Conn == nil {
 		return nil, errors.New("database connection is nil")
 	}
 
-	where := make([]string, 0, 2)
-	args := make([]interface{}, 0, 2)
+	where := make([]string, 0, 4)
+	args := make([]interface{}, 0, 4)
 	argIdx := 1
 
 	category = strings.TrimSpace(strings.ToLower(category))
 	if category != "" && category != "all" {
-		where = append(where, fmt.Sprintf("category = $%d", argIdx))
+		where = append(where, fmt.Sprintf("na.category = $%d", argIdx))
 		args = append(args, category)
 		argIdx++
 	}
@@ -56,22 +65,41 @@ func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error
 	if query != "" {
 		like := "%" + query + "%"
 		where = append(where, fmt.Sprintf(
-			"(label ILIKE $%d OR slug ILIKE $%d OR file_path ILIKE $%d OR tags_json::text ILIKE $%d)",
+			"(na.label ILIKE $%d OR na.slug ILIKE $%d OR na.file_path ILIKE $%d OR na.tags_json::text ILIKE $%d)",
 			argIdx, argIdx, argIdx, argIdx,
 		))
 		args = append(args, like)
 		argIdx++
 	}
 
+	if filter.IncludeAuthorSandboxID > 0 {
+		where = append(where, fmt.Sprintf("(na.is_published = TRUE OR (na.is_published = FALSE AND na.is_sandbox_active = TRUE AND na.author_id = $%d))", argIdx))
+		args = append(args, filter.IncludeAuthorSandboxID)
+		argIdx++
+	} else if filter.Scope == "drafts" {
+		where = append(where, "na.is_published = FALSE")
+		if filter.AuthorID > 0 {
+			where = append(where, fmt.Sprintf("na.author_id = $%d", argIdx))
+			args = append(args, filter.AuthorID)
+			argIdx++
+		}
+	} else {
+		where = append(where, "na.is_published = TRUE")
+	}
+
 	sqlStr := `
-		SELECT id, category, label, slug, file_path, COALESCE(thumbnail_path, ''), mime_type, file_size_bytes, duration_ms,
-		       COALESCE(tags_json, '[]'::jsonb), created_at
-		FROM narrative_assets
+		SELECT na.id, na.category, na.label, na.slug, na.file_path, COALESCE(na.thumbnail_path, ''),
+		       na.mime_type, na.file_size_bytes, na.duration_ms,
+		       COALESCE(na.tags_json, '[]'::jsonb),
+		       na.author_id, COALESCE(u.username, ''), na.is_published, na.is_sandbox_active, na.base_id,
+		       na.created_at
+		FROM narrative_assets na
+		LEFT JOIN players u ON u.id = na.author_id
 	`
 	if len(where) > 0 {
 		sqlStr += " WHERE " + strings.Join(where, " AND ")
 	}
-	sqlStr += " ORDER BY created_at DESC, id DESC"
+	sqlStr += " ORDER BY na.created_at DESC, na.id DESC"
 
 	rows, err := Conn.Query(sqlStr, args...)
 	if err != nil {
@@ -82,11 +110,13 @@ func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error
 	out := make([]models.NarrativeAsset, 0)
 	for rows.Next() {
 		var a models.NarrativeAsset
-		var dur sql.NullInt64
+		var dur, authorID, baseID sql.NullInt64
 		var tagsRaw []byte
 		if err := rows.Scan(
 			&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.ThumbnailPath, &a.MimeType,
-			&a.FileSizeBytes, &dur, &tagsRaw, &a.CreatedAt,
+			&a.FileSizeBytes, &dur, &tagsRaw,
+			&authorID, &a.AuthorUsername, &a.IsPublished, &a.IsSandboxActive, &baseID,
+			&a.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -94,10 +124,34 @@ func ListNarrativeAssets(category, query string) ([]models.NarrativeAsset, error
 			v := int(dur.Int64)
 			a.DurationMs = &v
 		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			a.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			a.BaseID = &v
+		}
 		a.Tags = make([]string, 0)
 		_ = json.Unmarshal(tagsRaw, &a.Tags)
 		out = append(out, a)
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(out[i].Label) < strings.ToLower(out[j].Label)
+		case "author_asc":
+			if strings.ToLower(out[i].AuthorUsername) != strings.ToLower(out[j].AuthorUsername) {
+				return strings.ToLower(out[i].AuthorUsername) < strings.ToLower(out[j].AuthorUsername)
+			}
+			return out[i].CreatedAt.After(out[j].CreatedAt)
+		default:
+			if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+				return out[i].CreatedAt.After(out[j].CreatedAt)
+			}
+			return out[i].ID > out[j].ID
+		}
+	})
 	return out, nil
 }
 
@@ -107,16 +161,22 @@ func GetNarrativeAssetByID(id int) (*models.NarrativeAsset, error) {
 		return nil, errors.New("database connection is nil")
 	}
 	var a models.NarrativeAsset
-	var dur sql.NullInt64
+	var dur, authorID, baseID sql.NullInt64
 	var tagsRaw []byte
 	err := Conn.QueryRow(`
-		SELECT id, category, label, slug, file_path, COALESCE(thumbnail_path, ''), mime_type, file_size_bytes, duration_ms,
-		       COALESCE(tags_json, '[]'::jsonb), created_at
-		FROM narrative_assets
-		WHERE id = $1
+		SELECT na.id, na.category, na.label, na.slug, na.file_path, COALESCE(na.thumbnail_path, ''),
+		       na.mime_type, na.file_size_bytes, na.duration_ms,
+		       COALESCE(na.tags_json, '[]'::jsonb),
+		       na.author_id, COALESCE(u.username, ''), na.is_published, na.is_sandbox_active, na.base_id,
+		       na.created_at
+		FROM narrative_assets na
+		LEFT JOIN players u ON u.id = na.author_id
+		WHERE na.id = $1
 	`, id).Scan(
 		&a.ID, &a.Category, &a.Label, &a.Slug, &a.FilePath, &a.ThumbnailPath, &a.MimeType,
-		&a.FileSizeBytes, &dur, &tagsRaw, &a.CreatedAt,
+		&a.FileSizeBytes, &dur, &tagsRaw,
+		&authorID, &a.AuthorUsername, &a.IsPublished, &a.IsSandboxActive, &baseID,
+		&a.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -125,9 +185,119 @@ func GetNarrativeAssetByID(id int) (*models.NarrativeAsset, error) {
 		v := int(dur.Int64)
 		a.DurationMs = &v
 	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		a.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		a.BaseID = &v
+	}
 	a.Tags = make([]string, 0)
 	_ = json.Unmarshal(tagsRaw, &a.Tags)
 	return &a, nil
+}
+
+func UpdateNarrativeAssetMeta(id int, label string, tags []string, isSandboxActive *bool) (*models.NarrativeAsset, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	if tags == nil {
+		tags = make([]string, 0)
+	}
+	tagsJSON, _ := json.Marshal(tags)
+	if isSandboxActive != nil {
+		_, err := Conn.Exec(`
+			UPDATE narrative_assets
+			   SET label = COALESCE(NULLIF($1, ''), label),
+			       tags_json = $2::jsonb,
+			       is_sandbox_active = CASE WHEN is_published = FALSE THEN $3 ELSE FALSE END
+			 WHERE id = $4
+		`, strings.TrimSpace(label), string(tagsJSON), *isSandboxActive, id)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, err := Conn.Exec(`
+			UPDATE narrative_assets
+			   SET label = COALESCE(NULLIF($1, ''), label),
+			       tags_json = $2::jsonb
+			 WHERE id = $3
+		`, strings.TrimSpace(label), string(tagsJSON), id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return GetNarrativeAssetByID(id)
+}
+
+func CloneNarrativeAssetToDraft(sourceID int, authorID int) (*models.NarrativeAsset, error) {
+	src, err := GetNarrativeAssetByID(sourceID)
+	if err != nil {
+		return nil, err
+	}
+	baseRef := sourceID
+	authorRef := authorID
+	cp := *src
+	cp.ID = 0
+	cp.Slug = fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	cp.Label = strings.TrimSpace(src.Label) + " (Draft)"
+	cp.AuthorID = &authorRef
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseRef
+	if _, err := InsertNarrativeAsset(&cp); err != nil {
+		return nil, err
+	}
+	return GetNarrativeAssetByID(cp.ID)
+}
+
+func SetNarrativeAssetSandboxActive(id int, active bool) error {
+	_, err := Conn.Exec(`UPDATE narrative_assets SET is_sandbox_active = $1 WHERE id = $2 AND is_published = FALSE`, active, id)
+	return err
+}
+
+func PublishNarrativeAsset(id int) (int, error) {
+	draft, err := GetNarrativeAssetByID(id)
+	if err != nil {
+		return 0, err
+	}
+	cleanLabel := strings.TrimSuffix(draft.Label, " (Draft)")
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID := *draft.BaseID
+		tagsJSON, _ := json.Marshal(draft.Tags)
+		tx, err := Conn.Begin()
+		if err != nil {
+			return 0, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(`
+			UPDATE narrative_assets
+			   SET label = $1, file_path = $2, thumbnail_path = $3, mime_type = $4,
+			       file_size_bytes = $5, duration_ms = $6, tags_json = $7::jsonb,
+			       is_published = TRUE, is_sandbox_active = FALSE
+			 WHERE id = $8
+		`, cleanLabel, draft.FilePath, draft.ThumbnailPath, draft.MimeType,
+			draft.FileSizeBytes, draft.DurationMs, string(tagsJSON), targetID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`DELETE FROM narrative_assets WHERE id = $1`, id); err != nil {
+			return 0, err
+		}
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
+		return targetID, nil
+	}
+	if _, err := Conn.Exec(`UPDATE narrative_assets SET label = $1, is_published = TRUE, is_sandbox_active = FALSE WHERE id = $2`, cleanLabel, id); err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func DeactivateNarrativeAsset(id int) error {
+	_, err := Conn.Exec(`UPDATE narrative_assets SET is_published = FALSE WHERE id = $1`, id)
+	return err
 }
 
 // FindNarrativeAssetReferences checks whether filePath is referenced by expressions, cutscenes, beats, barks, or missions.

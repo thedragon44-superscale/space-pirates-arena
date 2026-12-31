@@ -422,16 +422,18 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2',
+        'relative flex flex-col gap-2 rounded-none bg-[var(--spa-surface-well)] p-3',
         className
       )}
     >
+      <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-chrome-compact" />
+
       {/* Header Row */}
       {(label || savingsBadge || batchAlphaAvailable || isBatch) && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div className="relative z-10 flex flex-wrap items-start justify-between gap-1.5">
           {label && (
-            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)]">
-              [{label}]
+            <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] whitespace-normal break-words leading-tight">
+              {label}
             </span>
           )}
           <div className="flex items-center gap-1.5 ml-auto">
@@ -488,7 +490,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
       {/* Optional Batch Tags & Custom Label Row */}
       {isBatch && metaOpen && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+        <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <input
             type="text"
             value={batchTagsInput}
@@ -571,7 +573,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           if (!disabled) void handleFiles(e.dataTransfer.files);
         }}
         className={cn(
-          'relative w-full overflow-hidden rounded-none border-2 border-dashed bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)] spa-snap',
+          'relative z-10 w-full overflow-hidden rounded-none border-2 border-dashed bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)] spa-snap',
           dragging
             ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
             : borderClassName || 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
@@ -654,12 +656,14 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
       {/* Audio Audition Strip for audio variant */}
       {variant === 'audio' && hasValue && (
-        <TacticalAudioStrip src={value} compact={compact} />
+        <div className="relative z-10">
+          <TacticalAudioStrip src={value} compact={compact} />
+        </div>
       )}
 
       {/* Unified h-7 Action Bar (non-batch) */}
       {!isBatch && (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="relative z-10 flex flex-wrap items-center gap-1">
           <button
             type="button"
             disabled={disabled || uploading}
@@ -732,7 +736,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
       {/* Resilient Upload Error Banner */}
       {uploadError && (
-        <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-none border-2 border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] text-[var(--spa-danger)]">
+        <div className="relative z-10 flex items-center justify-between gap-2 px-2 py-1.5 rounded-none border-2 border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] text-[var(--spa-danger)]">
           <span className="break-words">{uploadError}</span>
           <button
             type="button"
@@ -747,10 +751,10 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
 
       {/* Batch Upload Queue with CLEAR action */}
       {isBatch && batchQueue.length > 0 && (
-        <div className="flex flex-col gap-1 border-t-2 border-[var(--spa-border-dim)] pt-2">
+        <div className="relative z-10 flex flex-col gap-1 border-t-2 border-[var(--spa-border-dim)] pt-2">
           <div className="flex items-center justify-between">
             <span className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-muted)]">
-              [QUEUE: {batchQueue.length}]
+              QUEUE: {batchQueue.length}
             </span>
             <button
               type="button"
@@ -758,7 +762,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
               onClick={() => setBatchQueue([])}
               className="font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] disabled:opacity-40 cursor-pointer"
             >
-              [CLEAR]
+              CLEAR
             </button>
           </div>
           <div className="max-h-28 overflow-y-auto flex flex-col gap-1">

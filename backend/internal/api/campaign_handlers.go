@@ -10,37 +10,43 @@ import (
 	"strconv"
 	"strings"
 
+	"space-pirates-arena-server/internal/auth"
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/game/spacePiratesArena"
 	"space-pirates-arena-server/internal/models"
 )
 
-// requireAdminAuthoring gates campaign/cutscene/bark CRUD behind BOTH house_admin auth
-// and the server-side ENABLE_ADMIN_AUTHORING flag so player builds/deployments cannot mutate narrative state.
-func requireAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
+func isAuthoringEnabled() bool {
 	flag := strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_ADMIN_AUTHORING")))
-	if flag == "false" || flag == "0" || flag == "no" || flag == "off" {
+	return flag != "false" && flag != "0" && flag != "no" && flag != "off"
+}
+
+// requireAdminAuthoring gates admin-only campaign actions behind house_admin/super_admin + ENABLE_ADMIN_AUTHORING.
+func requireAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
+	if !isAuthoringEnabled() {
 		http.Error(w, "Forbidden: campaign authoring is disabled on this server", http.StatusForbidden)
 		return false
 	}
-	if _, ok := requireHouseAdmin(w, r); !ok {
+	if _, ok := requireAdmin(w, r); !ok {
 		return false
 	}
 	return true
 }
 
+// requireContentAuthoring gates content-authoring operations for dev_tester and admins + ENABLE_ADMIN_AUTHORING.
+func requireContentAuthoring(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
+	if !isAuthoringEnabled() {
+		http.Error(w, "Forbidden: campaign authoring is disabled on this server", http.StatusForbidden)
+		return nil, false
+	}
+	return requireContentAuthor(w, r)
+}
+
 // requireDevTesterOrAdminAuthoring gates non-destructive asset pipeline operations (media library browse & upload)
 // behind ENABLE_ADMIN_AUTHORING and a live PostgreSQL role of dev_tester, house_admin, or super_admin.
 func requireDevTesterOrAdminAuthoring(w http.ResponseWriter, r *http.Request) bool {
-	flag := strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_ADMIN_AUTHORING")))
-	if flag == "false" || flag == "0" || flag == "no" || flag == "off" {
-		http.Error(w, "Forbidden: campaign authoring is disabled on this server", http.StatusForbidden)
-		return false
-	}
-	if _, ok := requireDevTesterOrAdmin(w, r); !ok {
-		return false
-	}
-	return true
+	_, ok := requireContentAuthoring(w, r)
+	return ok
 }
 
 // ============================================================================
@@ -69,7 +75,7 @@ func GetCampaignRuntimeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	snap := db.SnapshotCampaignAdmin()
+	snap := db.SnapshotCampaignRuntimeForPlayer(claims.PlayerID, claims.Role)
 	progress, unlocks, err := db.GetPlayerCampaignProgress(claims.PlayerID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -242,11 +248,23 @@ func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enforce sequential mission progression unless admin testMode is requested
-	if req.TestMode {
-		if !requireAdminAuthoring(w, r) {
+	// Enforce draft visibility on unpublished missions
+	if !mission.IsPublished {
+		isAdmin := db.IsHouseAdminRole(claims.Role)
+		isOwnerDev := claims.Role == db.RoleDevTester && mission.AuthorID != nil && *mission.AuthorID == claims.PlayerID
+		if !isAdmin && !isOwnerDev {
+			http.Error(w, "Campaign mission not found", http.StatusNotFound)
 			return
 		}
+	}
+
+	// Enforce sequential mission progression unless author testMode is requested or mission is a draft preview
+	if req.TestMode {
+		if _, ok := requireContentAuthoring(w, r); !ok {
+			return
+		}
+	} else if !mission.IsPublished {
+		// Author/admin launching their own draft preview skips progression gate
 	} else if mission.MissionOrder > 1 {
 		progress, _, err := db.GetPlayerCampaignProgress(claims.PlayerID)
 		if err == nil {
@@ -255,7 +273,7 @@ func LaunchCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 				completed[p.MissionID] = true
 			}
 			// Check whether the previous mission in the same campaign is completed
-			snap := db.SnapshotCampaignAdmin()
+			snap := db.SnapshotCampaignRuntimeForPlayer(claims.PlayerID, claims.Role)
 			for _, camp := range snap.Campaigns {
 				if camp.ID != mission.CampaignID {
 					continue
@@ -406,7 +424,8 @@ func AdminCampaignSnapshotHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
 		return
 	}
 	if !db.IsCampaignCacheLoaded() {
@@ -416,7 +435,8 @@ func AdminCampaignSnapshotHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, db.SnapshotCampaignAdmin())
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, db.SnapshotCampaignScoped(scope.ToDBFilter()))
 }
 
 // AdminCampaignCharacterHandler serves POST / DELETE /api/admin/campaign/character.
@@ -519,9 +539,11 @@ func AdminCampaignCutsceneHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "OPTIONS" {
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
 		return
 	}
+	scope := ParseContentScope(r, claims)
 	switch r.Method {
 	case "POST":
 		var req models.Cutscene
@@ -529,16 +551,46 @@ func AdminCampaignCutsceneHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
+		if err := RejectDevPublishAttempt(claims, req.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if req.ID > 0 {
+			existing, found := db.GetCutsceneByID(req.ID)
+			if !found {
+				http.Error(w, "Cutscene not found", http.StatusNotFound)
+				return
+			}
+			if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+			req.AuthorID = existing.AuthorID
+			req.IsPublished = existing.IsPublished
+			req.BaseID = existing.BaseID
+		} else {
+			if !db.IsHouseAdminRole(claims.Role) {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else if scope.Scope == "drafts" || !req.IsPublished {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else {
+				req.IsPublished = true
+				req.IsSandboxActive = false
+			}
+		}
 		id, err := db.UpsertCutsceneWithBeats(&req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"success":  true,
 			"id":       id,
-			"snapshot": db.SnapshotCampaignAdmin(),
+			"snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter()),
 		})
 	case "DELETE":
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
@@ -546,18 +598,150 @@ func AdminCampaignCutsceneHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Valid id required", http.StatusBadRequest)
 			return
 		}
+		existing, found := db.GetCutsceneByID(id)
+		if !found {
+			http.Error(w, "Cutscene not found", http.StatusNotFound)
+			return
+		}
+		if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 		if err := db.DeleteCutscene(id); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"success":  true,
-			"snapshot": db.SnapshotCampaignAdmin(),
+			"snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter()),
 		})
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// AdminCampaignCutsceneCloneDraftHandler serves POST /api/admin/campaign/cutscene/clone-draft.
+func AdminCampaignCutsceneCloneDraftHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid cutscene id required", http.StatusBadRequest)
+		return
+	}
+	newID, err := db.CloneCutsceneToDraft(req.ID, claims.PlayerID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "id": newID, "snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter())})
+}
+
+// AdminCampaignCutsceneSandboxHandler serves POST /api/admin/campaign/cutscene/sandbox.
+func AdminCampaignCutsceneSandboxHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID              int  `json:"id"`
+		IsSandboxActive bool `json:"isSandboxActive"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid cutscene id required", http.StatusBadRequest)
+		return
+	}
+	existing, found := db.GetCutsceneByID(req.ID)
+	if !found {
+		http.Error(w, "Cutscene not found", http.StatusNotFound)
+		return
+	}
+	if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if err := db.SetCutsceneSandboxActive(req.ID, req.IsSandboxActive); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter())})
+}
+
+// AdminCampaignCutscenePublishHandler serves POST /api/admin/campaign/cutscene/publish (admin only).
+func AdminCampaignCutscenePublishHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	var req struct {
+		ID int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid cutscene id required", http.StatusBadRequest)
+		return
+	}
+	publishedID, err := db.PublishCutscene(req.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"success": true, "id": publishedID})
+}
+
+// AdminCampaignCutsceneDeactivateHandler serves POST /api/admin/campaign/cutscene/deactivate (admin only).
+func AdminCampaignCutsceneDeactivateHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	var req struct {
+		ID int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid cutscene id required", http.StatusBadRequest)
+		return
+	}
+	if err := db.DeactivateCutscene(req.ID); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"success": true})
 }
 
 // AdminCampaignBarkHandler serves POST / DELETE /api/admin/campaign/bark.
@@ -660,9 +844,11 @@ func AdminCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "OPTIONS" {
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
 		return
 	}
+	scope := ParseContentScope(r, claims)
 	switch r.Method {
 	case "POST":
 		var req models.CampaignMission
@@ -670,16 +856,46 @@ func AdminCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
 		}
+		if err := RejectDevPublishAttempt(claims, req.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if req.ID > 0 {
+			existing, found := db.GetCampaignMissionByID(req.ID)
+			if !found {
+				http.Error(w, "Campaign mission not found", http.StatusNotFound)
+				return
+			}
+			if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+			req.AuthorID = existing.AuthorID
+			req.IsPublished = existing.IsPublished
+			req.BaseID = existing.BaseID
+		} else {
+			if !db.IsHouseAdminRole(claims.Role) {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else if scope.Scope == "drafts" || !req.IsPublished {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else {
+				req.IsPublished = true
+				req.IsSandboxActive = false
+			}
+		}
 		id, err := db.UpsertCampaignMission(&req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"success":  true,
 			"id":       id,
-			"snapshot": db.SnapshotCampaignAdmin(),
+			"snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter()),
 		})
 	case "DELETE":
 		id, err := strconv.Atoi(r.URL.Query().Get("id"))
@@ -687,18 +903,161 @@ func AdminCampaignMissionHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Valid id required", http.StatusBadRequest)
 			return
 		}
+		existing, found := db.GetCampaignMissionByID(id)
+		if !found {
+			http.Error(w, "Campaign mission not found", http.StatusNotFound)
+			return
+		}
+		if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 		if err := db.DeleteCampaignMission(id); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"success":  true,
-			"snapshot": db.SnapshotCampaignAdmin(),
+			"snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter()),
 		})
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// AdminCampaignMissionCloneDraftHandler serves POST /api/admin/campaign/mission/clone-draft.
+func AdminCampaignMissionCloneDraftHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid mission id required", http.StatusBadRequest)
+		return
+	}
+	newID, err := db.CloneCampaignMissionToDraft(req.ID, claims.PlayerID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "id": newID, "snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter())})
+}
+
+// AdminCampaignMissionSandboxHandler serves POST /api/admin/campaign/mission/sandbox.
+func AdminCampaignMissionSandboxHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		ID              int  `json:"id"`
+		IsSandboxActive bool `json:"isSandboxActive"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid mission id required", http.StatusBadRequest)
+		return
+	}
+	existing, found := db.GetCampaignMissionByID(req.ID)
+	if !found {
+		http.Error(w, "Campaign mission not found", http.StatusNotFound)
+		return
+	}
+	if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if err := db.SetCampaignMissionSandboxActive(req.ID, req.IsSandboxActive); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "snapshot": db.SnapshotCampaignScoped(scope.ToDBFilter())})
+}
+
+// AdminCampaignMissionPublishHandler serves POST /api/admin/campaign/mission/publish (admin only, supports ?cascade=true).
+func AdminCampaignMissionPublishHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	var req struct {
+		ID      int  `json:"id"`
+		Cascade bool `json:"cascade"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid mission id required", http.StatusBadRequest)
+		return
+	}
+	cascade := req.Cascade || strings.EqualFold(r.URL.Query().Get("cascade"), "true") || r.URL.Query().Get("cascade") == "1"
+	publishedID, unpublishedDeps, err := db.PublishCampaignMission(req.ID, cascade)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if len(unpublishedDeps) > 0 && !cascade {
+		writeJSONStatus(w, http.StatusConflict, map[string]any{
+			"success":                 false,
+			"requiresCascade":         true,
+			"message":                 "Mission references unpublished draft dependencies. Confirm cascade publish to publish them together.",
+			"unpublishedDependencies": unpublishedDeps,
+		})
+		return
+	}
+	writeJSON(w, map[string]any{"success": true, "id": publishedID})
+}
+
+// AdminCampaignMissionDeactivateHandler serves POST /api/admin/campaign/mission/deactivate (admin only).
+func AdminCampaignMissionDeactivateHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == "OPTIONS" {
+		return
+	}
+	if r.Method != "POST" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !requireAdminAuthoring(w, r) {
+		return
+	}
+	var req struct {
+		ID int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) || req.ID <= 0 {
+		http.Error(w, "Valid mission id required", http.StatusBadRequest)
+		return
+	}
+	if err := db.DeactivateCampaignMission(req.ID); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"success": true})
 }
 
 func resolvePublicDir() string {
@@ -731,7 +1090,7 @@ func AdminCampaignMediaHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "OPTIONS" {
 		return
 	}
-	if !requireAdminAuthoring(w, r) {
+	if !requireDevTesterOrAdminAuthoring(w, r) {
 		return
 	}
 

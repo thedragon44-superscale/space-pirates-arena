@@ -7,6 +7,10 @@ import {
 } from '../../renderer/webgl2/cosmeticKitLut';
 import { getAuthHeaders } from '../walletService';
 import { SPA_CACHE_TTL_MS, readHttpError } from './httpUtils';
+import {
+  type ContentScopeQuery,
+  appendContentScopeParams,
+} from '../../components/shared/deckUi/LaneScopeBar';
 
 // --- COSMETICS CATALOG, ENTITLEMENTS & LOADOUTS (Migration 027) ---
 
@@ -222,10 +226,29 @@ export async function fetchSPACosmeticKits(
   return promise;
 }
 
+export async function fetchAdminSPACosmeticKits(
+  scopeQuery?: ContentScopeQuery
+): Promise<SPACosmeticKitsResponse> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits${qs}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readHttpError(res, 'Failed to fetch cosmetic kits'));
+  const data = (await res.json()) as Partial<SPACosmeticKitsResponse>;
+  return {
+    version: typeof data.version === 'number' ? data.version : 1,
+    kits: Array.isArray(data.kits) ? data.kits : [],
+  };
+}
+
 export async function createAdminSPACosmeticKit(
-  kit: Partial<SPACosmeticKit>
+  kit: Partial<SPACosmeticKit>,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ kit: SPACosmeticKit; version: number; kits: SPACosmeticKit[] }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits${qs}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(kit),
@@ -243,9 +266,12 @@ export async function createAdminSPACosmeticKit(
 
 export async function updateAdminSPACosmeticKit(
   id: number,
-  kit: Partial<SPACosmeticKit>
+  kit: Partial<SPACosmeticKit>,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ kit: SPACosmeticKit; version: number; kits: SPACosmeticKit[] }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}${qs}`, {
     method: 'PATCH',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(kit),
@@ -263,9 +289,12 @@ export async function updateAdminSPACosmeticKit(
 
 export async function deleteAdminSPACosmeticKit(
   id: number,
-  hardDelete = false
+  hardDelete = false,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; id: number; version: number; kits: SPACosmeticKit[] }> {
-  const qs = hardDelete ? '?hard=true' : '';
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  if (hardDelete) params.set('hard', 'true');
+  const qs = params.toString() ? `?${params.toString()}` : '';
   const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}${qs}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
@@ -280,4 +309,62 @@ export async function deleteAdminSPACosmeticKit(
   hydrateCosmeticKitTable(data.kits ?? [], data.version ?? 0);
   invalidateSPACosmeticKitsCache();
   return data;
+}
+
+export async function cloneAdminSPACosmeticKitToDraft(
+  id: number,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; kit: SPACosmeticKit; version: number; kits: SPACosmeticKit[] }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}/clone-draft${qs}`,
+    { method: 'POST', headers: getAuthHeaders() }
+  );
+  if (!res.ok) throw new Error(await readHttpError(res, 'Failed to clone cosmetic kit to drafts'));
+  invalidateSPACosmeticKitsCache();
+  return await res.json();
+}
+
+export async function setAdminSPACosmeticKitSandboxActive(
+  id: number,
+  isSandboxActive: boolean,
+  scopeQuery?: ContentScopeQuery
+): Promise<{ success: boolean; id: number; isSandboxActive: boolean; kits: SPACosmeticKit[] }> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await fetch(
+    `${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}/sandbox${qs}`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ isSandboxActive }),
+    }
+  );
+  if (!res.ok) throw new Error(await readHttpError(res, 'Failed to update cosmetic kit sandbox state'));
+  return await res.json();
+}
+
+export async function publishAdminSPACosmeticKit(
+  id: number
+): Promise<{ success: boolean; kit: SPACosmeticKit; version: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readHttpError(res, 'Failed to publish cosmetic kit'));
+  invalidateSPACosmeticKitsCache();
+  return await res.json();
+}
+
+export async function deactivateAdminSPACosmeticKit(
+  id: number
+): Promise<{ success: boolean; id: number; version: number }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/cosmetics/kits/${id}/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readHttpError(res, 'Failed to deactivate cosmetic kit'));
+  invalidateSPACosmeticKitsCache();
+  return await res.json();
 }

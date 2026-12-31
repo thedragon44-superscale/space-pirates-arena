@@ -10,7 +10,7 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
-func buildPilotAdminCatalogResponse() map[string]interface{} {
+func buildPilotAdminCatalogResponseScoped(filter models.ContentScopeFilter) map[string]interface{} {
 	cat := db.SnapshotPilotCatalog()
 	spaSnap := db.SnapshotSPAAdminConfig()
 
@@ -47,13 +47,16 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 		return perks[i].PerkID < perks[j].PerkID
 	})
 
-	pilots := make([]models.PilotProfile, 0, len(cat.PilotsByID))
-	for _, p := range cat.PilotsByID {
-		pilots = append(pilots, p)
+	pilots, err := db.ListPilotsScoped(filter)
+	if err != nil {
+		pilots = make([]models.PilotProfile, 0, len(cat.PilotsByID))
+		for _, p := range cat.PilotsByID {
+			pilots = append(pilots, p)
+		}
+		sort.Slice(pilots, func(i, j int) bool {
+			return pilots[i].PilotID < pilots[j].PilotID
+		})
 	}
-	sort.Slice(pilots, func(i, j int) bool {
-		return pilots[i].PilotID < pilots[j].PilotID
-	})
 
 	unitClasses := make([]models.SPAUnitConfig, 0, len(spaSnap.Units))
 	for _, u := range spaSnap.Units {
@@ -87,20 +90,26 @@ func buildPilotAdminCatalogResponse() map[string]interface{} {
 	}
 }
 
+func buildPilotAdminCatalogResponse() map[string]interface{} {
+	return buildPilotAdminCatalogResponseScoped(models.ContentScopeFilter{Scope: "live"})
+}
+
 // AdminPilotCatalogHandler serves GET /api/admin/arena/sp/pilots/catalog.
 func AdminPilotCatalogHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == http.MethodOptions {
 		return
 	}
-	if _, ok := requireHouseAdmin(w, r); !ok {
+	claims, ok := requireContentAuthor(w, r)
+	if !ok {
 		return
 	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, buildPilotAdminCatalogResponse())
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, buildPilotAdminCatalogResponseScoped(scope.ToDBFilter()))
 }
 
 // AdminPilotsHandler serves GET / POST / PUT / DELETE /api/admin/arena/sp/pilots.
@@ -109,13 +118,15 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodOptions {
 		return
 	}
-	if _, ok := requireHouseAdmin(w, r); !ok {
+	claims, ok := requireContentAuthor(w, r)
+	if !ok {
 		return
 	}
+	scope := ParseContentScope(r, claims)
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, buildPilotAdminCatalogResponse())
+		writeJSON(w, buildPilotAdminCatalogResponseScoped(scope.ToDBFilter()))
 
 	case http.MethodPost, http.MethodPut:
 		var req struct {
@@ -125,6 +136,37 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid JSON payload", http.StatusBadRequest)
 			return
+		}
+		if err := RejectDevPublishAttempt(claims, req.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		if req.PilotID > 0 {
+			existing, err := db.GetPilotByIDFromDB(req.PilotID)
+			if err != nil {
+				http.Error(w, "Pilot not found", http.StatusNotFound)
+				return
+			}
+			if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+				http.Error(w, err.Error(), http.StatusForbidden)
+				return
+			}
+			req.AuthorID = existing.AuthorID
+			req.IsPublished = existing.IsPublished
+			req.BaseID = existing.BaseID
+		} else {
+			if !db.IsHouseAdminRole(claims.Role) {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else if scope.Scope == "drafts" || !req.IsPublished {
+				uid := claims.PlayerID
+				req.AuthorID = &uid
+				req.IsPublished = false
+			} else {
+				req.IsPublished = true
+				req.IsSandboxActive = false
+			}
 		}
 		var (
 			pilotID  int
@@ -143,7 +185,7 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]interface{}{
 			"success": true,
 			"pilotId": pilotID,
-			"catalog": buildPilotAdminCatalogResponse(),
+			"catalog": buildPilotAdminCatalogResponseScoped(scope.ToDBFilter()),
 		}
 		if savedKit != nil {
 			_, version := db.GetSPACosmeticKitsCatalog()
@@ -158,19 +200,183 @@ func AdminPilotsHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Missing or invalid id", http.StatusBadRequest)
 			return
 		}
+		existing, err := db.GetPilotByIDFromDB(id)
+		if err != nil {
+			http.Error(w, "Pilot not found", http.StatusNotFound)
+			return
+		}
+		if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
 		if err := db.DeletePilot(id); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		writeJSON(w, map[string]interface{}{
 			"success": true,
-			"catalog": buildPilotAdminCatalogResponse(),
+			"catalog": buildPilotAdminCatalogResponseScoped(scope.ToDBFilter()),
 		})
 
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// AdminPilotCloneDraftHandler serves POST /api/admin/arena/sp/pilots/clone-draft.
+func AdminPilotCloneDraftHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthor(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		PilotID int `json:"pilotId"`
+		ID      int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	srcID := req.PilotID
+	if srcID <= 0 {
+		srcID = req.ID
+	}
+	if srcID <= 0 {
+		http.Error(w, "Valid pilotId required", http.StatusBadRequest)
+		return
+	}
+	newID, err := db.ClonePilotToDraft(srcID, claims.PlayerID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "pilotId": newID, "catalog": buildPilotAdminCatalogResponseScoped(scope.ToDBFilter())})
+}
+
+// AdminPilotSandboxHandler serves POST /api/admin/arena/sp/pilots/sandbox.
+func AdminPilotSandboxHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	claims, ok := requireContentAuthor(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		PilotID         int  `json:"pilotId"`
+		ID              int  `json:"id"`
+		IsSandboxActive bool `json:"isSandboxActive"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	pid := req.PilotID
+	if pid <= 0 {
+		pid = req.ID
+	}
+	if pid <= 0 {
+		http.Error(w, "Valid pilotId required", http.StatusBadRequest)
+		return
+	}
+	existing, err := db.GetPilotByIDFromDB(pid)
+	if err != nil {
+		http.Error(w, "Pilot not found", http.StatusNotFound)
+		return
+	}
+	if err := AssertCanMutateDraft(claims, existing.AuthorID, existing.IsPublished); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	if err := db.SetPilotSandboxActive(pid, req.IsSandboxActive); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	scope := ParseContentScope(r, claims)
+	writeJSON(w, map[string]any{"success": true, "catalog": buildPilotAdminCatalogResponseScoped(scope.ToDBFilter())})
+}
+
+// AdminPilotPublishHandler serves POST /api/admin/arena/sp/pilots/publish (admin only).
+func AdminPilotPublishHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		PilotID int `json:"pilotId"`
+		ID      int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	pid := req.PilotID
+	if pid <= 0 {
+		pid = req.ID
+	}
+	if pid <= 0 {
+		http.Error(w, "Valid pilotId required", http.StatusBadRequest)
+		return
+	}
+	publishedID, err := db.PublishPilot(pid)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"success": true, "pilotId": publishedID})
+}
+
+// AdminPilotDeactivateHandler serves POST /api/admin/arena/sp/pilots/deactivate (admin only).
+func AdminPilotDeactivateHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := requireAdmin(w, r); !ok {
+		return
+	}
+	var req struct {
+		PilotID int `json:"pilotId"`
+		ID      int `json:"id"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	pid := req.PilotID
+	if pid <= 0 {
+		pid = req.ID
+	}
+	if pid <= 0 {
+		http.Error(w, "Valid pilotId required", http.StatusBadRequest)
+		return
+	}
+	if err := db.DeactivatePilot(pid); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, map[string]any{"success": true})
 }
 
 // AdminPilotBatchHandler serves POST / PUT /api/admin/arena/sp/pilots/batch

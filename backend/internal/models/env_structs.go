@@ -85,6 +85,7 @@ type EnvBlueprint struct {
 	OwnerPlayerID    *int                `json:"ownerPlayerId,omitempty"`
 	OwnerUsername    string              `json:"ownerUsername,omitempty"`
 	IsUniversal      bool                `json:"isUniversal"`
+	DraftMeta
 }
 
 // MapEnvPlacement represents a placed blueprint instance in PostgreSQL map_env_placements.
@@ -166,6 +167,7 @@ type UniversalMapSummary struct {
 	OwnerPlayerID         *int                   `json:"ownerPlayerId,omitempty"`
 	OwnerUsername         string                 `json:"ownerUsername,omitempty"`
 	IsUniversal           bool                   `json:"isUniversal"`
+	DraftMeta
 	UpdatedAt             time.Time              `json:"updatedAt"`
 	Placements            []HydratedMapPlacement `json:"placements,omitempty"`
 	SeatAnchors           []MapSeatAnchor        `json:"seatAnchors,omitempty"`
@@ -203,6 +205,10 @@ type SaveUniversalMapRequest struct {
 	Placements            []MapEnvPlacement `json:"placements"`
 	SeatAnchors           []MapSeatAnchor   `json:"seatAnchors,omitempty"`
 	// Authoritative server-assigned ownership (never decoded from client JSON)
-	OwnerPlayerID *int `json:"-"`
-	IsUniversal   bool `json:"-"`
+	OwnerPlayerID   *int `json:"-"`
+	IsUniversal     bool `json:"-"`
+	AuthorID        *int `json:"-"`
+	IsPublished     bool `json:"isPublished"`
+	IsSandboxActive bool `json:"isSandboxActive"`
+	BaseID          *int `json:"-"`
 }

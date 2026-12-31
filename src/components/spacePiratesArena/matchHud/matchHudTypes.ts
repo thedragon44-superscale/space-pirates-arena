@@ -16,6 +16,7 @@ import {
   type SPAServerStateSnapshot,
 } from '../../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../../services/mapService';
+import type { PilotProfile } from '../../../services/pilotAdminService';
 import type {
   LoreAISnapshot,
   SPAConfigSnapshot,
@@ -86,6 +87,10 @@ export interface ArenaMatchHudProps {
   loadouts?: SPAPlayerLoadout[];
   arenaMaps?: MapDefinition[];
   activePracticeConfig?: PracticeRoomConfigInput | null;
+  sandboxAuthorId?: number | null;
+  sandboxAuthorUsername?: string | null;
+  sandboxPilotsOverride?: PilotProfile[] | null;
+  sandboxMapsOverride?: MapDefinition[] | null;
   showCompactPracticeDps?: boolean;
   onToggleCompactPracticeDps?: (show: boolean) => void;
   onSendPracticeCommand?: (cmd: PracticeCommandInput, seatIndex?: number) => void;

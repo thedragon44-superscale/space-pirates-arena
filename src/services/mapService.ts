@@ -3,6 +3,10 @@ import { getApiBaseUrl } from '../config';
 import { readHttpError as readErr } from './httpClient';
 import type { EnvBlueprint, MapEnvPlacement } from './envService';
 import { getAuthHeaders, getAuthToken } from './walletService';
+import {
+  type ContentScopeQuery,
+  appendContentScopeParams,
+} from '../components/shared/deckUi/LaneScopeBar';
 
 export interface HydratedMapPlacement extends MapEnvPlacement {
   blueprint?: EnvBlueprint;
@@ -45,6 +49,11 @@ export interface MapDefinition {
   ownerPlayerId?: number | null;
   ownerUsername?: string;
   isUniversal?: boolean;
+  authorId?: number | null;
+  authorUsername?: string;
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
+  baseId?: number | null;
   updatedAt?: string;
   placements?: HydratedMapPlacement[];
   seatAnchors?: MapSeatAnchor[];
@@ -62,6 +71,8 @@ export interface SaveUniversalMapPayload {
   floatSpawnIntervalSec?: number;
   placements: MapEnvPlacement[];
   seatAnchors?: MapSeatAnchor[];
+  isPublished?: boolean;
+  isSandboxActive?: boolean;
 }
 
 const MAPS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -165,16 +176,80 @@ export async function fetchMapDetail(mapId: number, roomId?: string): Promise<Ma
   }
 }
 
+export async function fetchScopedMaps(
+  scopeQuery: ContentScopeQuery,
+  mapType?: MapType,
+  includePreview = false
+): Promise<MapDefinition[]> {
+  const params = new URLSearchParams();
+  if (mapType) params.set('mapType', mapType);
+  if (includePreview) params.set('includePreview', 'true');
+  appendContentScopeParams(params, scopeQuery);
+  const res = await fetch(`${getApiBaseUrl()}/api/maps?${params.toString()}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) throw new Error(await readErr(res, 'Failed to fetch maps'));
+  const data = await res.json();
+  return Array.isArray(data) ? (data as MapDefinition[]) : [];
+}
+
 export async function saveUniversalMap(
-  payload: SaveUniversalMapPayload
+  payload: SaveUniversalMapPayload,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; map: MapDefinition }> {
-  const response = await fetch(`${getApiBaseUrl()}/api/maps`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const response = await fetch(`${getApiBaseUrl()}/api/maps${qs}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
   if (!response.ok) {
     throw new Error(await readErr(response, 'Failed to save map'));
+  }
+  invalidateMapsCache();
+  return await response.json();
+}
+
+export async function cloneMapToDraft(
+  mapId: number
+): Promise<{ success: boolean; mapId: number; map: MapDefinition }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/maps/clone-draft`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mapId }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErr(response, 'Failed to clone map to drafts'));
+  }
+  invalidateMapsCache();
+  return await response.json();
+}
+
+export async function setMapSandboxActive(
+  mapId: number,
+  isSandboxActive: boolean
+): Promise<{ success: boolean; mapId: number; isSandboxActive: boolean }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/maps/sandbox`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mapId, isSandboxActive }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErr(response, 'Failed to update map sandbox state'));
+  }
+  invalidateMapsCache();
+  return await response.json();
+}
+
+export async function deactivateMap(mapId: number): Promise<{ success: boolean; mapId: number }> {
+  const response = await fetch(`${getApiBaseUrl()}/api/admin/maps/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ mapId }),
+  });
+  if (!response.ok) {
+    throw new Error(await readErr(response, 'Failed to deactivate map'));
   }
   invalidateMapsCache();
   return await response.json();

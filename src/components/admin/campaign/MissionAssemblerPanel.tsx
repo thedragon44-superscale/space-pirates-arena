@@ -5,10 +5,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Music, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import {
+  type UnpublishedDependency,
+  adminCloneMissionToDraft,
+  adminDeactivateMission,
   adminDeleteCampaign,
   adminDeleteMission,
+  adminPublishMission,
   adminSaveCampaign,
   adminSaveMission,
+  adminSetMissionSandboxActive,
 } from '../../../services/campaignAdminService';
 import { CampaignMission } from '../../../services/campaignService';
 import type { PilotRank } from '../../../services/pilotAdminService';
@@ -21,6 +26,8 @@ import {
   AdminConfirmDialog,
   DeckButton,
   DeckIconButton,
+  DraftActionBar,
+  LaneScopeBar,
   MissionOverridesBuilder,
   TacticalAudioStrip,
   TacticalChipMatrix,
@@ -51,11 +58,22 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   fleetCommanders,
   ranks = [],
   packConfigs = [],
+  pickerCutscenes,
   refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
   onDirtyChange,
   onLaunchTestMission,
+  isAdmin = true,
+  laneScope = 'live',
+  onLaneScopeChange,
+  authorFilter = null,
+  onAuthorFilterChange,
+  sortBy = 'updated_desc',
+  onSortChange,
+  devAuthors = [],
+  scopeQuery,
+  onRefreshAll,
 }) => {
   const [selectedCampaignId, setSelectedCampaignId] = useState<number>(
     snapshot.campaigns[0]?.id || 0
@@ -93,6 +111,9 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   const [busy, setBusy] = useState<boolean>(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [cascadeDeps, setCascadeDeps] = useState<UnpublishedDependency[] | null>(null);
+
+  const isReadOnlyLive = Boolean(!isAdmin && draft && draft.id > 0 && draft.isPublished !== false);
 
   const deployableUnits = useMemo(
     () =>
@@ -281,16 +302,20 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   };
 
   const handleSaveMission = async (): Promise<boolean> => {
-    if (!draft || !overridesJsonValid || overrideBoundsError) return false;
+    if (!draft || !overridesJsonValid || overrideBoundsError || isReadOnlyLive) return false;
     setBusy(true);
     setErr(null);
     setMsg(null);
     try {
-      const res = await adminSaveMission({
-        ...draft,
-        id: draft.id > 0 ? draft.id : undefined,
-        missionOverridesJson: draft.missionOverridesJson || {},
-      });
+      const res = await adminSaveMission(
+        {
+          ...draft,
+          id: draft.id > 0 ? draft.id : undefined,
+          isPublished: draft.id > 0 ? draft.isPublished : isAdmin && laneScope === 'live',
+          missionOverridesJson: draft.missionOverridesJson || {},
+        },
+        scopeQuery
+      );
       onSnapshotUpdated(res.snapshot);
       const savedCamp = res.snapshot.campaigns.find((c) => c.id === draft.campaignId);
       const savedNext = savedCamp?.missions.find((m) => m.id === res.id) ?? null;
@@ -312,11 +337,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   };
 
   const handleConfirmDeleteMission = async () => {
-    if (!draft || draft.id <= 0) return;
+    if (!draft || draft.id <= 0 || isReadOnlyLive) return;
     setBusy(true);
     setErr(null);
     try {
-      const res = await adminDeleteMission(draft.id);
+      const res = await adminDeleteMission(draft.id, scopeQuery);
       setDeleteDialogOpen(false);
       onSnapshotUpdated(res.snapshot);
       const camp = res.snapshot.campaigns.find((c) => c.id === selectedCampaignId);
@@ -327,6 +352,74 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       setMsg('Deleted mission.');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Failed to delete mission');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloneMissionToDraft = async () => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminCloneMissionToDraft(draft.id, { scope: 'drafts' });
+      onLaneScopeChange?.('drafts');
+      onSnapshotUpdated(res.snapshot);
+      setIsCreatingNew(false);
+      setSelectedMissionId(res.id);
+      setMsg('Cloned mission into My Drafts.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to clone mission');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleMissionSandbox = async (next: boolean) => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminSetMissionSandboxActive(draft.id, next, scopeQuery);
+      onSnapshotUpdated(res.snapshot);
+      setMsg(next ? 'Mission active in Sandbox preview.' : 'Mission hidden from Sandbox preview.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to update mission sandbox state');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishMission = async (cascade = false) => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await adminPublishMission(draft.id, cascade);
+      if (res.requiresCascade && res.unpublishedDependencies?.length) {
+        setCascadeDeps(res.unpublishedDependencies);
+        return;
+      }
+      setCascadeDeps(null);
+      await onRefreshAll?.();
+      setMsg(cascade ? 'Cascade-published mission and its dependencies to Live.' : 'Published mission to Live.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to publish mission');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeactivateMission = async () => {
+    if (!draft || draft.id <= 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await adminDeactivateMission(draft.id);
+      await onRefreshAll?.();
+      setMsg('Deactivated mission to Drafts.');
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Failed to deactivate mission');
     } finally {
       setBusy(false);
     }
@@ -519,15 +612,16 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
   }, [fleetCommanders, ranksBySlug]);
 
   const cutsceneOptions = useMemo(() => {
+    const sourceCutscenes = pickerCutscenes ?? snapshot.cutscenes;
     return [
       { value: DEFAULT_SENTINEL, label: 'None', colorDot: '#7b8799' },
-      ...snapshot.cutscenes.map((cs) => ({
+      ...sourceCutscenes.map((cs) => ({
         value: String(cs.id),
-        label: `#${cs.id} · ${cs.title}`,
-        colorDot: '#ff2e97',
+        label: `#${cs.id} · ${cs.title}${cs.isPublished === false ? ' [DRAFT]' : ''}`,
+        colorDot: cs.isPublished === false ? '#f59e0b' : '#ff2e97',
       })),
     ];
-  }, [snapshot.cutscenes]);
+  }, [pickerCutscenes, snapshot.cutscenes]);
 
   const packOptions = useMemo(() => {
     const opts = [
@@ -567,18 +661,20 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               ariaLabel="Select Campaign"
             />
           </div>
-          <DeckIconButton
-            type="button"
-            size="md"
-            variant="secondary"
-            disabled={busy}
-            ariaLabel="Create new campaign"
-            title="New Campaign"
-            onClick={() => openCampaignEditor('create')}
-          >
-            <Plus className="size-3.5" />
-          </DeckIconButton>
-          {selectedCampaign && (
+          {isAdmin && (
+            <DeckIconButton
+              type="button"
+              size="md"
+              variant="secondary"
+              disabled={busy}
+              ariaLabel="Create new campaign"
+              title="New Campaign"
+              onClick={() => openCampaignEditor('create')}
+            >
+              <Plus className="size-3.5" />
+            </DeckIconButton>
+          )}
+          {isAdmin && selectedCampaign && (
             <DeckIconButton
               type="button"
               size="md"
@@ -596,12 +692,30 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
             size="md"
             variant="emerald"
             disabled={!selectedCampaign}
-            onClick={() => requestAction({ kind: 'new' })}
+            onClick={() => {
+              if (!isAdmin && laneScope === 'live') onLaneScopeChange?.('drafts');
+              requestAction({ kind: 'new' });
+            }}
           >
             <Plus className="size-3.5" />
             <span>Mission</span>
           </DeckButton>
         </div>
+
+        {onLaneScopeChange && onAuthorFilterChange && onSortChange && (
+          <LaneScopeBar
+            compact
+            scope={laneScope}
+            onScopeChange={onLaneScopeChange}
+            authorFilter={authorFilter}
+            onAuthorFilterChange={onAuthorFilterChange}
+            sortBy={sortBy}
+            onSortChange={onSortChange}
+            devAuthors={devAuthors}
+            isAdmin={isAdmin}
+            className="shrink-0"
+          />
+        )}
 
         {campaignEditorMode && (
           <div className="shrink-0 p-3 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-amber)] flex flex-col gap-2">
@@ -680,7 +794,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
           </div>
         )}
 
-        {selectedCampaign && (
+        {isAdmin && selectedCampaign && (
           <TacticalSwitchRow
             label="Open Beta Active"
             helpKey="campaign.mission.openBeta"
@@ -711,6 +825,11 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] spa-tabular">
                     Mission {String(m.missionOrder).padStart(2, '0')}
+                    {m.isPublished === false && (
+                      <span className="ml-1.5 px-1 py-0 text-[8px] bg-amber-500/20 text-amber-200 border border-amber-400/50">
+                        {m.isSandboxActive ? 'SANDBOX' : 'DRAFT'}
+                      </span>
+                    )}
                   </span>
                   <span className="text-[10px] font-mono text-[var(--spa-amber-hot)] spa-tabular">
                     +{m.rewardUnitClassIds.length} unlocks
@@ -721,6 +840,7 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
                 </div>
                 <div className="text-[10px] font-mono text-[var(--spa-text-secondary)] mt-0.5 spa-tabular">
                   Allowed: {m.allowedUnitClassIds.length} hulls · Map #{m.mapId ?? '—'}
+                  {m.authorUsername ? ` · @${m.authorUsername}` : ''}
                 </div>
               </button>
             ))}
@@ -731,6 +851,18 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
       <div className="lg:col-span-8 min-h-0 flex flex-col overflow-hidden border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
         {draft ? (
           <>
+            {draft.id > 0 && (
+              <DraftActionBar
+                item={draft}
+                isAdmin={isAdmin}
+                busy={busy}
+                onCloneToDraft={() => void handleCloneMissionToDraft()}
+                onToggleSandbox={(next) => void handleToggleMissionSandbox(next)}
+                onPublish={isAdmin ? () => void handlePublishMission(false) : undefined}
+                onDeactivate={isAdmin ? () => void handleDeactivateMission() : undefined}
+                className="shrink-0 border-x-0 border-t-0"
+              />
+            )}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
               {/* Mission Core Settings */}
               <section className="bg-[var(--spa-surface-bulkhead)] border-2 border-[var(--spa-border-dim)] p-4 flex flex-col gap-3">
@@ -1156,9 +1288,16 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
               onUndo={() => draftStack.undo()}
               onDiscard={handleDiscard}
               onCommit={() => void handleSaveMission()}
-              commitLabel={draft.id > 0 ? 'COMMIT MISSION' : 'CREATE MISSION'}
+              commitLabel={
+                isReadOnlyLive
+                  ? 'READ-ONLY (CLONE TO DRAFT)'
+                  : draft.id > 0
+                  ? 'COMMIT MISSION'
+                  : 'CREATE MISSION'
+              }
+              commitDisabled={busy || isReadOnlyLive || !overridesJsonValid || Boolean(overrideBoundsError)}
               hotkeysDisabled={
-                deleteDialogOpen || deleteCampaignOpen || pendingAction !== null
+                deleteDialogOpen || deleteCampaignOpen || pendingAction !== null || cascadeDeps !== null
               }
             />
           </>
@@ -1211,6 +1350,24 @@ export const MissionAssemblerPanel: React.FC<MissionAssemblerPanelProps> = ({
         busy={busy}
         onCancel={() => setDeleteCampaignOpen(false)}
         onConfirm={() => void handleConfirmDeleteCampaign()}
+      />
+
+      <AdminConfirmDialog
+        open={cascadeDeps !== null && cascadeDeps.length > 0}
+        accent="amber"
+        title="Unpublished Draft Dependencies"
+        description="This mission references unpublished draft assets. Confirm Cascade Publish to publish all listed dependencies together with the mission."
+        impactItems={
+          cascadeDeps?.map((d) => ({
+            label: `${d.type.toUpperCase()} #${d.id}`,
+            value: `${d.label}${d.authorUsername ? ` (@${d.authorUsername})` : ''}`,
+            tone: 'amber' as const,
+          }))
+        }
+        confirmLabel="Publish Mission + Dependencies"
+        busy={busy}
+        onCancel={() => setCascadeDeps(null)}
+        onConfirm={() => void handlePublishMission(true)}
       />
 
       <UnsavedChangesGuardDialog

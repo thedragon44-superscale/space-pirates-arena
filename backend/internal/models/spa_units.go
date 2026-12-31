@@ -724,6 +724,7 @@ type SPAUnitConfig struct {
 	CompatibleDoctrines []string             `json:"compatibleDoctrines"`
 	ExtendedStats       SPAUnitExtendedStats `json:"extendedStats"`
 	CompiledPayload     CompiledPayloadSpec  `json:"-"`
+	DraftMetaStringKey
 }
 
 // SPASquadComp defines one deployable Squad Comp inside an Arena Loadout (slots 1..8).

@@ -1,7 +1,13 @@
 // src/components/mapBuilder/composer/MapLibraryModal.tsx
 import React, { useMemo, useState } from 'react';
-import { Globe, Lock, Map as MapIcon, Plus, Search, Trash2, X } from 'lucide-react';
+import { Copy, Globe, Lock, Map as MapIcon, Plus, Rocket, Search, Trash2, X } from 'lucide-react';
 import { MapDefinition } from '../../../services/mapService';
+import {
+  type DevAuthorOption,
+  type LaneScope,
+  LaneScopeBar,
+  type LaneSortBy,
+} from '../../shared/deckUi';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,7 +20,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -29,7 +34,16 @@ export interface MapLibraryModalProps {
   currentPlayerId: number;
   isAdmin: boolean;
   loading: boolean;
+  laneScope: LaneScope;
+  onLaneScopeChange: (next: LaneScope) => void;
+  authorFilter: number | null;
+  onAuthorFilterChange: (next: number | null) => void;
+  sortBy: LaneSortBy;
+  onSortChange: (next: LaneSortBy) => void;
+  devAuthors: DevAuthorOption[];
   onSelectMap: (mapId: number) => void;
+  onCloneToDraft: (mapId: number) => void;
+  onToggleSandbox: (mapId: number, active: boolean) => void;
   onDeleteMap: (mapId: number) => void;
   onToggleUniversal?: (mapId: number, nextUniversal: boolean) => void;
   onOpenNewModal: () => void;
@@ -43,35 +57,37 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
   currentPlayerId,
   isAdmin,
   loading,
+  laneScope,
+  onLaneScopeChange,
+  authorFilter,
+  onAuthorFilterChange,
+  sortBy,
+  onSortChange,
+  devAuthors,
   onSelectMap,
+  onCloneToDraft,
+  onToggleSandbox,
   onDeleteMap,
   onToggleUniversal,
   onOpenNewModal,
   onClose,
 }) => {
   const [query, setQuery] = useState<string>('');
-  const [scope, setScope] = useState<'all' | 'roster' | 'private'>('all');
-
-  const rosterCount = useMemo(() => maps.filter((m) => m.isUniversal !== false).length, [maps]);
-  const privateCount = maps.length - rosterCount;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return maps.filter((m) => {
-      const isUniv = m.isUniversal !== false;
-      if (scope === 'roster' && !isUniv) return false;
-      if (scope === 'private' && isUniv) return false;
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
         !(m.description || '').toLowerCase().includes(q) &&
-        !(m.ownerUsername || '').toLowerCase().includes(q)
+        !(m.authorUsername || m.ownerUsername || '').toLowerCase().includes(q)
       ) {
         return false;
       }
       return true;
     });
-  }, [maps, query, scope]);
+  }, [maps, query]);
 
   return (
     <Dialog
@@ -134,35 +150,19 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
           </div>
         </DialogHeader>
 
-        {/* Visibility Scope Filter Bar */}
+        {/* Editor-Local Lane Scope Bar */}
         <div className="shrink-0 px-5 py-2 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)]/70">
-          <ToggleGroup
-            multiple={false}
-            value={[scope]}
-            onValueChange={(next) => {
-              if (next.length > 0) setScope(next[0] as 'all' | 'roster' | 'private');
-            }}
-            className="flex flex-wrap gap-1"
-          >
-            <ToggleGroupItem
-              value="all"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              All ({maps.length})
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="roster"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-cyan)] data-[pressed]:border-[var(--spa-cyan)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              Roster ({rosterCount})
-            </ToggleGroupItem>
-            <ToggleGroupItem
-              value="private"
-              className="h-6 rounded-none px-2.5 text-[10px] font-mono font-bold uppercase bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] data-[pressed]:bg-[var(--spa-amber)] data-[pressed]:border-[var(--spa-amber)] data-[pressed]:text-slate-950 transition-colors duration-75 ease-linear cursor-pointer"
-            >
-              {isAdmin ? `Private (${privateCount})` : `My Maps (${privateCount})`}
-            </ToggleGroupItem>
-          </ToggleGroup>
+          <LaneScopeBar
+            compact
+            scope={laneScope}
+            onScopeChange={onLaneScopeChange}
+            authorFilter={authorFilter}
+            onAuthorFilterChange={onAuthorFilterChange}
+            sortBy={sortBy}
+            onSortChange={onSortChange}
+            devAuthors={devAuthors}
+            isAdmin={isAdmin}
+          />
         </div>
 
         {/* Map Cards Grid */}
@@ -191,9 +191,11 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                 {filtered.map((m) => {
                   const isSelected = activeMapId !== null && m.id === activeMapId;
                   const meta = MAP_TYPE_META.arena;
-                  const isUniv = m.isUniversal !== false;
-                  const isMine = m.ownerPlayerId != null && m.ownerPlayerId === currentPlayerId;
-                  const canDelete = isAdmin || (!isUniv && isMine);
+                  const isPub = m.isPublished !== undefined ? m.isPublished : m.isUniversal !== false;
+                  const ownerId = m.authorId ?? m.ownerPlayerId;
+                  const isMine = ownerId != null && ownerId === currentPlayerId;
+                  const canDelete = isAdmin || (!isPub && isMine);
+                  const authorLabel = m.authorUsername || m.ownerUsername || '';
 
                   return (
                     <div
@@ -233,16 +235,16 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                             variant="outline"
                             className={cn(
                               'h-4 rounded-none px-1.5 py-0 text-[9px] font-mono font-bold uppercase gap-1',
-                              isUniv
+                              isPub
                                 ? 'bg-[var(--spa-cyan)]/10 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)]'
                                 : 'bg-[var(--spa-amber)]/10 border-[var(--spa-amber)]/40 text-[var(--spa-amber)]'
                             )}
                           >
-                            {isUniv ? <Globe className="size-2.5" /> : <Lock className="size-2.5" />}
-                            <span>{isUniv ? 'Roster' : isMine ? 'Mine' : 'Private'}</span>
+                            {isPub ? <Globe className="size-2.5" /> : <Lock className="size-2.5" />}
+                            <span>{isPub ? 'Live' : isMine ? 'My Draft' : 'Draft'}</span>
                           </Badge>
-                          {m.ownerUsername && !isMine && (
-                            <span className="text-[var(--spa-text-muted)]">by {m.ownerUsername}</span>
+                          {authorLabel && !isPub && (
+                            <span className="text-[var(--spa-text-muted)]">@{authorLabel}</span>
                           )}
                           <span>
                             {Math.round(m.width)}×{Math.round(m.height)}
@@ -259,7 +261,7 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                       </div>
 
                       <div
-                        className="flex items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]"
+                        className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--spa-border-dim)]"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <Button
@@ -271,6 +273,38 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                         >
                           Open
                         </Button>
+                        {isPub && (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => onCloneToDraft(m.id)}
+                                  className="rounded-none bg-[var(--spa-cyan)]/12 hover:bg-[var(--spa-cyan)]/25 border-[var(--spa-cyan)]/40 text-[var(--spa-cyan)] font-mono text-[10px] cursor-pointer"
+                                />
+                              }
+                            >
+                              <Copy className="size-3" />
+                              <span>Clone</span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="font-mono text-[10px]">
+                              Clone to My Drafts
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                        {!isPub && (isAdmin || isMine) && (
+                          <label className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-amber-400/40 bg-black/30 font-mono text-[9px] text-amber-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(m.isSandboxActive)}
+                              onChange={(e) => onToggleSandbox(m.id, e.target.checked)}
+                              className="accent-amber-400 cursor-pointer"
+                            />
+                            <span>SANDBOX</span>
+                          </label>
+                        )}
                         {isAdmin && onToggleUniversal && (
                           <Tooltip>
                             <TooltipTrigger
@@ -279,21 +313,21 @@ export const MapLibraryModal: React.FC<MapLibraryModalProps> = ({
                                   type="button"
                                   size="icon-xs"
                                   variant="outline"
-                                  onClick={() => onToggleUniversal(m.id, !isUniv)}
-                                  aria-label={isUniv ? `Make ${m.name} private` : `Add ${m.name} to main roster`}
+                                  onClick={() => onToggleUniversal(m.id, !isPub)}
+                                  aria-label={isPub ? `Deactivate ${m.name}` : `Publish ${m.name} Live`}
                                   className={cn(
                                     'rounded-none transition-colors duration-75 ease-linear cursor-pointer',
-                                    isUniv
+                                    isPub
                                       ? 'bg-[var(--spa-surface-bulkhead)] hover:bg-[var(--spa-surface-smoked-hover)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)]'
-                                      : 'bg-[var(--spa-cyan)]/15 hover:bg-[var(--spa-cyan)]/28 border-[var(--spa-cyan)]/45 text-[var(--spa-cyan)]'
+                                      : 'bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/60 text-emerald-200'
                                   )}
                                 />
                               }
                             >
-                              {isUniv ? <Lock className="size-3" /> : <Globe className="size-3" />}
+                              {isPub ? <Lock className="size-3" /> : <Rocket className="size-3" />}
                             </TooltipTrigger>
                             <TooltipContent side="top" className="font-mono text-[10px]">
-                              {isUniv ? 'Remove from Main Roster' : 'Add to Main Roster'}
+                              {isPub ? 'Deactivate to Drafts' : m.baseId ? 'Publish & Merge to Live' : 'Publish Live'}
                             </TooltipContent>
                           </Tooltip>
                         )}

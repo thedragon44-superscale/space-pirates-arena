@@ -536,6 +536,34 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	isAdmin := false
+	var authorID *int
+	isPublished := true
+	isSandboxActive := false
+	if claims := optionalAuthClaims(r); claims != nil {
+		isAdmin = db.IsHouseAdminRole(claims.Role)
+		scopeParam := strings.ToLower(strings.TrimSpace(r.FormValue("scope")))
+		if scopeParam == "" {
+			scopeParam = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("scope")))
+		}
+		if !isAdmin {
+			if strings.EqualFold(strings.TrimSpace(r.FormValue("isPublished")), "true") {
+				runCleanups()
+				http.Error(w, ErrForbiddenDevPublish.Error(), http.StatusForbidden)
+				return
+			}
+			uid := claims.PlayerID
+			authorID = &uid
+			isPublished = false
+			isSandboxActive = strings.EqualFold(strings.TrimSpace(r.FormValue("isSandboxActive")), "true") || r.FormValue("isSandboxActive") == "1"
+		} else if scopeParam == "drafts" || strings.EqualFold(strings.TrimSpace(r.FormValue("isPublished")), "false") {
+			uid := claims.PlayerID
+			authorID = &uid
+			isPublished = false
+			isSandboxActive = strings.EqualFold(strings.TrimSpace(r.FormValue("isSandboxActive")), "true") || r.FormValue("isSandboxActive") == "1"
+		}
+	}
+
 	asset := models.NarrativeAsset{
 		Category:      category,
 		Label:         label,
@@ -546,6 +574,11 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		FileSizeBytes: int64(len(data)),
 		DurationMs:    durationMs,
 		Tags:          tags,
+		DraftMeta: models.DraftMeta{
+			AuthorID:        authorID,
+			IsPublished:     isPublished,
+			IsSandboxActive: isSandboxActive,
+		},
 	}
 
 	if _, err := db.InsertNarrativeAsset(&asset); err != nil {
@@ -553,14 +586,14 @@ func AdminUploadNarrativeAssetHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Failed to register asset in PostgreSQL: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if category == "music" {
+	if category == "music" && isPublished {
 		invalidatePublicBgmCache()
 	}
 
 	writeJSONStatus(w, http.StatusCreated, asset)
 }
 
-// AdminListNarrativeAssetsHandler serves GET /api/admin/narrative/assets?category=...&q=...
+// AdminListNarrativeAssetsHandler serves GET /api/admin/narrative/assets?category=...&q=...&scope=...
 func AdminListNarrativeAssetsHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
@@ -570,26 +603,27 @@ func AdminListNarrativeAssetsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !requireDevTesterOrAdminAuthoring(w, r) {
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
 		return
 	}
 
 	category := r.URL.Query().Get("category")
 	q := r.URL.Query().Get("q")
-	assets, err := db.ListNarrativeAssets(category, q)
+	scope := ParseContentScope(r, claims)
+	assets, err := db.ListNarrativeAssetsScoped(category, q, scope.ToDBFilter())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
+	writeJSON(w, map[string]interface{}{
 		"assets": assets,
 	})
 }
 
-// AdminNarrativeAssetByIDHandler serves DELETE /api/admin/narrative/assets/:id[?force=true].
-// Deletion remains strictly house_admin/super_admin only.
+// AdminNarrativeAssetByIDHandler serves PATCH/PUT/DELETE /api/admin/narrative/assets/:id
+// plus sub-actions /:id/clone-draft, /:id/sandbox, /:id/publish, /:id/deactivate.
 func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)
 	if r.Method == "OPTIONS" {
@@ -597,24 +631,68 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	const prefix = "/api/admin/narrative/assets/"
-	idStr := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
-	if idStr == "upload" {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, prefix), "/")
+	if rest == "upload" {
 		AdminUploadNarrativeAssetHandler(w, r)
 		return
 	}
 
-	if !requireAdminAuthoring(w, r) {
-		return
-	}
-
-	if r.Method != "DELETE" {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	id, err := strconv.Atoi(idStr)
+	parts := strings.Split(rest, "/")
+	id, err := strconv.Atoi(parts[0])
 	if err != nil || id <= 0 {
 		http.Error(w, "Valid asset ID required", http.StatusBadRequest)
+		return
+	}
+	subAction := ""
+	if len(parts) > 1 {
+		subAction = strings.ToLower(strings.TrimSpace(parts[1]))
+	}
+
+	if subAction == "publish" || subAction == "deactivate" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireAdminAuthoring(w, r) {
+			return
+		}
+		if subAction == "publish" {
+			targetID, err := db.PublishNarrativeAsset(id)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			invalidatePublicBgmCache()
+			invalidatePublicSfxCache()
+			writeJSON(w, map[string]any{"success": true, "id": targetID})
+			return
+		}
+		if err := db.DeactivateNarrativeAsset(id); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		invalidatePublicBgmCache()
+		invalidatePublicSfxCache()
+		writeJSON(w, map[string]any{"success": true, "id": id})
+		return
+	}
+
+	claims, ok := requireContentAuthoring(w, r)
+	if !ok {
+		return
+	}
+
+	if subAction == "clone-draft" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		cloned, err := db.CloneNarrativeAssetToDraft(id, claims.PlayerID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, map[string]any{"success": true, "asset": cloned})
 		return
 	}
 
@@ -625,6 +703,66 @@ func AdminNarrativeAssetByIDHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if subAction == "sandbox" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := AssertCanMutateDraft(claims, asset.AuthorID, asset.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		var req struct {
+			IsSandboxActive bool `json:"isSandboxActive"`
+		}
+		if !decodeJSONBody(w, r, &req) {
+			return
+		}
+		if err := db.SetNarrativeAssetSandboxActive(id, req.IsSandboxActive); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"success": true, "id": id, "isSandboxActive": req.IsSandboxActive})
+		return
+	}
+
+	if r.Method == http.MethodPatch || r.Method == http.MethodPut {
+		if err := AssertCanMutateDraft(claims, asset.AuthorID, asset.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		var req struct {
+			Label           string   `json:"label"`
+			Tags            []string `json:"tags"`
+			IsPublished     bool     `json:"isPublished"`
+			IsSandboxActive *bool    `json:"isSandboxActive"`
+		}
+		if !decodeJSONBody(w, r, &req) {
+			return
+		}
+		if err := RejectDevPublishAttempt(claims, req.IsPublished); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		updated, err := db.UpdateNarrativeAssetMeta(id, req.Label, req.Tags, req.IsSandboxActive)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, map[string]any{"success": true, "asset": updated})
+		return
+	}
+
+	if r.Method != "DELETE" {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if err := AssertCanMutateDraft(claims, asset.AuthorID, asset.IsPublished); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 

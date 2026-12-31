@@ -68,6 +68,9 @@ export interface RulesetProfileBarProps {
   onCloneSubmit: () => void;
   onRequestActivate: () => void;
   onRequestDelete: () => void;
+  isAdmin?: boolean;
+  canMutate?: boolean;
+  isDraftLane?: boolean;
 }
 
 export const RulesetProfileBar: React.FC<RulesetProfileBarProps> = ({
@@ -85,6 +88,9 @@ export const RulesetProfileBar: React.FC<RulesetProfileBarProps> = ({
   onCloneSubmit,
   onRequestActivate,
   onRequestDelete,
+  isAdmin = true,
+  canMutate = true,
+  isDraftLane = false,
 }) => {
   const nameDirty = Boolean(savedRuleset && rulesetDraft.name !== savedRuleset.name);
 
@@ -126,69 +132,71 @@ export const RulesetProfileBar: React.FC<RulesetProfileBarProps> = ({
         className="ml-auto flex flex-wrap items-center gap-2"
       >
         {/* Clone Profile Popover */}
-        <Popover open={clonePopoverOpen} onOpenChange={onClonePopoverOpenChange}>
-          <PopoverTrigger
-            render={
-              <DeckButton
-                type="button"
-                variant="secondary"
-                size="md"
-                disabled={savingRuleset}
-              />
-            }
-          >
-            <Copy className="size-3.5" />
-            <span>Clone</span>
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            sideOffset={6}
-            className="z-[110] w-72 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] p-3 shadow-[4px_4px_0px_#000000]"
-          >
-            <div className="flex flex-col gap-2">
-              <div className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
-                [CLONE AS NEW PROFILE]
-              </div>
-              <input
-                type="text"
-                maxLength={96}
-                value={cloneName}
-                onChange={(e) => onCloneNameChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    onCloneSubmit();
-                  }
-                }}
-                placeholder={`${rulesetDraft.name} Copy`}
-                aria-label="Clone Profile Name"
-                className="spa-input-deck h-8 w-full px-2.5 text-xs"
-              />
-              <div className="flex items-center justify-end gap-1.5 pt-1">
+        {(isAdmin || isDraftLane) && (
+          <Popover open={clonePopoverOpen} onOpenChange={onClonePopoverOpenChange}>
+            <PopoverTrigger
+              render={
                 <DeckButton
                   type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onClonePopoverOpenChange(false)}
-                >
-                  Cancel
-                </DeckButton>
-                <DeckButton
-                  type="button"
-                  variant="primary"
-                  size="sm"
+                  variant="secondary"
+                  size="md"
                   disabled={savingRuleset}
-                  onClick={onCloneSubmit}
-                >
-                  <Plus className="size-3" />
-                  <span>Create Clone</span>
-                </DeckButton>
+                />
+              }
+            >
+              <Copy className="size-3.5" />
+              <span>Clone</span>
+            </PopoverTrigger>
+            <PopoverContent
+              align="end"
+              sideOffset={6}
+              className="z-[110] w-72 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] p-3 shadow-[4px_4px_0px_#000000]"
+            >
+              <div className="flex flex-col gap-2">
+                <div className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
+                  [CLONE AS NEW PROFILE]
+                </div>
+                <input
+                  type="text"
+                  maxLength={96}
+                  value={cloneName}
+                  onChange={(e) => onCloneNameChange(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      onCloneSubmit();
+                    }
+                  }}
+                  placeholder={`${rulesetDraft.name} Copy`}
+                  aria-label="Clone Profile Name"
+                  className="spa-input-deck h-8 w-full px-2.5 text-xs"
+                />
+                <div className="flex items-center justify-end gap-1.5 pt-1">
+                  <DeckButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onClonePopoverOpenChange(false)}
+                  >
+                    Cancel
+                  </DeckButton>
+                  <DeckButton
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    disabled={savingRuleset}
+                    onClick={onCloneSubmit}
+                  >
+                    <Plus className="size-3" />
+                    <span>Create Clone</span>
+                  </DeckButton>
+                </div>
               </div>
-            </div>
-          </PopoverContent>
-        </Popover>
+            </PopoverContent>
+          </Popover>
+        )}
 
-        {!rulesetDraft.isActive ? (
+        {!isDraftLane && isAdmin && !rulesetDraft.isActive ? (
           <DeckButton
             type="button"
             variant="emerald"
@@ -199,14 +207,14 @@ export const RulesetProfileBar: React.FC<RulesetProfileBarProps> = ({
             <Check className="size-3.5" />
             <span>Set Active</span>
           </DeckButton>
-        ) : (
+        ) : !isDraftLane && rulesetDraft.isActive ? (
           <span className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-none border-2 border-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
             <Check className="size-3.5" />
             <span>LIVE ACTIVE</span>
           </span>
-        )}
+        ) : null}
 
-        {!rulesetDraft.isActive && (
+        {canMutate && !rulesetDraft.isActive && (
           <DeckIconButton
             type="button"
             variant="danger"

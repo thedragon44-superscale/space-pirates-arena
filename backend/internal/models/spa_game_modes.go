@@ -116,6 +116,7 @@ type SPAGameMode struct {
 	WinConditions       SPAGameModeWinConditions `json:"winConditions"`
 	ShowcaseScene       string                   `json:"showcaseScene"` // "battle" | "logistics" | "siege"
 	ShowcaseUnits       []string                 `json:"showcaseUnits"`
+	DraftMetaStringKey
 	UpdatedAt           time.Time                `json:"updatedAt,omitempty"`
 }
 

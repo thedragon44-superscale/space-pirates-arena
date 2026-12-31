@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 
@@ -94,9 +95,12 @@ func LoadCampaignCache() error {
 
 	// 3. Cutscenes
 	csRows, err := Conn.Query(`
-		SELECT id, slug, title, default_backdrop_path, music_track, created_at, updated_at
-		FROM cutscenes
-		ORDER BY id ASC
+		SELECT c.id, c.slug, c.title, c.default_backdrop_path, c.music_track,
+		       c.author_id, COALESCE(u.username, ''), c.is_published, c.is_sandbox_active, c.base_id,
+		       c.created_at, c.updated_at
+		FROM cutscenes c
+		LEFT JOIN players u ON u.id = c.author_id
+		ORDER BY c.id ASC
 	`)
 	if err != nil {
 		return fmt.Errorf("load cutscenes: %w", err)
@@ -107,11 +111,21 @@ func LoadCampaignCache() error {
 	csIdxByID := make(map[int]int)
 	for csRows.Next() {
 		var cs models.Cutscene
+		var authorID, baseID sql.NullInt64
 		if err := csRows.Scan(
 			&cs.ID, &cs.Slug, &cs.Title, &cs.DefaultBackdropPath, &cs.MusicTrack,
+			&authorID, &cs.AuthorUsername, &cs.IsPublished, &cs.IsSandboxActive, &baseID,
 			&cs.CreatedAt, &cs.UpdatedAt,
 		); err != nil {
 			return fmt.Errorf("scan cutscenes: %w", err)
+		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			cs.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			cs.BaseID = &v
 		}
 		cs.Beats = make([]models.CutsceneBeat, 0)
 		csIdxByID[cs.ID] = len(cutscenes)
@@ -217,17 +231,19 @@ func LoadCampaignCache() error {
 
 	// 7. Campaign Missions
 	mRows, err := Conn.Query(`
-		SELECT id, campaign_id, mission_order, title, briefing_text, map_id, ruleset_id,
-		       enemy_commander_id, pre_cutscene_id, post_cutscene_id,
-		       COALESCE(allowed_unit_class_ids_json, '[]'::jsonb),
-		       COALESCE(reward_unit_class_ids_json, '[]'::jsonb),
-		       COALESCE(reward_pack_slug, ''),
-		       COALESCE(reward_pack_count, 0),
-		       COALESCE(reward_crafting_resources, '{}'::jsonb),
-		       COALESCE(mission_overrides_json, '{}'::jsonb),
-		       created_at, updated_at
-		FROM campaign_missions
-		ORDER BY campaign_id ASC, mission_order ASC
+		SELECT cm.id, cm.campaign_id, cm.mission_order, cm.title, cm.briefing_text, cm.map_id, cm.ruleset_id,
+		       cm.enemy_commander_id, cm.pre_cutscene_id, cm.post_cutscene_id,
+		       COALESCE(cm.allowed_unit_class_ids_json, '[]'::jsonb),
+		       COALESCE(cm.reward_unit_class_ids_json, '[]'::jsonb),
+		       COALESCE(cm.reward_pack_slug, ''),
+		       COALESCE(cm.reward_pack_count, 0),
+		       COALESCE(cm.reward_crafting_resources, '{}'::jsonb),
+		       COALESCE(cm.mission_overrides_json, '{}'::jsonb),
+		       cm.author_id, COALESCE(u.username, ''), cm.is_published, cm.is_sandbox_active, cm.base_id,
+		       cm.created_at, cm.updated_at
+		FROM campaign_missions cm
+		LEFT JOIN players u ON u.id = cm.author_id
+		ORDER BY cm.campaign_id ASC, cm.mission_order ASC, cm.id ASC
 	`)
 	if err != nil {
 		return fmt.Errorf("load campaign_missions: %w", err)
@@ -236,15 +252,25 @@ func LoadCampaignCache() error {
 
 	for mRows.Next() {
 		var m models.CampaignMission
-		var mapID, rsID, cmdID, preID, postID sql.NullInt64
+		var mapID, rsID, cmdID, preID, postID, authorID, baseID sql.NullInt64
 		var allowedRaw, rewardRaw, craftRaw, overridesRaw []byte
 		if err := mRows.Scan(
 			&m.ID, &m.CampaignID, &m.MissionOrder, &m.Title, &m.BriefingText,
 			&mapID, &rsID, &cmdID, &preID, &postID,
 			&allowedRaw, &rewardRaw, &m.RewardPackSlug, &m.RewardPackCount, &craftRaw,
-			&overridesRaw, &m.CreatedAt, &m.UpdatedAt,
+			&overridesRaw,
+			&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
+			&m.CreatedAt, &m.UpdatedAt,
 		); err != nil {
 			return fmt.Errorf("scan campaign_missions: %w", err)
+		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			m.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			m.BaseID = &v
 		}
 		if mapID.Valid {
 			v := int(mapID.Int64)
@@ -345,6 +371,140 @@ func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 		Cutscenes:  cutscenes,
 		Barks:      barks,
 	}
+}
+
+// SnapshotCampaignRuntimeForPlayer returns player-visible campaigns & cutscenes:
+// - Regular players ONLY receive is_published = true rows.
+// - dev_tester / admin accounts receive all published rows PLUS their own active drafts
+//   (is_published = false AND author_id == playerID AND is_sandbox_active = true) flagged with IsDraft = true.
+func SnapshotCampaignRuntimeForPlayer(playerID int, role string) models.CampaignAdminSnapshot {
+	full := SnapshotCampaignAdmin()
+	allowDraftPreview := IsDevTesterOrAdminRole(role) && playerID > 0
+
+	filteredCutscenes := make([]models.Cutscene, 0, len(full.Cutscenes))
+	for _, cs := range full.Cutscenes {
+		if cs.IsPublished || (allowDraftPreview && cs.AuthorID != nil && *cs.AuthorID == playerID && cs.IsSandboxActive) {
+			filteredCutscenes = append(filteredCutscenes, cs)
+		}
+	}
+
+	filteredCampaigns := make([]models.Campaign, 0, len(full.Campaigns))
+	for _, camp := range full.Campaigns {
+		cp := camp
+		missions := make([]models.CampaignMission, 0, len(camp.Missions))
+		for _, m := range camp.Missions {
+			if m.IsPublished {
+				m.IsDraft = false
+				missions = append(missions, m)
+			} else if allowDraftPreview && m.AuthorID != nil && *m.AuthorID == playerID && m.IsSandboxActive {
+				m.IsDraft = true
+				missions = append(missions, m)
+			}
+		}
+		cp.Missions = missions
+		filteredCampaigns = append(filteredCampaigns, cp)
+	}
+
+	full.Campaigns = filteredCampaigns
+	full.Cutscenes = filteredCutscenes
+	return full
+}
+
+func matchesDraftScope(meta models.DraftMeta, filter models.ContentScopeFilter) bool {
+	if filter.IncludeAuthorSandboxID > 0 {
+		if meta.IsPublished {
+			return true
+		}
+		return meta.IsSandboxActive && meta.AuthorID != nil && *meta.AuthorID == filter.IncludeAuthorSandboxID
+	}
+	if filter.Scope == "drafts" {
+		if meta.IsPublished {
+			return false
+		}
+		if filter.AuthorID > 0 {
+			return meta.AuthorID != nil && *meta.AuthorID == filter.AuthorID
+		}
+		return true
+	}
+	return meta.IsPublished
+}
+
+// SnapshotCampaignScoped returns a scoped admin/authoring snapshot filtered by ContentScopeFilter.
+func SnapshotCampaignScoped(filter models.ContentScopeFilter) models.CampaignAdminSnapshot {
+	full := SnapshotCampaignAdmin()
+
+	cutscenes := make([]models.Cutscene, 0, len(full.Cutscenes))
+	for _, cs := range full.Cutscenes {
+		if matchesDraftScope(cs.DraftMeta, filter) {
+			cutscenes = append(cutscenes, cs)
+		}
+	}
+	sort.SliceStable(cutscenes, func(i, j int) bool {
+		switch filter.SortBy {
+		case "name_asc":
+			return strings.ToLower(cutscenes[i].Title) < strings.ToLower(cutscenes[j].Title)
+		case "author_asc":
+			if strings.ToLower(cutscenes[i].AuthorUsername) != strings.ToLower(cutscenes[j].AuthorUsername) {
+				return strings.ToLower(cutscenes[i].AuthorUsername) < strings.ToLower(cutscenes[j].AuthorUsername)
+			}
+			return cutscenes[i].UpdatedAt.After(cutscenes[j].UpdatedAt)
+		default:
+			if !cutscenes[i].UpdatedAt.Equal(cutscenes[j].UpdatedAt) {
+				return cutscenes[i].UpdatedAt.After(cutscenes[j].UpdatedAt)
+			}
+			return cutscenes[i].ID < cutscenes[j].ID
+		}
+	})
+
+	campaigns := make([]models.Campaign, 0, len(full.Campaigns))
+	for _, camp := range full.Campaigns {
+		cp := camp
+		missions := make([]models.CampaignMission, 0, len(camp.Missions))
+		for _, m := range camp.Missions {
+			if matchesDraftScope(m.DraftMeta, filter) {
+				missions = append(missions, m)
+			}
+		}
+		sort.SliceStable(missions, func(i, j int) bool {
+			switch filter.SortBy {
+			case "name_asc":
+				return strings.ToLower(missions[i].Title) < strings.ToLower(missions[j].Title)
+			case "author_asc":
+				if strings.ToLower(missions[i].AuthorUsername) != strings.ToLower(missions[j].AuthorUsername) {
+					return strings.ToLower(missions[i].AuthorUsername) < strings.ToLower(missions[j].AuthorUsername)
+				}
+				return missions[i].MissionOrder < missions[j].MissionOrder
+			default:
+				if filter.Scope == "drafts" {
+					if !missions[i].UpdatedAt.Equal(missions[j].UpdatedAt) {
+						return missions[i].UpdatedAt.After(missions[j].UpdatedAt)
+					}
+				}
+				return missions[i].MissionOrder < missions[j].MissionOrder
+			}
+		})
+		cp.Missions = missions
+		campaigns = append(campaigns, cp)
+	}
+
+	full.Campaigns = campaigns
+	full.Cutscenes = cutscenes
+	return full
+}
+
+// GetCutsceneByID looks up a cutscene from cache.
+func GetCutsceneByID(cutsceneID int) (models.Cutscene, bool) {
+	CampaignCache.Mu.RLock()
+	defer CampaignCache.Mu.RUnlock()
+	for _, cs := range CampaignCache.Cutscenes {
+		if cs.ID == cutsceneID {
+			cp := cs
+			cp.Beats = make([]models.CutsceneBeat, len(cs.Beats))
+			copy(cp.Beats, cs.Beats)
+			return cp, true
+		}
+	}
+	return models.Cutscene{}, false
 }
 
 // GetCampaignMissionByID looks up a campaign mission from cache.

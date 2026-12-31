@@ -8,6 +8,10 @@ import {
 } from '../../config/displayConfigResolver';
 import { useGraphicsConfigStore } from '../../config/graphicsConfig';
 import { getAuthHeaders } from '../walletService';
+import {
+  appendContentScopeParams,
+  type ContentScopeQuery,
+} from '../../components/shared/deckUi/LaneScopeBar';
 import { readHttpError } from './httpUtils';
 import { invalidateSPAConfigCache } from './spaCoreApi';
 import {
@@ -129,8 +133,12 @@ export function formatSPAAIBehaviorLabel(behavior: string): string {
     .join(' ');
 }
 
-export async function adminFetchSPAConfig(): Promise<SPAAdminConfigResponse> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/config`, {
+export async function adminFetchSPAConfig(
+  scopeQuery?: ContentScopeQuery
+): Promise<SPAAdminConfigResponse> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/config${qs ? `?${qs}` : ''}`, {
     headers: getAuthHeaders(),
   });
   if (!res.ok) {
@@ -257,11 +265,29 @@ export async function adminPatchSPADevTuning(
   return payload;
 }
 
+export async function adminListSPARulesets(
+  scopeQuery?: ContentScopeQuery
+): Promise<SPARuleset[]> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset${qs ? `?${qs}` : ''}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to load Arena rulesets'));
+  }
+  const data = (await res.json()) as { rulesets?: SPARuleset[] };
+  return Array.isArray(data.rulesets) ? data.rulesets.map(hydrateRulesetDefaults) : [];
+}
+
 export async function adminUpdateSPARuleset(
   ruleset: SPARuleset,
-  activate = false
+  activate = false,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; ruleset: SPARuleset; rulesets?: SPARuleset[] }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset${qs ? `?${qs}` : ''}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ruleset, activate }),
@@ -271,6 +297,66 @@ export async function adminUpdateSPARuleset(
   }
   invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; ruleset: SPARuleset; rulesets?: SPARuleset[] };
+}
+
+export async function adminCloneSPARulesetDraft(
+  rulesetId: number
+): Promise<{ success: boolean; ruleset: SPARuleset }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset/clone-draft`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ rulesetId }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to clone ruleset to draft'));
+  }
+  const data = (await res.json()) as { success: boolean; ruleset: SPARuleset };
+  return { ...data, ruleset: hydrateRulesetDefaults(data.ruleset) };
+}
+
+export async function adminSetSPARulesetSandbox(
+  rulesetId: number,
+  isSandboxActive: boolean
+): Promise<{ success: boolean; rulesetId: number; isSandboxActive: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset/sandbox`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ rulesetId, isSandboxActive }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to toggle ruleset sandbox state'));
+  }
+  return (await res.json()) as { success: boolean; rulesetId: number; isSandboxActive: boolean };
+}
+
+export async function adminPublishSPARuleset(
+  rulesetId: number
+): Promise<{ success: boolean; ruleset: SPARuleset; rulesets?: SPARuleset[] }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ rulesetId }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to publish ruleset'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; ruleset: SPARuleset; rulesets?: SPARuleset[] };
+}
+
+export async function adminDeactivateSPARuleset(
+  rulesetId: number
+): Promise<{ success: boolean; rulesets?: SPARuleset[] }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/ruleset/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ rulesetId }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to deactivate ruleset'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; rulesets?: SPARuleset[] };
 }
 
 export async function adminActivateSPARuleset(
@@ -373,10 +459,28 @@ export async function adminDeleteSPAResource(
   return (await res.json()) as { success: boolean; resources?: Record<string, SPAResource> };
 }
 
+export async function adminListSPAGameModes(
+  scopeQuery?: ContentScopeQuery
+): Promise<SPAGameMode[]> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode${qs ? `?${qs}` : ''}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to load Arena game modes'));
+  }
+  const data = (await res.json()) as { gameModes?: SPAGameMode[] };
+  return Array.isArray(data.gameModes) ? data.gameModes : [];
+}
+
 export async function adminSaveSPAGameMode(
-  mode: SPAGameMode
+  mode: SPAGameMode,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; mode: SPAGameMode }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode${qs ? `?${qs}` : ''}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ mode }),
@@ -386,6 +490,65 @@ export async function adminSaveSPAGameMode(
   }
   invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; mode: SPAGameMode };
+}
+
+export async function adminCloneSPAGameModeDraft(
+  modeKey: string
+): Promise<{ success: boolean; mode: SPAGameMode }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode/clone-draft`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ modeKey }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to clone game mode to draft'));
+  }
+  return (await res.json()) as { success: boolean; mode: SPAGameMode };
+}
+
+export async function adminSetSPAGameModeSandbox(
+  modeKey: string,
+  isSandboxActive: boolean
+): Promise<{ success: boolean; modeKey: string; isSandboxActive: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode/sandbox`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ modeKey, isSandboxActive }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to toggle game mode sandbox state'));
+  }
+  return (await res.json()) as { success: boolean; modeKey: string; isSandboxActive: boolean };
+}
+
+export async function adminPublishSPAGameMode(
+  modeKey: string
+): Promise<{ success: boolean; mode: SPAGameMode }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ modeKey }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to publish game mode'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; mode: SPAGameMode };
+}
+
+export async function adminDeactivateSPAGameMode(
+  modeKey: string
+): Promise<{ success: boolean; modeKey: string }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/mode/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ modeKey }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to deactivate game mode'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; modeKey: string };
 }
 
 export async function adminDeleteSPAGameMode(modeKey: string): Promise<{ success: boolean }> {
@@ -403,10 +566,28 @@ export async function adminDeleteSPAGameMode(modeKey: string): Promise<{ success
   return (await res.json()) as { success: boolean };
 }
 
+export async function adminListSPAUnits(
+  scopeQuery?: ContentScopeQuery
+): Promise<Record<string, SPAUnitConfig>> {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit${qs ? `?${qs}` : ''}`, {
+    headers: getAuthHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to load Arena units'));
+  }
+  const data = (await res.json()) as { units?: Record<string, SPAUnitConfig> };
+  return hydrateUnitMapDefaults(data.units || {});
+}
+
 export async function adminSaveSPAUnit(
-  unit: SPAUnitConfig
+  unit: SPAUnitConfig,
+  scopeQuery?: ContentScopeQuery
 ): Promise<{ success: boolean; unit: SPAUnitConfig }> {
-  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit`, {
+  const params = appendContentScopeParams(new URLSearchParams(), scopeQuery);
+  const qs = params.toString();
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit${qs ? `?${qs}` : ''}`, {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ unit }),
@@ -416,6 +597,65 @@ export async function adminSaveSPAUnit(
   }
   invalidateSPAConfigCache();
   return (await res.json()) as { success: boolean; unit: SPAUnitConfig };
+}
+
+export async function adminCloneSPAUnitDraft(
+  unitClass: string
+): Promise<{ success: boolean; unit: SPAUnitConfig }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit/clone-draft`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ unitClass }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to clone unit to draft'));
+  }
+  return (await res.json()) as { success: boolean; unit: SPAUnitConfig };
+}
+
+export async function adminSetSPAUnitSandbox(
+  unitClass: string,
+  isSandboxActive: boolean
+): Promise<{ success: boolean; unitClass: string; isSandboxActive: boolean }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit/sandbox`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ unitClass, isSandboxActive }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to toggle unit sandbox state'));
+  }
+  return (await res.json()) as { success: boolean; unitClass: string; isSandboxActive: boolean };
+}
+
+export async function adminPublishSPAUnit(
+  unitClass: string
+): Promise<{ success: boolean; unit: SPAUnitConfig }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit/publish`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ unitClass }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to publish unit'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; unit: SPAUnitConfig };
+}
+
+export async function adminDeactivateSPAUnit(
+  unitClass: string
+): Promise<{ success: boolean; unitClass: string }> {
+  const res = await fetch(`${getApiBaseUrl()}/api/admin/arena/sp/unit/deactivate`, {
+    method: 'POST',
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ unitClass }),
+  });
+  if (!res.ok) {
+    throw new Error(await readHttpError(res, 'Failed to deactivate unit'));
+  }
+  invalidateSPAConfigCache();
+  return (await res.json()) as { success: boolean; unitClass: string };
 }
 
 export async function adminDeleteSPAUnit(unitClass: string): Promise<{ success: boolean }> {

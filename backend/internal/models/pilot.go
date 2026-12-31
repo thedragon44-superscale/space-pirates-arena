@@ -315,6 +315,7 @@ type PilotProfile struct {
 	DoctrineIDs             []int                 `json:"doctrineIds"`
 	SkillIDs                []int                 `json:"skillIds"`
 	PerkIDs                 []int                 `json:"perkIds"`
+	DraftMeta
 	UpdatedAt               time.Time             `json:"updatedAt,omitempty"`
 }
 

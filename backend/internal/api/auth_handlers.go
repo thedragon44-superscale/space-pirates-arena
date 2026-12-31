@@ -145,6 +145,37 @@ func requireDevTesterOrAdmin(w http.ResponseWriter, r *http.Request) (*auth.Clai
 	return claims, true
 }
 
+// requireContentAuthor allows dev_tester, house_admin, and super_admin accounts to access content/sim authoring lanes.
+func requireContentAuthor(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
+	return requireDevTesterOrAdmin(w, r)
+}
+
+// requireAdmin strictly allows house_admin and super_admin accounts (publish, deactivate, accounts, storefront, live map pool).
+func requireAdmin(w http.ResponseWriter, r *http.Request) (*auth.Claims, bool) {
+	return requireHouseAdmin(w, r)
+}
+
+// AdminListDevAuthorsHandler serves GET /api/admin/dev-authors for <LaneScopeBar /> and Practice Sandbox selectors.
+func AdminListDevAuthorsHandler(w http.ResponseWriter, r *http.Request) {
+	enableCORS(w)
+	if r.Method == http.MethodOptions {
+		return
+	}
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := requireContentAuthor(w, r); !ok {
+		return
+	}
+	authors, err := db.ListContentAuthors()
+	if err != nil {
+		http.Error(w, "Failed to load dev authors: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{"authors": authors})
+}
+
 // RegisterHandler lets players self-register (starts with role='player').
 func RegisterHandler(w http.ResponseWriter, r *http.Request) {
 	enableCORS(w)

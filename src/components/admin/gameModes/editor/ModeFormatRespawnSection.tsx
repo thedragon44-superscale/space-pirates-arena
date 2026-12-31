@@ -133,7 +133,7 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         <TacticalField
           fieldId="mode.duelMaxSquadSize"
           helpKey="mode.duelMaxSquadSize"
-          label="Duel Max Squad"
+          label="Duel Max Squad Size"
           className="md:col-span-2"
           dirty={isRuleDirty('duelMaxSquadSize')}
           delta={fmtNumDelta(
@@ -208,11 +208,11 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
       </div>
 
       {/* Dual Deploy Caps + Free Unit Respawns */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1 items-start">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1 items-stretch">
         <TacticalField
           fieldId="mode.maxTotalUnitsDeployedPerSeat"
           helpKey="mode.maxTotalUnitsDeployedPerSeat"
-          label="Max Total Ships (0=∞)"
+          label="Max Total Ships (0 = ∞)"
           dirty={isRuleDirty('maxTotalUnitsDeployedPerSeat')}
           delta={fmtNumDelta(
             savedSelected?.rules.maxTotalUnitsDeployedPerSeat,
@@ -244,7 +244,7 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         <TacticalField
           fieldId="mode.maxTotalSquadsDeployedPerSeat"
           helpKey="mode.maxTotalSquadsDeployedPerSeat"
-          label="Max Total Squads (0=∞)"
+          label="Max Total Squads (0 = ∞)"
           dirty={isRuleDirty('maxTotalSquadsDeployedPerSeat')}
           delta={fmtNumDelta(
             savedSelected?.rules.maxTotalSquadsDeployedPerSeat,
@@ -276,7 +276,7 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
         <TacticalField
           fieldId="mode.freeUnitRespawnSec"
           helpKey="mode.freeUnitRespawnSec"
-          label="Free Respawn (0=Off)"
+          label="Free Respawn Timer (0 = Off)"
           dirty={isRuleDirty('freeUnitRespawnSec')}
           delta={fmtNumDelta(
             savedSelected?.rules.freeUnitRespawnSec,
@@ -364,29 +364,27 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
           />
         </TacticalField>
 
-        <div className="pt-5">
-          <TacticalSwitchRow
-            fieldId="mode.respawnPreservesPilots"
-            helpKey="mode.respawnPreservesPilots"
-            label="Preserve Pilots"
-            size="sm"
-            accent="magenta"
-            disabled={(draft.rules.freeUnitRespawnSec ?? 0) <= 0}
-            checked={draft.rules.respawnPreservesPilots ?? true}
-            dirty={isRuleDirty('respawnPreservesPilots')}
-            baselineChecked={savedSelected?.rules.respawnPreservesPilots ?? true}
-            onCheckedChange={(v) => patchRules({ respawnPreservesPilots: v })}
-            onUndo={
-              savedSelected
-                ? () =>
-                    patchRules({
-                      respawnPreservesPilots:
-                        savedSelected.rules.respawnPreservesPilots ?? true,
-                    })
-                : undefined
-            }
-          />
-        </div>
+        <TacticalSwitchRow
+          fieldId="mode.respawnPreservesPilots"
+          helpKey="mode.respawnPreservesPilots"
+          label="Preserve Pilots"
+          size="sm"
+          accent="magenta"
+          disabled={(draft.rules.freeUnitRespawnSec ?? 0) <= 0}
+          checked={draft.rules.respawnPreservesPilots ?? true}
+          dirty={isRuleDirty('respawnPreservesPilots')}
+          baselineChecked={savedSelected?.rules.respawnPreservesPilots ?? true}
+          onCheckedChange={(v) => patchRules({ respawnPreservesPilots: v })}
+          onUndo={
+            savedSelected
+              ? () =>
+                  patchRules({
+                    respawnPreservesPilots:
+                      savedSelected.rules.respawnPreservesPilots ?? true,
+                  })
+              : undefined
+          }
+        />
       </div>
 
       {/* Admin-Configured PvE Enemy Unit/Pilot Slots & Optional Preconfigured Player Slots */}

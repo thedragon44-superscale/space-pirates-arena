@@ -9,12 +9,20 @@ import {
 import {
   MapDefinition,
   MapType,
+  cloneMapToDraft,
   deleteUniversalMap,
   fetchMapDetail,
   fetchMaps,
+  fetchScopedMaps,
   saveUniversalMap,
+  setMapSandboxActive,
   setMapUniversal,
 } from '../../../services/mapService';
+import {
+  type LaneScope,
+  type LaneSortBy,
+  useDevAuthors,
+} from '../../shared/deckUi';
 import { isHouseAdminRole, type PlayerSession } from '../../../services/walletService';
 import { useCommsUiStore } from '../../../stores/useCommsUiStore';
 import { useClientSettingsUiStore } from '../../common/ClientSettingsSidebar';
@@ -49,6 +57,14 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   onMapCountChange,
 }) => {
   const isAdmin = isHouseAdminRole(player.role);
+  const [laneScope, setLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const devAuthors = useDevAuthors(isAdmin);
+  const scopeQuery = useMemo(
+    () => ({ scope: laneScope, authorId: isAdmin ? authorFilter : player.id, sortBy }),
+    [laneScope, isAdmin, authorFilter, player.id, sortBy]
+  );
   const commsModalOpen = useCommsUiStore((s) => s.modalOpen);
   const clientSettingsOpen = useClientSettingsUiStore((s) => s.open);
   const boundsRef = useRef<HTMLDivElement | null>(null);
@@ -140,10 +156,14 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
   const refreshAll = useCallback(async () => {
     const seq = ++refreshSeqRef.current;
     setLoading(true);
+    const bpPickerQuery =
+      laneScope === 'drafts'
+        ? { includeSandboxAuthorId: isAdmin ? authorFilter ?? player.id : player.id }
+        : { scope: 'live' as const };
     try {
       const [mapList, bpList, spaCfg] = await Promise.all([
-        fetchMaps('arena', false, false, isAdmin, true),
-        fetchEnvBlueprints(isAdmin),
+        fetchScopedMaps(scopeQuery, 'arena', false),
+        fetchEnvBlueprints(false, bpPickerQuery),
         fetchSPAConfig(true).catch(() => null),
       ]);
       if (!mountedRef.current || refreshSeqRef.current !== seq) return;
@@ -189,7 +209,41 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         setLoading(false);
       }
     }
-  }, [isAdmin, onMapCountChange]);
+  }, [isAdmin, onMapCountChange, scopeQuery, laneScope, authorFilter, player.id]);
+
+  const handleCloneMapToDraft = useCallback(
+    async (mapId: number) => {
+      setSaving(true);
+      setErrorMsg(null);
+      try {
+        const res = await cloneMapToDraft(mapId);
+        setLaneScope('drafts');
+        setStatusMsg(`Cloned map into My Drafts (#${res.mapId}).`);
+        onMapsChanged?.();
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to clone map');
+      } finally {
+        setSaving(false);
+      }
+    },
+    [onMapsChanged]
+  );
+
+  const handleToggleMapSandbox = useCallback(
+    async (mapId: number, active: boolean) => {
+      setErrorMsg(null);
+      try {
+        await setMapSandboxActive(mapId, active);
+        setMaps((prev) =>
+          prev.map((m) => (m.id === mapId ? { ...m, isSandboxActive: active } : m))
+        );
+        setStatusMsg(active ? 'Map enabled in Sandbox.' : 'Map disabled in Sandbox.');
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to toggle sandbox');
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     refreshAll();
@@ -900,7 +954,16 @@ export const MapComposerView: React.FC<MapComposerViewProps> = ({
         currentPlayerId={player.id}
         isAdmin={isAdmin}
         loading={loading}
+        laneScope={laneScope}
+        onLaneScopeChange={setLaneScope}
+        authorFilter={authorFilter}
+        onAuthorFilterChange={setAuthorFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        devAuthors={devAuthors}
         onSelectMap={loadMapIntoEditor}
+        onCloneToDraft={(id) => void handleCloneMapToDraft(id)}
+        onToggleSandbox={(id, active) => void handleToggleMapSandbox(id, active)}
         onDeleteMap={handleRequestDeleteMap}
         onToggleUniversal={isAdmin ? handleToggleMapUniversal : undefined}
         onOpenNewModal={() => handleCreateNewMap()}

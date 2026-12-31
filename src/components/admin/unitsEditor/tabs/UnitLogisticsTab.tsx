@@ -144,7 +144,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
         <StatSwitchField
           fieldId="units.ext.requiresReconTelemetry"
-          label="Req Recon Telemetry"
+          label="Requires Recon Telemetry"
           checked={activeExt.requiresReconTelemetry}
           savedChecked={savedExt.requiresReconTelemetry}
           onCheckedChange={(v) => patchExtDraft(selectedUnit, { requiresReconTelemetry: v })}
@@ -156,7 +156,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
         />
         <StatSwitchField
           fieldId="units.ext.requiresAnchorDrone"
-          label="Req Anchor Drone"
+          label="Requires Anchor Drone"
           checked={activeExt.requiresAnchorDrone}
           savedChecked={savedExt.requiresAnchorDrone}
           onCheckedChange={(v) => patchExtDraft(selectedUnit, { requiresAnchorDrone: v })}
@@ -168,7 +168,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
         />
         <StatSwitchField
           fieldId="units.ext.requiresReconAnchor"
-          label="Req Recon Anchor"
+          label="Requires Recon Anchor"
           checked={activeExt.requiresReconAnchor}
           savedChecked={savedExt.requiresReconAnchor}
           onCheckedChange={(v) => patchExtDraft(selectedUnit, { requiresReconAnchor: v })}
@@ -180,7 +180,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
         />
         <StatSwitchField
           fieldId="units.ext.isStationaryAfterDeployment"
-          label="Stationary Post-Deploy"
+          label="Stationary After Deploy"
           checked={activeExt.isStationaryAfterDeployment}
           savedChecked={savedExt.isStationaryAfterDeployment}
           onCheckedChange={(v) =>
@@ -230,7 +230,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
         />
         <StatSwitchField
           fieldId="units.ext.starboardDeploymentBayStatus"
-          label="Starboard Deploy Bay"
+          label="Starboard Deployment Bay"
           checked={activeExt.starboardDeploymentBayStatus}
           savedChecked={savedExt.starboardDeploymentBayStatus}
           onCheckedChange={(v) =>
@@ -244,7 +244,7 @@ export const UnitLogisticsTab: React.FC<UnitLogisticsTabProps> = ({
         />
         <StatSwitchField
           fieldId="units.ext.emergencyWarpEvacuationTarget"
-          label="Emergency Warp Evac"
+          label="Emergency Warp Evacuation"
           checked={activeExt.emergencyWarpEvacuationTarget}
           savedChecked={savedExt.emergencyWarpEvacuationTarget}
           onCheckedChange={(v) =>

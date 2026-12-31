@@ -41,6 +41,7 @@ export interface PilotLibraryRailProps {
   onSelectPilot: (pilot: PilotProfile) => void;
   onCatalogUpdated: (next: PilotAdminCatalogResponse) => void;
   onStatus: (msg: StatusBanner | null) => void;
+  headerExtra?: React.ReactNode;
 }
 
 export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
@@ -59,6 +60,7 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
   onSelectPilot,
   onCatalogUpdated,
   onStatus,
+  headerExtra,
 }) => {
   const [searchFilter, setSearchFilter] = useState('');
   const [libraryRankFilter, setLibraryRankFilter] = useState<string>('all');
@@ -219,6 +221,8 @@ export const PilotLibraryRail: React.FC<PilotLibraryRailProps> = ({
           <span>New</span>
         </DeckButton>
       </div>
+
+      {headerExtra && <div className="shrink-0">{headerExtra}</div>}
 
       <div className="flex flex-col gap-1.5">
         <input

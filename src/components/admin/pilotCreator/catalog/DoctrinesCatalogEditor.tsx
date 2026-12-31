@@ -254,7 +254,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           </div>
           <div data-config-field="pilot.doctrine.minRankOrder">
             <div className="flex items-center justify-between gap-1.5 mb-1">
-              <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+              <Label className={`${fieldLabelCls} mb-0`}>Minimum Pilot Rank (1–6)</Label>
               <ConfigHelpTrigger fieldKey="pilot.doctrine.minRankOrder" />
             </div>
             <TacticalNumberInput
@@ -454,7 +454,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               <TacticalSliderField
                 fieldId="pilot.doctrine.engagementRangeMult"
                 helpKey="pilot.doctrine.engagementRangeMult"
-                label="Engagement Range Mult"
+                label="Engagement Range Multiplier"
                 value={doctrineDraft.engagementRangeMult}
                 onChange={(engagementRangeMult) =>
                   onChangeDraft({ ...doctrineDraft, engagementRangeMult })

@@ -43,14 +43,18 @@ function ToggleMini({
         className ?? ''
       }`}
     >
-      <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-start gap-1.5 min-w-0">
         <span
           title={label}
-          className="text-[11px] font-mono text-[var(--spa-text-primary)] truncate"
+          className="text-[11px] font-mono text-[var(--spa-text-primary)] whitespace-normal break-words leading-tight text-balance"
         >
           {label}
         </span>
-        {helpKey && <ConfigHelpTrigger fieldKey={helpKey} />}
+        {helpKey && (
+          <span className="shrink-0">
+            <ConfigHelpTrigger fieldKey={helpKey} />
+          </span>
+        )}
       </div>
       <Switch checked={checked} onCheckedChange={onChange} className="shrink-0" />
     </div>
@@ -190,7 +194,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             <TacticalSliderField
               fieldId="dev.display.dprCap"
               helpKey="dev.display.dprCap"
-              label="Default DPR Cap"
+              label="Default Pixel Ratio (DPR) Cap"
               accent="cyan"
               min={0.75}
               max={2.0}
@@ -291,7 +295,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <ToggleMini
                 helpKey="dev.display.autoResolutionScale"
-                label="Auto Res Scale"
+                label="Auto Resolution Scale"
                 checked={draft.displayDefaults.autoResolutionScale}
                 onChange={(v) =>
                   setDraft((d) => ({
@@ -321,7 +325,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             </div>
             <ToggleMini
               helpKey="dev.drs.enabled"
-              label="DRS Enabled"
+              label="Dynamic Resolution (DRS)"
               checked={draft.drs.enabled}
               onChange={(v) => setDraft((d) => ({ ...d, drs: { ...d.drs, enabled: v } }))}
             />
@@ -625,7 +629,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
             <div className="flex flex-col gap-1.5" data-config-field="dev.textures.maxTextureDim">
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[11px] font-mono text-[var(--spa-text-secondary)]">
-                  Max Texture Dim (Power of 2)
+                  Max Texture Dimension (Power of 2)
                 </span>
                 <ConfigHelpTrigger fieldKey="dev.textures.maxTextureDim" />
               </div>
@@ -657,7 +661,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               <TacticalSliderField
                 fieldId="dev.room.maxUnitsPerRoom"
                 helpKey="dev.room.maxUnitsPerRoom"
-                label="Max Units/Room"
+                label="Max Units Per Room"
                 accent="magenta"
                 min={4}
                 max={100}
@@ -674,7 +678,7 @@ export const AdminDevTuningCard: React.FC<AdminDevTuningCardProps> = ({ classNam
               <TacticalSliderField
                 fieldId="dev.room.maxProjectilesPerRoom"
                 helpKey="dev.room.maxProjectilesPerRoom"
-                label="Max Proj/Room"
+                label="Max Projectiles Per Room"
                 accent="magenta"
                 min={8}
                 max={256}

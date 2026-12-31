@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -16,28 +18,52 @@ import (
 // --- UNIFIED MAPS & HYDRATED PLACEMENTS CRUD ---
 
 func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, includeAllPrivate bool) ([]models.UniversalMapSummary, error) {
+	return listUniversalMapsInternal(mapType, includePreview, viewerPlayerID, includeAllPrivate, nil)
+}
+
+func ListUniversalMapsScoped(mapType string, includePreview bool, filter models.ContentScopeFilter) ([]models.UniversalMapSummary, error) {
+	return listUniversalMapsInternal(mapType, includePreview, 0, false, &filter)
+}
+
+func listUniversalMapsInternal(mapType string, includePreview bool, viewerPlayerID int, includeAllPrivate bool, scopeFilter *models.ContentScopeFilter) ([]models.UniversalMapSummary, error) {
 	query := `SELECT m.map_id, m.map_key, m.map_name, COALESCE(m.description, ''),
 	                 COALESCE(m.map_type, 'arena'), m.width, m.height,
 	                 COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
 	                 COUNT(p.placement_id)::int AS placement_count,
 	                 COALESCE((SELECT COUNT(*) FROM map_seat_anchors a WHERE a.map_id = m.map_id), 0)::int AS base_count,
 	                 m.owner_player_id, COALESCE(u.username, ''), m.is_universal,
+	                 m.author_id, COALESCE(au.username, COALESCE(u.username, '')),
+	                 m.is_published, m.is_sandbox_active, m.base_id,
 	                 COALESCE(m.updated_at, NOW())
 	          FROM maps m
 	          LEFT JOIN map_env_placements p ON p.map_id = m.map_id
-	          LEFT JOIN players u ON u.id = m.owner_player_id`
-	conds := make([]string, 0, 2)
-	args := make([]interface{}, 0, 2)
+	          LEFT JOIN players u ON u.id = m.owner_player_id
+	          LEFT JOIN players au ON au.id = m.author_id`
+	conds := make([]string, 0, 3)
+	args := make([]interface{}, 0, 3)
 	if mapType == "arena" || mapType == "theatre" {
 		args = append(args, mapType)
 		conds = append(conds, fmt.Sprintf(`m.map_type = $%d`, len(args)))
 	}
-	if !includeAllPrivate {
+	if scopeFilter != nil {
+		if scopeFilter.IncludeAuthorSandboxID > 0 {
+			args = append(args, scopeFilter.IncludeAuthorSandboxID)
+			conds = append(conds, fmt.Sprintf(`(m.is_published = TRUE OR (m.is_published = FALSE AND m.is_sandbox_active = TRUE AND m.author_id = $%d))`, len(args)))
+		} else if scopeFilter.Scope == "drafts" {
+			conds = append(conds, `m.is_published = FALSE`)
+			if scopeFilter.AuthorID > 0 {
+				args = append(args, scopeFilter.AuthorID)
+				conds = append(conds, fmt.Sprintf(`m.author_id = $%d`, len(args)))
+			}
+		} else {
+			conds = append(conds, `m.is_published = TRUE`)
+		}
+	} else if !includeAllPrivate {
 		if viewerPlayerID > 0 {
 			args = append(args, viewerPlayerID)
-			conds = append(conds, fmt.Sprintf(`(m.is_universal = TRUE OR m.owner_player_id = $%d)`, len(args)))
+			conds = append(conds, fmt.Sprintf(`(m.is_published = TRUE OR m.author_id = $%d OR m.owner_player_id = $%d)`, len(args), len(args)))
 		} else {
-			conds = append(conds, `m.is_universal = TRUE`)
+			conds = append(conds, `m.is_published = TRUE`)
 		}
 	}
 	if len(conds) > 0 {
@@ -47,7 +73,8 @@ func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, 
 		}
 	}
 	query += ` GROUP BY m.map_id, m.map_key, m.map_name, m.description, m.map_type, m.width, m.height,
-	                    m.max_floating_objects, m.float_spawn_interval_sec, m.owner_player_id, u.username, m.is_universal, m.updated_at
+	                    m.max_floating_objects, m.float_spawn_interval_sec, m.owner_player_id, u.username, m.is_universal,
+	                    m.author_id, au.username, m.is_published, m.is_sandbox_active, m.base_id, m.updated_at
 	           ORDER BY m.map_id ASC`
 
 	rows, err := Conn.Query(query, args...)
@@ -59,11 +86,13 @@ func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, 
 	list := make([]models.UniversalMapSummary, 0)
 	for rows.Next() {
 		var m models.UniversalMapSummary
-		var ownerID sql.NullInt64
+		var ownerID, authorID, baseID sql.NullInt64
 		if err := rows.Scan(
 			&m.ID, &m.MapKey, &m.Name, &m.Description, &m.MapType, &m.Width, &m.Height,
 			&m.MaxFloatingObjects, &m.FloatSpawnIntervalSec,
-			&m.PlacementCount, &m.BaseCount, &ownerID, &m.OwnerUsername, &m.IsUniversal, &m.UpdatedAt,
+			&m.PlacementCount, &m.BaseCount, &ownerID, &m.OwnerUsername, &m.IsUniversal,
+			&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
+			&m.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -71,10 +100,36 @@ func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, 
 			v := int(ownerID.Int64)
 			m.OwnerPlayerID = &v
 		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			m.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := int(baseID.Int64)
+			m.BaseID = &v
+		}
 		list = append(list, m)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if scopeFilter != nil {
+		sort.SliceStable(list, func(i, j int) bool {
+			switch scopeFilter.SortBy {
+			case "name_asc":
+				return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
+			case "author_asc":
+				if strings.ToLower(list[i].AuthorUsername) != strings.ToLower(list[j].AuthorUsername) {
+					return strings.ToLower(list[i].AuthorUsername) < strings.ToLower(list[j].AuthorUsername)
+				}
+				return list[i].ID < list[j].ID
+			default:
+				if scopeFilter.Scope == "drafts" && !list[i].UpdatedAt.Equal(list[j].UpdatedAt) {
+					return list[i].UpdatedAt.After(list[j].UpdatedAt)
+				}
+				return list[i].ID < list[j].ID
+			}
+		})
 	}
 
 	if !includePreview || len(list) == 0 {
@@ -192,15 +247,18 @@ func ListUniversalMaps(mapType string, includePreview bool, viewerPlayerID int, 
 
 func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	var detail models.UniversalMapDetail
-	var ownerID sql.NullInt64
+	var ownerID, authorID, baseID sql.NullInt64
 	err := Conn.QueryRow(
 		`SELECT m.map_id, m.map_key, m.map_name, COALESCE(m.description, ''),
 		        COALESCE(m.map_type, 'arena'), m.width, m.height,
 		        COALESCE(m.max_floating_objects, 6), COALESCE(m.float_spawn_interval_sec, 4.0),
 		        m.owner_player_id, COALESCE(u.username, ''), m.is_universal,
+		        m.author_id, COALESCE(au.username, COALESCE(u.username, '')),
+		        m.is_published, m.is_sandbox_active, m.base_id,
 		        COALESCE(m.updated_at, NOW())
 		 FROM maps m
 		 LEFT JOIN players u ON u.id = m.owner_player_id
+		 LEFT JOIN players au ON au.id = m.author_id
 		 WHERE m.map_id = $1`,
 		mapID,
 	).Scan(
@@ -208,6 +266,7 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 		&detail.MapType, &detail.Width, &detail.Height,
 		&detail.MaxFloatingObjects, &detail.FloatSpawnIntervalSec,
 		&ownerID, &detail.OwnerUsername, &detail.IsUniversal,
+		&authorID, &detail.AuthorUsername, &detail.IsPublished, &detail.IsSandboxActive, &baseID,
 		&detail.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
@@ -219,6 +278,14 @@ func GetUniversalMapDetail(mapID int) (*models.UniversalMapDetail, error) {
 	if ownerID.Valid {
 		v := int(ownerID.Int64)
 		detail.OwnerPlayerID = &v
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		detail.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		detail.BaseID = &v
 	}
 
 	rawPlacements, err := GetMapEnvPlacements(mapID)
@@ -371,10 +438,11 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 			 SET map_name = $1, description = $2, map_type = $3, width = $4, height = $5,
 			     max_floating_objects = COALESCE($6, max_floating_objects),
 			     float_spawn_interval_sec = COALESCE($7, float_spawn_interval_sec),
+			     is_sandbox_active = $8,
 			     updated_at = NOW()
-			 WHERE map_id = $8`,
+			 WHERE map_id = $9`,
 			req.Name, req.Description, mapType, req.Width, req.Height,
-			req.MaxFloatingObjects, req.FloatSpawnIntervalSec, mapID,
+			req.MaxFloatingObjects, req.FloatSpawnIntervalSec, req.IsSandboxActive, mapID,
 		)
 		if err != nil {
 			return nil, err
@@ -393,18 +461,22 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 		}
 		mapKey := "umap_" + strconv.FormatInt(time.Now().UnixNano(), 36)
 		var ownerArg interface{}
-		if req.OwnerPlayerID != nil && *req.OwnerPlayerID > 0 {
+		if req.AuthorID != nil && *req.AuthorID > 0 {
+			ownerArg = *req.AuthorID
+		} else if req.OwnerPlayerID != nil && *req.OwnerPlayerID > 0 {
 			ownerArg = *req.OwnerPlayerID
 		}
 		err = tx.QueryRow(
 			`INSERT INTO maps (
 				map_key, map_name, description, map_type, width, height,
 				max_floating_objects, float_spawn_interval_sec,
-				owner_player_id, is_universal, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+				owner_player_id, is_universal,
+				author_id, is_published, is_sandbox_active, base_id, updated_at
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
 			 RETURNING map_id`,
 			mapKey, req.Name, req.Description, mapType, req.Width, req.Height,
-			maxFloat, floatInt, ownerArg, req.IsUniversal,
+			maxFloat, floatInt, ownerArg, req.IsPublished,
+			req.AuthorID, req.IsPublished, req.IsSandboxActive, req.BaseID,
 		).Scan(&mapID)
 		if err != nil {
 			return nil, err
@@ -546,41 +618,49 @@ func DeleteUniversalMap(mapID int) error {
 	return nil
 }
 
-// GetMapOwnership returns the owner_player_id (nil if house/universal) and is_universal flag for a map.
+// GetMapOwnership returns the author/owner ID (nil if house/live) and is_published flag for a map.
 func GetMapOwnership(mapID int) (*int, bool, error) {
-	var ownerID sql.NullInt64
-	var isUniversal bool
+	var ownerID, authorID sql.NullInt64
+	var isPublished bool
 	err := Conn.QueryRow(
-		`SELECT owner_player_id, is_universal FROM maps WHERE map_id = $1`,
+		`SELECT COALESCE(author_id, owner_player_id), owner_player_id, is_published FROM maps WHERE map_id = $1`,
 		mapID,
-	).Scan(&ownerID, &isUniversal)
+	).Scan(&authorID, &ownerID, &isPublished)
 	if err != nil {
 		return nil, false, err
 	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		return &v, isPublished, nil
+	}
 	if ownerID.Valid {
 		v := int(ownerID.Int64)
-		return &v, isUniversal, nil
+		return &v, isPublished, nil
 	}
-	return nil, isUniversal, nil
+	return nil, isPublished, nil
 }
 
-// GetBlueprintOwnership returns the owner_player_id, is_universal, and object_type for a blueprint.
+// GetBlueprintOwnership returns the author/owner ID, is_published flag, and object_type for a blueprint.
 func GetBlueprintOwnership(blueprintID int) (*int, bool, string, error) {
-	var ownerID sql.NullInt64
-	var isUniversal bool
+	var ownerID, authorID sql.NullInt64
+	var isPublished bool
 	var objectType string
 	err := Conn.QueryRow(
-		`SELECT owner_player_id, is_universal, object_type FROM env_blueprints WHERE blueprint_id = $1`,
+		`SELECT COALESCE(author_id, owner_player_id), owner_player_id, is_published, object_type FROM env_blueprints WHERE blueprint_id = $1`,
 		blueprintID,
-	).Scan(&ownerID, &isUniversal, &objectType)
+	).Scan(&authorID, &ownerID, &isPublished, &objectType)
 	if err != nil {
 		return nil, false, "", err
 	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		return &v, isPublished, objectType, nil
+	}
 	if ownerID.Valid {
 		v := int(ownerID.Int64)
-		return &v, isUniversal, objectType, nil
+		return &v, isPublished, objectType, nil
 	}
-	return nil, isUniversal, objectType, nil
+	return nil, isPublished, objectType, nil
 }
 
 // CanPlayerAccessMap reports whether playerID (0 for unauthenticated) may view or load mapID.
@@ -650,7 +730,7 @@ func SetMapUniversal(mapID int, isUniversal bool) error {
 	defer tx.Rollback()
 
 	res, err := tx.Exec(
-		`UPDATE maps SET is_universal = $1, updated_at = NOW() WHERE map_id = $2`,
+		`UPDATE maps SET is_universal = $1, is_published = $1, is_sandbox_active = CASE WHEN $1 THEN FALSE ELSE is_sandbox_active END, updated_at = NOW() WHERE map_id = $2`,
 		isUniversal, mapID,
 	)
 	if err != nil {
@@ -699,8 +779,8 @@ func SetMapUniversal(mapID int, isUniversal bool) error {
 			}
 			if _, err := tx.Exec(
 				`UPDATE env_blueprints
-				 SET is_universal = TRUE, updated_at = NOW()
-				 WHERE blueprint_id = ANY($1) AND is_universal = FALSE`,
+				 SET is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+				 WHERE blueprint_id = ANY($1) AND (is_universal = FALSE OR is_published = FALSE)`,
 				pq.Array(ids),
 			); err != nil {
 				return err
@@ -727,7 +807,7 @@ func SetBlueprintUniversal(blueprintID int, isUniversal bool) error {
 		return fmt.Errorf("command_base presets must remain universal")
 	}
 	res, err := Conn.Exec(
-		`UPDATE env_blueprints SET is_universal = $1, updated_at = NOW() WHERE blueprint_id = $2`,
+		`UPDATE env_blueprints SET is_universal = $1, is_published = $1, is_sandbox_active = CASE WHEN $1 THEN FALSE ELSE is_sandbox_active END, updated_at = NOW() WHERE blueprint_id = $2`,
 		isUniversal, blueprintID,
 	)
 	if err != nil {
@@ -738,4 +818,194 @@ func SetBlueprintUniversal(blueprintID int, isUniversal bool) error {
 	}
 	_ = LoadEnvCache()
 	return nil
+}
+
+// CloneEnvMapToDraft clones a map, its placements (preserving parent_placement_id hierarchy), and seat anchors into a draft.
+func CloneEnvMapToDraft(sourceMapID int, authorID int) (*models.UniversalMapDetail, error) {
+	src, err := GetUniversalMapDetail(sourceMapID)
+	if err != nil {
+		return nil, err
+	}
+	placements := make([]models.MapEnvPlacement, len(src.Placements))
+	idToIdx := make(map[int]int, len(src.Placements))
+	for i, hp := range src.Placements {
+		idToIdx[hp.PlacementID] = i
+		placements[i] = hp.MapEnvPlacement
+		placements[i].PlacementID = 0
+		placements[i].MapID = 0
+		placements[i].ParentPlacementID = nil
+	}
+	for i, hp := range src.Placements {
+		if hp.ParentPlacementID != nil {
+			if pIdx, ok := idToIdx[*hp.ParentPlacementID]; ok {
+				idx := pIdx
+				placements[i].ParentIndex = &idx
+			}
+		}
+	}
+	maxF := src.MaxFloatingObjects
+	floatInt := src.FloatSpawnIntervalSec
+	baseRef := sourceMapID
+	authorRef := authorID
+	req := models.SaveUniversalMapRequest{
+		Name:                  strings.TrimSpace(src.Name) + " (Draft)",
+		Description:           src.Description,
+		MapType:               src.MapType,
+		Width:                 src.Width,
+		Height:                src.Height,
+		MaxFloatingObjects:    &maxF,
+		FloatSpawnIntervalSec: &floatInt,
+		Placements:            placements,
+		SeatAnchors:           src.SeatAnchors,
+		OwnerPlayerID:         &authorRef,
+		AuthorID:              &authorRef,
+		IsUniversal:           false,
+		IsPublished:           false,
+		IsSandboxActive:       false,
+		BaseID:                &baseRef,
+	}
+	return SaveUniversalMap(req)
+}
+
+func SetEnvMapSandboxActive(mapID int, active bool) error {
+	_, err := Conn.Exec(`UPDATE maps SET is_sandbox_active = $1, updated_at = NOW() WHERE map_id = $2 AND is_published = FALSE`, active, mapID)
+	return err
+}
+
+// PublishEnvMap publishes a draft map (admin only), merging into base_id if cloned.
+func PublishEnvMap(mapID int) (int, error) {
+	src, err := GetUniversalMapDetail(mapID)
+	if err != nil {
+		return 0, err
+	}
+	if src.BaseID != nil && *src.BaseID > 0 {
+		targetID := *src.BaseID
+		placements := make([]models.MapEnvPlacement, len(src.Placements))
+		idToIdx := make(map[int]int, len(src.Placements))
+		for i, hp := range src.Placements {
+			idToIdx[hp.PlacementID] = i
+			placements[i] = hp.MapEnvPlacement
+			placements[i].PlacementID = 0
+			placements[i].MapID = targetID
+			placements[i].ParentPlacementID = nil
+		}
+		for i, hp := range src.Placements {
+			if hp.ParentPlacementID != nil {
+				if pIdx, ok := idToIdx[*hp.ParentPlacementID]; ok {
+					idx := pIdx
+					placements[i].ParentIndex = &idx
+				}
+			}
+		}
+		maxF := src.MaxFloatingObjects
+		floatInt := src.FloatSpawnIntervalSec
+		cleanName := strings.TrimSuffix(src.Name, " (Draft)")
+		saveReq := models.SaveUniversalMapRequest{
+			ID:                    &targetID,
+			Name:                  cleanName,
+			Description:           src.Description,
+			MapType:               src.MapType,
+			Width:                 src.Width,
+			Height:                src.Height,
+			MaxFloatingObjects:    &maxF,
+			FloatSpawnIntervalSec: &floatInt,
+			Placements:            placements,
+			SeatAnchors:           src.SeatAnchors,
+			IsUniversal:           true,
+			IsPublished:           true,
+			IsSandboxActive:       false,
+		}
+		if _, err := SaveUniversalMap(saveReq); err != nil {
+			return 0, err
+		}
+		if err := SetMapUniversal(targetID, true); err != nil {
+			return 0, err
+		}
+		_, _ = Conn.Exec(`UPDATE campaign_missions SET map_id = $1 WHERE map_id = $2`, targetID, mapID)
+		_ = DeleteUniversalMap(mapID)
+		return targetID, nil
+	}
+
+	cleanName := strings.TrimSuffix(src.Name, " (Draft)")
+	_, _ = Conn.Exec(`UPDATE maps SET map_name = $1 WHERE map_id = $2`, cleanName, mapID)
+	if err := SetMapUniversal(mapID, true); err != nil {
+		return 0, err
+	}
+	return mapID, nil
+}
+
+func DeactivateEnvMap(mapID int) error {
+	return SetMapUniversal(mapID, false)
+}
+
+// CloneEnvBlueprintToDraft clones an env_blueprints row into a new draft owned by authorID.
+func CloneEnvBlueprintToDraft(sourceBPID int, authorID int) (int, error) {
+	EnvCache.Mu.RLock()
+	src, ok := EnvCache.Blueprints[sourceBPID]
+	EnvCache.Mu.RUnlock()
+	if !ok {
+		return 0, sql.ErrNoRows
+	}
+	if src.ObjectType == "command_base" {
+		return 0, fmt.Errorf("command_base presets are locked and cannot be cloned")
+	}
+	baseRef := sourceBPID
+	authorRef := authorID
+	cp := src
+	cp.BlueprintID = 0
+	cp.Name = strings.TrimSpace(src.Name) + " (Draft)"
+	cp.OwnerPlayerID = &authorRef
+	cp.AuthorID = &authorRef
+	cp.IsUniversal = false
+	cp.IsPublished = false
+	cp.IsSandboxActive = false
+	cp.BaseID = &baseRef
+	return UpsertEnvBlueprint(&cp)
+}
+
+func SetEnvBlueprintSandboxActive(blueprintID int, active bool) error {
+	_, err := Conn.Exec(`UPDATE env_blueprints SET is_sandbox_active = $1, updated_at = NOW() WHERE blueprint_id = $2 AND is_published = FALSE`, active, blueprintID)
+	if err == nil {
+		_ = LoadEnvCache()
+	}
+	return err
+}
+
+// PublishEnvBlueprint publishes a draft blueprint (admin only), merging into base_id if cloned.
+func PublishEnvBlueprint(blueprintID int) (int, error) {
+	EnvCache.Mu.RLock()
+	draft, ok := EnvCache.Blueprints[blueprintID]
+	EnvCache.Mu.RUnlock()
+	if !ok {
+		return 0, sql.ErrNoRows
+	}
+	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID := *draft.BaseID
+		merged := draft
+		merged.BlueprintID = targetID
+		merged.Name = cleanName
+		merged.IsUniversal = true
+		merged.IsPublished = true
+		merged.IsSandboxActive = false
+		if _, err := UpsertEnvBlueprint(&merged); err != nil {
+			return 0, err
+		}
+		if err := SetBlueprintUniversal(targetID, true); err != nil {
+			return 0, err
+		}
+		_, _ = Conn.Exec(`UPDATE map_env_placements SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID)
+		_, _ = Conn.Exec(`UPDATE map_env_spawn_pool SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID)
+		_ = DeleteEnvBlueprint(blueprintID)
+		return targetID, nil
+	}
+	_, _ = Conn.Exec(`UPDATE env_blueprints SET name = $1 WHERE blueprint_id = $2`, cleanName, blueprintID)
+	if err := SetBlueprintUniversal(blueprintID, true); err != nil {
+		return 0, err
+	}
+	return blueprintID, nil
+}
+
+func DeactivateEnvBlueprint(blueprintID int) error {
+	return SetBlueprintUniversal(blueprintID, false)
 }

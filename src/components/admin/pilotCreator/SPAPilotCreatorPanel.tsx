@@ -7,7 +7,13 @@
 import React, { useRef } from 'react';
 import { AlertTriangle, Check, RefreshCw, Users } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { DeckButton, TacticalSelect, WorkbenchCommitBar } from '@/components/admin/ui';
+import {
+  DeckButton,
+  DraftActionBar,
+  LaneScopeBar,
+  TacticalSelect,
+  WorkbenchCommitBar,
+} from '@/components/admin/ui';
 import { useNavigationGuard, useWorkspaceDirty } from '../../../config/shellStore';
 import type { LoreNation, SPARuleset } from '../../../services/spaService';
 import type { PilotAdminCatalogResponse } from '../../../services/pilotAdminService';
@@ -27,6 +33,8 @@ export interface SPAPilotCreatorPanelProps {
   activeSubTab: PilotCreatorSubTab;
   loreNations?: LoreNation[];
   activeRuleset?: SPARuleset;
+  isAdmin?: boolean;
+  playerId?: number;
   onConfigChanged?: () => void | Promise<void>;
   onCatalogChanged?: (catalog: PilotAdminCatalogResponse) => void;
 }
@@ -35,6 +43,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   activeSubTab,
   loreNations = [],
   activeRuleset,
+  isAdmin = true,
+  playerId = 0,
   onConfigChanged,
   onCatalogChanged,
 }) => {
@@ -44,6 +54,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
   const state = usePilotCreatorState({
     loreNations,
     activeRuleset,
+    isAdmin,
+    playerId,
     onCatalogChanged,
   });
 
@@ -98,23 +110,25 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2 w-fit max-w-[360px]">
-            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-text-secondary)] whitespace-nowrap">
-              Generic Drone Pilot
-            </span>
-            <div className="w-fit min-w-[180px] max-w-[260px]">
-              <TacticalSelect
-                compact
-                accent="amber"
-                ariaLabel="Generic Drone Pilot"
-                disabled={state.busy || state.savingDronePilot || !state.catalog}
-                value={state.currentDronePilotSlug || DRONE_PILOT_NONE_VALUE}
-                onValueChange={(val) => void actions.handleDronePilotSlugChange(val)}
-                options={state.dronePilotOptions}
-                triggerClassName="w-fit max-w-[260px]"
-              />
+          {isAdmin && (
+            <div className="flex items-center gap-2 w-fit max-w-[360px]">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-text-secondary)] whitespace-nowrap">
+                Generic Drone Pilot
+              </span>
+              <div className="w-fit min-w-[180px] max-w-[260px]">
+                <TacticalSelect
+                  compact
+                  accent="amber"
+                  ariaLabel="Generic Drone Pilot"
+                  disabled={state.busy || state.savingDronePilot || !state.catalog}
+                  value={state.currentDronePilotSlug || DRONE_PILOT_NONE_VALUE}
+                  onValueChange={(val) => void actions.handleDronePilotSlugChange(val)}
+                  options={state.dronePilotOptions}
+                  triggerClassName="w-fit max-w-[260px]"
+                />
+              </div>
             </div>
-          </div>
+          )}
 
           <DeckButton
             size="sm"
@@ -148,8 +162,24 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
       )}
 
       {/* SUB-TAB 1: 3-COLUMN PILOT STUDIO */}
-      {subTab === 'editor' && state.catalog && (
-        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-3">
+      {subTab === 'editor' && state.catalog && (() => {
+        const isReadOnlyLive = Boolean(
+          !isAdmin && state.pilotDraft.pilotId > 0 && state.pilotDraft.isPublished !== false
+        );
+        return (
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col gap-2">
+          {state.pilotDraft.pilotId > 0 && (
+            <DraftActionBar
+              item={state.pilotDraft}
+              isAdmin={isAdmin}
+              busy={state.busy}
+              onCloneToDraft={() => void actions.handleClonePilotToDraft()}
+              onToggleSandbox={(next) => void actions.handleTogglePilotSandbox(next)}
+              onPublish={isAdmin ? () => void actions.handlePublishPilot() : undefined}
+              onDeactivate={isAdmin ? () => void actions.handleDeactivatePilot() : undefined}
+              className="shrink-0"
+            />
+          )}
           <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 items-stretch overflow-hidden">
             <PilotLibraryRail
               catalog={state.catalog}
@@ -167,6 +197,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               onSelectPilot={actions.requestSelectPilot}
               onCatalogUpdated={state.applyCatalogUpdate}
               onStatus={state.setStatusMsg}
+              headerExtra={
+                <LaneScopeBar
+                  compact
+                  scope={state.laneScope}
+                  onScopeChange={state.setLaneScope}
+                  authorFilter={state.authorFilter}
+                  onAuthorFilterChange={state.setAuthorFilter}
+                  sortBy={state.sortBy}
+                  onSortChange={state.setSortBy}
+                  devAuthors={state.devAuthors}
+                  isAdmin={isAdmin}
+                />
+              }
             />
 
             <PilotPreviewColumn
@@ -222,13 +265,19 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
               onBindExistingCosmeticKit={actions.handleBindExistingCosmeticKit}
               onCosmeticCatalogUpdated={actions.handleCosmeticCatalogUpdated}
               onStatus={state.setStatusMsg}
+              isAdmin={isAdmin}
             />
           </div>
 
           <WorkbenchCommitBar
             dirtyCount={state.pilotDirtyCount}
-            invalidReason={state.pilotInvalidReason}
+            invalidReason={
+              isReadOnlyLive
+                ? 'Live pilots are read-only — clone to My Drafts to edit'
+                : state.pilotInvalidReason
+            }
             saving={state.busy}
+            commitDisabled={state.busy || isReadOnlyLive || Boolean(state.pilotInvalidReason)}
             statusMessage={state.statusMsg?.kind === 'ok' ? state.statusMsg.text : null}
             errorMessage={state.statusMsg?.kind === 'err' ? state.statusMsg.text : null}
             onDismissToast={() => state.setStatusMsg(null)}
@@ -238,7 +287,7 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
                 : undefined
             }
             onCommit={() => void actions.handleSavePilot()}
-            commitLabel="SAVE PILOT"
+            commitLabel={isReadOnlyLive ? 'READ-ONLY' : 'SAVE PILOT'}
             alwaysVisible
             hotkeysDisabled={
               state.pendingConfirmDelete !== null || state.pendingPilotSwitch !== null
@@ -256,7 +305,8 @@ export const SPAPilotCreatorPanel: React.FC<SPAPilotCreatorPanelProps> = ({
             unitsByClass={state.unitsByClass}
           />
         </div>
-      )}
+        );
+      })()}
 
       {/* SUB-TAB 2: VISUAL LINEAR EVO TREE EDITOR */}
       {subTab === 'evo' && state.catalog && (

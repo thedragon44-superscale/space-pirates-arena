@@ -26,6 +26,7 @@ import {
   SeatKind,
 } from '../../../parsers/spacePiratesArenaCodec';
 import type { MapDefinition } from '../../../services/mapService';
+import type { PilotProfile } from '../../../services/pilotAdminService';
 import type {
   LoreAISnapshot,
   SPAConfigSnapshot,
@@ -34,7 +35,6 @@ import type {
 import {
   type PlayerSession,
   isDevTesterOrAdminRole,
-  isHouseAdminRole,
 } from '../../../services/walletService';
 import { CommsHudOverlay } from '@/components/common/CommsHudOverlay';
 import { MapPickerModal } from '../../common/MapPickerModal';
@@ -70,6 +70,10 @@ export interface ArenaActiveStageProps {
   activeLoadout: SPAPlayerLoadout | null;
   selectedMap: MapDefinition | null;
   activePracticeConfig: PracticeRoomConfigInput | null;
+  sandboxAuthorId?: number | null;
+  sandboxAuthorUsername?: string | null;
+  sandboxPilotsOverride?: PilotProfile[] | null;
+  sandboxMapsOverride?: MapDefinition[] | null;
   showCompactPracticeDps: boolean;
   adminPracticeLabMode: boolean;
   matchMenuOpen: boolean;
@@ -153,6 +157,10 @@ export const ArenaActiveStage: React.FC<ArenaActiveStageProps> = ({
   activeLoadout,
   selectedMap,
   activePracticeConfig,
+  sandboxAuthorId = null,
+  sandboxAuthorUsername = null,
+  sandboxPilotsOverride = null,
+  sandboxMapsOverride = null,
   showCompactPracticeDps,
   adminPracticeLabMode,
   matchMenuOpen,
@@ -262,6 +270,8 @@ export const ArenaActiveStage: React.FC<ArenaActiveStageProps> = ({
             latestStateRef={latestStateRef}
             isDialogOpen={isOverlayOpenForPilot}
             showCompactDps={showCompactPracticeDps}
+            sandboxAuthorId={sandboxAuthorId}
+            sandboxAuthorUsername={sandboxAuthorUsername}
             onSendCommand={onSendPracticeCommand}
             onSetFlagshipNav={onSetFlagshipNav}
           />
@@ -350,7 +360,7 @@ export const ArenaActiveStage: React.FC<ArenaActiveStageProps> = ({
           onSetRoomOpen={onSetRoomOpen}
           matchMode={matchMode}
           adminPracticeLab={
-            __ENABLE_ADMIN_TOOLS__ && adminPracticeLabMode && isHouseAdminRole(player.role)
+            __ENABLE_ADMIN_TOOLS__ && adminPracticeLabMode && isDevTesterOrAdminRole(player.role)
           }
           onRematch={onRematch}
           onResetMatch={
@@ -383,6 +393,10 @@ export const ArenaActiveStage: React.FC<ArenaActiveStageProps> = ({
           loadouts={loadouts}
           arenaMaps={effectiveArenaMaps}
           activePracticeConfig={activePracticeConfig}
+          sandboxAuthorId={sandboxAuthorId}
+          sandboxAuthorUsername={sandboxAuthorUsername}
+          sandboxPilotsOverride={sandboxPilotsOverride}
+          sandboxMapsOverride={sandboxMapsOverride}
           showCompactPracticeDps={showCompactPracticeDps}
           onToggleCompactPracticeDps={onToggleCompactPracticeDps}
           onSendPracticeCommand={onSendPracticeCommand}

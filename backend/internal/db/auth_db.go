@@ -452,3 +452,32 @@ func ListAllPlayers() ([]models.PlayerProfile, error) {
 	}
 	return out, nil
 }
+
+// ListContentAuthors returns active accounts with dev_tester, house_admin, or super_admin roles.
+func ListContentAuthors() ([]models.ContentAuthorSummary, error) {
+	if Conn == nil {
+		return nil, errors.New("database connection is nil")
+	}
+	rows, err := Conn.Query(`
+		SELECT id, username, role
+		FROM public.players
+		WHERE is_active = TRUE
+		  AND role IN ('dev_tester', 'house_admin', 'super_admin')
+		ORDER BY CASE role WHEN 'dev_tester' THEN 0 WHEN 'house_admin' THEN 1 ELSE 2 END,
+		         LOWER(username) ASC, id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]models.ContentAuthorSummary, 0)
+	for rows.Next() {
+		var a models.ContentAuthorSummary
+		if err := rows.Scan(&a.ID, &a.Username, &a.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}

@@ -65,7 +65,7 @@ var SPACache = &SPAConfigCache{
 
 func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset, error) {
 	var rs models.SPARuleset
-	var defaultMapID sql.NullInt64
+	var defaultMapID, authorID, baseID sql.NullInt64
 	var tuningRaw []byte
 	var devTuningRaw []byte
 	err := scan(
@@ -83,12 +83,21 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 		&rs.AllowInstantRematch, &rs.RematchCountdownSec, &rs.RematchMapMode,
 		&rs.ReloadConfigOnRematch, &defaultMapID, &tuningRaw,
 		&rs.BGMTrack, &rs.MenuBGMTrack, &devTuningRaw,
+		&authorID, &rs.AuthorUsername, &rs.IsPublished, &rs.IsSandboxActive, &baseID,
 	)
 	if err != nil {
 		return rs, err
 	}
 	if defaultMapID.Valid && defaultMapID.Int64 > 0 {
 		rs.DefaultArenaMapID = int(defaultMapID.Int64)
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		rs.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		rs.BaseID = &v
 	}
 	rs.BGMTrack = models.NormalizeSPABgmTrack(rs.BGMTrack, "none")
 	rs.MenuBGMTrack = models.NormalizeSPABgmTrack(rs.MenuBGMTrack, "none")
@@ -114,26 +123,29 @@ func LoadSPAConfigCache() error {
 		return errors.New("database connection is nil")
 	}
 
-	// 1. All rulesets (active ruleset is first active row, or first row fallback)
+	// 1. Live published rulesets only (active ruleset is first active row, or first row fallback)
 	rsRows, err := Conn.Query(`
 		SELECT
-			ruleset_id, name, arena_width, arena_height, target_cluster_count,
-			starting_resource, max_resource_meter, max_active_units_per_seat,
-			cargo_drop_ttl_sec, base_offload_radius,
-			squad_cost_multiplier, battalion_cost_multiplier,
-			deploy_cooldown_ticks, countdown_sec,
-			base_shield_regen_per_sec, base_regen_delay_sec,
-			is_active, updated_at,
-			enable_capital_victory, enable_base_destruction_victory, enable_bankruptcy_elimination,
-			match_time_limit_sec, tiebreaker_mode,
-			passive_capital_per_sec, cargo_drop_pct, full_cargo_offload_bonus_pct,
-			min_players_to_start, base_safe_zone_radius, base_point_defense_enabled,
-			allow_instant_rematch, rematch_countdown_sec, rematch_map_mode,
-			reload_config_on_rematch, default_arena_map_id, COALESCE(tuning, '{}'::jsonb),
-			COALESCE(bgm_track, 'none'), COALESCE(menu_bgm_track, 'none'),
-			COALESCE(dev_tuning, '{}'::jsonb)
-		FROM spa_rulesets
-		ORDER BY is_active DESC, ruleset_id ASC
+			r.ruleset_id, r.name, r.arena_width, r.arena_height, r.target_cluster_count,
+			r.starting_resource, r.max_resource_meter, r.max_active_units_per_seat,
+			r.cargo_drop_ttl_sec, r.base_offload_radius,
+			r.squad_cost_multiplier, r.battalion_cost_multiplier,
+			r.deploy_cooldown_ticks, r.countdown_sec,
+			r.base_shield_regen_per_sec, r.base_regen_delay_sec,
+			r.is_active, r.updated_at,
+			r.enable_capital_victory, r.enable_base_destruction_victory, r.enable_bankruptcy_elimination,
+			r.match_time_limit_sec, r.tiebreaker_mode,
+			r.passive_capital_per_sec, r.cargo_drop_pct, r.full_cargo_offload_bonus_pct,
+			r.min_players_to_start, r.base_safe_zone_radius, r.base_point_defense_enabled,
+			r.allow_instant_rematch, r.rematch_countdown_sec, r.rematch_map_mode,
+			r.reload_config_on_rematch, r.default_arena_map_id, COALESCE(r.tuning, '{}'::jsonb),
+			COALESCE(r.bgm_track, 'none'), COALESCE(r.menu_bgm_track, 'none'),
+			COALESCE(r.dev_tuning, '{}'::jsonb),
+			r.author_id, COALESCE(u.username, ''), r.is_published, r.is_sandbox_active, r.base_id
+		FROM spa_rulesets r
+		LEFT JOIN players u ON u.id = r.author_id
+		WHERE r.is_published = TRUE
+		ORDER BY r.is_active DESC, r.ruleset_id ASC
 	`)
 	if err != nil {
 		return fmt.Errorf("load spa_rulesets (run migration 049 if columns missing): %w", err)
@@ -191,25 +203,28 @@ func LoadSPAConfigCache() error {
 		resources[r.ResourceKey] = r
 	}
 
-	// 3. Unit configs (load all rows; keep enabled subset in Units and full set in AllUnits)
+	// 3. Unit configs (LIVE PUBLISHED ONLY in SPACache; drafts stay isolated per-author)
 	unitRows, err := Conn.Query(`
 		SELECT
-			unit_class, display_name, role_tag, weight_class, unit_size_px, resource_cost,
-			is_base, unified_vitals, is_harvester, is_command_ship,
-			cargo_capacity, harvest_rate_per_sec,
-			ai_behavior, proj_type, can_fire,
-			shield_base, hull_base, shield_regen_rate, shield_regen_delay_sec, heal_rate_per_sec, max_heal_supply,
-			speed, turn_rate,
-			damage_per_shot, max_cooldown, projectile_speed, projectile_range, optimal_range,
-			max_ammo, cryo_radius, cryo_duration_seconds, cryo_slow_factor, rally_aura_radius, is_enabled,
-			COALESCE(default_base_loop_slug, ''),
-			COALESCE(compatible_doctrines, '[]'::jsonb),
-			COALESCE(extended_stats, '{}'::jsonb)
-		FROM spa_unit_configs
-		ORDER BY weight_class ASC, resource_cost ASC, unit_class ASC
+			uc.unit_class, uc.display_name, uc.role_tag, uc.weight_class, uc.unit_size_px, uc.resource_cost,
+			uc.is_base, uc.unified_vitals, uc.is_harvester, uc.is_command_ship,
+			uc.cargo_capacity, uc.harvest_rate_per_sec,
+			uc.ai_behavior, uc.proj_type, uc.can_fire,
+			uc.shield_base, uc.hull_base, uc.shield_regen_rate, uc.shield_regen_delay_sec, uc.heal_rate_per_sec, uc.max_heal_supply,
+			uc.speed, uc.turn_rate,
+			uc.damage_per_shot, uc.max_cooldown, uc.projectile_speed, uc.projectile_range, uc.optimal_range,
+			uc.max_ammo, uc.cryo_radius, uc.cryo_duration_seconds, uc.cryo_slow_factor, uc.rally_aura_radius, uc.is_enabled,
+			COALESCE(uc.default_base_loop_slug, ''),
+			COALESCE(uc.compatible_doctrines, '[]'::jsonb),
+			COALESCE(uc.extended_stats, '{}'::jsonb),
+			uc.author_id, COALESCE(u.username, ''), uc.is_published, uc.is_sandbox_active, uc.base_id
+		FROM spa_unit_configs uc
+		LEFT JOIN players u ON u.id = uc.author_id
+		WHERE uc.is_published = TRUE
+		ORDER BY uc.weight_class ASC, uc.resource_cost ASC, uc.unit_class ASC
 	`)
 	if err != nil {
-		return fmt.Errorf("load spa_unit_configs (run migration 014/021/039 if columns missing): %w", err)
+		return fmt.Errorf("load spa_unit_configs (run migration 014/021/039/064 if columns missing): %w", err)
 	}
 	defer unitRows.Close()
 
@@ -218,6 +233,8 @@ func LoadSPAConfigCache() error {
 	for unitRows.Next() {
 		var u models.SPAUnitConfig
 		var compatRaw, extRaw []byte
+		var authorID sql.NullInt64
+		var baseID sql.NullString
 		if err := unitRows.Scan(
 			&u.UnitClass, &u.DisplayName, &u.RoleTag, &u.WeightClass, &u.UnitSizePx, &u.ResourceCost,
 			&u.IsBase, &u.UnifiedVitals, &u.IsHarvester, &u.IsCommandShip,
@@ -228,8 +245,17 @@ func LoadSPAConfigCache() error {
 			&u.DamagePerShot, &u.MaxCooldown, &u.ProjectileSpeed, &u.ProjectileRange, &u.OptimalRange,
 			&u.MaxAmmo, &u.CryoRadius, &u.CryoDurationSeconds, &u.CryoSlowFactor, &u.RallyAuraRadius, &u.IsEnabled,
 			&u.DefaultBaseLoopSlug, &compatRaw, &extRaw,
+			&authorID, &u.AuthorUsername, &u.IsPublished, &u.IsSandboxActive, &baseID,
 		); err != nil {
 			return fmt.Errorf("scan spa_unit_configs: %w", err)
+		}
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			u.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := baseID.String
+			u.BaseID = &v
 		}
 		if u.TurnRate > 0.8 {
 			u.TurnRate = u.TurnRate / 60.0
@@ -301,31 +327,45 @@ func LoadSPAConfigCache() error {
 		}
 	}
 
-	// 5. Data-driven Game Modes (gracefully falls back to built-ins if migration 023 not yet applied)
+	// 5. Data-driven Game Modes (LIVE PUBLISHED ONLY in SPACache)
 	gameModes := make([]models.SPAGameMode, 0)
 	allGameModes := make([]models.SPAGameMode, 0)
 	modeRows, modeErr := Conn.Query(`
 		SELECT
-			mode_key, display_name, description, accent_color,
-			is_builtin, is_enabled, display_order,
-			requires_base_anchors, COALESCE(compatible_map_ids, '[]'::jsonb), min_seats, max_seats,
-			COALESCE(rules, '{}'::jsonb), COALESCE(win_conditions, '{}'::jsonb),
-			showcase_scene, COALESCE(showcase_units, '[]'::jsonb), updated_at
-		FROM spa_game_modes
-		ORDER BY display_order ASC, mode_key ASC
+			gm.mode_key, gm.display_name, gm.description, gm.accent_color,
+			gm.is_builtin, gm.is_enabled, gm.display_order,
+			gm.requires_base_anchors, COALESCE(gm.compatible_map_ids, '[]'::jsonb), gm.min_seats, gm.max_seats,
+			COALESCE(gm.rules, '{}'::jsonb), COALESCE(gm.win_conditions, '{}'::jsonb),
+			gm.showcase_scene, COALESCE(gm.showcase_units, '[]'::jsonb), gm.updated_at,
+			gm.author_id, COALESCE(u.username, ''), gm.is_published, gm.is_sandbox_active, gm.base_id
+		FROM spa_game_modes gm
+		LEFT JOIN players u ON u.id = gm.author_id
+		WHERE gm.is_published = TRUE
+		ORDER BY gm.display_order ASC, gm.mode_key ASC
 	`)
 	if modeErr == nil {
 		defer modeRows.Close()
 		for modeRows.Next() {
 			var m models.SPAGameMode
 			var mapsRaw, rulesRaw, winRaw, showRaw []byte
+			var authorID sql.NullInt64
+			var baseID sql.NullString
 			if err := modeRows.Scan(
 				&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
 				&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
 				&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
 				&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
+				&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
 			); err != nil {
 				return fmt.Errorf("scan spa_game_modes: %w", err)
+			}
+			if authorID.Valid {
+				v := int(authorID.Int64)
+				m.AuthorID = &v
+			}
+			if baseID.Valid {
+				v := baseID.String
+				m.BaseID = &v
 			}
 			m.Rules.MatchTimeLimitSec = -1
 			_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)

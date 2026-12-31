@@ -21,6 +21,8 @@ export interface ModeHeaderAndTemplatesProps {
   onToggleTemplateTray: () => void;
   onCloseTemplateTray: () => void;
   onCreateFromTemplate: (templateId: ModeTemplateId) => void;
+  canCreate?: boolean;
+  canMutate?: boolean;
 }
 
 export const ModeHeaderAndTemplates: React.FC<ModeHeaderAndTemplatesProps> = ({
@@ -37,6 +39,8 @@ export const ModeHeaderAndTemplates: React.FC<ModeHeaderAndTemplatesProps> = ({
   onToggleTemplateTray,
   onCloseTemplateTray,
   onCreateFromTemplate,
+  canCreate = true,
+  canMutate = true,
 }) => {
   return (
     <>
@@ -95,7 +99,7 @@ export const ModeHeaderAndTemplates: React.FC<ModeHeaderAndTemplatesProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {!isCreatingNew && draft && (
+          {!isCreatingNew && draft && canCreate && (
             <DeckButton
               type="button"
               variant="secondary"
@@ -107,7 +111,7 @@ export const ModeHeaderAndTemplates: React.FC<ModeHeaderAndTemplatesProps> = ({
               <span>Duplicate</span>
             </DeckButton>
           )}
-          {!isCreatingNew && draft && !draft.isBuiltin && (
+          {!isCreatingNew && draft && !draft.isBuiltin && canMutate && (
             <DeckButton
               type="button"
               variant="danger"
@@ -123,6 +127,8 @@ export const ModeHeaderAndTemplates: React.FC<ModeHeaderAndTemplatesProps> = ({
             type="button"
             variant="primary"
             size="md"
+            disabled={!canCreate}
+            title={!canCreate ? 'Switch to My Drafts to create new game modes' : undefined}
             onClick={onToggleTemplateTray}
           >
             <Plus className="size-3.5" />

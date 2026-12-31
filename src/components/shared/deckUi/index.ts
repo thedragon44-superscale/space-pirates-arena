@@ -6,3 +6,4 @@ export * from './TacticalNumberInput';
 export * from './TacticalSliderField';
 export * from './AdminConfirmDialog';
 export * from './EngineeringSuiteBar';
+export * from './LaneScopeBar';

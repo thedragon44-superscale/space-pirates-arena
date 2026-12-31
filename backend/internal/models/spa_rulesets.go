@@ -238,6 +238,7 @@ type SPARuleset struct {
 	MenuBGMTrack          string             `json:"menuBgmTrack"` // Global menu BGM ("none" or MinIO/server URL)
 	Tuning                SPATuningConfig    `json:"tuning"`
 	DevTuning             SPADevTuningConfig `json:"-"`
+	DraftMeta
 }
 
 // SPAResource mirrors the PostgreSQL spa_resources table.

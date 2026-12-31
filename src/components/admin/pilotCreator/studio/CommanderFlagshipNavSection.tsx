@@ -56,7 +56,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
       </div>
 
       {/* Row 1: Default Stance, Cadence, Min Hold, HOLD Guard */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-stretch">
         <TacticalField
           fieldId="nav.defaultStance"
           helpKey="nav.defaultStance"
@@ -83,7 +83,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
         <TacticalField
           fieldId="nav.evalIntervalSec"
           helpKey="nav.evalIntervalSec"
-          label="Nav Eval Cadence"
+          label="Navigation Eval Cadence"
           dirty={nDirty('evalIntervalSec')}
           delta={fmtDelta(
             savedBaseline?.flagshipNavConfig.evalIntervalSec,
@@ -140,7 +140,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
         <TacticalSwitchRow
           fieldId="nav.holdWhenEnemyInRange"
           helpKey="nav.holdWhenEnemyInRange"
-          label="HOLD In Range"
+          label="Hold When Enemy In Range"
           size="sm"
           accent="cyan"
           checked={draft.flagshipNavConfig.holdWhenEnemyInRange}
@@ -168,7 +168,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
             <TacticalField
               fieldId="nav.evadeShieldPct"
               helpKey="nav.evadeShieldPct"
-              label="Shield ≤"
+              label="Evade Shield ≤"
               dirty={nDirty('evadeShieldPct')}
               delta={fmtDelta(
                 savedBaseline?.flagshipNavConfig.evadeShieldPct,
@@ -199,7 +199,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
             <TacticalField
               fieldId="nav.evadeHullPct"
               helpKey="nav.evadeHullPct"
-              label="Hull ≤"
+              label="Evade Hull ≤"
               dirty={nDirty('evadeHullPct')}
               delta={fmtDelta(
                 savedBaseline?.flagshipNavConfig.evadeHullPct,
@@ -230,7 +230,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
             <TacticalField
               fieldId="nav.reengageShieldPct"
               helpKey="nav.reengageShieldPct"
-              label="Re-engage ≥"
+              label="Re-engage Shield ≥"
               dirty={nDirty('reengageShieldPct')}
               delta={fmtDelta(
                 savedBaseline?.flagshipNavConfig.reengageShieldPct,
@@ -264,7 +264,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
           <div className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-emerald)]">
             [2 // SUPPORT TRIGGERS — HARVESTERS &amp; ESCORTS]
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch">
             <TacticalSwitchRow
               fieldId="nav.supportHarvesterUnderFire"
               helpKey="nav.supportHarvesterUnderFire"
@@ -289,7 +289,7 @@ export const CommanderFlagshipNavSection: React.FC<CommanderFlagshipNavSectionPr
             <TacticalField
               fieldId="nav.supportMinFriendlyEscorts"
               helpKey="nav.supportMinFriendlyEscorts"
-              label="Nearby Escorts < N"
+              label="Nearby Escorts Below"
               dirty={nDirty('supportMinFriendlyEscorts')}
               delta={fmtDelta(
                 savedBaseline?.flagshipNavConfig.supportMinFriendlyEscorts,

@@ -165,7 +165,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
         </div>
         <div data-config-field="pilot.skill.minRankOrder">
           <div className="flex items-center justify-between gap-1.5 mb-1">
-            <Label className={`${fieldLabelCls} mb-0`}>Min Rank Order (1..6)</Label>
+            <Label className={`${fieldLabelCls} mb-0`}>Minimum Pilot Rank (1–6)</Label>
             <ConfigHelpTrigger fieldKey="pilot.skill.minRankOrder" />
           </div>
           <TacticalNumberInput

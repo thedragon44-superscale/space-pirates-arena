@@ -27,7 +27,7 @@ export const ColorFieldRow: React.FC<ColorFieldRowProps> = ({
     : Boolean(value && value.trim().toLowerCase() !== fallback.trim().toLowerCase());
   return (
     <div className="flex items-center justify-between gap-2 py-1 border-b border-[var(--spa-border-dim)]/50 last:border-b-0">
-      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-secondary)] truncate">
+      <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] whitespace-normal break-words leading-tight text-balance">
         {label}
       </span>
       <div className="flex items-center gap-1 shrink-0">

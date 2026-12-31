@@ -40,7 +40,7 @@ export const RulesetCoreLawsSection: React.FC<RulesetCoreLawsSectionProps> = ({
         <TacticalField
           fieldId="squadCostMultiplier"
           helpKey="squadCostMultiplier"
-          label="Squad Cost Mult"
+          label="Squad Cost Multiplier"
           dirty={rsDirty('squadCostMultiplier')}
           delta={fmtRsDelta(savedRuleset?.squadCostMultiplier, rulesetDraft.squadCostMultiplier)}
           onUndo={
@@ -69,7 +69,7 @@ export const RulesetCoreLawsSection: React.FC<RulesetCoreLawsSectionProps> = ({
         <TacticalField
           fieldId="battalionCostMultiplier"
           helpKey="battalionCostMultiplier"
-          label="Battalion Mult"
+          label="Battalion Cost Multiplier"
           dirty={rsDirty('battalionCostMultiplier')}
           delta={fmtRsDelta(
             savedRuleset?.battalionCostMultiplier,
@@ -212,7 +212,7 @@ export const RulesetCoreLawsSection: React.FC<RulesetCoreLawsSectionProps> = ({
         <TacticalField
           fieldId="cargoDropTtlSec"
           helpKey="cargoDropTtlSec"
-          label="Cargo Drop TTL"
+          label="Cargo Drop Lifetime"
           dirty={rsDirty('cargoDropTtlSec')}
           delta={fmtRsDelta(savedRuleset?.cargoDropTtlSec, rulesetDraft.cargoDropTtlSec)}
           onUndo={
@@ -269,7 +269,7 @@ export const RulesetCoreLawsSection: React.FC<RulesetCoreLawsSectionProps> = ({
         <TacticalField
           fieldId="baseOffloadRadius"
           helpKey="baseOffloadRadius"
-          label="Base Offload Rad"
+          label="Base Offload Radius"
           dirty={rsDirty('baseOffloadRadius')}
           delta={fmtRsDelta(savedRuleset?.baseOffloadRadius, rulesetDraft.baseOffloadRadius)}
           onUndo={

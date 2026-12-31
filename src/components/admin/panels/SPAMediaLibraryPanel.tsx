@@ -22,10 +22,14 @@ import {
   NarrativeAsset,
   NarrativeAssetCategory,
   NarrativeAssetReference,
+  adminCloneNarrativeAssetToDraft,
+  adminDeactivateNarrativeAsset,
   adminDeleteNarrativeAsset,
   adminDeleteSfxBinding,
   adminListNarrativeAssets,
+  adminPublishNarrativeAsset,
   adminPutSfxBinding,
+  adminSetNarrativeAssetSandboxActive,
   adminUploadNarrativeAsset,
 } from '../../../services/campaignAdminService';
 import { loadRemoteBgmTracks } from '../../../audio/bgmCatalog';
@@ -46,10 +50,14 @@ import {
   DeckButton,
   DeckIconButton,
   InlineConfirmArm,
+  type LaneScope,
+  LaneScopeBar,
+  type LaneSortBy,
   TacticalAudioStrip,
   TacticalMediaSlot,
   TacticalSegmentedControl,
   TacticalSelect,
+  useDevAuthors,
 } from '../ui';
 
 const CATEGORY_TABS: Array<{
@@ -163,6 +171,16 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   const [tagFilter, setTagFilter] = useState<string>('ALL');
   const [unassignedOnly, setUnassignedOnly] = useState<boolean>(false);
 
+  const isAdmin = canManageSfxBindings;
+  const [laneScope, setLaneScope] = useState<LaneScope>(isAdmin ? 'live' : 'drafts');
+  const [authorFilter, setAuthorFilter] = useState<number | null>(null);
+  const [sortBy, setSortBy] = useState<LaneSortBy>('updated_desc');
+  const devAuthors = useDevAuthors(isAdmin);
+  const scopeQuery = useMemo(
+    () => ({ scope: laneScope, authorId: isAdmin ? authorFilter : null, sortBy }),
+    [laneScope, isAdmin, authorFilter, sortBy]
+  );
+
   const [assets, setAssets] = useState<NarrativeAsset[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -249,7 +267,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const list = await adminListNarrativeAssets(category, query);
+      const list = await adminListNarrativeAssets(category, query, scopeQuery);
       if (fetchSeqRef.current !== seq) return;
       setAssets(list);
       setBrokenById({});
@@ -262,7 +280,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
         setLoading(false);
       }
     }
-  }, [category, query]);
+  }, [category, query, scopeQuery]);
 
   useEffect(() => {
     useAdminAudioStore.getState().stop();
@@ -533,9 +551,21 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
           </div>
         </div>
 
-        {/* Filter Bar: Codec + Tag + Unassigned SFX (Browse mode only) */}
+        {/* Editor-Local Lane Scope Bar + Filter Bar (Browse mode only) */}
         {effectiveMode === 'browse' && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-col gap-2 pt-0.5">
+            <LaneScopeBar
+              compact
+              scope={laneScope}
+              onScopeChange={setLaneScope}
+              authorFilter={authorFilter}
+              onAuthorFilterChange={setAuthorFilter}
+              sortBy={sortBy}
+              onSortChange={setSortBy}
+              devAuthors={devAuthors}
+              isAdmin={isAdmin}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {codecOptions.length > 2 && (
                 <TacticalSegmentedControl
@@ -584,6 +614,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
             <span className="text-[10px] font-mono text-[var(--spa-text-muted)]">
               {activeCategoryMeta.hint}
             </span>
+            </div>
           </div>
         )}
       </div>
@@ -717,6 +748,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                     category,
                     label: customLabel.trim() || cleanLabelFromFilename(file.name),
                     tags: parsedTags,
+                    scope: laneScope,
                   });
                   handleAssetsCreated([created]);
                   onConsumedInitialMedia?.();
@@ -1100,7 +1132,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                             <Copy className="size-3" />
                           )}
                         </DeckIconButton>
-                        {canDelete && (
+                        {(canDelete || asset.isPublished === false) && (
                           <InlineConfirmArm
                             iconOnly
                             confirmPrompt="DEL?"
@@ -1109,6 +1141,72 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                           />
                         )}
                       </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--spa-border-dim)]/60 font-mono text-[9px]">
+                      {asset.isPublished !== false ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void adminCloneNarrativeAssetToDraft(asset.id)
+                                .then(() => setLaneScope('drafts'))
+                                .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                            }}
+                            className="px-1.5 py-0.5 border border-cyan-400/50 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 uppercase cursor-pointer"
+                          >
+                            Clone Draft
+                          </button>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void adminDeactivateNarrativeAsset(asset.id)
+                                  .then(() => fetchAssets())
+                                  .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                              }}
+                              className="px-1.5 py-0.5 border border-rose-400/50 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20 uppercase cursor-pointer"
+                            >
+                              Deactivate
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <label className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-amber-400/40 bg-black/30 text-amber-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(asset.isSandboxActive)}
+                              onChange={(e) => {
+                                const next = e.target.checked;
+                                void adminSetNarrativeAssetSandboxActive(asset.id, next)
+                                  .then(() =>
+                                    setAssets((prev) =>
+                                      prev.map((x) =>
+                                        x.id === asset.id ? { ...x, isSandboxActive: next } : x
+                                      )
+                                    )
+                                  )
+                                  .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+                              }}
+                              className="accent-amber-400 cursor-pointer"
+                            />
+                            <span>SANDBOX</span>
+                          </label>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void adminPublishNarrativeAsset(asset.id)
+                                  .then(() => fetchAssets())
+                                  .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+                              }}
+                              className="px-1.5 py-0.5 border border-emerald-400/60 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/35 uppercase cursor-pointer"
+                            >
+                              Publish
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                     {onSelect && (
                       <DeckButton
