@@ -7,7 +7,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Anchor, ExternalLink, Shield, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { ChamferButton, SkinChrome, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -251,44 +250,45 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
       : `Slot 0${activeSlot} (Empty)`;
 
     const headerRight = (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Badge size="xs" variant="cyan" className="spa-tabular">
+      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
+        <Badge size="xs" variant="cyan" className="spa-badge-xxs h-5 px-[11px] text-[8.5px] spa-tabular">
           {fleetPilotCount}/40 Pilots
         </Badge>
-        <Badge size="xs" variant="amber" className="spa-tabular">
+        <Badge size="xs" variant="amber" className="spa-badge-xxs h-5 px-[11px] text-[8.5px] spa-tabular">
           FC {validation.fleetCommanderCount}/1
         </Badge>
 
-        <ToggleGroup
-          multiple={false}
-          spacing={0}
-          size="xs"
-          value={[String(activeSlot)]}
-          onValueChange={(nextValues) => {
-            if (nextValues.length === 0) return;
-            const slot = Number(nextValues[0]);
-            if (Number.isInteger(slot) && slot >= 1 && slot <= 5 && slot !== activeSlot) {
-              onSelectSlot(slot);
-            }
-          }}
+        {/* Standalone Un-Framed Loadout Slot Keys (btn_icon.webp, 24px, gap-1) */}
+        <div
+          role="group"
           aria-label="Select Barracks Loadout Slot"
+          className="flex items-center gap-1 shrink-0"
         >
           {LOADOUT_SLOTS.map((slot) => {
             const saved = loadouts.find((l) => l.slotIndex === slot);
+            const isSelected = slot === activeSlot;
             return (
               <Tooltip key={slot}>
                 <TooltipTrigger
                   render={
-                    <ToggleGroupItem
-                      value={String(slot)}
-                      tone="cyan"
-                      className="relative h-5 w-7 min-w-0 px-0 font-mono text-[9px] font-extrabold uppercase"
+                    <button
+                      type="button"
+                      aria-pressed={isSelected}
+                      aria-label={`Loadout Slot 0${slot}`}
+                      onClick={() => {
+                        if (slot !== activeSlot) onSelectSlot(slot);
+                      }}
+                      className={`spa-icon-bezel-btn size-6 rounded-none font-mono text-[9px] font-extrabold uppercase select-none spa-snap cursor-pointer ${
+                        isSelected
+                          ? 'spa-icon-bezel-active-cyan bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
+                          : 'text-[var(--spa-text-secondary)] hover:text-[#f4f5f0]'
+                      }`}
                     />
                   }
                 >
-                  <span>0{slot}</span>
+                  <span className="relative z-10 leading-none">0{slot}</span>
                   {saved && (
-                    <span className="absolute top-0.5 right-0.5 size-1 bg-[var(--spa-cyan)]" />
+                    <span className="pointer-events-none absolute top-0.5 right-0.5 z-10 size-1 bg-[var(--spa-cyan)]" />
                   )}
                 </TooltipTrigger>
                 <TooltipContent side="top" className="font-mono text-[10px]">
@@ -297,7 +297,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
               </Tooltip>
             );
           })}
-        </ToggleGroup>
+        </div>
 
         {onOpenBarracks && (
           <ChamferButton
@@ -382,7 +382,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
             }
             contentClassName="p-3.5 gap-3"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
+            <div className="flex items-center justify-between gap-2 min-w-0 flex-nowrap pb-1.5 border-b border-white/[0.08]">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-cyan)] shrink-0">
                   <Anchor className="size-3.5" />
@@ -424,7 +424,7 @@ export const ArenaDockingCard: React.FC<ArenaDockingCardProps> = React.memo(
           }
           contentClassName="p-3.5 gap-3"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
+          <div className="flex items-center justify-between gap-2 min-w-0 flex-nowrap pb-1.5 border-b border-white/[0.08]">
             <div className="flex items-center gap-2 min-w-0">
               <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
                 <Anchor className="size-3.5" />

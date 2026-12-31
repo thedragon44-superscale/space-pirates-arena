@@ -75,7 +75,7 @@ export const FlagshipPilotBay: React.FC<FlagshipPilotBayProps> = React.memo(
       <div className="relative z-10 p-[5px] bg-transparent">
         <div
           className={cn(
-            'relative z-10 flex items-center gap-3 pl-3 pr-2.5 py-2 spa-snap',
+            'relative z-10 flex items-center gap-2.5 pl-3 pr-2.5 py-1.5 spa-snap',
             hasError
               ? 'bg-rose-950/65 shadow-[inset_0_0_16px_rgba(244,63,94,0.35)]'
               : pilot

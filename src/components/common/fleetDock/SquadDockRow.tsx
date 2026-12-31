@@ -112,7 +112,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   // Loading skeleton matching exact Sync-Pair + Telemetry Spine geometry
   if (!pilotDock || !pilotLookups) {
     return (
-      <div className="relative bg-white/[0.028] pl-2.5 pr-2 py-1.5 flex flex-col gap-1.5 spa-snap">
+      <div className="relative bg-white/[0.028] pl-2.5 pr-2 py-1 flex flex-col gap-1 spa-snap">
         <div
           className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"
           style={{ backgroundColor: sqStyle.hex }}
@@ -199,7 +199,7 @@ export const SquadDockRow: React.FC<SquadDockRowProps> = ({
   );
 
   return (
-    <div className="group/squad relative bg-white/[0.028] hover:bg-white/[0.05] pl-2.5 pr-2 py-1.5 flex flex-col gap-1.5 spa-snap">
+    <div className="group/squad relative bg-white/[0.028] hover:bg-white/[0.05] pl-2.5 pr-2 py-1 flex flex-col gap-1 spa-snap">
       {/* Left-Edge Squad Accent Bar */}
       <div
         className="pointer-events-none absolute inset-y-0 left-0 w-[3px]"

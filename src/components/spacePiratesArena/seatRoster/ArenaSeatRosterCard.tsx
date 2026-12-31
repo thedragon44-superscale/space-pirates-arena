@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/seatRoster/ArenaSeatRosterCard.tsx
 // Minimal fixed-geometry Seat Strip & Soldier Select Modal (<Dialog>) for ArenaLobbyView.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Lock, Plus, Star, Unlock, User, X } from 'lucide-react';
+import { Lock, LogOut, Plus, Star, Unlock, X } from 'lucide-react';
 import { getSeatPaletteColors, useSettingsStore } from '@/config/settingsStore';
 import { SPASeatSnapshot, SeatKind } from '@/parsers/spacePiratesArenaCodec';
 import type { PilotProfile, PilotRank } from '@/services/pilotAdminService';
@@ -23,7 +23,6 @@ import {
 } from '@/utils/factionStyles';
 import { Badge } from '@/components/ui/badge';
 import { SkinChrome, TacticalFrame } from '@/components/ui/tactical';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   Tooltip,
   TooltipContent,
@@ -390,30 +389,16 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
         </span>
       </div>
 
-      {/* Co-op & Team Matchup Preset Strip */}
+      {/* Co-op & Team Matchup Preset Strip (Standalone Un-Framed Buttons) */}
       {allowTeams && onSetSeatTeam && canManageSeats && availableSeats.length >= 2 && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-y border-white/[0.06] py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 py-1">
           <span className="text-[9px] font-mono uppercase tracking-wider text-[var(--spa-text-muted)]">
             Teams / Co-op
           </span>
-          <ToggleGroup
-            multiple={false}
-            spacing={0}
-            size="xs"
+          <div
+            role="group"
             aria-label="Team Matchup Preset"
-            value={[activeTeamSummary.toLowerCase()]}
-            onValueChange={(nextValues) => {
-              const preset = nextValues[0];
-              if (
-                preset === 'ffa' ||
-                preset === '1v1' ||
-                preset === '1v2' ||
-                preset === '2v2' ||
-                preset === '1v3'
-              ) {
-                applyTeamPreset(preset);
-              }
-            }}
+            className="flex items-center gap-1"
           >
             {(
               [
@@ -425,17 +410,34 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               ] as const
             )
               .filter(([, , show]) => show)
-              .map(([preset, label]) => (
-                <ToggleGroupItem
-                  key={preset}
-                  value={preset}
-                  tone="cyan"
-                  className="h-5 min-w-0 px-2 font-mono text-[9px] font-bold uppercase tracking-[0.04em]"
-                >
-                  {label}
-                </ToggleGroupItem>
-              ))}
-          </ToggleGroup>
+              .map(([preset, label]) => {
+                const isActive = activeTeamSummary.toLowerCase() === label.toLowerCase();
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => applyTeamPreset(preset)}
+                    className={`relative isolate h-6 px-2 inline-flex items-center justify-center rounded-none border-0 bg-transparent font-mono text-[10px] uppercase leading-none outline-none select-none spa-snap cursor-pointer focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)] ${
+                      isActive
+                        ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                        : 'text-[var(--spa-text-secondary)] font-bold hover:text-[#f4f5f0] hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    {isActive && (
+                      <SkinChrome
+                        slot="segment-active"
+                        tone="cyan"
+                        size="xs"
+                        underlay
+                        className="spa-segment-active-compact"
+                      />
+                    )}
+                    <span className="relative z-10 leading-none">{label}</span>
+                  </button>
+                );
+              })}
+          </div>
         </div>
       )}
 
@@ -473,7 +475,7 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
               // Room managers (Host / All-Bot lobby) open the Soldier picker so they can assign
               // a 4th AI for fully spectated matches, with a 1-click "Take Seat" option on hover or in the modal.
               const directJoinOnClick = !mySeat && isOpenHuman && !canManageSeats;
-              const canTakeSeatAsHost = !mySeat && canManageSeats;
+              const canClaimSeat = !mySeat && (isOpenHuman || canManageSeats);
               const clickable = directJoinOnClick || editable;
               const isPvP = matchMode === 'pvp';
 
@@ -536,30 +538,29 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     />
                   </button>
 
-                  {canTakeSeatAsHost && (
-                    <Tooltip>
-                      <TooltipTrigger
-                        render={
-                          <button
-                            type="button"
-                            aria-label={`Take seat S${idx + 1} as Human`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              if (isClosed) {
-                                onConfigureSeat(idx, SeatKind.Human, '', 0, 0);
-                              }
-                              onJoinSeat(idx);
-                            }}
-                            className="spa-icon-bezel-btn absolute top-1.5 right-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-emerald)] opacity-0 group-hover/empty:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer"
-                          />
-                        }
-                      >
-                        <User className="relative z-10 size-3" />
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="font-mono text-[10px]">
-                        Take seat S{idx + 1}
-                      </TooltipContent>
-                    </Tooltip>
+                  {canClaimSeat && (
+                    <Badge
+                      size="xs"
+                      variant="emerald"
+                      render={
+                        <button
+                          type="button"
+                          title="Click to take this seat"
+                          aria-label={`Take seat S${idx + 1}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (isClosed && canManageSeats) {
+                              onConfigureSeat(idx, SeatKind.Human, '', 0, 0);
+                            }
+                            onJoinSeat(idx);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        />
+                      }
+                      className="spa-badge-xxs absolute top-1.5 right-1.5 z-30 h-4 px-[9px] text-[6.5px] cursor-pointer border-0 outline-none spa-snap hover:brightness-110 active:scale-[0.98] focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]"
+                    >
+                      TAKE SEAT
+                    </Badge>
                   )}
 
                   {canManageSeats && isPvP && (
@@ -765,28 +766,32 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                     </button>
                   )}
 
-                  {/* Top-Right: Host / You / AI Switch Badge */}
-                  {isMe && isHost ? (
+                  {/* Top-Right: Interactive Host/You (Leave Seat) / Take Seat / Non-Interactive Host Badge */}
+                  {isMe ? (
                     <Badge
                       size="xs"
-                      variant="amber"
-                      aria-label="Host (You)"
-                      title="Host (You)"
-                      onClick={(e) => e.stopPropagation()}
-                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
+                      variant={isHost ? 'amber' : 'cyan'}
+                      render={
+                        <button
+                          type="button"
+                          title="Click to leave seat"
+                          aria-label={isHost ? 'Host (You) — Click to leave seat' : 'You — Click to leave seat'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleClearSeat(seat, true);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        />
+                      }
+                      className={`group/seatact spa-seat-leave-chip spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px] cursor-pointer border-0 outline-none spa-snap hover:brightness-110 active:scale-[0.98] focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]`}
                     >
-                      HOST
-                    </Badge>
-                  ) : isMe ? (
-                    <Badge
-                      size="xs"
-                      variant="cyan"
-                      aria-label="You"
-                      title="You"
-                      onClick={(e) => e.stopPropagation()}
-                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
-                    >
-                      YOU
+                      <span className="inline-flex items-center gap-0.5 group-hover/seatact:hidden">
+                        {isHost ? 'HOST' : 'YOU'}
+                      </span>
+                      <span className="hidden items-center gap-0.5 group-hover/seatact:inline-flex">
+                        <LogOut className="size-2 shrink-0" />
+                        <span>LEAVE</span>
+                      </span>
                     </Badge>
                   ) : isOtherHuman && seat.seatIndex === hostSeatIndex ? (
                     <Badge
@@ -795,26 +800,31 @@ export const ArenaSeatRosterCard: React.FC<ArenaSeatRosterCardProps> = React.mem
                       aria-label="Room Host"
                       title="Room Host"
                       onClick={(e) => e.stopPropagation()}
-                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px]`}
+                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[7px] cursor-default`}
                     >
                       HOST
                     </Badge>
                   ) : canSwitchHostHere ? (
-                    <button
-                      type="button"
-                      aria-label={`Switch Host to ${displayName} in seat S${idx + 1}`}
-                      title="Switch Host to this Soldier"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSwitchHostToSeat(seat);
-                      }}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                      }}
-                      className={`spa-icon-bezel-btn absolute ${topActionOffsetClass} right-1.5 z-30 size-5 flex items-center justify-center text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 spa-snap cursor-pointer`}
+                    <Badge
+                      size="xs"
+                      variant="amber"
+                      render={
+                        <button
+                          type="button"
+                          title={`Click to take seat S${idx + 1}`}
+                          aria-label={`Switch Host to ${displayName} in seat S${idx + 1}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSwitchHostToSeat(seat);
+                          }}
+                          onKeyDown={(e) => e.stopPropagation()}
+                        />
+                      }
+                      className={`spa-badge-xxs absolute ${topActionOffsetClass} right-1.5 z-30 h-4 px-[9px] text-[6.5px] opacity-0 group-hover/seat:opacity-100 focus-visible:opacity-100 cursor-pointer border-0 outline-none spa-snap hover:brightness-110 active:scale-[0.98] focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]`}
                     >
-                      <Star className="relative z-10 size-3" />
-                    </button>
+                      <Star className="size-2 shrink-0" />
+                      <span>TAKE</span>
+                    </Badge>
                   ) : null}
 
                   {/* Bottom-Left: Team Badge (FFA / T1..T4) or RDY/WAIT when Teams Disabled */}

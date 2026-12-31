@@ -1271,6 +1271,11 @@ textarea.spa-input-deck {
   border-image-width: 0 8px 0 8px !important;
 }
 
+.spa-seat-leave-chip:hover > .spa-skin-badge-chip,
+.spa-seat-leave-chip:focus-visible > .spa-skin-badge-chip {
+  filter: brightness(0.94) contrast(1.10) sepia(0.60) saturate(3.2) hue-rotate(312deg);
+}
+
 .spa-skin-badge-chip.spa-skin-size-xs,
 .spa-skin-badge-chip.spa-badge-chip-xs {
   border-image-width: 0 13px 0 13px;
@@ -1353,6 +1358,10 @@ textarea.spa-input-deck {
 .spa-skin-segment-active.spa-skin-size-xs,
 .spa-skin-segment-active.spa-skin-size-sm {
   border-image-width: 0 23px 0 23px;
+}
+
+.spa-skin-segment-active.spa-segment-active-compact {
+  border-image-width: 0 10px 0 10px;
 }
 
 /* Inset well shell for segment_tray.webp (zero square outer corner bleed) */

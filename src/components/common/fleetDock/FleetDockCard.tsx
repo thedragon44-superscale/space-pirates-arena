@@ -15,8 +15,7 @@ import {
   fetchSPACosmeticKits,
 } from '../../../services/spaService';
 import { cn } from '@/lib/utils';
-import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { SkinChrome, TacticalFrame } from '@/components/ui/tactical';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type {
   FleetDockCardProps,
@@ -405,7 +404,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           scrollableSquads && 'h-full min-h-0',
           className
         )}
-        contentClassName="relative overflow-hidden p-[var(--spa-layout-fleet-dock-pad,10px)] gap-[var(--spa-layout-fleet-dock-gap,6px)]"
+        contentClassName="relative overflow-hidden p-2.5 gap-1.5"
       >
         {/* z-0: Static Hangar Bay Backdrop */}
         <img
@@ -423,45 +422,54 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
           style={HANGAR_SCRIM_STYLE}
         />
 
-        {/* Compact Header & Strict I / II Battalion Toggle */}
-        <div className="relative z-10 shrink-0 flex flex-wrap justify-between items-center gap-2 border-b border-white/[0.08] pb-1.5">
-          <div className="flex items-center gap-2">
-            <div className="size-6 bg-black/45 flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
-              <Anchor className="size-3.5" />
+        {/* Single-Row Compact Header & Standalone I / II Battalion Toggles */}
+        <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 min-w-0 flex-nowrap h-7 border-b border-white/[0.08] pb-1">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="size-5 bg-black/45 flex items-center justify-center text-[var(--spa-amber-hot)] shrink-0">
+              <Anchor className="size-3" />
             </div>
-            <h2 className="font-display text-sm font-bold text-[var(--spa-text-primary)] uppercase tracking-wider leading-none whitespace-nowrap">
+            <h2 className="font-display text-[13px] font-bold text-[var(--spa-text-primary)] uppercase tracking-wider leading-none truncate">
               {title}
             </h2>
 
-            {/* Strict I / II Inline Battalion Toggle (segment_tray + segment_active) */}
-            <ToggleGroup
-              multiple={false}
-              spacing={0}
-              size="xs"
-              value={[String(activeBattalion)]}
-              onValueChange={(nextValues) => {
-                if (nextValues.length === 0) return;
-                const val = nextValues[0];
-                if (val === '1' || val === '2') {
-                  setActiveBattalion(Number(val) as 1 | 2);
-                  setDragState(null);
-                  setDragOverSlot(null);
-                }
-              }}
+            {/* Standalone Un-Framed I / II Battalion Toggles */}
+            <div
+              role="group"
               aria-label="Active Battalion"
-              className="ml-0.5"
+              className="flex items-center gap-0.5 shrink-0 ml-0.5"
             >
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <ToggleGroupItem
-                      value="1"
-                      tone="amber"
-                      className="h-5 w-7 min-w-0 px-0 font-mono text-[10px] font-extrabold uppercase"
+                    <button
+                      type="button"
+                      aria-pressed={activeBattalion === 1}
+                      onClick={() => {
+                        if (activeBattalion !== 1) {
+                          setActiveBattalion(1);
+                          setDragState(null);
+                          setDragOverSlot(null);
+                        }
+                      }}
+                      className={cn(
+                        'relative isolate h-6 min-w-[24px] px-1.5 inline-flex items-center justify-center rounded-none border-0 bg-transparent font-mono text-[10px] font-extrabold uppercase leading-none outline-none select-none spa-snap cursor-pointer focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+                        activeBattalion === 1
+                          ? 'text-[var(--spa-ink-dark)] [text-shadow:none]'
+                          : 'text-[var(--spa-text-secondary)] hover:text-[#f4f5f0] hover:bg-white/[0.06]'
+                      )}
                     />
                   }
                 >
-                  I
+                  {activeBattalion === 1 && (
+                    <SkinChrome
+                      slot="segment-active"
+                      tone="amber"
+                      size="xs"
+                      underlay
+                      className="spa-segment-active-compact"
+                    />
+                  )}
+                  <span className="relative z-10 leading-none">I</span>
                 </TooltipTrigger>
                 <TooltipContent side="top" className="font-mono text-[10px]">
                   Battalion I · Keys 1–4 ({battalionCounts.b1}/4)
@@ -471,37 +479,60 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
               <Tooltip>
                 <TooltipTrigger
                   render={
-                    <ToggleGroupItem
-                      value="2"
-                      tone="cyan"
-                      className="h-5 w-7 min-w-0 px-0 font-mono text-[10px] font-extrabold uppercase"
+                    <button
+                      type="button"
+                      aria-pressed={activeBattalion === 2}
+                      onClick={() => {
+                        if (activeBattalion !== 2) {
+                          setActiveBattalion(2);
+                          setDragState(null);
+                          setDragOverSlot(null);
+                        }
+                      }}
+                      className={cn(
+                        'relative isolate h-6 min-w-[24px] px-1.5 inline-flex items-center justify-center rounded-none border-0 bg-transparent font-mono text-[10px] font-extrabold uppercase leading-none outline-none select-none spa-snap cursor-pointer focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+                        activeBattalion === 2
+                          ? 'text-[var(--spa-ink-dark)] [text-shadow:none]'
+                          : 'text-[var(--spa-text-secondary)] hover:text-[#f4f5f0] hover:bg-white/[0.06]'
+                      )}
                     />
                   }
                 >
-                  II
+                  {activeBattalion === 2 && (
+                    <SkinChrome
+                      slot="segment-active"
+                      tone="cyan"
+                      size="xs"
+                      underlay
+                      className="spa-segment-active-compact"
+                    />
+                  )}
+                  <span className="relative z-10 leading-none">II</span>
                 </TooltipTrigger>
                 <TooltipContent side="top" className="font-mono text-[10px]">
                   Battalion II · Shift → Keys 1–4 ({battalionCounts.b2}/4) · Black-Bordered
                 </TooltipContent>
               </Tooltip>
-            </ToggleGroup>
+            </div>
           </div>
 
-          {headerRight && <div className="flex flex-wrap items-center gap-1.5">{headerRight}</div>}
+          {headerRight && (
+            <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">{headerRight}</div>
+          )}
         </div>
 
-        {/* Zero-Shift Status Overlay Toast */}
+        {/* Slim Non-Wrapping Status Overlay Strip (Zero Vertical Layout Shift) */}
         {statusToast && (
-          <TelemetryWell
+          <div
             role="status"
-            tone={statusToast.kind === 'ok' ? 'emerald' : 'danger'}
-            compact
-            className="pointer-events-auto absolute top-11 right-3.5 z-30 max-w-[calc(100%-1.75rem)] shadow-md"
-            contentClassName={`px-2.5 py-1 text-[10px] font-bold flex items-center gap-2 ${
-              statusToast.kind === 'ok' ? 'text-[var(--spa-emerald)]' : 'text-[#ffb4c2]'
-            }`}
+            className={cn(
+              'pointer-events-auto absolute top-9 right-2.5 z-30 h-5 px-2 max-w-[calc(100%-1.5rem)] flex items-center gap-1.5 text-[10px] font-mono font-bold shadow-[0_4px_14px_rgba(0,0,0,0.85)]',
+              statusToast.kind === 'ok'
+                ? 'bg-[#071a16]/95 text-[var(--spa-emerald)]'
+                : 'bg-[#1f0910]/95 text-[#ffb4c2]'
+            )}
           >
-            <span className="truncate">{statusToast.text}</span>
+            <span className="min-w-0 truncate">{statusToast.text}</span>
             {onDismissStatus && (
               <button
                 type="button"
@@ -512,7 +543,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
                 <X className="size-3" />
               </button>
             )}
-          </TelemetryWell>
+          </div>
         )}
 
         {/* Dedicated Fleet Commander (Player-Controlled Flagship Pilot) Bay — pinned above squads */}
@@ -536,9 +567,7 @@ export const FleetDockCard: React.FC<FleetDockCardProps> = React.memo(
             activeBattalion === 2 && 'shadow-[inset_0_2px_0_rgba(0,229,255,0.42)]'
           )}
         >
-          <div
-            className="grid grid-cols-1 gap-[var(--spa-layout-fleet-dock-gap,6px)]"
-          >
+          <div className="grid grid-cols-1 gap-1.5">
             {visibleSquadIds.map((sqId, sqIdx) => {
               const isFirstVisible = sqIdx === 0;
               return (
