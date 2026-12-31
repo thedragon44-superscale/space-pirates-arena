@@ -14,7 +14,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ChamferButton, TacticalFrame } from '@/components/ui/tactical';
+import {
+  ChamferButton,
+  TacticalFrame,
+  TacticalSelectableTile,
+} from '@/components/ui/tactical';
 
 export interface ModeMapCompatResult {
   compatible: boolean;
@@ -386,19 +390,15 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                 }
 
                 return (
-                  <button
+                  <TacticalSelectableTile
                     key={mode.modeKey}
-                    type="button"
+                    selected={isSelected}
+                    accent="cyan"
                     onClick={() => {
                       onSelectMode(mode.modeKey);
                       onOpenChange(false);
                     }}
-                    className={cn(
-                      'group flex flex-col text-left overflow-hidden spa-chamfer-sm spa-surface-well border transition-all cursor-pointer',
-                      isSelected
-                        ? 'border-[var(--spa-cyan)] ring-1 ring-[var(--spa-cyan)]/60 bg-[#081529]'
-                        : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]/80 hover:bg-[#0a1324]'
-                    )}
+                    contentClassName="flex flex-col text-left"
                   >
                     <ModeCardVignette mode={mode} />
 
@@ -517,7 +517,7 @@ export const ArenaModePickerModal: React.FC<ArenaModePickerModalProps> = ({
                         )}
                       </div>
                     </div>
-                  </button>
+                  </TacticalSelectableTile>
                 );
               })}
             </div>

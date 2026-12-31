@@ -23,7 +23,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { ChamferButton } from '@/components/ui/tactical';
+import { ChamferButton, TacticalSelectableTile } from '@/components/ui/tactical';
 
 export interface ArenaBgmPickerModalProps {
   open: boolean;
@@ -140,25 +140,15 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
               const isMissing = opt.source === 'missing';
 
               return (
-                <div
+                <TacticalSelectableTile
                   key={opt.value}
-                  role="button"
-                  tabIndex={canEdit ? 0 : -1}
-                  aria-disabled={!canEdit}
+                  as="div"
+                  selected={isSelected}
+                  accent="cyan"
+                  disabled={!canEdit}
                   onClick={() => handleChoose(opt.value)}
-                  onKeyDown={(e) => {
-                    if (canEdit && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      handleChoose(opt.value);
-                    }
-                  }}
-                  className={cn(
-                    'flex items-center justify-between gap-2.5 px-3 py-2 spa-chamfer-sm border spa-snap',
-                    canEdit ? 'cursor-pointer' : 'cursor-default opacity-80',
-                    isSelected
-                      ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)]'
-                      : 'spa-surface-well border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
-                  )}
+                  className={!canEdit ? 'opacity-80' : undefined}
+                  contentClassName="flex items-center justify-between gap-2.5 px-3 py-2"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {isSilent ? (
@@ -242,7 +232,7 @@ export const ArenaBgmPickerModal: React.FC<ArenaBgmPickerModalProps> = ({
                       </span>
                     )}
                   </div>
-                </div>
+                </TacticalSelectableTile>
               );
             })}
           </div>

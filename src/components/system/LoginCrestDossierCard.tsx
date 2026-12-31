@@ -9,7 +9,11 @@ import {
   type LoginWildCardConfig,
 } from '../../services/loginShowcaseService';
 import { cn } from '@/lib/utils';
-import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
+import {
+  TacticalFrame,
+  TacticalSelectableTile,
+  TelemetryWell,
+} from '@/components/ui/tactical';
 
 export interface LoginCrestDossierCardProps {
   wildCard: LoginWildCardConfig;
@@ -134,22 +138,18 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
           const hasValidImage = Boolean(crest.imageUrl && !brokenUrls[crest.imageUrl]);
 
           return (
-            <button
+            <TacticalSelectableTile
               key={crest.id}
-              type="button"
+              selected={isActive}
+              accent="amber"
+              customAccentColor={accent}
               onClick={() => setSelectedId(crest.id)}
               onMouseEnter={() => setHoveredId(crest.id)}
               onMouseLeave={() => setHoveredId(null)}
               onFocus={() => setHoveredId(crest.id)}
               onBlur={() => setHoveredId(null)}
-              style={{
-                borderColor: isActive ? accent : undefined,
-                boxShadow: isActive ? `0 0 18px ${accent}33, inset 0 0 18px ${accent}18` : undefined,
-              }}
-              className={cn(
-                'group relative flex flex-col items-center justify-between gap-1.5 p-2.5 sm:p-3 spa-chamfer-sm border spa-snap cursor-pointer min-h-[104px] lg:min-h-0 bg-[#070c18]/90 text-center overflow-hidden',
-                !isActive && 'border-[var(--spa-border-dim)] hover:bg-[#0d1527]'
-              )}
+              className="min-h-[104px] lg:min-h-0"
+              contentClassName="relative flex flex-col items-center justify-between gap-1.5 p-2 sm:p-2.5 text-center"
             >
               {/* Top Accent Hairline */}
               <span
@@ -168,7 +168,7 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
                     src={crest.imageUrl}
                     alt={`${crest.name} (${crest.code}) crest`}
                     onError={() => markBroken(crest.imageUrl)}
-                    className="max-h-14 sm:max-h-20 lg:max-h-[76px] max-w-[88%] object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
+                    className="max-h-14 sm:max-h-20 lg:max-h-[72px] max-w-[88%] object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.75)]"
                   />
                 ) : (
                   <div
@@ -177,7 +177,7 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
                       backgroundColor: `${accent}16`,
                       color: accent,
                     }}
-                    className="size-12 sm:size-14 lg:size-[58px] spa-chamfer-sm border-2 flex flex-col items-center justify-center font-display font-black tracking-[0.14em] text-sm sm:text-base shadow-inner"
+                    className="size-12 sm:size-14 lg:size-[54px] spa-chamfer-sm border-2 flex flex-col items-center justify-center font-display font-black tracking-[0.14em] text-sm sm:text-base shadow-inner"
                   >
                     <span>{crest.code}</span>
                   </div>
@@ -189,17 +189,17 @@ export const LoginCrestDossierCard: React.FC<LoginCrestDossierCardProps> = ({
                 <span
                   style={{ color: isActive ? accent : undefined }}
                   className={cn(
-                    'font-mono text-[10px] font-bold uppercase tracking-[0.18em] leading-none',
+                    'font-mono text-[10px] font-bold uppercase tracking-[0.14em] leading-none',
                     !isActive && 'text-[var(--spa-text-secondary)]'
                   )}
                 >
                   {crest.code}
                 </span>
-                <span className="font-display text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] truncate w-full mt-1">
+                <span className="font-sans text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--spa-text-primary)] truncate w-full mt-1 leading-tight">
                   {crest.name}
                 </span>
               </div>
-            </button>
+            </TacticalSelectableTile>
           );
         })}
       </div>

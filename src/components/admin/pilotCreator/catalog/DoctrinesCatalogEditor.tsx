@@ -13,6 +13,7 @@ import {
   TacticalSelect,
   TacticalSliderField,
 } from '@/components/admin/ui';
+import { TacticalSelectableTile } from '@/components/ui/tactical';
 import {
   type CatalogDoctrine,
   type PilotAdminCatalogResponse,
@@ -146,9 +147,10 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
           </Button>
           <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
             {filteredCatalogDoctrines.map((d) => (
-              <button
+              <TacticalSelectableTile
                 key={d.doctrineId}
-                type="button"
+                selected={doctrineDraft.doctrineId === d.doctrineId}
+                accent="amber"
                 disabled={busy}
                 onClick={() =>
                   onChangeDraft({
@@ -157,14 +159,10 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                     extraParams: { ...(d.extraParams ?? {}) },
                   })
                 }
-                className={`p-3 rounded-md border text-left cursor-pointer transition ${
-                  doctrineDraft.doctrineId === d.doctrineId
-                    ? 'border-amber-400 bg-amber-500/15'
-                    : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-                }`}
+                contentClassName="p-2.5"
               >
-                <div className="flex justify-between gap-2 items-start">
-                  <span className="text-sm font-semibold text-slate-100">{d.displayName}</span>
+                <div className="flex justify-between gap-2 items-start min-w-0">
+                  <span className="text-sm font-semibold text-slate-100 truncate">{d.displayName}</span>
                   <span className="text-xs font-mono text-amber-300 shrink-0">
                     {formatDoctrineCategoryLabel(d.brainLayer)} · R{d.minRankOrder}+
                   </span>
@@ -187,7 +185,7 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                     </Badge>
                   )}
                 </div>
-              </button>
+              </TacticalSelectableTile>
             ))}
             {filteredCatalogDoctrines.length === 0 && (
               <div className="p-4 rounded-md border border-dashed border-slate-800 text-xs text-slate-400 text-center">

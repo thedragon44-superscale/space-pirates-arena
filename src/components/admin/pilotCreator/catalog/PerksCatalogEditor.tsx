@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
+import { TacticalSelectableTile } from '@/components/ui/tactical';
 import {
   type CatalogPerk,
   type PilotAdminCatalogResponse,
@@ -85,9 +86,10 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
         </Button>
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
           {perks.map((p) => (
-            <button
+            <TacticalSelectableTile
               key={p.perkId}
-              type="button"
+              selected={perkDraft.perkId === p.perkId}
+              accent="amber"
               disabled={busy}
               onClick={() =>
                 selectPerk({
@@ -95,14 +97,10 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
                   modifiers: p.modifiers ? p.modifiers.map((m) => ({ ...m })) : [],
                 })
               }
-              className={`p-3 rounded-md border text-left cursor-pointer transition ${
-                perkDraft.perkId === p.perkId
-                  ? 'border-amber-400 bg-amber-500/15'
-                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-              }`}
+              contentClassName="p-2.5"
             >
-              <div className="flex justify-between gap-2">
-                <span className="text-sm font-semibold text-slate-100">{p.displayName}</span>
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-sm font-semibold text-slate-100 truncate">{p.displayName}</span>
                 <span className="text-xs font-mono text-purple-300 shrink-0">
                   {formatEnumLabel(p.perkCategory)} · R{p.minRankOrder}+
                 </span>
@@ -111,7 +109,7 @@ export const PerksCatalogEditor: React.FC<PerksCatalogEditorProps> = ({
                 {formatPerkModifierSummary(p, unitModifierRegistryMap, 3)} (
                 {formatEnumLabel(p.scopeType)})
               </div>
-            </button>
+            </TacticalSelectableTile>
           ))}
         </div>
       </div>

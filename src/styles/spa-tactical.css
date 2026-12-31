@@ -671,6 +671,56 @@ textarea.spa-input-deck {
 }
 
 /* ---------------------------------------------------------
+   SKINNED SELECTABLE TILE (TacticalSelectableTile -> panel_inlet)
+   Compact 11px inlet rail, dimmed rest (0.62), bright hover (0.92),
+   and lit selected / :focus-visible (1.08 + shape-following glow).
+   --------------------------------------------------------- */
+.spa-selectable-tile {
+  border: 0;
+  outline: none;
+  background-color: transparent;
+}
+
+.spa-selectable-tile > .spa-selectable-tile-chrome {
+  border-image-width: 11px;
+  filter: brightness(0.62) contrast(1.14);
+}
+
+.spa-selectable-tile:not([data-selected="true"]):hover > .spa-selectable-tile-chrome {
+  filter: brightness(0.92) contrast(1.12);
+}
+
+.spa-selectable-tile[data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) drop-shadow(0 0 5px rgba(0, 229, 255, 0.45));
+}
+
+.spa-selectable-tile[data-accent="cyan"][data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile[data-accent="cyan"]:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) sepia(0.18) saturate(1.75) hue-rotate(148deg) drop-shadow(0 0 5px rgba(0, 229, 255, 0.48));
+}
+
+.spa-selectable-tile[data-accent="amber"][data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile[data-accent="amber"]:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) sepia(0.34) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 5px rgba(255, 176, 0, 0.48));
+}
+
+.spa-selectable-tile[data-accent="emerald"][data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile[data-accent="emerald"]:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) sepia(0.24) saturate(1.55) hue-rotate(96deg) drop-shadow(0 0 5px rgba(34, 245, 158, 0.45));
+}
+
+.spa-selectable-tile[data-accent="magenta"][data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile[data-accent="magenta"]:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) sepia(0.32) saturate(1.75) hue-rotate(288deg) drop-shadow(0 0 5px rgba(255, 46, 122, 0.48));
+}
+
+.spa-selectable-tile[data-accent="danger"][data-selected="true"] > .spa-selectable-tile-chrome,
+.spa-selectable-tile[data-accent="danger"]:focus-visible > .spa-selectable-tile-chrome {
+  filter: brightness(1.08) contrast(1.12) sepia(0.38) saturate(1.9) hue-rotate(132deg) drop-shadow(0 0 5px rgba(255, 59, 92, 0.50));
+}
+
+/* ---------------------------------------------------------
    3-SLICE HORIZONTAL BUTTON PLATES (ChamferButton & Button)
    Tokenized -> btn_primary.webp / btn_secondary.webp
    --------------------------------------------------------- */
@@ -2175,6 +2225,7 @@ select:autofill {
   .spa-bezel-chrome,
   .spa-canopy-bezel,
   .spa-inlet-chrome,
+  .spa-selectable-tile-chrome,
   .spa-btn-plate,
   .spa-nav-pill-bg,
   .spa-alert-bay-bg,

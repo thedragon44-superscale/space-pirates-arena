@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
+import { TacticalSelectableTile } from '@/components/ui/tactical';
 import {
   type PilotAdminCatalogResponse,
   type PilotBrainLayer,
@@ -89,26 +90,14 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
         {ranks.map((r) => {
           const allowedLayers = r.allowedDoctrineLayers ?? [];
           return (
-            <div
+            <TacticalSelectableTile
               key={r.rankSlug}
-              role="button"
-              tabIndex={busy ? -1 : 0}
-              aria-disabled={busy}
-              onClick={() => {
-                if (!busy) onSelectRank({ ...r });
-              }}
-              onKeyDown={(e) => {
-                if (busy) return;
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectRank({ ...r });
-                }
-              }}
-              className={`p-3 rounded-lg border text-left transition cursor-pointer flex items-center gap-3 ${
-                rankDraft?.rankSlug === r.rankSlug
-                  ? 'border-amber-400 bg-amber-500/15'
-                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-              }`}
+              as="div"
+              selected={rankDraft?.rankSlug === r.rankSlug}
+              accent="amber"
+              disabled={busy}
+              onClick={() => onSelectRank({ ...r })}
+              contentClassName="p-2.5 flex items-center gap-3"
             >
               <div
                 className="size-10 rounded-full border-2 flex items-center justify-center shrink-0 bg-slate-950"
@@ -164,7 +153,7 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   )}
                 </div>
               </div>
-            </div>
+            </TacticalSelectableTile>
           );
         })}
         <div className="text-[11px] font-mono text-slate-400 px-1 pt-1 flex items-center justify-between">

@@ -73,3 +73,9 @@ export type {
   SkinChromeTone,
   SkinChromeSize,
 } from './SkinChrome';
+
+export { TacticalSelectableTile } from './TacticalSelectableTile';
+export type {
+  TacticalSelectableTileProps,
+  TacticalTileAccent,
+} from './TacticalSelectableTile';

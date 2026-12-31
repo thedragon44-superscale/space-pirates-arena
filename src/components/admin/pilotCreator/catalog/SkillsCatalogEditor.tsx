@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { ConfigHelpTrigger } from '@/components/common/VariableInfoModal';
 import { DeckButton, TacticalNumberInput, TacticalSelect } from '@/components/admin/ui';
+import { TacticalSelectableTile } from '@/components/ui/tactical';
 import {
   type CatalogSkill,
   type PilotAdminCatalogResponse,
@@ -92,9 +93,10 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
         </Button>
         <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
           {skills.map((s) => (
-            <button
+            <TacticalSelectableTile
               key={s.skillId}
-              type="button"
+              selected={skillDraft.skillId === s.skillId}
+              accent="amber"
               disabled={busy}
               onClick={() =>
                 selectSkill({
@@ -102,14 +104,10 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
                   modifiers: s.modifiers ? s.modifiers.map((m) => ({ ...m })) : [],
                 })
               }
-              className={`p-3 rounded-md border text-left cursor-pointer transition ${
-                skillDraft.skillId === s.skillId
-                  ? 'border-amber-400 bg-amber-500/15'
-                  : 'border-slate-800 bg-slate-900/60 hover:border-slate-600'
-              }`}
+              contentClassName="p-2.5"
             >
-              <div className="flex justify-between gap-2">
-                <span className="text-sm font-semibold text-slate-100">{s.displayName}</span>
+              <div className="flex justify-between gap-2 min-w-0">
+                <span className="text-sm font-semibold text-slate-100 truncate">{s.displayName}</span>
                 <span className="text-xs font-mono text-cyan-300 shrink-0">
                   R{s.minRankOrder}+ · {s.cooldownSec}s
                 </span>
@@ -120,7 +118,7 @@ export const SkillsCatalogEditor: React.FC<SkillsCatalogEditorProps> = ({
                   {formatSkillModifierSummary(s, unitModifierRegistryMap, 3)}
                 </span>
               </div>
-            </button>
+            </TacticalSelectableTile>
           ))}
         </div>
       </div>

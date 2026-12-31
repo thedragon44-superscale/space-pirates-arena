@@ -7,7 +7,7 @@ import {
   type LoginHeroSlide,
 } from '../../services/loginShowcaseService';
 import { cn } from '@/lib/utils';
-import { TacticalFrame } from '@/components/ui/tactical';
+import { TacticalFrame, TacticalSelectableTile } from '@/components/ui/tactical';
 
 export interface LoginHeroSpreadCardProps {
   slides: LoginHeroSlide[];
@@ -140,20 +140,17 @@ export const LoginHeroSpreadCard: React.FC<LoginHeroSpreadCardProps> = ({
                 const isActive = slide.id === activeSlide.id;
                 const thumbSrc = resolveSlideSrc(slide.thumbnailUrl || slide.imageUrl);
                 return (
-                  <button
+                  <TacticalSelectableTile
                     key={slide.id}
-                    type="button"
                     role="tab"
                     aria-selected={isActive}
+                    selected={isActive}
+                    accent="cyan"
                     onClick={() => setActiveId(slide.id)}
-                    className={cn(
-                      'group relative flex items-center gap-2.5 p-1.5 sm:p-2 text-left spa-chamfer-sm border spa-snap cursor-pointer min-h-[48px] overflow-hidden',
-                      isActive
-                        ? 'bg-[rgba(0,229,255,0.14)] border-[var(--spa-cyan)] shadow-[inset_3px_0_0_var(--spa-cyan)]'
-                        : 'bg-[#0b1222]/85 border-[var(--spa-border-dim)] hover:border-[var(--spa-border-cyan)] hover:bg-[#101a30]'
-                    )}
+                    className="min-h-[48px]"
+                    contentClassName="flex items-center gap-2.5 p-1.5 sm:p-2"
                   >
-                    <div className="relative w-12 sm:w-16 h-10 lg:h-full lg:min-h-[38px] lg:max-h-[54px] shrink-0 overflow-hidden border border-white/10 bg-[#050811]">
+                    <div className="relative w-12 sm:w-16 h-10 lg:h-full lg:min-h-[36px] lg:max-h-[50px] shrink-0 overflow-hidden border border-white/10 bg-[#050811]">
                       <img
                         src={thumbSrc}
                         alt=""
@@ -178,7 +175,7 @@ export const LoginHeroSpreadCard: React.FC<LoginHeroSpreadCardProps> = ({
                         </span>
                         <span
                           className={cn(
-                            'font-display text-[11px] sm:text-xs font-bold uppercase tracking-[0.09em] truncate',
+                            'font-sans text-[11px] sm:text-xs font-bold uppercase tracking-[0.04em] truncate leading-tight',
                             isActive ? 'text-white' : 'text-[var(--spa-text-primary)] group-hover:text-white'
                           )}
                         >
@@ -186,7 +183,7 @@ export const LoginHeroSpreadCard: React.FC<LoginHeroSpreadCardProps> = ({
                         </span>
                       </div>
                       {slide.subTag.trim() && (
-                        <span className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate mt-0.5">
+                        <span className="font-mono text-[10px] text-[var(--spa-text-secondary)] truncate mt-0.5 leading-tight">
                           {slide.subTag}
                         </span>
                       )}
@@ -200,7 +197,7 @@ export const LoginHeroSpreadCard: React.FC<LoginHeroSpreadCardProps> = ({
                           : 'text-[var(--spa-text-muted)] opacity-50 group-hover:opacity-100'
                       )}
                     />
-                  </button>
+                  </TacticalSelectableTile>
                 );
               })}
             </div>

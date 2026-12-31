@@ -31,6 +31,7 @@ import type {
   PilotPackMode,
 } from '../../../services/pilotFleetService';
 import { RankSymbolIcon } from '../../common/RankSymbolIcon';
+import { TacticalSelectableTile } from '@/components/ui/tactical';
 import {
   AdminConfirmDialog,
   DeckButton,
@@ -471,22 +472,17 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                     ? `HYBRID (${pc.guaranteedPilotIds?.length ?? 0}+${pc.cardsPerPack})`
                     : `RANDOM (${pc.cardsPerPack})`;
                 return (
-                  <div
+                  <TacticalSelectableTile
                     key={pc.packSlug}
-                    role="button"
-                    tabIndex={0}
+                    as="div"
+                    selected={active}
+                    accent="amber"
                     onClick={() => requestSelectPack(pc)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        requestSelectPack(pc);
-                      }
-                    }}
-                    className={cn(
-                      'rounded-none border-2 p-2.5 cursor-pointer spa-snap flex flex-col gap-1.5',
+                    contentClassName={cn(
+                      'p-2.5 flex flex-col gap-1.5',
                       active
-                        ? 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-text-primary)]'
-                        : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)]'
+                        ? 'text-[var(--spa-text-primary)]'
+                        : 'text-[var(--spa-text-secondary)]'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -541,7 +537,7 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                         <span>+1 to Me</span>
                       </DeckButton>
                     </div>
-                  </div>
+                  </TacticalSelectableTile>
                 );
               })}
               {packConfigs.length === 0 && (
