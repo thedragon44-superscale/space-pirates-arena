@@ -16,6 +16,7 @@ import { SkirmishMode } from '../../../parsers/spacePiratesArenaCodec';
 import { useDiagnosticsModalStore } from '../../../services/diagnosticsCollector';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export interface MatchPauseHeaderProps {
   status: SPAConnectionStatus;
@@ -59,8 +60,12 @@ export const MatchPauseHeader: React.FC<MatchPauseHeaderProps> = ({
   const toggleDiagnostics = useDiagnosticsModalStore((s) => s.toggleModal);
 
   return (
-    <header className="relative shrink-0 h-11 px-3.5 bg-[var(--spa-bg-obsidian)] flex items-center justify-between gap-2 overflow-hidden">
-      <span aria-hidden="true" className="spa-rail-top-bg" />
+    <header className="relative shrink-0 h-11 px-4 bg-[var(--spa-bg-obsidian)] flex items-center justify-between gap-2 overflow-hidden">
+      <SkinChrome
+        slot="hud-match-header"
+        tone={timerUrgent ? 'danger' : isPracticeMode ? 'amber' : 'cyan'}
+        underlay
+      />
 
       <div className="relative z-10 flex items-center gap-2 min-w-0">
         <span

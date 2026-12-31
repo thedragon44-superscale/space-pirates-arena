@@ -1,6 +1,7 @@
 // src/components/ui/tactical/TacticalTabBar.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from './SkinChrome';
 
 export type TacticalTabAccent = 'cyan' | 'amber' | 'magenta' | 'emerald';
 
@@ -71,40 +72,46 @@ export function TacticalTabBar<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative inline-flex items-center gap-2 font-display font-bold uppercase spa-snap select-none',
-              isVertical ? 'w-full justify-between spa-chamfer-sm text-left' : 'spa-chamfer-tab',
+              'relative isolate inline-flex items-center gap-2 font-display font-bold uppercase spa-snap select-none overflow-hidden',
+              isVertical ? 'w-full justify-between text-left' : '',
               size === 'sm'
-                ? 'px-3 py-1.5 text-[10px] tracking-[0.12em]'
+                ? 'px-3.5 py-1.5 text-[10px] tracking-[0.12em]'
                 : 'px-4 py-2 text-[11px] tracking-[0.14em]',
               item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
               active
                 ? cn(
-                    'bg-[rgba(17,24,39,0.96)] border border-[var(--spa-border-bright)]',
-                    !isVertical && 'border-b-transparent',
+                    'border-0 bg-transparent',
                     ACCENT_ACTIVE_TEXT[accent]
                   )
-                : 'bg-[rgba(9,13,22,0.72)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] hover:bg-[rgba(16,23,38,0.88)]'
+                : 'border-0 bg-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
+            <SkinChrome
+              slot="tab-item"
+              size="sm"
+              tone={active ? accent : 'none'}
+              underlay
+              className={active ? 'opacity-100' : 'opacity-55 hover:opacity-80'}
+            />
             {/* Active indicator strip */}
             {active && (
               <span
                 aria-hidden="true"
                 className={cn(
-                  'pointer-events-none absolute',
+                  'pointer-events-none absolute z-10',
                   isVertical ? 'inset-y-0 left-0 w-[3px]' : 'inset-x-0 bottom-0 h-[2px]',
                   ACCENT_BAR[accent]
                 )}
               />
             )}
 
-            <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span className="relative z-10 inline-flex items-center gap-1.5 min-w-0 truncate">
               {item.icon && <span className="shrink-0">{item.icon}</span>}
               <span className="truncate">{item.label}</span>
             </span>
 
             {item.badge !== undefined && (
-              <span className="shrink-0 spa-tabular text-[9px]">{item.badge}</span>
+              <span className="relative z-10 shrink-0 spa-tabular text-[9px]">{item.badge}</span>
             )}
           </button>
         );

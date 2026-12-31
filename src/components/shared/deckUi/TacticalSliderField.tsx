@@ -5,6 +5,7 @@ import React from 'react';
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { Infinity as InfinityIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { TacticalField } from './TacticalField';
 import { TacticalNumberInput } from './TacticalNumberInput';
 import type { DeckControlSize } from './DeckButton';
@@ -40,20 +41,6 @@ export interface TacticalSliderFieldProps {
   utilitySlot?: React.ReactNode;
   className?: string;
 }
-
-const INDICATOR_CLASSES: Record<TacticalSliderAccent, string> = {
-  cyan: 'bg-[var(--spa-cyan)]',
-  amber: 'bg-[var(--spa-amber)]',
-  emerald: 'bg-[var(--spa-emerald)]',
-  magenta: 'bg-[var(--spa-magenta)]',
-};
-
-const THUMB_BORDER_CLASSES: Record<TacticalSliderAccent, string> = {
-  cyan: 'border-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)]',
-  amber: 'border-[var(--spa-amber)] hover:bg-[var(--spa-amber)]',
-  emerald: 'border-[var(--spa-emerald)] hover:bg-[var(--spa-emerald)]',
-  magenta: 'border-[var(--spa-magenta)] hover:bg-[var(--spa-magenta)]',
-};
 
 export const TacticalSliderField: React.FC<TacticalSliderFieldProps> = ({
   label,
@@ -125,22 +112,19 @@ export const TacticalSliderField: React.FC<TacticalSliderFieldProps> = ({
             className="w-full"
           >
             <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-40">
-              <SliderPrimitive.Track className="spa-meter-track relative grow overflow-hidden rounded-none select-none w-full">
+              <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] select-none w-full">
                 <SliderPrimitive.Indicator
-                  className={cn('h-full select-none', INDICATOR_CLASSES[accent])}
-                />
+                  className="relative h-full overflow-hidden select-none"
+                >
+                  <SkinChrome slot="progress-fill" tone={accent} className="inset-y-[2px]" />
+                </SliderPrimitive.Indicator>
+                <SkinChrome slot="slider-track" tone={accent} className="z-10" />
               </SliderPrimitive.Track>
               <SliderPrimitive.Thumb
                 aria-label={label}
-                className={cn(
-                  'relative flex items-center justify-center w-[12px] h-[18px] shrink-0 cursor-pointer rounded-none border-2 bg-[#0c0e14] shadow-[2px_2px_0px_#000000] outline-none spa-snap disabled:pointer-events-none',
-                  THUMB_BORDER_CLASSES[accent]
-                )}
+                className="relative flex items-center justify-center w-3.5 h-5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none spa-snap focus-visible:ring-1 focus-visible:ring-cyan-400/75 disabled:pointer-events-none"
               >
-                <span
-                  aria-hidden="true"
-                  className="block w-[2px] h-[10px] bg-[var(--spa-border-bright)] pointer-events-none"
-                />
+                <SkinChrome slot="slider-thumb" tone={accent} />
               </SliderPrimitive.Thumb>
             </SliderPrimitive.Control>
           </SliderPrimitive.Root>

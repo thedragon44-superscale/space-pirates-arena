@@ -1,6 +1,6 @@
 // src/components/spacePiratesArena/viewport/ArenaRadialDeployWheel.tsx
 import React, { useEffect, useRef, useState } from 'react';
-import utilityIconBezelImg from '../../../assets/frames/utility_icon_bezel.webp';
+import utilityIconBezelImg from '../../../assets/frames/btn_icon.webp';
 import {
   MatchPhase,
   SPASeatSnapshot,

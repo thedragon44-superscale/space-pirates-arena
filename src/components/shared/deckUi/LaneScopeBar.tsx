@@ -309,7 +309,7 @@ export const DraftActionBar: React.FC<DraftActionBarProps> = ({
               disabled={busy}
               checked={Boolean(item.isSandboxActive)}
               onChange={(e) => onToggleSandbox(e.target.checked)}
-              className="accent-amber-400 cursor-pointer"
+              className="spa-checkbox-skin spa-checkbox-skin-amber"
             />
             <span className="uppercase font-bold text-[10px]">Active in Sandbox</span>
           </label>

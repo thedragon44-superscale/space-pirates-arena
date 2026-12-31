@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { ENV_OBJECT_TYPE_META, type EnvBlueprint } from '../../../../services/envService';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -183,8 +184,9 @@ export const BlueprintToolbar: React.FC<BlueprintToolbarProps> = ({
           <div
             role="radiogroup"
             aria-label="Canvas Tool Mode"
-            className="inline-flex items-center p-0.5 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)]"
+            className="relative isolate inline-flex items-center gap-0.5 p-1 bg-[var(--spa-surface-well)]"
           >
+            <SkinChrome slot="segment-tray" className="z-20" />
             <button
               type="button"
               role="radio"
@@ -193,14 +195,23 @@ export const BlueprintToolbar: React.FC<BlueprintToolbarProps> = ({
               onClick={() => onChangeToolMode('select')}
               title="Select, move & resize components (V)"
               className={cn(
-                'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                'relative z-10 h-6 px-2 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
                 toolMode === 'select'
-                  ? 'bg-[var(--spa-cyan)]/22 text-[var(--spa-cyan)] border border-[var(--spa-cyan)]/55'
-                  : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                  ? 'text-[var(--spa-cyan)]'
+                  : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
-              <MousePointer2 className="size-3" />
-              <span>Select (V)</span>
+              {toolMode === 'select' && (
+                <SkinChrome slot="segment-active" tone="cyan" size="xs" underlay />
+              )}
+              <span className="relative z-10 size-3.5 shrink-0 inline-flex items-center justify-center">
+                <SkinChrome slot="radio" tone={toolMode === 'select' ? 'cyan' : 'none'} />
+                {toolMode === 'select' && (
+                  <span className="size-1.5 rounded-full bg-[var(--spa-cyan)]" />
+                )}
+              </span>
+              <MousePointer2 className="relative z-10 size-3" />
+              <span className="relative z-10">Select (V)</span>
             </button>
             <button
               type="button"
@@ -210,14 +221,23 @@ export const BlueprintToolbar: React.FC<BlueprintToolbarProps> = ({
               onClick={() => onChangeToolMode('place')}
               title={`Click anywhere on canvas to place ${placementLabel} (P)`}
               className={cn(
-                'h-6 px-2 inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
+                'relative z-10 h-6 px-2 inline-flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-wider transition-colors duration-75 ease-linear cursor-pointer',
                 toolMode === 'place'
-                  ? 'bg-[var(--spa-amber)]/22 text-[var(--spa-amber)] border border-[var(--spa-amber)]/55'
-                  : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] border border-transparent'
+                  ? 'text-[var(--spa-amber-hot)]'
+                  : 'text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
               )}
             >
-              <PlusCircle className="size-3" />
-              <span>Place (P)</span>
+              {toolMode === 'place' && (
+                <SkinChrome slot="segment-active" tone="amber" size="xs" underlay />
+              )}
+              <span className="relative z-10 size-3.5 shrink-0 inline-flex items-center justify-center">
+                <SkinChrome slot="radio" tone={toolMode === 'place' ? 'amber' : 'none'} />
+                {toolMode === 'place' && (
+                  <span className="size-1.5 rounded-full bg-[var(--spa-amber)]" />
+                )}
+              </span>
+              <PlusCircle className="relative z-10 size-3" />
+              <span className="relative z-10">Place (P)</span>
             </button>
           </div>
 

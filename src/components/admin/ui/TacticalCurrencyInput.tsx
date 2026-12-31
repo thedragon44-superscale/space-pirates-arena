@@ -2,6 +2,7 @@
 // Integer-cents currency input for Space Bucks (BIGINT cents law — zero float multiplication).
 import React, { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import type { DeckControlSize } from '@/components/shared/deckUi';
 
 /**
@@ -124,14 +125,18 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
     <div className={cn('flex flex-col gap-1.5', className)}>
       <div
         className={cn(
-          'spa-input-deck inline-flex items-stretch w-full overflow-hidden',
+          'relative isolate inline-flex items-stretch w-full overflow-hidden bg-[var(--spa-surface-well)] px-[3px]',
           heightCls,
-          dirty && 'border-l-4 border-l-[var(--spa-amber)]',
-          insufficientFunds && 'border-[var(--spa-danger)]',
+          dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]',
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
-        <span className="inline-flex items-center justify-center border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-2 font-mono text-xs font-bold text-[var(--spa-amber)] select-none shrink-0">
+        <SkinChrome
+          slot="input"
+          tone={insufficientFunds ? 'danger' : dirty ? 'amber' : 'none'}
+          className="z-20"
+        />
+        <span className="relative z-10 inline-flex items-center justify-center border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-2 font-mono text-xs font-bold text-[var(--spa-amber)] select-none shrink-0">
           $
         </span>
 
@@ -195,12 +200,12 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
             }
           }}
           className={cn(
-            'h-full flex-1 min-w-0 bg-transparent px-2 text-right font-mono font-bold text-[var(--spa-text-primary)] spa-tabular outline-none',
+            'relative z-10 h-full flex-1 min-w-0 bg-transparent px-2 text-right font-mono font-bold text-[var(--spa-text-primary)] spa-tabular outline-none',
             inputTextCls
           )}
         />
 
-        <span className="inline-flex items-center justify-center border-l-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-2 font-mono text-[10px] font-bold text-[var(--spa-text-muted)] spa-tabular select-none shrink-0">
+        <span className="relative z-10 inline-flex items-center justify-center border-l border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-2 font-mono text-[10px] font-bold text-[var(--spa-text-muted)] spa-tabular select-none shrink-0">
           [{formatCentsBadge(valueCents)}]
         </span>
       </div>

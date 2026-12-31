@@ -36,7 +36,7 @@
 
 ### Core Infrastructure
 - **Entry & Styles:** `main.tsx`, `App.tsx`, `app/` (`ErrorBoundary.tsx`, `lazyStudios.tsx`, `UnsavedNavDialog.tsx`), `App.css`, `config.ts`, `styles/spa-tactical.css`, `lib/utils.ts`
-- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/`, `frames/` (14 UI chrome/radial `.webp`s: `menu_card_frame_9slice`, `sub_inlet`, `bulkhead_rail`, `bottom_bulkhead_rail`, `center_nav_dock`, `nav_pill_plate`, `sub_header_hanging_tray`, `center_status_alert_bay`, `chamfer_button`, `primary_cta_button`, `utility_icon_bezel`, `wheel_panel`, `center_chassis`, `center_arrow`), `normals/*_n.*`, `materials/*_orm.*`, logos/icons
+- **Assets (`assets/`):** 19 ship sprites (`.png`/`.webp`), `_backup/` *(+ `frames_legacy/`)*, `frames/` (41 active flat `.webp`s: 38 `01_tactical_gunmetal` UI kit + 3 radial wheel assets `wheel_panel`, `center_chassis`, `center_arrow`), `normals/*_n.*`, `materials/*_orm.*`, logos/icons
 - **Audio (`audio/`):** `bgmCatalog.ts`, `combatAudioBridge.ts`, `globalUiAudio.ts`, `narrativeAudio.ts`, `sfxBank.ts`, `spacePiratesAudio.ts` *(shim -> `engine/`: `audioTypes`, `bgmController`, `uiSfx`, `combatSfx`, `matchEventsSfx`, `SpacePiratesAudioEngine`)*
 - **Config & Zustand Stores:**
   - `config/`: `index.ts`, `arenaControls.ts`, `arenaSeats.ts`, `displayConfigResolver.ts`, `graphicsConfig.ts`, `settingsStore.ts`, `shellStore.ts`, `storeCartStore.ts`
@@ -80,4 +80,4 @@
     - `spaAdmin/`: `index.ts`, `SPAAdminDashboard`, `AdminNavDrawer`, `spaAdminUtils`, `rulesets/{RulesetEditorPanel,RulesetProfileBar,RulesetCoreLawsSection,RulesetRematchAudioSection,RulesetTuningSection}`
     - `ui/`: `index.ts` *(re-exports `shared/deckUi`)*, plus 16 admin-specific tactical form controls
     - `unitsEditor/`: `index.ts`, `SpacePiratesArenaUnitsEditor`, `AdminPracticeUnitsTab`, `UnitSizeScaleModal`, `UnitsRosterRail`, `UnitStatControls`, `UnitTelemetryHeader`, `unitsEditorUtils`, `tabs/{UnitIdentityTab,UnitVitalsTab,UnitWeaponsTab,UnitFlightTab,UnitSensorsTab,UnitLogisticsTab}`
-- **UI Primitives (`ui/`):** `shadcn` components (`badge`, `button`, `dialog`, `input`, `label`, `popover`, `scroll-area`, `select`, `slider`, `switch`, `tabs`, `textarea`, `toggle-group`, `tooltip`) + `ui/tactical/` (12 tactical chrome components)
+- **UI Primitives (`ui/`):** `shadcn` components (`badge`, `button`, `dialog`, `input`, `label`, `popover`, `scroll-area`, `select`, `slider`, `switch`, `tabs`, `textarea`, `toggle-group`, `tooltip`) + `ui/tactical/` (13 tactical chrome components, incl. `SkinChrome`)

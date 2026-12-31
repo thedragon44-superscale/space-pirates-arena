@@ -2,6 +2,7 @@ import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
 
 import { cn } from "@/lib/utils"
+import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
   return <PopoverPrimitive.Root data-slot="popover" {...props} />
@@ -53,7 +54,7 @@ function PopoverContent({
               <div className="relative z-10 flex flex-col w-full h-full spa-surface-bulkhead-fill overflow-hidden">
                 {children}
               </div>
-              <span aria-hidden="true" className="spa-inlet-chrome" />
+              <SkinChrome slot="popover" className="z-20" />
             </>
           )}
         </PopoverPrimitive.Popup>

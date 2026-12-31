@@ -6,6 +6,7 @@ import React from 'react';
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { Pause, Play, Radio, Square, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 
 function formatAudioClock(seconds: number): string {
@@ -136,13 +137,18 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
             className="w-full"
           >
             <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-40">
-              <SliderPrimitive.Track className="spa-meter-track relative grow overflow-hidden rounded-none w-full">
-                <SliderPrimitive.Indicator className="h-full bg-[var(--spa-cyan)]" />
+              <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] w-full">
+                <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
+                  <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
+                </SliderPrimitive.Indicator>
+                <SkinChrome slot="slider-track" tone="cyan" className="z-10" />
               </SliderPrimitive.Track>
               <SliderPrimitive.Thumb
                 aria-label="Audio playback position"
-                className="block w-[10px] h-[16px] shrink-0 cursor-pointer rounded-none border-2 border-[var(--spa-cyan)] bg-[#0c0e14] shadow-[2px_2px_0px_#000000] outline-none"
-              />
+                className="relative block w-3 h-4.5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none"
+              >
+                <SkinChrome slot="slider-thumb" tone="cyan" />
+              </SliderPrimitive.Thumb>
             </SliderPrimitive.Control>
           </SliderPrimitive.Root>
         </div>
@@ -200,13 +206,18 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
                   className="w-full"
                 >
                   <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none">
-                    <SliderPrimitive.Track className="h-2 bg-[var(--spa-bg-obsidian)] border border-[var(--spa-border-dim)] relative grow overflow-hidden rounded-none w-full">
-                      <SliderPrimitive.Indicator className="h-full bg-[var(--spa-amber)]" />
+                    <SliderPrimitive.Track className="relative h-2.5 grow overflow-hidden rounded-none bg-[var(--spa-bg-obsidian)] w-full">
+                      <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
+                        <SkinChrome slot="progress-fill" tone="amber" className="inset-y-[2px]" />
+                      </SliderPrimitive.Indicator>
+                      <SkinChrome slot="slider-track" tone="amber" className="z-10" />
                     </SliderPrimitive.Track>
                     <SliderPrimitive.Thumb
                       aria-label="Audio volume"
-                      className="block w-2 h-3.5 shrink-0 cursor-pointer rounded-none border border-[var(--spa-border-bright)] bg-[var(--spa-bg-deck)] outline-none"
-                    />
+                      className="relative block w-2.5 h-3.5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none"
+                    >
+                      <SkinChrome slot="slider-thumb" tone="amber" />
+                    </SliderPrimitive.Thumb>
                   </SliderPrimitive.Control>
                 </SliderPrimitive.Root>
               </div>

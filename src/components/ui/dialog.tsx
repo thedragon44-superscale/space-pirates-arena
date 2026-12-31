@@ -4,6 +4,7 @@ import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -41,21 +42,30 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  frameless,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  frameless?: boolean
 }) {
+  const isFrameless =
+    frameless ?? (typeof className === "string" && className.includes("bg-transparent"))
+
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-[100] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none border border-[var(--spa-border-bright)] bg-[#0d121d] p-5 text-xs text-[var(--spa-text-primary)] shadow-[0_24px_64px_rgba(0,0,0,0.88)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0 sm:max-w-md",
+          "fixed top-1/2 left-1/2 z-[100] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-none text-xs text-[var(--spa-text-primary)] outline-none transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0 sm:max-w-md",
+          isFrameless
+            ? "border-0 bg-transparent p-0 shadow-none"
+            : "border-0 bg-[#0d121d] p-6 shadow-[0_24px_64px_rgba(0,0,0,0.88)]",
           className
         )}
         {...props}
       >
+        {!isFrameless && <SkinChrome slot="dialog" className="z-20" />}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

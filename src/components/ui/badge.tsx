@@ -5,16 +5,14 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const badgeVariants = cva(
-  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-none border border-transparent px-1.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3",
+  "group/badge inline-flex h-5 w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-none border border-transparent px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 [&>svg]:pointer-events-none [&>svg]:size-3",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground",
-        secondary: "bg-secondary text-secondary-foreground border-border",
-        destructive:
-          "bg-destructive/15 text-rose-300 border-rose-500/40",
-        outline:
-          "border-border bg-card/80 text-foreground",
+        default: "spa-badge-skin spa-badge-skin-primary text-cyan-100",
+        secondary: "spa-badge-skin text-secondary-foreground",
+        destructive: "spa-badge-skin spa-badge-skin-danger text-rose-200",
+        outline: "spa-badge-skin text-foreground",
         ghost: "hover:bg-muted hover:text-muted-foreground",
       },
     },

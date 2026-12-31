@@ -12,6 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export type TacticalSwitchAccent = 'cyan' | 'emerald' | 'amber' | 'magenta';
 
@@ -28,18 +29,11 @@ export interface TacticalSwitchProps {
   className?: string;
 }
 
-const ACTIVE_FILL: Record<TacticalSwitchAccent, string> = {
-  cyan: 'bg-[var(--spa-cyan)] text-[#06070a]',
-  emerald: 'bg-[var(--spa-emerald)] text-[#06070a]',
-  amber: 'bg-[var(--spa-amber)] text-[#06070a]',
-  magenta: 'bg-[var(--spa-magenta)] text-[#06070a]',
-};
-
-const ACTIVE_BORDER: Record<TacticalSwitchAccent, string> = {
-  cyan: 'border-[var(--spa-cyan)]',
-  emerald: 'border-[var(--spa-emerald)]',
-  amber: 'border-[var(--spa-amber)]',
-  magenta: 'border-[var(--spa-magenta)]',
+const ACTIVE_TEXT: Record<TacticalSwitchAccent, string> = {
+  cyan: 'text-[var(--spa-cyan-hot)]',
+  emerald: 'text-[var(--spa-emerald)]',
+  amber: 'text-[var(--spa-amber-hot)]',
+  magenta: 'text-[#ff7bb6]',
 };
 
 export const TacticalSwitch: React.FC<TacticalSwitchProps> = ({
@@ -67,29 +61,42 @@ export const TacticalSwitch: React.FC<TacticalSwitchProps> = ({
         if (!disabled) onCheckedChange(!checked);
       }}
       className={cn(
-        'inline-grid grid-cols-2 shrink-0 rounded-none border-2 bg-[var(--spa-bg-obsidian)] p-0.5 font-mono font-bold uppercase tracking-wider spa-snap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-        checked ? ACTIVE_BORDER[accent] : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
-        isSm ? 'h-6 min-w-[66px] text-[9px]' : 'h-7 min-w-[78px] text-[10px]',
+        'relative isolate inline-grid grid-cols-2 shrink-0 rounded-none border-0 bg-[var(--spa-bg-obsidian)] p-[3px] font-mono font-bold uppercase tracking-wider spa-snap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+        isSm ? 'h-6 min-w-[70px] text-[9px]' : 'h-7 min-w-[82px] text-[10px]',
         className
       )}
     >
+      <SkinChrome slot="switch-track" tone={checked ? accent : 'none'} className="z-20" />
       <span
         className={cn(
-          'inline-flex items-center justify-center px-1.5 leading-none spa-snap',
-          !checked
-            ? 'bg-[var(--spa-border-dim)] text-[var(--spa-text-primary)]'
-            : 'text-[var(--spa-text-muted)]'
+          'relative z-10 inline-flex items-center justify-center px-1.5 leading-none spa-snap',
+          !checked ? 'text-[var(--spa-text-primary)]' : 'text-[var(--spa-text-muted)]'
         )}
       >
-        {offLabel}
+        {!checked && (
+          <SkinChrome
+            slot="switch-thumb"
+            underlay
+            className="opacity-70 brightness-50"
+          />
+        )}
+        <span className="relative z-10">{offLabel}</span>
       </span>
       <span
         className={cn(
-          'inline-flex items-center justify-center px-1.5 leading-none spa-snap',
-          checked ? ACTIVE_FILL[accent] : 'text-[var(--spa-text-muted)]'
+          'relative z-10 inline-flex items-center justify-center px-1.5 leading-none spa-snap',
+          checked ? ACTIVE_TEXT[accent] : 'text-[var(--spa-text-muted)]'
         )}
       >
-        {onLabel}
+        {checked && (
+          <SkinChrome
+            slot="switch-thumb"
+            tone={accent}
+            underlay
+            className="brightness-75"
+          />
+        )}
+        <span className="relative z-10">{onLabel}</span>
       </span>
     </button>
   );

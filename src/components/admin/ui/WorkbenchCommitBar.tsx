@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isInteractiveControlTarget } from '@/components/mapBuilder/shared/editorHotkeys';
-import { TacticalFrame } from '@/components/ui/tactical';
+import { TacticalFrame, SkinChrome } from '@/components/ui/tactical';
 import { DeckButton } from '@/components/shared/deckUi';
 
 export interface WorkbenchCommitBarProps {
@@ -134,30 +134,32 @@ export const WorkbenchCommitBar: React.FC<WorkbenchCommitBarProps> = ({
       {/* Center: Unified Save / Error Toast Ticker */}
       <div className="relative z-10 flex-1 min-w-[160px] flex items-center justify-center">
         {errorMessage ? (
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-none border border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] text-[11px] font-semibold text-[var(--spa-danger)] max-w-full">
-            <AlertTriangle className="size-3.5 shrink-0" />
-            <span className="truncate">{errorMessage}</span>
+          <div className="relative isolate inline-flex items-center gap-2 px-5 py-1.5 rounded-none border-0 bg-transparent text-[11px] font-semibold text-[#ffb4c2] max-w-full overflow-hidden [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+            <SkinChrome slot="toast-banner" tone="danger" underlay />
+            <AlertTriangle className="relative z-10 size-3.5 shrink-0 text-[var(--spa-danger)]" />
+            <span className="relative z-10 truncate">{errorMessage}</span>
             {onDismissToast && (
               <button
                 type="button"
                 aria-label="Dismiss error"
                 onClick={onDismissToast}
-                className="shrink-0 hover:text-white cursor-pointer"
+                className="relative z-10 shrink-0 hover:text-white cursor-pointer"
               >
                 <X className="size-3" />
               </button>
             )}
           </div>
         ) : statusMessage ? (
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-none border border-[var(--spa-emerald)]/60 bg-[var(--spa-emerald-dim)] text-[11px] font-semibold text-[var(--spa-emerald)] max-w-full">
-            <CheckCircle2 className="size-3.5 shrink-0" />
-            <span className="truncate">{statusMessage}</span>
+          <div className="relative isolate inline-flex items-center gap-2 px-5 py-1.5 rounded-none border-0 bg-transparent text-[11px] font-semibold text-[var(--spa-emerald)] max-w-full overflow-hidden [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+            <SkinChrome slot="toast-banner" tone="emerald" underlay />
+            <CheckCircle2 className="relative z-10 size-3.5 shrink-0" />
+            <span className="relative z-10 truncate">{statusMessage}</span>
             {onDismissToast && (
               <button
                 type="button"
                 aria-label="Dismiss status"
                 onClick={onDismissToast}
-                className="shrink-0 hover:text-white cursor-pointer"
+                className="relative z-10 shrink-0 hover:text-white cursor-pointer"
               >
                 <X className="size-3" />
               </button>
@@ -247,6 +249,7 @@ export const UnsavedChangesGuardDialog: React.FC<UnsavedChangesGuardDialogProps>
       }}
     >
       <DialogContent
+        frameless
         showCloseButton={!saving}
         className="p-0 gap-0 border-0 bg-transparent shadow-none sm:max-w-md"
       >

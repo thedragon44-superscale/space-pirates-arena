@@ -3,6 +3,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
 
 const Select = SelectPrimitive.Root
 
@@ -39,15 +40,16 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-none border border-input bg-card/85 px-2.5 py-1.5 text-xs whitespace-nowrap text-foreground transition-colors outline-none select-none hover:bg-accent/60 focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive/40 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "spa-select-trigger-skin relative isolate flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-none border-0 bg-transparent px-3 py-1.5 text-xs whitespace-nowrap text-foreground transition-colors outline-none select-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:relative *:data-[slot=select-value]:z-10 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className
       )}
       {...props}
     >
+      <SkinChrome slot="select-trigger" size={size === "sm" ? "sm" : "md"} underlay />
       {children}
       <SelectPrimitive.Icon
         render={
-          <ChevronDown className="pointer-events-none size-3.5 text-muted-foreground" />
+          <ChevronDown className="relative z-10 pointer-events-none size-3.5 text-muted-foreground" />
         }
       />
     </SelectPrimitive.Trigger>
@@ -84,13 +86,14 @@ function SelectContent({
         <SelectPrimitive.Popup
           data-slot="select-content"
           className={cn(
-            "relative isolate z-[110] max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto spa-chamfer-sm spa-surface-bulkhead text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
+            "relative isolate z-[110] max-h-(--available-height) w-(--anchor-width) min-w-36 origin-(--transform-origin) overflow-x-hidden overflow-y-auto border-0 spa-surface-bulkhead-fill p-1.5 text-[var(--spa-text-primary)] shadow-[0_16px_42px_rgba(0,0,0,0.86)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0",
             className
           )}
           {...props}
         >
+          <SkinChrome slot="dropdown" className="z-20" />
           <SelectScrollUpButton />
-          <SelectPrimitive.List className="p-0.5">{children}</SelectPrimitive.List>
+          <SelectPrimitive.List className="relative z-10 p-0.5">{children}</SelectPrimitive.List>
           <SelectScrollDownButton />
         </SelectPrimitive.Popup>
       </SelectPrimitive.Positioner>
@@ -149,7 +152,10 @@ function SelectSeparator({
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn("pointer-events-none -mx-0.5 my-1 h-px bg-border", className)}
+      className={cn(
+        "pointer-events-none mx-1 my-1.5 h-2 spa-skin-mask spa-skin-divider spa-skin-tone-none opacity-80",
+        className
+      )}
       {...props}
     />
   )

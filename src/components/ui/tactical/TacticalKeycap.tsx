@@ -1,6 +1,7 @@
 // src/components/ui/tactical/TacticalKeycap.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from './SkinChrome';
 
 export interface TacticalKeycapProps extends React.HTMLAttributes<HTMLSpanElement> {
   hotkey: string;
@@ -23,25 +24,23 @@ export const TacticalKeycap: React.FC<TacticalKeycapProps> = ({
   className,
   ...rest
 }) => {
-  const activeStyle =
+  const activeText =
     tone === 'amber'
-      ? 'bg-[var(--spa-amber)] text-[#05070d] border-[rgba(255,235,170,0.85)] border-b-[#9a5700]'
-      : 'bg-[var(--spa-cyan)] text-[#05070d] border-[rgba(195,250,255,0.9)] border-b-[#007d91]';
+      ? 'text-[var(--spa-amber-hot)]'
+      : 'text-[var(--spa-cyan-hot)]';
 
   return (
     <span
       className={cn(
-        'inline-flex items-center justify-center spa-tabular font-bold uppercase leading-none select-none spa-snap',
-        'border border-t-[rgba(190,220,255,0.38)] border-x-[rgba(120,155,195,0.28)] border-b-2',
-        active
-          ? activeStyle
-          : 'bg-[#1b2434] text-[var(--spa-text-primary)] border-b-[#060910] shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]',
+        'relative isolate inline-flex items-center justify-center spa-tabular font-bold uppercase leading-none select-none spa-snap bg-transparent border-0',
+        active ? activeText : 'text-[var(--spa-text-primary)]',
         SIZE_MAP[size],
         className
       )}
       {...rest}
     >
-      {hotkey}
+      <SkinChrome slot="keycap" tone={active ? tone : 'none'} size={size} underlay />
+      <span className="relative z-10">{hotkey}</span>
     </span>
   );
 };

@@ -5,6 +5,7 @@ import React, { useMemo, useState } from 'react';
 import { Calendar, ChevronLeft, ChevronRight, Clock, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import type { DeckControlSize } from '@/components/shared/deckUi';
 
 export interface TacticalDateTimePickerProps {
@@ -136,12 +137,18 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'spa-input-deck flex-1 min-w-0 flex items-center justify-between gap-2 px-2 font-mono text-left cursor-pointer disabled:opacity-45',
+            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-2 px-3 font-mono text-left text-[var(--spa-text-primary)] border-0 bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 cursor-pointer disabled:opacity-45',
             size === 'sm' ? 'h-7 text-[11px]' : 'h-8 text-xs',
-            dirty && 'border-l-4 border-l-[var(--spa-amber)] bg-[rgba(255,176,0,0.07)]'
+            dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]'
           )}
         >
-          <span className="flex items-center gap-1.5 min-w-0 truncate">
+          <SkinChrome
+            slot="select-trigger"
+            size={size}
+            tone={dirty ? 'amber' : 'none'}
+            underlay
+          />
+          <span className="relative z-10 flex items-center gap-1.5 min-w-0 truncate">
             <Calendar className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
             <span
               className={cn(
@@ -153,7 +160,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
             </span>
           </span>
           {parsed && (
-            <span className="px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold text-[var(--spa-text-muted)] shrink-0">
+            <span className="relative z-10 px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold text-[var(--spa-text-muted)] shrink-0">
               LOCAL→UTC
             </span>
           )}
@@ -177,8 +184,9 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
       <PopoverContent
         align="start"
         sideOffset={4}
-        className="z-[110] w-[300px] p-2.5 gap-2.5 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000] font-mono"
+        className="z-[110] w-[308px] font-mono"
       >
+        <div className="flex flex-col gap-2.5 p-2.5">
         {/* Quick Presets */}
         <div className="grid grid-cols-4 gap-1">
           {[
@@ -279,7 +287,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               maxLength={2}
               value={parsed ? String(parsed.getHours()).padStart(2, '0') : '23'}
               onChange={(e) => handleTimePart('hour', e.target.value)}
-              className="w-8 h-6 rounded-none border border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] bg-[var(--spa-surface-well)] text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
+              className="spa-input-skin w-9 h-6 text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
             />
             <span className="text-[var(--spa-text-muted)]">:</span>
             <input
@@ -289,13 +297,14 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               maxLength={2}
               value={parsed ? String(parsed.getMinutes()).padStart(2, '0') : '59'}
               onChange={(e) => handleTimePart('minute', e.target.value)}
-              className="w-8 h-6 rounded-none border border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] bg-[var(--spa-surface-well)] text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
+              className="spa-input-skin w-9 h-6 text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
             />
           </div>
 
           <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-bg-obsidian)] border border-[var(--spa-border-dim)] text-[9px] text-[var(--spa-cyan)] spa-tabular truncate">
             {parsed ? `UTC: ${formatUtcSummary(parsed)}` : 'NO EXPIRY'}
           </span>
+        </div>
         </div>
       </PopoverContent>
     </Popover>

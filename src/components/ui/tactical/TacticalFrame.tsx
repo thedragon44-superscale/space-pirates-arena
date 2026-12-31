@@ -1,6 +1,7 @@
 // src/components/ui/tactical/TacticalFrame.tsx
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from './SkinChrome';
 
 export type TacticalFrameVariant = 'telemetry' | 'bulkhead' | 'well';
 export type TacticalFrameChamfer = 'sm' | 'md' | 'lg' | 'none';
@@ -212,6 +213,12 @@ export const TacticalFrame = React.forwardRef<HTMLDivElement, TacticalFrameProps
           {/* Optional slim bulkhead header bar */}
           {hasHeader && (
             <div className="relative z-10 h-8 shrink-0 px-3 flex items-center justify-between gap-2 bg-[rgba(14,19,30,0.92)] border-b border-[var(--spa-border-dim)] overflow-hidden">
+              <SkinChrome
+                slot="section-header"
+                size="sm"
+                tone={accent === 'none' ? 'none' : accent}
+                underlay
+              />
               <div className="relative z-10 min-w-0 flex items-center gap-2 font-display text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--spa-text-primary)] truncate">
                 {headerLeft}
               </div>

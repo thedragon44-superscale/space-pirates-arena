@@ -36,6 +36,7 @@ import {
 } from '@/utils/assetAlphaProcessor';
 import { formatCompactBytes } from '@/utils/imageOptimize';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export type { AssetAspectPreset, CutoutMode };
 
@@ -480,17 +481,23 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
             }}
             style={CHECKERBOARD_STYLE}
             className={cn(
-              'relative h-[300px] sm:h-[340px] w-full overflow-hidden border flex items-center justify-center select-none transition-colors',
-              dragging
-                ? 'border-emerald-400 ring-1 ring-emerald-400/50'
-                : eyedropperActive
-                ? 'border-amber-400 ring-1 ring-amber-400/50'
-                : snipWandActive
-                ? 'border-cyan-400 ring-1 ring-cyan-400/50'
-                : 'border-white/12',
-              !sourceFile && 'cursor-pointer hover:border-cyan-400/70'
+              'relative h-[300px] sm:h-[340px] w-full overflow-hidden border-0 p-2.5 flex items-center justify-center select-none transition-colors',
+              !sourceFile && 'cursor-pointer'
             )}
           >
+            <SkinChrome
+              slot="dropzone"
+              tone={
+                dragging
+                  ? 'emerald'
+                  : eyedropperActive
+                    ? 'amber'
+                    : snipWandActive
+                      ? 'cyan'
+                      : 'none'
+              }
+              className="z-20"
+            />
             {activePreviewSrc ? (
               <img
                 ref={previewImgRef}
@@ -544,11 +551,14 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                     : 'PROCESSING ALPHA & WEBP...'}
                 </span>
                 {aiProgress && (
-                  <div className="w-full max-w-[240px] h-1.5 bg-slate-800 border border-white/10 overflow-hidden">
+                  <div className="relative w-full max-w-[240px] h-3.5 bg-[var(--spa-surface-well)] overflow-hidden">
                     <div
-                      className="h-full bg-cyan-400 transition-all duration-100"
-                      style={{ width: `${Math.max(6, aiProgress.pct)}%` }}
-                    />
+                      className="relative h-full overflow-hidden transition-all duration-75 ease-linear"
+                      style={{ width: `${Math.max(8, aiProgress.pct)}%` }}
+                    >
+                      <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
+                    </div>
+                    <SkinChrome slot="progress-track" tone="cyan" className="z-10" />
                   </div>
                 )}
               </div>
@@ -797,7 +807,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                   checked={aiCleanWhitePockets}
                   disabled={disabled || confirming}
                   onChange={(e) => setAiCleanWhitePockets(e.target.checked)}
-                  className="accent-cyan-400"
+                  className="spa-checkbox-skin"
                 />
                 <span>Punch Trapped White Gaps (limbs/gear)</span>
               </label>
@@ -901,7 +911,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                     checked={decontaminate}
                     disabled={disabled || confirming}
                     onChange={(e) => setDecontaminate(e.target.checked)}
-                    className="accent-emerald-400"
+                    className="spa-checkbox-skin spa-checkbox-skin-emerald"
                   />
                   <span>Decontaminate</span>
                 </label>
@@ -911,7 +921,7 @@ export const SmartAssetDropzone: React.FC<SmartAssetDropzoneProps> = ({
                     checked={autoTrim}
                     disabled={disabled || confirming}
                     onChange={(e) => setAutoTrim(e.target.checked)}
-                    className="accent-emerald-400"
+                    className="spa-checkbox-skin spa-checkbox-skin-emerald"
                   />
                   <span>Auto-Trim</span>
                 </label>

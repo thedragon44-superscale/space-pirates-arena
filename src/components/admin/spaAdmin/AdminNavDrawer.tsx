@@ -34,7 +34,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
-import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome, TacticalKeycap } from '@/components/ui/tactical';
 
 export type SPAAdminTab =
   | Exclude<
@@ -862,14 +862,15 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
       <aside
         aria-label="SPA Admin Engineering Rail"
         className={cn(
-          'hidden md:flex flex-col shrink-0 h-full bg-[var(--spa-bg-obsidian)] border-r-2 border-[var(--spa-border-dim)] select-none z-20 transition-[width] duration-75 ease-linear',
+          'relative isolate hidden md:flex flex-col shrink-0 h-full bg-[var(--spa-bg-obsidian)] border-r border-[var(--spa-border-dim)] select-none z-20 overflow-hidden transition-[width] duration-75 ease-linear',
           expanded ? 'w-[260px]' : 'w-[52px]'
         )}
       >
+        <SkinChrome slot="side-rail" underlay className="opacity-70" />
         {/* Rail Header / Collapse Toggle */}
         <div
           className={cn(
-            'shrink-0 h-9 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] flex items-center',
+            'relative z-10 shrink-0 h-9 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]/85 flex items-center',
             expanded ? 'justify-between px-3' : 'justify-center px-1'
           )}
         >
@@ -923,12 +924,12 @@ export const AdminEngineeringRail: React.FC<AdminEngineeringRailProps> = ({
                     </div>
                   ) : (
                     bayIdx > 0 && (
-                      <div className="relative flex items-center justify-center my-1 mx-1">
-                        <div className="w-full h-[2px] bg-[var(--spa-border-dim)]" />
+                      <div className="relative flex items-center justify-center my-1.5 mx-1 h-2">
+                        <SkinChrome slot="divider" tone={bayDirty ? 'amber' : 'none'} />
                         {bayDirty && (
                           <span
                             aria-label={`${bay.title} has unsaved changes`}
-                            className="absolute size-1.5 rounded-none bg-[var(--spa-amber)]"
+                            className="relative z-10 size-1.5 rounded-none bg-[var(--spa-amber)]"
                           />
                         )}
                       </div>

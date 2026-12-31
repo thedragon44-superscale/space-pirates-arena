@@ -65,3 +65,11 @@ export type {
   PlayTileVignetteProps,
   PlayTileVignetteVariant,
 } from './PlayTileVignette';
+
+export { SkinChrome } from './SkinChrome';
+export type {
+  SkinChromeProps,
+  SkinChromeSlot,
+  SkinChromeTone,
+  SkinChromeSize,
+} from './SkinChrome';

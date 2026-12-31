@@ -4,6 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Code2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export interface ValidatedJsonDrawerProps {
   label: string;
@@ -85,21 +86,27 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[var(--spa-bg-deck)] hover:bg-[var(--spa-surface-bulkhead)] font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] spa-snap cursor-pointer"
+        className="relative isolate flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--spa-bg-deck)] font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer overflow-hidden"
       >
-        <span className="flex items-start gap-1.5 min-w-0 text-left">
+        <SkinChrome
+          slot="section-header"
+          size="sm"
+          tone={parseError ? 'danger' : 'none'}
+          underlay
+        />
+        <span className="relative z-10 flex items-start gap-1.5 min-w-0 text-left">
           {open ? <ChevronDown className="size-3.5 shrink-0 mt-0.5" /> : <ChevronRight className="size-3.5 shrink-0 mt-0.5" />}
           <Code2 className="size-3.5 text-[var(--spa-cyan)] shrink-0 mt-0.5" />
           <span className="whitespace-normal break-words leading-tight tracking-[0.06em]">{label}</span>
         </span>
 
         {parseError ? (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-danger)] text-[#06070a] text-[9px] font-bold shrink-0">
+          <span className="relative z-10 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-danger)] text-[#06070a] text-[9px] font-bold shrink-0">
             <AlertTriangle className="size-2.5" />
             <span>INVALID JSON</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] text-[9px] font-bold shrink-0">
+          <span className="relative z-10 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[var(--spa-emerald)] text-[#06070a] text-[9px] font-bold shrink-0">
             <Check className="size-2.5" />
             <span>VALID JSON</span>
           </span>
@@ -107,16 +114,17 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
       </button>
 
       {open && (
-        <div className="flex flex-col gap-1.5 p-2 border-t-2 border-[var(--spa-border-dim)]">
+        <div className="flex flex-col gap-1.5 p-2 border-t border-[var(--spa-border-dim)]">
           <textarea
             rows={rows}
             disabled={disabled}
             spellCheck={false}
             value={text}
+            aria-invalid={Boolean(parseError)}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onChange={(e) => handleChange(e.target.value)}
-            className="w-full p-2 rounded-none border-2 border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] bg-[var(--spa-bg-obsidian)] font-mono text-[11px] leading-relaxed text-[var(--spa-text-primary)] select-text outline-none resize-y disabled:opacity-50"
+            className="spa-textarea-skin w-full p-2.5 rounded-none font-mono text-[11px] leading-relaxed text-[var(--spa-text-primary)] select-text outline-none resize-y disabled:opacity-50"
           />
           {parseError && (
             <div className="px-2 py-1 rounded-none border border-[var(--spa-danger)] bg-[var(--spa-danger-dim)] font-mono text-[10px] text-[var(--spa-danger)]">

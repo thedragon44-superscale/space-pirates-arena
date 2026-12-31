@@ -51,6 +51,180 @@
   --spa-font-display: 'Orbitron', 'Chakra Petch', sans-serif;
   --spa-font-ui: 'Chakra Petch', 'Space Grotesk', system-ui, sans-serif;
   --spa-font-mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  /* -------------------------------------------------------
+     01_tactical_gunmetal — Active UI Skin Asset Tokens (41 .webp)
+     Measured from native trimmed dimensions in src/assets/frames/
+     ------------------------------------------------------- */
+  /* 9-Slice Hollow Containers (10) */
+  --spa-skin-panel-bezel-img: url('../assets/frames/panel_bezel.webp');
+  --spa-skin-panel-bezel-slice: 320 260 320 260;
+  --spa-skin-panel-bezel-width: 42px 34px 42px 34px;
+
+  --spa-skin-panel-inlet-img: url('../assets/frames/panel_inlet.webp');
+  --spa-skin-panel-inlet-slice: 320 320 320 320;
+  --spa-skin-panel-inlet-width: 18px;
+
+  --spa-skin-dialog-img: url('../assets/frames/dialog_frame.webp');
+  --spa-skin-dialog-slice: 250 250 250 250;
+  --spa-skin-dialog-width: 28px;
+
+  --spa-skin-floating-window-img: url('../assets/frames/floating_window_frame.webp');
+  --spa-skin-floating-window-slice: 340 320 310 320;
+  --spa-skin-floating-window-width: 26px 24px 23px 24px;
+
+  --spa-skin-popover-img: url('../assets/frames/popover_frame.webp');
+  --spa-skin-popover-slice: 230 230 230 230;
+  --spa-skin-popover-width: 16px;
+
+  --spa-skin-dropdown-img: url('../assets/frames/dropdown_frame.webp');
+  --spa-skin-dropdown-slice: 110 110 110 110;
+  --spa-skin-dropdown-width: 14px;
+
+  --spa-skin-tooltip-img: url('../assets/frames/tooltip_frame.webp');
+  --spa-skin-tooltip-slice: 110 110 110 110;
+  --spa-skin-tooltip-width: 10px;
+
+  --spa-skin-dropzone-img: url('../assets/frames/dropzone_frame.webp');
+  --spa-skin-dropzone-slice: 340 340 340 340;
+  --spa-skin-dropzone-width: 22px;
+
+  --spa-skin-textarea-img: url('../assets/frames/textarea_field.webp');
+  --spa-skin-textarea-slice: 170 170 170 170;
+  --spa-skin-textarea-width: 12px;
+
+  --spa-skin-card-outer-img: url('../assets/frames/card_frame_outer.webp');
+  --spa-skin-card-outer-slice: 250 250 250 250;
+  --spa-skin-card-outer-width: 24px;
+
+  /* Hollow Horizontal & Vertical Controls (6) */
+  --spa-skin-input-img: url('../assets/frames/input_field.webp');
+  --spa-skin-input-slice: 74 210 74 210;
+  --spa-skin-input-width: 6px 16px 6px 16px;
+
+  --spa-skin-segment-tray-img: url('../assets/frames/segment_tray.webp');
+  --spa-skin-segment-tray-slice: 88 180 88 180;
+  --spa-skin-segment-tray-width: 7px 14px 7px 14px;
+
+  --spa-skin-slider-track-img: url('../assets/frames/slider_track.webp');
+  --spa-skin-slider-track-slice: 110 230 110 230;
+  --spa-skin-slider-track-width: 4px 9px 4px 9px;
+
+  --spa-skin-switch-track-img: url('../assets/frames/switch_track.webp');
+  --spa-skin-switch-track-slice: 310 560 310 560;
+  --spa-skin-switch-track-width: 6px 11px 6px 11px;
+
+  --spa-skin-progress-track-img: url('../assets/frames/progress_track.webp');
+  --spa-skin-progress-track-slice: 297 680 296 780;
+  --spa-skin-progress-track-width: 5px 12px 5px 14px;
+
+  --spa-skin-scroll-track-img: url('../assets/frames/scroll_track.webp');
+  --spa-skin-scroll-track-slice: 430 220 430 220;
+  --spa-skin-scroll-track-width: 7px 4px 7px 4px;
+
+  /* 3-Slice Horizontal Solid Plates & Bars (12) */
+  --spa-skin-btn-primary-img: url('../assets/frames/btn_primary.webp');
+  --spa-skin-btn-primary-slice: 0 620 0 620 fill;
+  --spa-skin-btn-primary-width: 0 28px 0 28px;
+
+  --spa-skin-btn-secondary-img: url('../assets/frames/btn_secondary.webp');
+  --spa-skin-btn-secondary-slice: 0 560 0 560 fill;
+  --spa-skin-btn-secondary-width: 0 28px 0 28px;
+
+  --spa-skin-badge-chip-img: url('../assets/frames/badge_chip.webp');
+  --spa-skin-badge-chip-slice: 0 580 0 580 fill;
+  --spa-skin-badge-chip-width: 0 14px 0 14px;
+
+  --spa-skin-tab-item-img: url('../assets/frames/tab_item.webp');
+  --spa-skin-tab-item-slice: 0 260 0 260 fill;
+  --spa-skin-tab-item-width: 0 20px 0 20px;
+
+  --spa-skin-segment-active-img: url('../assets/frames/segment_active.webp');
+  --spa-skin-segment-active-slice: 0 440 0 440 fill;
+  --spa-skin-segment-active-width: 0 16px 0 16px;
+
+  --spa-skin-select-trigger-img: url('../assets/frames/select_trigger.webp');
+  --spa-skin-select-trigger-slice: 0 680 0 680 fill;
+  --spa-skin-select-trigger-width: 0 22px 0 22px;
+
+  --spa-skin-header-bar-img: url('../assets/frames/header_bar.webp');
+  --spa-skin-header-bar-slice: 0 680 0 680 fill;
+  --spa-skin-header-bar-width: 0 42px 0 42px;
+
+  --spa-skin-footer-bar-img: url('../assets/frames/footer_bar.webp');
+  --spa-skin-footer-bar-slice: 0 760 0 760 fill;
+  --spa-skin-footer-bar-width: 0 48px 0 48px;
+
+  --spa-skin-section-header-img: url('../assets/frames/section_header.webp');
+  --spa-skin-section-header-slice: 0 720 0 720 fill;
+  --spa-skin-section-header-width: 0 38px 0 38px;
+
+  --spa-skin-toast-banner-img: url('../assets/frames/toast_banner.webp');
+  --spa-skin-toast-banner-slice: 0 440 0 440 fill;
+  --spa-skin-toast-banner-width: 0 34px 0 34px;
+
+  --spa-skin-hud-match-header-img: url('../assets/frames/hud_match_header.webp');
+  --spa-skin-hud-match-header-slice: 0 760 0 760 fill;
+  --spa-skin-hud-match-header-width: 0 44px 0 44px;
+
+  --spa-skin-progress-fill-img: url('../assets/frames/progress_fill.webp');
+  --spa-skin-progress-fill-slice: 0 180 0 180 fill;
+  --spa-skin-progress-fill-width: 0 8px 0 8px;
+
+  /* 3-Slice Vertical Solid Bars (2) */
+  --spa-skin-side-rail-img: url('../assets/frames/side_rail.webp');
+  --spa-skin-side-rail-slice: 680 0 680 0 fill;
+  --spa-skin-side-rail-width: 28px 0 28px 0;
+
+  --spa-skin-scroll-thumb-img: url('../assets/frames/scroll_thumb.webp');
+  --spa-skin-scroll-thumb-slice: 620 0 620 0 fill;
+  --spa-skin-scroll-thumb-width: 6px 0 6px 0;
+
+  /* 1:1 Square / Caps / Thumbs (6) */
+  --spa-skin-btn-icon-img: url('../assets/frames/btn_icon.webp');
+  --spa-skin-btn-icon-slice: 280 280 280 280;
+  --spa-skin-btn-icon-width: 6px;
+
+  --spa-skin-keycap-img: url('../assets/frames/keycap_frame.webp');
+  --spa-skin-keycap-slice: 300 300 300 300 fill;
+  --spa-skin-keycap-width: 5px;
+
+  --spa-skin-checkbox-img: url('../assets/frames/checkbox_box.webp');
+  --spa-skin-checkbox-slice: 342 342 342 342;
+  --spa-skin-checkbox-width: 4px;
+
+  --spa-skin-radio-img: url('../assets/frames/radio_socket.webp');
+  --spa-skin-radio-slice: 685 685 685 685;
+  --spa-skin-radio-width: 6px;
+
+  --spa-skin-switch-thumb-img: url('../assets/frames/switch_thumb.webp');
+  --spa-skin-slider-thumb-img: url('../assets/frames/slider_thumb.webp');
+
+  /* Pure-White RGBA Masks (2 — mask-image only) */
+  --spa-skin-divider-img: url('../assets/frames/divider_bar.webp');
+  --spa-skin-hud-reticle-img: url('../assets/frames/hud_reticle_brackets.webp');
+
+  /* Radial Wheel Assets (3 — untouched) */
+  --spa-skin-wheel-panel-img: url('../assets/frames/wheel_panel.webp');
+  --spa-skin-center-chassis-img: url('../assets/frames/center_chassis.webp');
+  --spa-skin-center-arrow-img: url('../assets/frames/center_arrow.webp');
+
+  /* Unified Legacy Nav/Sub-Bar Slot Aliases */
+  --spa-skin-nav-pill-img: var(--spa-skin-tab-item-img);
+  --spa-skin-nav-pill-slice: var(--spa-skin-tab-item-slice);
+  --spa-skin-nav-pill-width: 0 26px 0 26px;
+
+  --spa-skin-sub-tray-img: var(--spa-skin-section-header-img);
+  --spa-skin-sub-tray-slice: var(--spa-skin-section-header-slice);
+  --spa-skin-sub-tray-width: 0 46px 0 46px;
+
+  --spa-skin-alert-bay-img: var(--spa-skin-toast-banner-img);
+  --spa-skin-alert-bay-slice: var(--spa-skin-toast-banner-slice);
+  --spa-skin-alert-bay-width: 0 38px 0 38px;
+
+  --spa-skin-nav-dock-img: var(--spa-skin-segment-tray-img);
+  --spa-skin-nav-dock-slice: var(--spa-skin-segment-tray-slice);
+  --spa-skin-nav-dock-width: 9px 18px 9px 18px;
 }
 
 /* ---------------------------------------------------------
@@ -347,7 +521,7 @@
 
 /* ---------------------------------------------------------
    ARMORED 9-SLICE METAL BEZEL FRAME (Menu Layout Cards)
-   Source master: 554x876 RGBA WebP (rail ~56px, slices 239 171 220 171)
+   Tokenized -> panel_bezel.webp (1038x1669, slice 320 260 320 260)
    --------------------------------------------------------- */
 .spa-bezel-chrome {
   pointer-events: none;
@@ -356,88 +530,90 @@
   z-index: 20;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/menu_card_frame_9slice.webp');
-  border-image-slice: 239 171 220 171;
+  border-image-source: var(--spa-skin-panel-bezel-img);
+  border-image-slice: var(--spa-skin-panel-bezel-slice);
   border-image-repeat: stretch;
+  filter: brightness(0.62) contrast(1.16);
   transition: filter 75ms linear;
 }
 
 .spa-bezel-chrome-sm {
-  border-image-width: 55px 40px 51px 40px;
+  border-image-width: var(--spa-skin-panel-bezel-width);
 }
 
 .spa-bezel-chrome-lg {
-  border-image-width: 75px 53px 69px 53px;
+  border-image-width: 58px 47px 58px 47px;
 }
 
 .group:hover > .spa-bezel-chrome-none,
 .group:focus-visible > .spa-bezel-chrome-none {
-  filter: brightness(1.12);
+  filter: brightness(0.76) contrast(1.16);
 }
 
 .group:hover > .spa-bezel-chrome-cyan,
 .group:focus-visible > .spa-bezel-chrome-cyan {
-  filter: brightness(1.16) drop-shadow(0 0 6px rgba(0, 229, 255, 0.35));
+  filter: brightness(0.78) contrast(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.4));
 }
 
 .group:hover > .spa-bezel-chrome-amber,
 .group:focus-visible > .spa-bezel-chrome-amber {
-  filter: brightness(1.16) drop-shadow(0 0 6px rgba(255, 176, 0, 0.38));
+  filter: brightness(0.76) contrast(1.18) sepia(0.24) saturate(1.35) hue-rotate(-14deg) drop-shadow(0 0 6px rgba(255, 176, 0, 0.42));
 }
 
 .group:hover > .spa-bezel-chrome-magenta,
 .group:focus-visible > .spa-bezel-chrome-magenta {
-  filter: brightness(1.16) drop-shadow(0 0 6px rgba(255, 46, 122, 0.38));
+  filter: brightness(0.76) contrast(1.18) sepia(0.28) saturate(1.55) hue-rotate(128deg) drop-shadow(0 0 6px rgba(255, 46, 122, 0.42));
 }
 
 .group:hover > .spa-bezel-chrome-emerald,
 .group:focus-visible > .spa-bezel-chrome-emerald {
-  filter: brightness(1.16) drop-shadow(0 0 6px rgba(34, 245, 158, 0.35));
+  filter: brightness(0.76) contrast(1.16) hue-rotate(-34deg) saturate(1.18) drop-shadow(0 0 6px rgba(34, 245, 158, 0.38));
 }
 
 /* ---------------------------------------------------------
    VIEWPORT COCKPIT CANOPY 9-SLICE BEZEL (CockpitCanopyOverlay)
-   Reuses menu_card_frame_9slice.webp (554x876, slices 239 171 220 171)
+   Tokenized -> panel_bezel.webp (1038x1669, slice 320 260 320 260)
    scaled responsively for full-viewport perimeter framing.
    --------------------------------------------------------- */
 .spa-canopy-bezel {
-  --canopy-side: clamp(46px, 4.4vw, 68px);
+  --canopy-side: clamp(44px, 4.2vw, 64px);
   pointer-events: none;
   position: absolute;
   inset: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/menu_card_frame_9slice.webp');
-  border-image-slice: 239 171 220 171;
-  border-image-width: calc(var(--canopy-side) * 1.398) var(--canopy-side) calc(var(--canopy-side) * 1.287) var(--canopy-side);
+  border-image-source: var(--spa-skin-panel-bezel-img);
+  border-image-slice: var(--spa-skin-panel-bezel-slice);
+  border-image-width: calc(var(--canopy-side) * 1.231) var(--canopy-side) calc(var(--canopy-side) * 1.231) var(--canopy-side);
   border-image-repeat: stretch;
+  filter: brightness(0.56) contrast(1.18);
   transition: filter 75ms linear;
 }
 
 .spa-canopy-bezel-open-bottom {
-  border-image-width: calc(var(--canopy-side) * 1.398) var(--canopy-side) 0px var(--canopy-side);
+  border-image-width: calc(var(--canopy-side) * 1.231) var(--canopy-side) 0px var(--canopy-side);
 }
 
 .spa-canopy-tone-cyan {
-  filter: drop-shadow(0 0 4px rgba(0, 229, 255, 0.24));
+  filter: brightness(0.58) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.28));
 }
 
 .spa-canopy-tone-amber {
-  filter: sepia(0.24) saturate(1.32) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.26));
+  filter: brightness(0.58) contrast(1.18) sepia(0.26) saturate(1.36) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.3));
 }
 
 .spa-canopy-tone-emerald {
-  filter: hue-rotate(-34deg) saturate(1.15) drop-shadow(0 0 4px rgba(34, 245, 158, 0.24));
+  filter: brightness(0.58) contrast(1.18) hue-rotate(-34deg) saturate(1.18) drop-shadow(0 0 4px rgba(34, 245, 158, 0.28));
 }
 
 .spa-canopy-tone-magenta,
 .spa-canopy-tone-danger {
-  filter: sepia(0.28) saturate(1.55) hue-rotate(128deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.28));
+  filter: brightness(0.58) contrast(1.18) sepia(0.3) saturate(1.6) hue-rotate(128deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.32));
 }
 
 /* ---------------------------------------------------------
    SUB-INLET 9-SLICE FRAME (TelemetryWell & Nested Sub-Cards)
-   Source master: 724x543 RGBA WebP (rail ~43px, slices 68 66 67 66)
+   Tokenized -> panel_inlet.webp (2096x1518, slice 320 320 320 320)
    --------------------------------------------------------- */
 .spa-inlet-chrome {
   pointer-events: none;
@@ -446,36 +622,38 @@
   z-index: 20;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/sub_inlet.webp');
-  border-image-slice: 68 66 67 66;
-  border-image-width: 12px;
+  border-image-source: var(--spa-skin-panel-inlet-img);
+  border-image-slice: var(--spa-skin-panel-inlet-slice);
+  border-image-width: var(--spa-skin-panel-inlet-width);
   border-image-repeat: stretch;
+  filter: brightness(0.62) contrast(1.15);
   transition: filter 75ms linear;
 }
 
 .spa-inlet-chrome-compact {
-  border-image-width: 9px;
+  border-image-width: 12px;
 }
 
 .spa-inlet-tone-cyan {
-  filter: drop-shadow(0 0 2px rgba(0, 229, 255, 0.3));
+  filter: brightness(0.64) contrast(1.16) drop-shadow(0 0 2px rgba(0, 229, 255, 0.32));
 }
 
 .spa-inlet-tone-amber {
-  filter: sepia(0.28) saturate(1.35) hue-rotate(-14deg) drop-shadow(0 0 2px rgba(255, 176, 0, 0.3));
+  filter: brightness(0.64) contrast(1.16) sepia(0.28) saturate(1.38) hue-rotate(-14deg) drop-shadow(0 0 2px rgba(255, 176, 0, 0.32));
 }
 
 .spa-inlet-tone-emerald {
-  filter: hue-rotate(-34deg) saturate(1.15) drop-shadow(0 0 2px rgba(34, 245, 158, 0.28));
+  filter: brightness(0.64) contrast(1.16) hue-rotate(-34deg) saturate(1.18) drop-shadow(0 0 2px rgba(34, 245, 158, 0.3));
 }
 
 .spa-inlet-tone-danger,
 .spa-inlet-tone-magenta {
-  filter: sepia(0.32) saturate(1.6) hue-rotate(128deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.35));
+  filter: brightness(0.64) contrast(1.16) sepia(0.32) saturate(1.62) hue-rotate(128deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.38));
 }
 
 /* ---------------------------------------------------------
-   3-SLICE HORIZONTAL BUTTON PLATES (ChamferButton)
+   3-SLICE HORIZONTAL BUTTON PLATES (ChamferButton & Button)
+   Tokenized -> btn_primary.webp / btn_secondary.webp
    --------------------------------------------------------- */
 .spa-btn-plate {
   pointer-events: none;
@@ -485,57 +663,61 @@
   border-style: solid;
   border-color: transparent;
   border-image-repeat: stretch;
+  filter: brightness(0.46) contrast(1.18);
   transition: filter 75ms linear;
 }
 
 .spa-btn-plate-primary {
-  border-image-source: url('../assets/frames/primary_cta_button.webp');
-  border-image-slice: 0 220 0 220 fill;
+  border-image-source: var(--spa-skin-btn-primary-img);
+  border-image-slice: var(--spa-skin-btn-primary-slice);
+  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
 }
 
 .spa-btn-plate-telemetry,
 .spa-btn-plate-danger {
-  border-image-source: url('../assets/frames/chamfer_button.webp');
-  border-image-slice: 0 220 0 220 fill;
+  border-image-source: var(--spa-skin-btn-secondary-img);
+  border-image-slice: var(--spa-skin-btn-secondary-slice);
 }
 
 .spa-btn-plate-danger {
-  filter: sepia(0.35) saturate(1.75) hue-rotate(132deg);
+  filter: brightness(0.46) contrast(1.18) sepia(0.36) saturate(1.85) hue-rotate(132deg);
 }
 
 .spa-btn-plate-xs {
-  border-image-width: 0 22px 0 22px;
+  border-image-width: 0 18px 0 18px;
 }
 
 .spa-btn-plate-sm {
-  border-image-width: 0 29px 0 29px;
+  border-image-width: 0 24px 0 24px;
 }
 
 .spa-btn-plate-md {
-  border-image-width: 0 36px 0 36px;
+  border-image-width: 0 30px 0 30px;
 }
 
 .spa-btn-plate-lg {
-  border-image-width: 0 43px 0 43px;
+  border-image-width: 0 36px 0 36px;
 }
 
 .group\/btn:hover > .spa-btn-plate-primary,
 .group\/btn:focus-visible > .spa-btn-plate-primary {
-  filter: brightness(1.18) drop-shadow(0 0 6px rgba(255, 176, 0, 0.45));
+  filter: brightness(0.62) contrast(1.2) sepia(0.32) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 6px rgba(255, 176, 0, 0.45));
 }
 
 .group\/btn:hover > .spa-btn-plate-telemetry,
 .group\/btn:focus-visible > .spa-btn-plate-telemetry {
-  filter: brightness(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.4));
+  filter: brightness(0.60) contrast(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.42));
 }
 
 .group\/btn:hover > .spa-btn-plate-danger,
 .group\/btn:focus-visible > .spa-btn-plate-danger {
-  filter: sepia(0.35) saturate(1.9) hue-rotate(132deg) brightness(1.18) drop-shadow(0 0 6px rgba(255, 46, 122, 0.45));
+  filter: brightness(0.60) contrast(1.2) sepia(0.38) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 6px rgba(255, 46, 122, 0.48));
 }
 
 /* ---------------------------------------------------------
    3-SLICE HORIZONTAL STRUCTURAL BARS & DOCKS
+   Tokenized -> header_bar, footer_bar, segment_tray, tab_item,
+                section_header, toast_banner
    --------------------------------------------------------- */
 .spa-rail-top-bg {
   pointer-events: none;
@@ -544,10 +726,11 @@
   z-index: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/bulkhead_rail.webp');
-  border-image-slice: 0 254 0 254 fill;
-  border-image-width: 0 70px 0 70px;
+  border-image-source: var(--spa-skin-header-bar-img);
+  border-image-slice: var(--spa-skin-header-bar-slice);
+  border-image-width: var(--spa-skin-header-bar-width);
   border-image-repeat: stretch;
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
 }
 
 .spa-rail-bottom-bg {
@@ -557,10 +740,11 @@
   z-index: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/bottom_bulkhead_rail.webp');
-  border-image-slice: 0 256 0 256 fill;
-  border-image-width: 0 81px 0 81px;
+  border-image-source: var(--spa-skin-footer-bar-img);
+  border-image-slice: var(--spa-skin-footer-bar-slice);
+  border-image-width: var(--spa-skin-footer-bar-width);
   border-image-repeat: stretch;
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
 }
 
 .spa-nav-dock-bg {
@@ -568,12 +752,14 @@
   position: absolute;
   inset: 0;
   z-index: 0;
+  background-color: rgba(8, 11, 18, 0.86);
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/center_nav_dock.webp');
-  border-image-slice: 0 342 0 342 fill;
-  border-image-width: 0 56px 0 56px;
+  border-image-source: var(--spa-skin-nav-dock-img);
+  border-image-slice: var(--spa-skin-nav-dock-slice);
+  border-image-width: var(--spa-skin-nav-dock-width);
   border-image-repeat: stretch;
+  filter: brightness(0.62) contrast(1.16);
 }
 
 .spa-nav-pill-bg {
@@ -583,15 +769,16 @@
   z-index: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/nav_pill_plate.webp');
-  border-image-slice: 0 194 0 194 fill;
-  border-image-width: 0 34px 0 34px;
+  border-image-source: var(--spa-skin-nav-pill-img);
+  border-image-slice: var(--spa-skin-nav-pill-slice);
+  border-image-width: var(--spa-skin-nav-pill-width);
   border-image-repeat: stretch;
+  filter: brightness(0.46) contrast(1.16);
   transition: filter 75ms linear, opacity 75ms linear;
 }
 
 .spa-nav-pill-bg-sm {
-  border-image-width: 0 24px 0 24px;
+  border-image-width: 0 18px 0 18px;
 }
 
 .spa-sub-tray-bg {
@@ -601,10 +788,11 @@
   z-index: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/sub_header_hanging_tray.webp');
-  border-image-slice: 0 342 0 342 fill;
-  border-image-width: 0 55px 0 55px;
+  border-image-source: var(--spa-skin-sub-tray-img);
+  border-image-slice: var(--spa-skin-sub-tray-slice);
+  border-image-width: var(--spa-skin-sub-tray-width);
   border-image-repeat: stretch;
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
 }
 
 .spa-alert-bay-bg {
@@ -614,16 +802,17 @@
   z-index: 0;
   border-style: solid;
   border-color: transparent;
-  border-image-source: url('../assets/frames/center_status_alert_bay.webp');
-  border-image-slice: 0 232 0 232 fill;
-  border-image-width: 0 42px 0 42px;
+  border-image-source: var(--spa-skin-alert-bay-img);
+  border-image-slice: var(--spa-skin-alert-bay-slice);
+  border-image-width: var(--spa-skin-alert-bay-width);
   border-image-repeat: stretch;
+  filter: brightness(0.30) contrast(1.24) saturate(0.35);
   transition: filter 75ms linear;
 }
 
 /* ---------------------------------------------------------
    1:1 SQUARE UTILITY ICON BEZEL (Header & Sub-Bar Icons)
-   Source master: 256x253 RGBA WebP
+   Tokenized -> btn_icon.webp (1639x1630 hollow square bezel)
    --------------------------------------------------------- */
 .spa-icon-bezel-btn {
   position: relative;
@@ -640,15 +829,16 @@
   position: absolute;
   inset: 0;
   z-index: 10;
-  background-image: url('../assets/frames/utility_icon_bezel.webp');
+  background-image: var(--spa-skin-btn-icon-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
+  filter: brightness(0.68) contrast(1.16);
   transition: filter 75ms linear;
 }
 
 .spa-icon-bezel-btn:hover::after,
 .spa-icon-bezel-btn:focus-visible::after {
-  filter: brightness(1.22) drop-shadow(0 0 4px rgba(0, 229, 255, 0.4));
+  filter: brightness(0.88) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
 }
 
 .spa-icon-bezel-btn:active {
@@ -656,24 +846,730 @@
 }
 
 .spa-icon-bezel-active-cyan::after {
-  filter: brightness(1.22) drop-shadow(0 0 4px rgba(0, 229, 255, 0.45));
+  filter: brightness(0.88) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.48));
 }
 
 .spa-icon-bezel-active-amber::after {
-  filter: sepia(0.32) saturate(1.6) hue-rotate(-14deg) brightness(1.16) drop-shadow(0 0 4px rgba(255, 176, 0, 0.45));
+  filter: brightness(0.84) contrast(1.18) sepia(0.32) saturate(1.6) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.48));
 }
 
 .spa-icon-bezel-active-emerald::after {
-  filter: hue-rotate(-32deg) saturate(1.25) brightness(1.12) drop-shadow(0 0 4px rgba(34, 245, 158, 0.42));
+  filter: brightness(0.84) contrast(1.16) hue-rotate(-32deg) saturate(1.25) drop-shadow(0 0 4px rgba(34, 245, 158, 0.45));
 }
 
 .spa-icon-bezel-active-danger::after {
-  filter: sepia(0.35) saturate(1.85) hue-rotate(132deg) brightness(1.12) drop-shadow(0 0 4px rgba(255, 59, 92, 0.45));
+  filter: brightness(0.84) contrast(1.18) sepia(0.35) saturate(1.85) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.48));
 }
 
 .spa-icon-bezel-hover-danger:hover::after,
 .spa-icon-bezel-hover-danger:focus-visible::after {
-  filter: sepia(0.35) saturate(1.85) hue-rotate(132deg) brightness(1.2) drop-shadow(0 0 4px rgba(255, 46, 122, 0.45));
+  filter: brightness(0.88) contrast(1.18) sepia(0.35) saturate(1.85) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 46, 122, 0.48));
+}
+
+/* ---------------------------------------------------------
+   UNIFIED 01_TACTICAL_GUNMETAL CHROME OVERLAY PRIMITIVES
+   Used by <SkinChrome /> and skinned shadcn / tactical controls
+   --------------------------------------------------------- */
+.spa-skin-chrome {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear, opacity 75ms linear;
+}
+
+.spa-skin-chrome-under {
+  z-index: 0;
+}
+
+/* --- 9-Slice Hollow Containers --- */
+.spa-skin-panel-bezel {
+  border-image-source: var(--spa-skin-panel-bezel-img);
+  border-image-slice: var(--spa-skin-panel-bezel-slice);
+  border-image-width: var(--spa-skin-panel-bezel-width);
+  filter: brightness(0.62) contrast(1.16);
+}
+
+.spa-skin-panel-inlet {
+  border-image-source: var(--spa-skin-panel-inlet-img);
+  border-image-slice: var(--spa-skin-panel-inlet-slice);
+  border-image-width: var(--spa-skin-panel-inlet-width);
+  filter: brightness(0.62) contrast(1.16);
+}
+
+.spa-skin-dialog {
+  border-image-source: var(--spa-skin-dialog-img);
+  border-image-slice: var(--spa-skin-dialog-slice);
+  border-image-width: var(--spa-skin-dialog-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-floating-window {
+  border-image-source: var(--spa-skin-floating-window-img);
+  border-image-slice: var(--spa-skin-floating-window-slice);
+  border-image-width: var(--spa-skin-floating-window-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-popover {
+  border-image-source: var(--spa-skin-popover-img);
+  border-image-slice: var(--spa-skin-popover-slice);
+  border-image-width: var(--spa-skin-popover-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-dropdown {
+  border-image-source: var(--spa-skin-dropdown-img);
+  border-image-slice: var(--spa-skin-dropdown-slice);
+  border-image-width: var(--spa-skin-dropdown-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-tooltip {
+  border-image-source: var(--spa-skin-tooltip-img);
+  border-image-slice: var(--spa-skin-tooltip-slice);
+  border-image-width: var(--spa-skin-tooltip-width);
+  filter: brightness(0.68) contrast(1.16);
+}
+
+.spa-skin-dropzone {
+  border-image-source: var(--spa-skin-dropzone-img);
+  border-image-slice: var(--spa-skin-dropzone-slice);
+  border-image-width: var(--spa-skin-dropzone-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-textarea {
+  border-image-source: var(--spa-skin-textarea-img);
+  border-image-slice: var(--spa-skin-textarea-slice);
+  border-image-width: var(--spa-skin-textarea-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-card-outer {
+  border-image-source: var(--spa-skin-card-outer-img);
+  border-image-slice: var(--spa-skin-card-outer-slice);
+  border-image-width: var(--spa-skin-card-outer-width);
+  filter: brightness(0.66) contrast(1.16);
+}
+
+.spa-skin-card-outer.spa-skin-size-xs,
+.spa-skin-card-outer.spa-skin-size-sm {
+  border-image-width: 14px;
+}
+
+.spa-skin-card-outer.spa-skin-size-lg {
+  border-image-width: 30px;
+}
+
+/* --- Hollow Horizontal & Vertical Controls --- */
+.spa-skin-input {
+  border-image-source: var(--spa-skin-input-img);
+  border-image-slice: var(--spa-skin-input-slice);
+  border-image-width: var(--spa-skin-input-width);
+  filter: brightness(0.66) contrast(1.16);
+}
+
+.spa-skin-segment-tray {
+  border-image-source: var(--spa-skin-segment-tray-img);
+  border-image-slice: var(--spa-skin-segment-tray-slice);
+  border-image-width: var(--spa-skin-segment-tray-width);
+  filter: brightness(0.64) contrast(1.16);
+}
+
+.spa-skin-slider-track {
+  border-image-source: var(--spa-skin-slider-track-img);
+  border-image-slice: var(--spa-skin-slider-track-slice);
+  border-image-width: var(--spa-skin-slider-track-width);
+  filter: brightness(0.66) contrast(1.16);
+}
+
+.spa-skin-switch-track {
+  border-image-source: var(--spa-skin-switch-track-img);
+  border-image-slice: var(--spa-skin-switch-track-slice);
+  border-image-width: var(--spa-skin-switch-track-width);
+  filter: brightness(0.66) contrast(1.16);
+}
+
+.spa-skin-progress-track {
+  border-image-source: var(--spa-skin-progress-track-img);
+  border-image-slice: var(--spa-skin-progress-track-slice);
+  border-image-width: var(--spa-skin-progress-track-width);
+  filter: brightness(0.66) contrast(1.16);
+}
+
+.spa-skin-scroll-track {
+  border-image-source: var(--spa-skin-scroll-track-img);
+  border-image-slice: var(--spa-skin-scroll-track-slice);
+  border-image-width: var(--spa-skin-scroll-track-width);
+  filter: brightness(0.60) contrast(1.14);
+}
+
+/* --- 3-Slice Horizontal Solid Plates & Bars --- */
+.spa-skin-btn-primary {
+  z-index: 0;
+  border-image-source: var(--spa-skin-btn-primary-img);
+  border-image-slice: var(--spa-skin-btn-primary-slice);
+  border-image-width: var(--spa-skin-btn-primary-width);
+  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
+}
+
+.spa-skin-btn-secondary {
+  z-index: 0;
+  border-image-source: var(--spa-skin-btn-secondary-img);
+  border-image-slice: var(--spa-skin-btn-secondary-slice);
+  border-image-width: var(--spa-skin-btn-secondary-width);
+  filter: brightness(0.46) contrast(1.18);
+}
+
+.spa-skin-btn-primary.spa-skin-size-xs,
+.spa-skin-btn-secondary.spa-skin-size-xs {
+  border-image-width: 0 16px 0 16px;
+}
+
+.spa-skin-btn-primary.spa-skin-size-sm,
+.spa-skin-btn-secondary.spa-skin-size-sm {
+  border-image-width: 0 22px 0 22px;
+}
+
+.spa-skin-btn-primary.spa-skin-size-lg,
+.spa-skin-btn-secondary.spa-skin-size-lg {
+  border-image-width: 0 36px 0 36px;
+}
+
+.spa-skin-badge-chip {
+  z-index: 0;
+  border-image-source: var(--spa-skin-badge-chip-img);
+  border-image-slice: var(--spa-skin-badge-chip-slice);
+  border-image-width: var(--spa-skin-badge-chip-width);
+  filter: brightness(0.42) contrast(1.18);
+}
+
+.spa-skin-badge-chip.spa-skin-size-xs {
+  border-image-width: 0 10px 0 10px;
+}
+
+.spa-skin-tab-item {
+  z-index: 0;
+  border-image-source: var(--spa-skin-tab-item-img);
+  border-image-slice: var(--spa-skin-tab-item-slice);
+  border-image-width: var(--spa-skin-tab-item-width);
+  filter: brightness(0.44) contrast(1.18);
+}
+
+.spa-skin-tab-item.spa-skin-size-xs,
+.spa-skin-tab-item.spa-skin-size-sm {
+  border-image-width: 0 14px 0 14px;
+}
+
+.spa-skin-segment-active {
+  z-index: 0;
+  border-image-source: var(--spa-skin-segment-active-img);
+  border-image-slice: var(--spa-skin-segment-active-slice);
+  border-image-width: var(--spa-skin-segment-active-width);
+  filter: brightness(0.50) contrast(1.18);
+}
+
+.spa-skin-select-trigger {
+  z-index: 0;
+  border-image-source: var(--spa-skin-select-trigger-img);
+  border-image-slice: var(--spa-skin-select-trigger-slice);
+  border-image-width: var(--spa-skin-select-trigger-width);
+  filter: brightness(0.30) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-select-trigger.spa-skin-size-xs,
+.spa-skin-select-trigger.spa-skin-size-sm {
+  border-image-width: 0 16px 0 16px;
+}
+
+.spa-skin-header-bar {
+  z-index: 0;
+  border-image-source: var(--spa-skin-header-bar-img);
+  border-image-slice: var(--spa-skin-header-bar-slice);
+  border-image-width: var(--spa-skin-header-bar-width);
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-footer-bar {
+  z-index: 0;
+  border-image-source: var(--spa-skin-footer-bar-img);
+  border-image-slice: var(--spa-skin-footer-bar-slice);
+  border-image-width: var(--spa-skin-footer-bar-width);
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-section-header {
+  z-index: 0;
+  border-image-source: var(--spa-skin-section-header-img);
+  border-image-slice: var(--spa-skin-section-header-slice);
+  border-image-width: var(--spa-skin-section-header-width);
+  filter: brightness(0.30) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-section-header.spa-skin-size-xs,
+.spa-skin-section-header.spa-skin-size-sm {
+  border-image-width: 0 26px 0 26px;
+}
+
+.spa-skin-toast-banner {
+  z-index: 0;
+  border-image-source: var(--spa-skin-toast-banner-img);
+  border-image-slice: var(--spa-skin-toast-banner-slice);
+  border-image-width: var(--spa-skin-toast-banner-width);
+  filter: brightness(0.30) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-hud-match-header {
+  z-index: 0;
+  border-image-source: var(--spa-skin-hud-match-header-img);
+  border-image-slice: var(--spa-skin-hud-match-header-slice);
+  border-image-width: var(--spa-skin-hud-match-header-width);
+  filter: brightness(0.30) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-progress-fill {
+  z-index: 1;
+  border-image-source: var(--spa-skin-progress-fill-img);
+  border-image-slice: var(--spa-skin-progress-fill-slice);
+  border-image-width: var(--spa-skin-progress-fill-width);
+  border-image-repeat: round stretch;
+  filter: brightness(0.88) contrast(1.22);
+}
+
+/* --- 3-Slice Vertical Solid Bars --- */
+.spa-skin-side-rail {
+  z-index: 0;
+  border-image-source: var(--spa-skin-side-rail-img);
+  border-image-slice: var(--spa-skin-side-rail-slice);
+  border-image-width: var(--spa-skin-side-rail-width);
+  filter: brightness(0.28) contrast(1.24) saturate(0.35);
+}
+
+.spa-skin-scroll-thumb {
+  z-index: 1;
+  border-image-source: var(--spa-skin-scroll-thumb-img);
+  border-image-slice: var(--spa-skin-scroll-thumb-slice);
+  border-image-width: var(--spa-skin-scroll-thumb-width);
+  filter: brightness(0.55) contrast(1.18);
+}
+
+/* --- 1:1 Square / Caps / Thumbs --- */
+.spa-skin-btn-icon {
+  border: none;
+  background-image: var(--spa-skin-btn-icon-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.68) contrast(1.16);
+}
+
+.spa-skin-keycap {
+  z-index: 0;
+  border-image-source: var(--spa-skin-keycap-img);
+  border-image-slice: var(--spa-skin-keycap-slice);
+  border-image-width: var(--spa-skin-keycap-width);
+  filter: brightness(0.42) contrast(1.18);
+}
+
+.spa-skin-checkbox {
+  border: none;
+  background-image: var(--spa-skin-checkbox-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.72) contrast(1.16);
+}
+
+.spa-skin-radio {
+  border: none;
+  background-image: var(--spa-skin-radio-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.72) contrast(1.16);
+}
+
+.spa-skin-switch-thumb {
+  border: none;
+  background-image: var(--spa-skin-switch-thumb-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.78) contrast(1.16);
+}
+
+.spa-skin-slider-thumb {
+  border: none;
+  background-image: var(--spa-skin-slider-thumb-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.80) contrast(1.16);
+}
+
+/* --- Pure-White RGBA Masks (mask-image only) --- */
+.spa-skin-mask {
+  pointer-events: none;
+  background-color: var(--spa-border-dim);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-position: center;
+  mask-position: center;
+  transition: background-color 75ms linear, opacity 75ms linear, filter 75ms linear;
+}
+
+.spa-skin-divider {
+  -webkit-mask-image: var(--spa-skin-divider-img);
+  mask-image: var(--spa-skin-divider-img);
+}
+
+.spa-skin-hud-reticle {
+  -webkit-mask-image: var(--spa-skin-hud-reticle-img);
+  mask-image: var(--spa-skin-hud-reticle-img);
+}
+
+/* --- Unified Tone Modifiers (Hollow Frames & 1:1 Bezels) --- */
+.spa-skin-tone-cyan {
+  filter: brightness(0.72) contrast(1.18) sepia(0.18) saturate(1.75) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.36));
+}
+
+.spa-skin-tone-amber {
+  filter: brightness(0.72) contrast(1.18) sepia(0.34) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 3px rgba(255, 176, 0, 0.38));
+}
+
+.spa-skin-tone-emerald {
+  filter: brightness(0.72) contrast(1.18) sepia(0.24) saturate(1.55) hue-rotate(96deg) drop-shadow(0 0 3px rgba(34, 245, 158, 0.34));
+}
+
+.spa-skin-tone-magenta {
+  filter: brightness(0.72) contrast(1.18) sepia(0.32) saturate(1.75) hue-rotate(288deg) drop-shadow(0 0 3px rgba(255, 46, 122, 0.38));
+}
+
+.spa-skin-tone-danger {
+  filter: brightness(0.72) contrast(1.18) sepia(0.38) saturate(1.9) hue-rotate(132deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.42));
+}
+
+/* Tone overrides for darker solid plates (keep text contrast high) */
+.spa-skin-plate.spa-skin-tone-cyan {
+  filter: brightness(0.50) contrast(1.22) sepia(0.24) saturate(1.95) hue-rotate(148deg) drop-shadow(0 0 4px rgba(0, 229, 255, 0.38));
+}
+
+.spa-skin-plate.spa-skin-tone-amber {
+  filter: brightness(0.50) contrast(1.22) sepia(0.36) saturate(1.75) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.38));
+}
+
+.spa-skin-plate.spa-skin-tone-emerald {
+  filter: brightness(0.50) contrast(1.22) sepia(0.28) saturate(1.65) hue-rotate(96deg) drop-shadow(0 0 4px rgba(34, 245, 158, 0.36));
+}
+
+.spa-skin-plate.spa-skin-tone-magenta {
+  filter: brightness(0.50) contrast(1.22) sepia(0.34) saturate(1.85) hue-rotate(288deg) drop-shadow(0 0 4px rgba(255, 46, 122, 0.38));
+}
+
+.spa-skin-plate.spa-skin-tone-danger {
+  filter: brightness(0.48) contrast(1.22) sepia(0.40) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.42));
+}
+
+/* Tone overrides for cream-inlay structural bars */
+.spa-skin-bar.spa-skin-tone-cyan {
+  filter: brightness(0.32) contrast(1.26) sepia(0.26) saturate(1.9) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.32));
+}
+
+.spa-skin-bar.spa-skin-tone-amber {
+  filter: brightness(0.32) contrast(1.26) sepia(0.38) saturate(1.7) hue-rotate(-14deg) drop-shadow(0 0 3px rgba(255, 176, 0, 0.34));
+}
+
+.spa-skin-bar.spa-skin-tone-emerald {
+  filter: brightness(0.32) contrast(1.26) sepia(0.28) saturate(1.6) hue-rotate(96deg) drop-shadow(0 0 3px rgba(34, 245, 158, 0.32));
+}
+
+.spa-skin-bar.spa-skin-tone-magenta {
+  filter: brightness(0.32) contrast(1.26) sepia(0.36) saturate(1.8) hue-rotate(288deg) drop-shadow(0 0 3px rgba(255, 46, 122, 0.34));
+}
+
+.spa-skin-bar.spa-skin-tone-danger {
+  filter: brightness(0.32) contrast(1.26) sepia(0.42) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.38));
+}
+
+/* Tone overrides for pure-white RGBA masks */
+.spa-skin-mask.spa-skin-tone-none {
+  background-color: var(--spa-border-dim);
+}
+
+.spa-skin-mask.spa-skin-tone-cyan {
+  background-color: var(--spa-cyan);
+  filter: drop-shadow(0 0 3px rgba(0, 229, 255, 0.45));
+}
+
+.spa-skin-mask.spa-skin-tone-amber {
+  background-color: var(--spa-amber);
+  filter: drop-shadow(0 0 3px rgba(255, 176, 0, 0.45));
+}
+
+.spa-skin-mask.spa-skin-tone-emerald {
+  background-color: var(--spa-emerald);
+  filter: drop-shadow(0 0 3px rgba(34, 245, 158, 0.42));
+}
+
+.spa-skin-mask.spa-skin-tone-magenta {
+  background-color: var(--spa-magenta);
+  filter: drop-shadow(0 0 3px rgba(255, 46, 122, 0.45));
+}
+
+.spa-skin-mask.spa-skin-tone-danger {
+  background-color: var(--spa-danger);
+  filter: drop-shadow(0 0 3px rgba(255, 59, 92, 0.48));
+}
+
+/* --- Native / Pseudo-Element Skins for Void & Composed UI Primitives --- */
+.spa-input-skin {
+  background-color: var(--spa-surface-well);
+  border-style: solid;
+  border-color: transparent;
+  border-width: 1px;
+  border-image-source: var(--spa-skin-input-img);
+  border-image-slice: var(--spa-skin-input-slice);
+  border-image-width: var(--spa-skin-input-width);
+  border-image-repeat: stretch;
+  transition: box-shadow 75ms linear, background-color 75ms linear;
+}
+
+.spa-input-skin:focus-visible,
+.spa-input-skin:focus {
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.72), 0 0 6px rgba(0, 229, 255, 0.24);
+}
+
+.spa-input-skin[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px rgba(255, 59, 92, 0.85), 0 0 6px rgba(255, 59, 92, 0.28);
+}
+
+.spa-textarea-skin {
+  background-color: var(--spa-surface-well);
+  border-style: solid;
+  border-color: transparent;
+  border-width: 1px;
+  border-image-source: var(--spa-skin-textarea-img);
+  border-image-slice: var(--spa-skin-textarea-slice);
+  border-image-width: var(--spa-skin-textarea-width);
+  border-image-repeat: stretch;
+  transition: box-shadow 75ms linear, background-color 75ms linear;
+}
+
+.spa-textarea-skin:focus-visible,
+.spa-textarea-skin:focus {
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.72), 0 0 6px rgba(0, 229, 255, 0.24);
+}
+
+.spa-textarea-skin[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1px rgba(255, 59, 92, 0.85), 0 0 6px rgba(255, 59, 92, 0.28);
+}
+
+.spa-badge-skin {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent !important;
+  border-color: transparent !important;
+}
+
+.spa-badge-skin::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-badge-chip-img);
+  border-image-slice: var(--spa-skin-badge-chip-slice);
+  border-image-width: 0 10px 0 10px;
+  border-image-repeat: stretch;
+  filter: brightness(0.42) contrast(1.18);
+  transition: filter 75ms linear;
+}
+
+.spa-badge-skin-primary::before {
+  filter: brightness(0.50) contrast(1.22) sepia(0.24) saturate(1.95) hue-rotate(148deg);
+}
+
+.spa-badge-skin-danger::before {
+  filter: brightness(0.48) contrast(1.22) sepia(0.40) saturate(1.95) hue-rotate(132deg);
+}
+
+.spa-ui-btn {
+  position: relative;
+  isolation: isolate;
+  background-color: transparent;
+  border-color: transparent;
+}
+
+.spa-ui-btn::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-style: solid;
+  border-color: transparent;
+  border-image-repeat: stretch;
+  transition: filter 75ms linear;
+}
+
+.spa-ui-btn-primary::before {
+  border-image-source: var(--spa-skin-btn-primary-img);
+  border-image-slice: var(--spa-skin-btn-primary-slice);
+  border-image-width: 0 22px 0 22px;
+  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
+}
+
+.spa-ui-btn-primary:hover::before,
+.spa-ui-btn-primary:focus-visible::before {
+  filter: brightness(0.62) contrast(1.2) sepia(0.32) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 5px rgba(255, 176, 0, 0.42));
+}
+
+.spa-ui-btn-secondary::before {
+  border-image-source: var(--spa-skin-btn-secondary-img);
+  border-image-slice: var(--spa-skin-btn-secondary-slice);
+  border-image-width: 0 22px 0 22px;
+  filter: brightness(0.46) contrast(1.18);
+}
+
+.spa-ui-btn-secondary:hover::before,
+.spa-ui-btn-secondary:focus-visible::before {
+  filter: brightness(0.60) contrast(1.18) drop-shadow(0 0 5px rgba(0, 229, 255, 0.36));
+}
+
+.spa-ui-btn-danger::before {
+  border-image-source: var(--spa-skin-btn-secondary-img);
+  border-image-slice: var(--spa-skin-btn-secondary-slice);
+  border-image-width: 0 22px 0 22px;
+  filter: brightness(0.46) contrast(1.18) sepia(0.38) saturate(1.88) hue-rotate(132deg);
+}
+
+.spa-ui-btn-danger:hover::before,
+.spa-ui-btn-danger:focus-visible::before {
+  filter: brightness(0.60) contrast(1.2) sepia(0.40) saturate(1.98) hue-rotate(132deg) drop-shadow(0 0 5px rgba(255, 46, 122, 0.45));
+}
+
+.spa-ui-btn-xs::before {
+  border-image-width: 0 14px 0 14px;
+}
+
+.spa-ui-btn-lg::before {
+  border-image-width: 0 30px 0 30px;
+}
+
+.spa-ui-btn-icon::before {
+  border: none;
+  background-color: rgba(8, 12, 22, 0.88);
+  background-image: var(--spa-skin-btn-icon-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: brightness(0.68) contrast(1.16);
+}
+
+.spa-ui-btn-icon:hover::before,
+.spa-ui-btn-icon:focus-visible::before {
+  filter: brightness(0.88) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.4));
+}
+
+.spa-tabs-trigger-skin {
+  position: relative;
+  isolation: isolate;
+}
+
+.spa-tabs-trigger-skin::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-tab-item-img);
+  border-image-slice: var(--spa-skin-tab-item-slice);
+  border-image-width: 0 14px 0 14px;
+  border-image-repeat: stretch;
+  filter: brightness(0.38) contrast(1.16);
+  opacity: 0.42;
+  transition: filter 75ms linear, opacity 75ms linear;
+}
+
+.spa-tabs-trigger-skin:hover::before {
+  opacity: 0.72;
+}
+
+.spa-tabs-trigger-skin[data-active]::before {
+  opacity: 1;
+  filter: brightness(0.52) contrast(1.2) sepia(0.24) saturate(1.9) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.35));
+}
+
+.spa-select-trigger-skin:hover > .spa-skin-select-trigger,
+.spa-select-trigger-skin:focus-visible > .spa-skin-select-trigger {
+  filter: brightness(0.40) contrast(1.26) saturate(0.45) drop-shadow(0 0 4px rgba(0, 229, 255, 0.35));
+}
+
+.spa-select-trigger-skin[aria-invalid="true"] > .spa-skin-select-trigger {
+  filter: brightness(0.34) contrast(1.26) sepia(0.42) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.42));
+}
+
+[data-slot="switch"][data-checked] > .spa-skin-switch-track {
+  filter: brightness(0.76) contrast(1.18) sepia(0.18) saturate(1.8) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.42));
+}
+
+[data-slot="switch"][data-checked] .spa-skin-switch-thumb {
+  filter: brightness(0.92) contrast(1.18) sepia(0.18) saturate(1.75) hue-rotate(148deg) drop-shadow(0 0 4px rgba(0, 229, 255, 0.5));
+}
+
+[data-slot="toggle-group-item"] > .spa-skin-segment-active {
+  opacity: 0;
+}
+
+[data-slot="toggle-group-item"][data-pressed] > .spa-skin-segment-active,
+[data-slot="toggle-group-item"][aria-pressed="true"] > .spa-skin-segment-active {
+  opacity: 1;
+}
+
+/* --- Native Skinned Checkbox (checkbox_box.webp) --- */
+.spa-checkbox-skin {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  background-color: var(--spa-surface-well);
+  background-image: var(--spa-skin-checkbox-img);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  border: 0;
+  cursor: pointer;
+  outline: none;
+  transition: filter 75ms linear;
+}
+
+.spa-checkbox-skin:focus-visible {
+  box-shadow: 0 0 0 1px var(--spa-cyan);
+}
+
+.spa-checkbox-skin:checked::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background-color: var(--spa-cyan);
+  box-shadow: 0 0 4px rgba(0, 229, 255, 0.7);
+}
+
+.spa-checkbox-skin-amber:checked::after {
+  background-color: var(--spa-amber);
+  box-shadow: 0 0 4px rgba(255, 176, 0, 0.7);
+}
+
+.spa-checkbox-skin-emerald:checked::after {
+  background-color: var(--spa-emerald);
+  box-shadow: 0 0 4px rgba(34, 245, 158, 0.7);
 }
 
 /* ---------------------------------------------------------
@@ -863,6 +1759,13 @@
   .spa-alert-bay-bg,
   .spa-icon-bezel-btn,
   .spa-icon-bezel-btn::after,
+  .spa-skin-chrome,
+  .spa-skin-mask,
+  .spa-input-skin,
+  .spa-textarea-skin,
+  .spa-badge-skin::before,
+  .spa-ui-btn::before,
+  .spa-tabs-trigger-skin::before,
   .spa-radial-pod {
     transition-duration: 0ms !important;
   }

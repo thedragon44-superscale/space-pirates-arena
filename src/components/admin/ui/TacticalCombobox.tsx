@@ -5,6 +5,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Play, Plus, Search, Square, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
 import type { DeckControlSize } from '@/components/shared/deckUi';
@@ -118,12 +119,18 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'spa-input-deck flex-1 min-w-0 flex items-center justify-between gap-1.5 px-2 font-mono text-left cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-1.5 px-3 font-mono text-left cursor-pointer border-0 bg-transparent text-[var(--spa-text-primary)] outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 disabled:cursor-not-allowed',
             size === 'sm' ? 'h-7 text-[11px]' : 'h-8 text-xs',
-            dirty && 'border-l-4 border-l-[var(--spa-amber)] bg-[rgba(255,176,0,0.07)]'
+            dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]'
           )}
         >
-          <span className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+          <SkinChrome
+            slot="select-trigger"
+            size={size}
+            tone={dirty ? 'amber' : 'none'}
+            underlay
+          />
+          <span className="relative z-10 flex items-center gap-1.5 min-w-0 flex-1 truncate">
             {selectedOption?.dotColor && (
               <span
                 className="size-2 shrink-0 rounded-none"
@@ -144,7 +151,7 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
               </span>
             )}
           </span>
-          <ChevronDown className="size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+          <ChevronDown className="relative z-10 size-3.5 text-[var(--spa-text-muted)] shrink-0" />
         </PopoverTrigger>
 
         {allowClear && value && !disabled && (
@@ -168,12 +175,12 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
       <PopoverContent
         align="start"
         sideOffset={4}
-        className="z-[110] w-[320px] max-w-[90vw] p-0 gap-0 rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000]"
+        className="z-[110] w-[320px] max-w-[90vw] gap-0"
       >
         {/* Search Input */}
-        <div className="p-2 border-b-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+        <div className="p-2 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
           <div className="relative flex items-center">
-            <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2 pointer-events-none" />
+            <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2.5 z-10 pointer-events-none" />
             <input
               ref={searchInputRef}
               type="text"
@@ -190,7 +197,7 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
                 }
               }}
               placeholder={searchPlaceholder}
-              className="w-full h-7 pl-7 pr-2 rounded-none border-2 border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] bg-[var(--spa-surface-well)] font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)] outline-none"
+              className="spa-input-skin w-full h-7 pl-7 pr-2 font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)] outline-none"
             />
           </div>
         </div>

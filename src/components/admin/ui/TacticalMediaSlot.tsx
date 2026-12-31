@@ -31,6 +31,7 @@ import {
 import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { buildSpriteTransformStyle } from '@/utils/factionStyles';
 import {
@@ -573,15 +574,15 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           if (!disabled) void handleFiles(e.dataTransfer.files);
         }}
         className={cn(
-          'relative z-10 w-full overflow-hidden rounded-none border-2 border-dashed bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)] spa-snap',
-          dragging
-            ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)]'
-            : borderClassName || 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]',
+          'relative z-10 w-full overflow-hidden rounded-none border-0 bg-[var(--spa-bg-obsidian)] p-2 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)] spa-snap',
+          dragging && 'bg-[var(--spa-cyan-dim)]',
+          borderClassName,
           compact ? 'min-h-[84px]' : isBatch ? 'min-h-[96px]' : 'min-h-[140px]',
           frameClassName,
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
+        <SkinChrome slot="dropzone" tone={dragging ? 'cyan' : 'none'} className="z-20" />
         {isImage && !isBatch && resolvedUrl && !imgError ? (
           <img
             src={retryNonce > 0 ? withMediaRetryParam(resolvedUrl, retryNonce) : resolvedUrl}
@@ -644,11 +645,14 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-cyan)] spa-tabular">
               UPLOADING... {Math.round(progressPct)}%
             </span>
-            <div className="w-full max-w-[180px] spa-meter-track">
+            <div className="relative w-full max-w-[180px] h-3.5 bg-[var(--spa-surface-well)] overflow-hidden">
               <div
-                className="h-full bg-[var(--spa-cyan)]"
-                style={{ width: `${Math.max(4, Math.min(100, progressPct))}%` }}
-              />
+                className="relative h-full overflow-hidden transition-all duration-75 ease-linear"
+                style={{ width: `${Math.max(8, Math.min(100, progressPct))}%` }}
+              >
+                <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
+              </div>
+              <SkinChrome slot="progress-track" tone="cyan" className="z-10" />
             </div>
           </div>
         )}

@@ -54,7 +54,7 @@ import { Label } from '@/components/ui/label';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { ChamferButton, TelemetryWell } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome, TelemetryWell } from '@/components/ui/tactical';
 
 interface ClientSettingsUiState {
   open: boolean;
@@ -303,9 +303,13 @@ export const ClientSettingsSidebar: React.FC<ClientSettingsSidebarProps> = ({
         <DialogPrimitive.Backdrop className="fixed inset-0 isolate z-[100] bg-[rgba(3,5,10,0.72)] transition-opacity duration-75 ease-linear data-ending-style:opacity-0 data-starting-style:opacity-0" />
         <DialogPrimitive.Popup
           aria-label="Account and Client Settings"
-          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[404px] flex flex-col bg-[#080b13] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none p-[5px] pr-0"
+          className="fixed top-0 right-0 bottom-0 z-[100] w-full max-w-[404px] flex flex-col bg-[#080b13] text-[var(--spa-text-primary)] shadow-[-16px_0_48px_rgba(0,0,0,0.92)] outline-none select-none pl-[12px]"
         >
-          <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-tone-cyan" />
+          <SkinChrome
+            slot="side-rail"
+            tone="cyan"
+            className="inset-y-0 left-0 right-auto w-[12px] z-20"
+          />
 
           {/* Account Header */}
           <div className="relative z-10 shrink-0 px-4 py-3 bg-[var(--spa-bg-obsidian)] flex items-start justify-between gap-3 overflow-hidden">

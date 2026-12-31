@@ -4,8 +4,7 @@ import { Clock, Crosshair, Menu, Radio, Wrench } from 'lucide-react';
 import { ARENA_KEYCAP } from '../../../config/arenaControls';
 import type { SPAConnectionStatus } from '../../../hooks/useSpacePiratesArenaSocket';
 import type { SPASeatSnapshot } from '../../../parsers/spacePiratesArenaCodec';
-import { cn } from '@/lib/utils';
-import { ChamferButton, TacticalKeycap } from '@/components/ui/tactical';
+import { ChamferButton, SkinChrome, TacticalKeycap } from '@/components/ui/tactical';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { ArenaMatchPauseTab } from './matchHudTypes';
 
@@ -46,16 +45,14 @@ export const MatchHudTriggerDock: React.FC<MatchHudTriggerDockProps> = ({
     onMouseDown={(e) => e.stopPropagation()}
     onWheel={(e) => e.stopPropagation()}
     onContextMenu={(e) => e.stopPropagation()}
-    className="fixed top-2 right-3 z-20 select-none p-[5px]"
+    className="fixed top-2 right-3 z-20 select-none px-4 py-1.5 overflow-hidden"
   >
-    <span
-      aria-hidden="true"
-      className={cn(
-        'spa-inlet-chrome spa-inlet-chrome-compact',
-        isPracticeMode ? 'spa-inlet-tone-amber' : 'spa-inlet-tone-cyan'
-      )}
+    <SkinChrome
+      slot="hud-match-header"
+      tone={timerUrgent ? 'danger' : isPracticeMode ? 'amber' : 'cyan'}
+      underlay
     />
-    <div className="relative z-10 flex items-center gap-1.5 bg-[rgba(7,10,18,0.96)] px-2.5 py-1">
+    <div className="relative z-10 flex items-center gap-1.5">
       <span
         title={`Link Status: ${status.toUpperCase()}`}
         className={`inline-block size-2 shrink-0 border border-[#06070a] ${

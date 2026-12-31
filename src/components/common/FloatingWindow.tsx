@@ -8,6 +8,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export type FloatingWindowAnchor = 'top-right' | 'top-left' | 'bottom-right' | 'bottom-left';
 
@@ -353,13 +354,14 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
           onPointerUp={handleHeaderPointerUp}
           onPointerCancel={handleHeaderPointerUp}
           className={cn(
-            'shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing',
+            'relative isolate shrink-0 px-3 py-2 bg-[rgba(8,12,22,0.96)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing overflow-hidden',
             !isCollapsed && 'border-b border-[var(--spa-border-dim)]'
           )}
           style={{ borderTop: `2px solid ${accentColor}` }}
           title="Drag to move window"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
+          <SkinChrome slot="section-header" size="sm" underlay />
+          <div className="relative z-10 flex items-center gap-1.5 min-w-0">
             <GripVertical
               className="size-3.5 text-[var(--spa-text-muted)] shrink-0"
               aria-hidden="true"
@@ -379,7 +381,7 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="relative z-10 flex items-center gap-1 shrink-0">
             {headerActions}
 
             {collapsible && (
@@ -456,8 +458,8 @@ export const FloatingWindow: React.FC<FloatingWindowProps> = ({
         )}
       </div>
 
-      {/* 9-slice armored metal bezel overlay */}
-      <span aria-hidden="true" className="spa-bezel-chrome spa-bezel-chrome-sm" />
+      {/* 9-slice armored floating window frame overlay */}
+      <SkinChrome slot="floating-window" className="z-20" />
     </div>
   );
 

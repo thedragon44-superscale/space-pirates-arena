@@ -1,6 +1,7 @@
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area"
 
 import { cn } from "@/lib/utils"
+import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
 
 function ScrollArea({
   className,
@@ -30,21 +31,30 @@ function ScrollBar({
   orientation = "vertical",
   ...props
 }: ScrollAreaPrimitive.Scrollbar.Props) {
+  const isVertical = orientation === "vertical"
   return (
     <ScrollAreaPrimitive.Scrollbar
       data-slot="scroll-area-scrollbar"
       data-orientation={orientation}
       orientation={orientation}
       className={cn(
-        "flex touch-none p-px transition-opacity duration-75 ease-linear select-none data-[orientation=horizontal]:h-2 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=horizontal]:border-t-transparent data-[orientation=vertical]:h-full data-[orientation=vertical]:w-2 data-[orientation=vertical]:border-l data-[orientation=vertical]:border-l-transparent",
+        "relative flex touch-none p-[2px] transition-opacity duration-75 ease-linear select-none data-[orientation=horizontal]:h-2 data-[orientation=horizontal]:flex-col data-[orientation=horizontal]:border-t data-[orientation=horizontal]:border-t-transparent data-[orientation=vertical]:h-full data-[orientation=vertical]:w-2.5 data-[orientation=vertical]:bg-[var(--spa-surface-well)]",
         className
       )}
       {...props}
     >
+      {isVertical && <SkinChrome slot="scroll-track" className="z-0" />}
       <ScrollAreaPrimitive.Thumb
         data-slot="scroll-area-thumb"
-        className="relative flex-1 rounded-none bg-[rgba(148,176,216,0.36)] transition-colors duration-75 ease-linear hover:bg-[var(--spa-cyan)]/75"
-      />
+        className={cn(
+          "relative z-10 flex-1 rounded-none transition-colors duration-75 ease-linear",
+          isVertical
+            ? "bg-transparent hover:brightness-125"
+            : "bg-[rgba(148,176,216,0.36)] hover:bg-[var(--spa-cyan)]/75"
+        )}
+      >
+        {isVertical && <SkinChrome slot="scroll-thumb" tone="cyan" />}
+      </ScrollAreaPrimitive.Thumb>
     </ScrollAreaPrimitive.Scrollbar>
   )
 }

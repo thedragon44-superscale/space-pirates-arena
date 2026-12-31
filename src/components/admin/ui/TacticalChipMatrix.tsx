@@ -3,6 +3,7 @@
 import React from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export interface TacticalChipOption {
   value: string;
@@ -28,11 +29,11 @@ export interface TacticalChipMatrixProps {
   className?: string;
 }
 
-const ACTIVE_CHIP_CLS: Record<TacticalChipAccent, string> = {
-  cyan: 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]',
-  amber: 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]',
-  emerald: 'border-[var(--spa-emerald)] bg-[var(--spa-emerald)] text-[#06070a]',
-  magenta: 'border-[var(--spa-magenta)] bg-[var(--spa-magenta)] text-[#06070a]',
+const ACTIVE_CHIP_TEXT: Record<TacticalChipAccent, string> = {
+  cyan: 'text-[var(--spa-cyan-hot)]',
+  amber: 'text-[var(--spa-amber-hot)]',
+  emerald: 'text-[var(--spa-emerald)]',
+  magenta: 'text-[#ff7bb6]',
 };
 
 export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
@@ -109,13 +110,20 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
                 disabled={itemDisabled}
                 onClick={() => toggle(opt.value)}
                 className={cn(
-                  'h-7 px-2 rounded-none border-2 font-mono text-[10px] font-bold uppercase flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                  'relative isolate h-7 px-2.5 rounded-none border-0 bg-transparent font-mono text-[10px] font-bold uppercase flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed overflow-hidden',
                   active
-                    ? ACTIVE_CHIP_CLS[accent]
-                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                    ? ACTIVE_CHIP_TEXT[accent]
+                    : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
-                <span className="flex items-center gap-1.5 min-w-0 truncate">
+                <SkinChrome
+                  slot="badge-chip"
+                  size="xs"
+                  tone={active ? accent : 'none'}
+                  underlay
+                  className={active ? 'opacity-100' : 'opacity-70 hover:opacity-95'}
+                />
+                <span className="relative z-10 flex items-center gap-1.5 min-w-0 truncate">
                   {opt.iconUrl && (
                     <img
                       src={opt.iconUrl}
@@ -138,9 +146,9 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
                 {opt.badge && (
                   <span
                     className={cn(
-                      'px-1 text-[8px] font-bold uppercase shrink-0',
+                      'relative z-10 px-1 text-[8px] font-bold uppercase shrink-0',
                       active
-                        ? 'bg-[#06070a]/20 text-[#06070a]'
+                        ? 'bg-black/35 text-white'
                         : 'bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)]'
                     )}
                   >

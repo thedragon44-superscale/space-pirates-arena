@@ -9,6 +9,7 @@ import { formatUnitClassName, getUnitSpriteUrl } from '../../utils/unitFormattin
 import { useSkinnedUnitThumbnail } from '../../renderer/webgl2/shipThumbnailBaker';
 import { cn } from '@/lib/utils';
 import { hexToRgba } from '@/utils/colorUtils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 interface UnitCardPalette {
   primary: string;
@@ -233,7 +234,13 @@ export const UnitCcgCard: React.FC<UnitCcgCardProps> = ({
             }}
           />
 
-          {/* Bolted Corner Brackets (4 corners) */}
+          {/* Bolted Corner Brackets (4 corners) + Armored Outer Card Frame */}
+          <SkinChrome
+            slot="card-outer"
+            size={compact ? 'sm' : 'md'}
+            tone={selected || isCurrent ? 'amber' : 'none'}
+            className="z-[18] opacity-80"
+          />
           <span
             aria-hidden="true"
             className="absolute top-[5px] left-[5px] size-[4px] rounded-full z-20 pointer-events-none"

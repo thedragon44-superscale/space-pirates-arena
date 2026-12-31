@@ -121,17 +121,15 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
         aria-label={ariaLabel}
         title={title}
         className={cn(
-          'w-full rounded-none font-mono text-[var(--spa-text-primary)] spa-surface-well spa-snap disabled:opacity-50',
-          compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs',
-          dirty
-            ? 'border-[var(--spa-border-amber)] shadow-[inset_2px_0_0_var(--spa-amber)]'
-            : 'border-[var(--spa-border-dim)]',
+          'w-full rounded-none font-mono text-[var(--spa-text-primary)] spa-snap disabled:opacity-50',
+          compact ? 'h-7 px-3 text-[11px]' : 'h-8 px-3 text-xs',
+          dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]',
           !dirty && ACCENT_HOVER_FOCUS[accent],
           className,
           triggerClassName
         )}
       >
-        <span className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+        <span className="relative z-10 flex items-center gap-1.5 min-w-0 flex-1 truncate">
           {(activeOption?.colorDot || activeOption?.dotColor) && (
             <span
               className="size-1.5 rounded-none shrink-0"
@@ -187,7 +185,7 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
                   }
                 }}
                 placeholder={searchPlaceholder}
-                className="w-full h-7 pl-6 pr-2 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] focus:border-[var(--spa-cyan)] outline-none font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
+                className="spa-input-skin w-full h-7 pl-6 pr-2 outline-none font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
               />
             </div>
           </div>

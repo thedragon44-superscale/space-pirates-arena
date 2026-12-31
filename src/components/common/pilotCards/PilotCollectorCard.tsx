@@ -16,6 +16,7 @@ import {
   subscribeCosmeticKits,
 } from '@/renderer/webgl2/cosmeticKitLut';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import {
   buildPortraitRimFilter,
   collectorCardRgba as rgba,
@@ -213,6 +214,12 @@ export const PilotCollectorCard: React.FC<PilotCollectorCardProps> = ({
           <CollectorCardFrameAccents
             preset={style.framePreset}
             cornerColor={style.cornerColor}
+          />
+          <SkinChrome
+            slot="card-outer"
+            size={compact ? 'sm' : 'md'}
+            tone={selected ? 'amber' : 'none'}
+            className="z-[22] opacity-85"
           />
 
           {/* Top Header Strip (Rank + Rarity Pill) */}

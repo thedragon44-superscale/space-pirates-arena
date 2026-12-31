@@ -42,17 +42,12 @@ export const TacticalSelect: React.FC<AdminTacticalSelectProps> = ({
       dirty={dirty}
       compact={isCompact}
       triggerClassName={cn(
-        'border-2 rounded-none bg-[var(--spa-surface-well)]',
         size === 'md' && 'h-8',
-        dirty
-          ? 'border-[var(--spa-border-dim)] border-l-4 border-l-[var(--spa-amber)] bg-[rgba(255,176,0,0.07)] shadow-none'
-          : ACCENT_BORDER_ACTIVE[accent],
+        dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]',
+        !dirty && ACCENT_BORDER_ACTIVE[accent],
         triggerClassName
       )}
-      contentClassName={cn(
-        'z-[110] rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000]',
-        contentClassName
-      )}
+      contentClassName={cn('z-[110]', contentClassName)}
       {...rest}
     />
   );
