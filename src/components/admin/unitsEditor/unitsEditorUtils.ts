@@ -85,6 +85,20 @@ export const WEAPON_PAYLOAD_OPTIONS: readonly UnitSelectOpt[] = [
   { value: 'nanite_cloud', label: 'Nanite Cloud', dotColor: '#34d399' },
 ];
 
+export const WEAPON_TARGET_TEAM_OPTIONS: readonly UnitSelectOpt[] = [
+  { value: 'hostile', label: 'Hostile (Enemies)', dotColor: '#fb7185' },
+  { value: 'allied', label: 'Allied (Friendlies)', dotColor: '#34d399' },
+  { value: 'both', label: 'Both (Heal Ally / Dmg Enemy)', dotColor: '#38bdf8' },
+];
+
+export const WEAPON_HEAL_MODE_OPTIONS: readonly UnitSelectOpt[] = [
+  { value: 'none', label: 'None', dotColor: '#64748b' },
+  { value: 'projectile', label: 'Projectile Blast', dotColor: '#34d399' },
+  { value: 'beam', label: 'Healing Beam', dotColor: '#22d3ee' },
+  { value: 'field', label: 'Deployable Field', dotColor: '#a78bfa' },
+  { value: 'aura', label: 'Passive Proximity Aura', dotColor: '#fbbf24' },
+];
+
 export interface PayloadParamSchema {
   key: string;
   label: string;
@@ -198,6 +212,13 @@ export const UNIT_FIELD_TO_TAB: Record<string, UnitSubTab> = {
   'units.ext.weaponDeliveryType': 'weapons',
   'units.ext.weaponPayloadType': 'weapons',
   'units.ext.payloadConfig': 'weapons',
+  'units.ext.payload.targetTeam': 'weapons',
+  'units.ext.payload.healMode': 'weapons',
+  'units.ext.payload.healPerHit': 'weapons',
+  'units.ext.payload.supplyCostPerShot': 'weapons',
+  'units.ext.payload.passThroughEnemies': 'weapons',
+  'units.ext.payload.canHealFlagships': 'weapons',
+  'units.ext.payload.canHealBases': 'weapons',
   'units.ext.burstSalvoCooldown': 'weapons',
   'units.ext.beamRaycastDuration': 'weapons',
   'units.ext.shieldPenetrationFactor': 'weapons',
@@ -270,6 +291,13 @@ export const WEAPON_ONLY_FIELDS = new Set([
   'units.ext.weaponDeliveryType',
   'units.ext.weaponPayloadType',
   'units.ext.payloadConfig',
+  'units.ext.payload.targetTeam',
+  'units.ext.payload.healMode',
+  'units.ext.payload.healPerHit',
+  'units.ext.payload.supplyCostPerShot',
+  'units.ext.payload.passThroughEnemies',
+  'units.ext.payload.canHealFlagships',
+  'units.ext.payload.canHealBases',
   'units.ext.burstSalvoCooldown',
   'units.ext.beamRaycastDuration',
   'units.ext.shieldPenetrationFactor',
@@ -366,6 +394,26 @@ export function readPayloadNum(
 ): number {
   const raw = cfg?.[key];
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  return fallback;
+}
+
+export function readPayloadString(
+  cfg: Record<string, unknown> | undefined,
+  key: string,
+  fallback: string
+): string {
+  const raw = cfg?.[key];
+  if (typeof raw === 'string' && raw.trim()) return raw.trim().toLowerCase();
+  return fallback;
+}
+
+export function readPayloadBool(
+  cfg: Record<string, unknown> | undefined,
+  key: string,
+  fallback: boolean
+): boolean {
+  const raw = cfg?.[key];
+  if (typeof raw === 'boolean') return raw;
   return fallback;
 }
 

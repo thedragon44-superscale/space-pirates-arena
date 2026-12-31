@@ -83,6 +83,7 @@ export interface CatalogDoctrine {
   macroResourceTier?: number | null;
   formationShape: string;
   formationPlacement: PilotFormationPlacement;
+  compatibleMacros?: string[];
   extraParams?: Record<string, unknown>;
   isEnabled: boolean;
   updatedAt?: string;

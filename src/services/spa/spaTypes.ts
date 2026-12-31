@@ -152,6 +152,71 @@ export interface SPAModeUnitSlot {
   pilotId?: number;
 }
 
+export type SPAWeaponTargetTeam = 'hostile' | 'allied' | 'both';
+export type SPAWeaponHealMode = 'none' | 'projectile' | 'beam' | 'field' | 'aura';
+
+export interface SPAAITargetingTuning {
+  leaderFocusBonus: number;
+  squadSaturationPenalty: number;
+  harvesterSaturationPenalty: number;
+  losBlockedPenalty: number;
+  stealthUnacquiredPenalty: number;
+  rivalNearGoalPct: number;
+  rivalNearGoalBonus: number;
+  baseDefenseRadius: number;
+  baseDefenseBonus: number;
+  retaliationWindowSec: number;
+  retaliationRangeMult: number;
+}
+
+export interface SPAAIManeuverTuning {
+  kiteFracDefault: number;
+  kiteFracStandoff: number;
+  kiteFracBrawl: number;
+  kiteFracDisengage: number;
+  kiteFracScreen: number;
+  aggressionKiteScale: number;
+  cautionKiteScale: number;
+  escortPeelBase: number;
+  escortPeelAnchor: number;
+  leashMinScale: number;
+  leashMaxScale: number;
+  disengageHullHysteresis: number;
+  disengageShieldRecoveryPct: number;
+}
+
+export interface SPAAIRepairTuning {
+  dmgRatioWeight: number;
+  missingHullWeight: number;
+  distancePenalty: number;
+  loadedHarvesterBonus: number;
+  ownSeatBonus: number;
+  proactiveResupplyPct: number;
+  resupplyRefillSec: number;
+}
+
+export interface SPAAIHarvesterTuning {
+  homeDistWeight: number;
+  sameSeatNodePenalty: number;
+  sameSeatClusterPenalty: number;
+  enemyHarvNodePenalty: number;
+  enemyThreatRadius: number;
+  allyCoverRadius: number;
+  allyCoverBonus: number;
+  allyCoverCap: number;
+  nodeStickinessBonus: number;
+  reevalIntervalTicks: number;
+}
+
+export interface SPAAIFlagshipTuning {
+  holdEnterMult: number;
+  holdExitMult: number;
+  coverMaxDist: number;
+  supportHarvUnderFireBonus: number;
+  supportHarvCargoBonus: number;
+  supportHarvStickyBonus: number;
+}
+
 export interface SPATuningConfig {
   nonSpecialtyHarvestMult: number;
   cargoPickupRadius: number;
@@ -176,6 +241,11 @@ export interface SPATuningConfig {
   baseRaidCargoValue: number;
   cargoBoxColorHex: string;
   dronePilotSlug?: string;
+  aiTargeting?: SPAAITargetingTuning;
+  aiManeuver?: SPAAIManeuverTuning;
+  aiRepair?: SPAAIRepairTuning;
+  aiHarvester?: SPAAIHarvesterTuning;
+  aiFlagship?: SPAAIFlagshipTuning;
 }
 
 export function defaultSPATuningConfig(): SPATuningConfig {
@@ -203,6 +273,76 @@ export function defaultSPATuningConfig(): SPATuningConfig {
     baseRaidCargoValue: 250,
     cargoBoxColorHex: '#22c55e',
     dronePilotSlug: '',
+    aiTargeting: {
+      leaderFocusBonus: -280,
+      squadSaturationPenalty: 240,
+      harvesterSaturationPenalty: 420,
+      losBlockedPenalty: 95,
+      stealthUnacquiredPenalty: 170,
+      rivalNearGoalPct: 0.72,
+      rivalNearGoalBonus: -220,
+      baseDefenseRadius: 420,
+      baseDefenseBonus: -360,
+      retaliationWindowSec: 4.0,
+      retaliationRangeMult: 1.35,
+    },
+    aiManeuver: {
+      kiteFracDefault: 0.48,
+      kiteFracStandoff: 0.74,
+      kiteFracBrawl: 0.22,
+      kiteFracDisengage: 0.62,
+      kiteFracScreen: 0.36,
+      aggressionKiteScale: 0.16,
+      cautionKiteScale: 0.22,
+      escortPeelBase: 460,
+      escortPeelAnchor: 580,
+      leashMinScale: 0.65,
+      leashMaxScale: 1.55,
+      disengageHullHysteresis: 0.15,
+      disengageShieldRecoveryPct: 0.75,
+    },
+    aiRepair: {
+      dmgRatioWeight: 1200,
+      missingHullWeight: 2.5,
+      distancePenalty: 0.45,
+      loadedHarvesterBonus: 220,
+      ownSeatBonus: 80,
+      proactiveResupplyPct: 0.5,
+      resupplyRefillSec: 2.0,
+    },
+    aiHarvester: {
+      homeDistWeight: 0.35,
+      sameSeatNodePenalty: 980,
+      sameSeatClusterPenalty: 340,
+      enemyHarvNodePenalty: 180,
+      enemyThreatRadius: 420,
+      allyCoverRadius: 380,
+      allyCoverBonus: 110,
+      allyCoverCap: 240,
+      nodeStickinessBonus: -220,
+      reevalIntervalTicks: 55,
+    },
+    aiFlagship: {
+      holdEnterMult: 0.94,
+      holdExitMult: 1.12,
+      coverMaxDist: 1250,
+      supportHarvUnderFireBonus: -800,
+      supportHarvCargoBonus: -220,
+      supportHarvStickyBonus: -260,
+    },
+  };
+}
+
+export function mergeSPATuningDefaults(raw?: Partial<SPATuningConfig>): SPATuningConfig {
+  const def = defaultSPATuningConfig();
+  return {
+    ...def,
+    ...(raw || {}),
+    aiTargeting: { ...def.aiTargeting!, ...(raw?.aiTargeting || {}) },
+    aiManeuver: { ...def.aiManeuver!, ...(raw?.aiManeuver || {}) },
+    aiRepair: { ...def.aiRepair!, ...(raw?.aiRepair || {}) },
+    aiHarvester: { ...def.aiHarvester!, ...(raw?.aiHarvester || {}) },
+    aiFlagship: { ...def.aiFlagship!, ...(raw?.aiFlagship || {}) },
   };
 }
 
@@ -788,6 +928,6 @@ export function hydrateRulesetDefaults(rs: SPARuleset): SPARuleset {
     rematchMapMode: rs.rematchMapMode || 'same',
     reloadConfigOnRematch: rs.reloadConfigOnRematch ?? true,
     defaultArenaMapId: rs.defaultArenaMapId ?? 0,
-    tuning: { ...defaultSPATuningConfig(), ...(rs.tuning || {}) },
+    tuning: mergeSPATuningDefaults(rs.tuning),
   };
 }

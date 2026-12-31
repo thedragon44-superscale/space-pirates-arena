@@ -5,9 +5,13 @@ import {
   PAYLOAD_UI_SCHEMAS,
   PROJ_TYPE_OPTIONS,
   WEAPON_DELIVERY_OPTIONS,
+  WEAPON_HEAL_MODE_OPTIONS,
   WEAPON_PAYLOAD_OPTIONS,
+  WEAPON_TARGET_TEAM_OPTIONS,
   computeUnitWeaponTelemetry,
+  readPayloadBool,
   readPayloadNum,
+  readPayloadString,
   resolveNormalizedPayloadType,
 } from '../unitsEditorUtils';
 import {
@@ -56,15 +60,61 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
   const activeCfg = (activeExt.payloadConfig ?? {}) as Record<string, unknown>;
   const savedCfg = (savedExt.payloadConfig ?? {}) as Record<string, unknown>;
 
-  const patchPayloadParam = (key: string, val: number) => {
+  const patchPayloadValue = (key: string, val: unknown) => {
     const nextCfg = { ...activeCfg, [key]: val };
     patchExtDraft(selectedUnit, { payloadConfig: nextCfg });
+  };
+
+  const patchPayloadParam = (key: string, val: number) => {
+    patchPayloadValue(key, val);
     if (payloadType === 'cryo_field') {
       if (key === 'fieldRadius') patchDraft(selectedUnit, { cryoRadius: val });
       if (key === 'fieldDurationSec') patchDraft(selectedUnit, { cryoDurationSeconds: val });
       if (key === 'fieldStrength') patchDraft(selectedUnit, { cryoSlowFactor: val });
     }
   };
+
+  const resolveSupportDefaults = (
+    unit: SPAUnitConfig,
+    delivery: string,
+    pType: string,
+    cfg: Record<string, unknown>
+  ) => {
+    const isAutoNanite = pType === 'nanite_cloud' || unit.projType === 'nanite_pod';
+    const defaultTargetTeam = isAutoNanite ? 'allied' : 'hostile';
+    const targetTeam = readPayloadString(cfg, 'targetTeam', defaultTargetTeam);
+    let defaultHealMode = 'none';
+    if (targetTeam === 'allied' && unit.canFire) {
+      if (delivery === 'deployable_field') defaultHealMode = 'field';
+      else if (delivery === 'raycast_beam') defaultHealMode = 'beam';
+      else defaultHealMode = 'projectile';
+    } else if (!unit.canFire && unit.healRatePerSec > 0) {
+      defaultHealMode = 'aura';
+    }
+    const healMode = readPayloadString(cfg, 'healMode', defaultHealMode);
+    const defaultHealPerHit =
+      targetTeam === 'allied' || (targetTeam === 'both' && healMode !== 'none')
+        ? Math.max(0, unit.damagePerShot)
+        : 0;
+    const healPerHit = readPayloadNum(cfg, 'healPerHit', defaultHealPerHit);
+    const supplyCostPerShot = readPayloadNum(cfg, 'supplyCostPerShot', 0);
+    const passThroughEnemies = readPayloadBool(cfg, 'passThroughEnemies', targetTeam === 'allied');
+    const canHealFlagships = readPayloadBool(cfg, 'canHealFlagships', false);
+    const canHealBases = readPayloadBool(cfg, 'canHealBases', false);
+    return {
+      targetTeam,
+      healMode,
+      healPerHit,
+      supplyCostPerShot,
+      passThroughEnemies,
+      canHealFlagships,
+      canHealBases,
+    };
+  };
+
+  const activeSupport = resolveSupportDefaults(activeDraft, deliveryType, payloadType, activeCfg);
+  const savedSupport = resolveSupportDefaults(selectedUnit, savedDeliveryType, savedPayloadType, savedCfg);
+  const showSupportDetails = activeSupport.targetTeam !== 'hostile' || activeSupport.healMode !== 'none';
 
   const revertPayloadParam = (key: string) => {
     const nextCfg = { ...activeCfg };
@@ -366,6 +416,127 @@ export const UnitWeaponsTab: React.FC<UnitWeaponsTabProps> = ({
           onChange={(v) => patchDraft(selectedUnit, { maxAmmo: v })}
           onRevert={() => patchDraft(selectedUnit, { maxAmmo: selectedUnit.maxAmmo })}
         />
+
+        {/* Targeting & Support Payload Sub-section */}
+        {activeDraft.canFire && (
+          <div className="pt-2 mt-1 border-t border-emerald-400/25 flex flex-col gap-2">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+              Targeting &amp; Support Payload
+            </span>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <StatGenericBox
+                fieldId="units.ext.payload.targetTeam"
+                label="Target Team"
+                labelClassName="text-emerald-300"
+                isDirty={activeSupport.targetTeam !== savedSupport.targetTeam}
+                onRevert={() => revertPayloadParam('targetTeam')}
+              >
+                <TacticalSelect
+                  compact
+                  value={activeSupport.targetTeam}
+                  options={WEAPON_TARGET_TEAM_OPTIONS}
+                  ariaLabel={`${activeDraft.displayName} Target Team`}
+                  onValueChange={(val) => {
+                    const nextCfg: Record<string, unknown> = { ...activeCfg, targetTeam: val };
+                    if (val === 'allied') {
+                      if (nextCfg.healMode === undefined || nextCfg.healMode === 'none') {
+                        nextCfg.healMode =
+                          deliveryType === 'deployable_field'
+                            ? 'field'
+                            : deliveryType === 'raycast_beam'
+                            ? 'beam'
+                            : 'projectile';
+                      }
+                      if (nextCfg.passThroughEnemies === undefined) {
+                        nextCfg.passThroughEnemies = true;
+                      }
+                    }
+                    patchExtDraft(selectedUnit, { payloadConfig: nextCfg });
+                  }}
+                  triggerClassName="border-emerald-400/35 text-emerald-100"
+                />
+              </StatGenericBox>
+
+              <StatGenericBox
+                fieldId="units.ext.payload.healMode"
+                label="Heal Delivery Mode"
+                labelClassName="text-cyan-300"
+                isDirty={activeSupport.healMode !== savedSupport.healMode}
+                onRevert={() => revertPayloadParam('healMode')}
+              >
+                <TacticalSelect
+                  compact
+                  value={activeSupport.healMode}
+                  options={WEAPON_HEAL_MODE_OPTIONS}
+                  ariaLabel={`${activeDraft.displayName} Heal Mode`}
+                  onValueChange={(val) => patchPayloadValue('healMode', val)}
+                  triggerClassName="border-cyan-400/35 text-cyan-100"
+                />
+              </StatGenericBox>
+            </div>
+
+            {showSupportDetails && (
+              <div className="flex flex-col gap-2 pt-1">
+                <StatSliderField
+                  fieldId="units.ext.payload.healPerHit"
+                  label="Heal Per Hit / Pulse"
+                  labelClassName="text-emerald-300"
+                  value={activeSupport.healPerHit}
+                  savedValue={savedSupport.healPerHit}
+                  min={0}
+                  max={500}
+                  step={1}
+                  unit="hp"
+                  onChange={(v) => patchPayloadValue('healPerHit', Math.max(0, v))}
+                  onRevert={() => revertPayloadParam('healPerHit')}
+                />
+                <StatSliderField
+                  fieldId="units.ext.payload.supplyCostPerShot"
+                  label="Repair Supply Cost / Shot"
+                  labelClassName="text-amber-300"
+                  value={activeSupport.supplyCostPerShot}
+                  savedValue={savedSupport.supplyCostPerShot}
+                  min={0}
+                  max={200}
+                  step={1}
+                  unit="sup"
+                  onChange={(v) => patchPayloadValue('supplyCostPerShot', Math.max(0, v))}
+                  onRevert={() => revertPayloadParam('supplyCostPerShot')}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <StatSwitchField
+                    fieldId="units.ext.payload.passThroughEnemies"
+                    label="Pass Through Enemies"
+                    labelClassName="text-emerald-200"
+                    checked={activeSupport.passThroughEnemies}
+                    savedChecked={savedSupport.passThroughEnemies}
+                    onCheckedChange={(v) => patchPayloadValue('passThroughEnemies', v)}
+                    onRevert={() => revertPayloadParam('passThroughEnemies')}
+                  />
+                  <StatSwitchField
+                    fieldId="units.ext.payload.canHealFlagships"
+                    label="Can Heal Flagships"
+                    labelClassName="text-sky-200"
+                    checked={activeSupport.canHealFlagships}
+                    savedChecked={savedSupport.canHealFlagships}
+                    onCheckedChange={(v) => patchPayloadValue('canHealFlagships', v)}
+                    onRevert={() => revertPayloadParam('canHealFlagships')}
+                  />
+                  <StatSwitchField
+                    fieldId="units.ext.payload.canHealBases"
+                    label="Can Heal Bases"
+                    labelClassName="text-amber-200"
+                    checked={activeSupport.canHealBases}
+                    savedChecked={savedSupport.canHealBases}
+                    onCheckedChange={(v) => patchPayloadValue('canHealBases', v)}
+                    onRevert={() => revertPayloadParam('canHealBases')}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Dynamic Delivery & Payload Parameter Card */}
         {activeDraft.canFire && (payloadSchema.length > 0 || deliveryType !== 'single') && (

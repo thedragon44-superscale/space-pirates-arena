@@ -367,6 +367,8 @@ export function emptyDoctrine(layer: PilotBrainLayer = 'tactical'): CatalogDoctr
     macroResourceTier: null,
     formationShape: 'none',
     formationPlacement: 'center',
+    compatibleMacros: [],
+    extraParams: {},
     isEnabled: true,
   };
 }
@@ -439,6 +441,11 @@ export function sanitizeDoctrineForBrainLayer(d: CatalogDoctrine): CatalogDoctri
       layer === 'base_loop' || layer === 'tactical'
         ? d.engagementRangeMult
         : neutral.engagementRangeMult,
+    compatibleMacros:
+      layer === 'targeting' || layer === 'tactical'
+        ? [...(d.compatibleMacros ?? [])]
+        : [],
+    extraParams: { ...(d.extraParams ?? {}) },
   };
 }
 

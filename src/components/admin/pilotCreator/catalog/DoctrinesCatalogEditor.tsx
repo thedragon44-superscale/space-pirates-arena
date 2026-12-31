@@ -150,7 +150,13 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
                 key={d.doctrineId}
                 type="button"
                 disabled={busy}
-                onClick={() => onChangeDraft({ ...d })}
+                onClick={() =>
+                  onChangeDraft({
+                    ...d,
+                    compatibleMacros: [...(d.compatibleMacros ?? [])],
+                    extraParams: { ...(d.extraParams ?? {}) },
+                  })
+                }
                 className={`p-3 rounded-md border text-left cursor-pointer transition ${
                   doctrineDraft.doctrineId === d.doctrineId
                     ? 'border-amber-400 bg-amber-500/15'
@@ -467,6 +473,125 @@ export const DoctrinesCatalogEditor: React.FC<DoctrinesCatalogEditorProps> = ({
               />
             </>
           )}
+
+          {/* Compatible Macros Multi-Select (Targeting & Tactical layers) */}
+          {(activeLayer === 'targeting' || activeLayer === 'tactical') && (
+            <div
+              className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/50 p-3 flex flex-col gap-2"
+              data-config-field="pilot.doctrine.compatibleMacros"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <Label className={`${fieldLabelCls} mb-0`}>Compatible Macro Objectives</Label>
+                <ConfigHelpTrigger fieldKey="pilot.doctrine.compatibleMacros" />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MACRO_OBJECTIVES.map((macro) => {
+                  const selected = (doctrineDraft.compatibleMacros ?? []).includes(macro);
+                  return (
+                    <button
+                      key={macro}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        const cur = doctrineDraft.compatibleMacros ?? [];
+                        const next = selected
+                          ? cur.filter((m) => m !== macro)
+                          : [...cur, macro];
+                        onChangeDraft({ ...doctrineDraft, compatibleMacros: next });
+                      }}
+                      className={`px-2 py-1 rounded text-[11px] font-mono border transition cursor-pointer ${
+                        selected
+                          ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-semibold'
+                          : 'bg-slate-950/75 border-slate-700 text-slate-400 hover:border-slate-500 hover:text-slate-200'
+                      }`}
+                    >
+                      {formatEnumLabel(macro)}
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="text-[11px] text-slate-400">
+                Leave all unchecked to use default Macro Sovereignty rules.
+              </span>
+            </div>
+          )}
+
+          {/* Optional Maneuver Overrides (extraParams on Tactical & Base Loop layers) */}
+          {(activeLayer === 'tactical' || activeLayer === 'base_loop') && (() => {
+            const extra = (doctrineDraft.extraParams ?? {}) as Record<string, unknown>;
+            const readExtra = (k: string): number => {
+              const raw = extra[k];
+              return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+            };
+            const commitExtra = (k: string, val: number, minPos: number, maxPos: number) => {
+              const nextExtra: Record<string, unknown> = { ...extra };
+              if (!Number.isFinite(val) || val <= 0) {
+                delete nextExtra[k];
+              } else {
+                nextExtra[k] = Math.max(minPos, Math.min(maxPos, val));
+              }
+              onChangeDraft({ ...doctrineDraft, extraParams: nextExtra });
+            };
+            return (
+              <div className="sm:col-span-2 rounded-md border border-slate-800 bg-slate-900/50 p-3 flex flex-col gap-2.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-cyan-300">
+                  Optional Maneuver Overrides (0 = Use Ruleset Default)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div data-config-field="pilot.doctrine.extraParams.kiteFrac">
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <Label className={`${fieldLabelCls} mb-0`}>Kite Ratio Override</Label>
+                      <ConfigHelpTrigger fieldKey="pilot.doctrine.extraParams.kiteFrac" />
+                    </div>
+                    <TacticalNumberInput
+                      value={readExtra('kiteFrac')}
+                      min={0}
+                      max={0.95}
+                      step={0.02}
+                      fallback={0}
+                      disabled={busy}
+                      ariaLabel="Kite ratio override"
+                      onCommit={(v) => commitExtra('kiteFrac', v, 0.05, 0.95)}
+                    />
+                  </div>
+                  <div data-config-field="pilot.doctrine.extraParams.escortPeelRange">
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <Label className={`${fieldLabelCls} mb-0`}>Escort Peel Override</Label>
+                      <ConfigHelpTrigger fieldKey="pilot.doctrine.extraParams.escortPeelRange" />
+                    </div>
+                    <TacticalNumberInput
+                      value={readExtra('escortPeelRange')}
+                      min={0}
+                      max={2000}
+                      step={25}
+                      unit="px"
+                      fallback={0}
+                      disabled={busy}
+                      ariaLabel="Escort peel range override"
+                      onCommit={(v) => commitExtra('escortPeelRange', v, 50, 2000)}
+                    />
+                  </div>
+                  <div data-config-field="pilot.doctrine.extraParams.escortOrbitRadius">
+                    <div className="flex items-center justify-between gap-1.5 mb-1">
+                      <Label className={`${fieldLabelCls} mb-0`}>Escort Orbit Override</Label>
+                      <ConfigHelpTrigger fieldKey="pilot.doctrine.extraParams.escortOrbitRadius" />
+                    </div>
+                    <TacticalNumberInput
+                      value={readExtra('escortOrbitRadius')}
+                      min={0}
+                      max={800}
+                      step={10}
+                      unit="px"
+                      fallback={0}
+                      disabled={busy}
+                      ariaLabel="Escort orbit radius override"
+                      onCommit={(v) => commitExtra('escortOrbitRadius', v, 40, 800)}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Squad-Local Behavioral Weights (Commander-driven in combat; Base Loop DB baseline when unled) */}
           <div className="sm:col-span-2 text-[10px] font-mono uppercase tracking-wider text-slate-400 pt-1 border-t border-slate-800/80">
