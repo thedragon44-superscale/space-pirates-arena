@@ -4,6 +4,7 @@
 import React from 'react';
 import { Lock, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import {
   ConfigHelpTrigger,
   useConfigFieldHighlight,
@@ -133,19 +134,19 @@ export const TacticalField: React.FC<TacticalFieldProps> = ({
 
         <div className="flex items-center gap-1 shrink-0">
           {deltaBadge && (
-            <span
-              className={cn(
-                'px-1 py-0.5 rounded-none font-mono text-[9px] font-bold uppercase leading-none spa-tabular',
-                deltaBadge.tone === 'positive' &&
-                  'bg-[var(--spa-emerald)] text-[#06070a]',
-                deltaBadge.tone === 'negative' &&
-                  'bg-[var(--spa-danger)] text-[#06070a]',
-                deltaBadge.tone === 'neutral' &&
-                  'bg-[var(--spa-amber)] text-[#06070a]'
-              )}
+            <Badge
+              size="xs"
+              variant={
+                deltaBadge.tone === 'positive'
+                  ? 'emerald'
+                  : deltaBadge.tone === 'negative'
+                  ? 'danger'
+                  : 'amber'
+              }
+              className="spa-tabular"
             >
-              [{deltaBadge.text}]
-            </span>
+              {deltaBadge.text}
+            </Badge>
           )}
 
           {dirty && onUndo && !locked && (

@@ -21,7 +21,6 @@ import { formatSpaceBucks } from '../../../services/storeService';
 import { TacticalSegmentedControl, TacticalSelect } from '../ui';
 import {
   ASSIGNABLE_ROLE_OPTIONS,
-  ROLE_BADGE_CLASSES,
   ROLE_FILTER_OPTIONS,
   ROLE_LABELS,
   STATUS_FILTER_SEGMENTS,
@@ -281,10 +280,7 @@ export const AccountsLedgerTable: React.FC<AccountsLedgerTableProps> = ({
                           {acc.username}
                         </span>
                         {isSelf && (
-                          <Badge
-                            variant="outline"
-                            className="h-4 px-1.5 rounded-none bg-[var(--spa-danger)]/18 border-[var(--spa-danger)]/50 text-[var(--spa-danger)] text-[9px] font-bold shrink-0"
-                          >
+                          <Badge size="xs" variant="danger" className="shrink-0">
                             YOU
                           </Badge>
                         )}
@@ -319,13 +315,17 @@ export const AccountsLedgerTable: React.FC<AccountsLedgerTableProps> = ({
                         <Tooltip>
                           <TooltipTrigger
                             render={
-                              <span className="inline-flex items-center h-5 px-1.5 border border-[var(--spa-cyan)]/35 bg-[var(--spa-cyan)]/10 text-[var(--spa-cyan)] text-[10px] font-semibold cursor-default" />
+                              <Badge
+                                size="xs"
+                                variant="default"
+                                className="text-[var(--spa-cyan)] cursor-default"
+                              />
                             }
                           >
                             {acc.rankAbbreviation ? (
                               <>
                                 <span>{acc.rankAbbreviation}</span>
-                                <span className="hidden xl:inline text-[var(--spa-text-secondary)] ml-1 font-normal">
+                                <span className="hidden xl:inline text-[var(--spa-text-secondary)] font-normal">
                                   · {acc.rankTitle}
                                 </span>
                               </>
@@ -379,8 +379,16 @@ export const AccountsLedgerTable: React.FC<AccountsLedgerTableProps> = ({
                     <td className="px-2.5 py-2 whitespace-nowrap">
                       {lockRoleAndStatus ? (
                         <Badge
-                          variant="outline"
-                          className={`h-6 px-2 rounded-none text-[10px] font-bold uppercase ${ROLE_BADGE_CLASSES[acc.role]}`}
+                          size="sm"
+                          variant={
+                            acc.role === 'super_admin'
+                              ? 'danger'
+                              : acc.role === 'house_admin'
+                              ? 'amber'
+                              : acc.role === 'dev_tester'
+                              ? 'cyan'
+                              : 'muted'
+                          }
                         >
                           {ROLE_LABELS[acc.role]}
                         </Badge>

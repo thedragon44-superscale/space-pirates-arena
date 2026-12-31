@@ -1,6 +1,7 @@
 // src/components/comms/CommsThreadHeader.tsx
 import React, { useState } from 'react';
 import { Check, Hash, Info, Lock, PictureInPicture2, Rocket, Shield, Users } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChamferButton } from '@/components/ui/tactical';
@@ -134,19 +135,19 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
               {title}
             </span>
             {activeTarget.kind === 'dm' && rankTitle && (
-              <span className="hidden sm:inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--spa-text-secondary)] shrink-0">
+              <Badge size="xs" variant="muted" className="hidden sm:inline-flex shrink-0">
                 {rankTitle}
-              </span>
+              </Badge>
             )}
             {isParty && (
-              <span className="inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] bg-[var(--spa-amber-dim)] shrink-0">
+              <Badge size="xs" variant="amber" className="shrink-0">
                 Squad
-              </span>
+              </Badge>
             )}
             {activeTarget.kind === 'group' && (
-              <span className="inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] bg-[var(--spa-cyan-dim)] shrink-0">
+              <Badge size="xs" variant="cyan" className="shrink-0">
                 Group
-              </span>
+              </Badge>
             )}
           </div>
           <div className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--spa-text-secondary)] truncate">
@@ -257,9 +258,9 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
                   <Rocket className="size-3.5" />
                   <span>Arena Lobby Invite</span>
                 </span>
-                <span className="spa-comms-chip px-1.5 py-0.5 text-[9px] text-[var(--spa-amber-hot)] border-[var(--spa-border-amber)]">
+                <Badge size="xs" variant="amber">
                   {headerRooms.length} OPEN
-                </span>
+                </Badge>
               </div>
 
               <div className="p-2.5 flex flex-col gap-2">

@@ -89,7 +89,7 @@ export const DeckOpsSwitcher: React.FC<DeckOpsSwitcherProps> = ({
                   type="button"
                   aria-label="Deck Ops — Engineering Bay Suites"
                   className={cn(
-                    'group/btn relative h-8 px-3.5 inline-flex items-center gap-1.5 border-0 bg-transparent outline-none font-sans text-[11px] font-extrabold uppercase tracking-[0.06em] leading-none text-[var(--spa-ink-dark)] [text-shadow:none] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-amber)]'
+                    'group/btn relative h-8 px-7 inline-flex items-center justify-center gap-1.5 border-0 bg-transparent outline-none font-sans text-[11px] font-extrabold uppercase tracking-[0.05em] leading-none whitespace-nowrap text-[var(--spa-ink-dark)] [text-shadow:none] spa-snap cursor-pointer shrink-0 active:translate-y-[1px] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-amber)]'
                   )}
                 />
               }

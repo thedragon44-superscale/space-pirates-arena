@@ -77,9 +77,10 @@ export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
         ref={ref}
         type={type}
         className={cn(
-          'group/btn relative isolate inline-flex items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-mono uppercase tracking-[0.04em] leading-none whitespace-nowrap cursor-pointer outline-none active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
+          'group/btn relative isolate inline-flex items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-mono uppercase tracking-[0.05em] leading-none whitespace-nowrap cursor-pointer outline-none active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
           isPlated && 'focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
-          size === 'sm' ? 'h-7 px-3.5 text-[10px]' : 'h-8 px-4 text-[11px]',
+          // Endcap-safe padding: sm (20px endcap -> px-6=24px), md (24px endcap -> px-7=28px)
+          size === 'sm' ? 'h-7 px-6 text-[10px]' : 'h-8 px-7 text-[11px]',
           TEXT_BY_VARIANT[variant],
           !isPlated && active && 'border-[var(--spa-border-bright)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)]',
           className

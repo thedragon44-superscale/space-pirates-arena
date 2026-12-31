@@ -22,6 +22,7 @@ import {
   persistAuthToken,
   registerPlayer,
 } from '../../services/walletService';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -208,9 +209,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </PopoverContent>
           </Popover>
         ) : (
-          <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--spa-emerald)] shrink-0">
+          <Badge size="xs" variant="emerald" className="shrink-0">
             Official
-          </span>
+          </Badge>
         )}
       </TelemetryWell>
     </div>
@@ -244,10 +245,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           </div>
 
           <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] shrink-0">
-            <span className="inline-flex items-center gap-1.5 text-[var(--spa-emerald)]">
-              <Radio className="size-3 animate-pulse" />
+            <Badge size="xs" variant="emerald">
+              <Radio className="size-2.5" />
               <span>Uplink Live</span>
-            </span>
+            </Badge>
             <span className="hidden md:inline-block text-[var(--spa-text-muted)]">·</span>
             <span className="hidden md:inline-block text-[var(--spa-text-secondary)] max-w-[200px] truncate">
               {displayHost}

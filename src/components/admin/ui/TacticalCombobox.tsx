@@ -4,6 +4,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Play, Plus, Search, Square, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
@@ -146,9 +147,9 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
               {selectedOption ? selectedOption.label : value || placeholder}
             </span>
             {selectedOption?.badge && (
-              <span className="px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold uppercase text-[var(--spa-text-primary)] shrink-0">
+              <Badge size="xs" variant="muted" className="shrink-0">
                 {selectedOption.badge}
-              </span>
+              </Badge>
             )}
           </span>
           <ChevronDown className="relative z-10 size-3.5 text-[var(--spa-ink-dark)] shrink-0" />
@@ -261,16 +262,13 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
                           {opt.label}
                         </span>
                         {opt.badge && (
-                          <span
-                            className={cn(
-                              'px-1 text-[9px] font-bold uppercase shrink-0',
-                              isActive
-                                ? 'bg-[#06070a]/20 text-[#06070a]'
-                                : 'bg-[var(--spa-surface-well)] text-[var(--spa-text-muted)]'
-                            )}
+                          <Badge
+                            size="xs"
+                            variant={isActive ? 'default' : 'muted'}
+                            className="shrink-0"
                           >
                             {opt.badge}
-                          </span>
+                          </Badge>
                         )}
                         {opt.meta && (
                           <span

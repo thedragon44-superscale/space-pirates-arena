@@ -8,6 +8,7 @@ import type {
 } from '../../../services/spaService';
 import { ALL_SQUAD_IDS } from '../../../utils/groupingColors';
 import { formatUnitClassName, getUnitSpriteUrl } from '../../../utils/unitFormatting';
+import { Badge } from '@/components/ui/badge';
 import { TelemetryWell } from '@/components/ui/tactical';
 
 export interface RulesOverviewTabProps {
@@ -604,28 +605,28 @@ export const RulesOverviewTab: React.FC<RulesOverviewTabProps> = ({
                     <span className="font-display text-xs font-bold uppercase tracking-wider text-[var(--spa-text-primary)] truncate">
                       {mode.displayName}
                     </span>
-                    <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm spa-surface-well font-mono text-[9px] text-[var(--spa-text-secondary)] shrink-0">
+                    <Badge size="xs" variant="muted" className="shrink-0">
                       {formatSeatRange(mode.minSeats, mode.maxSeats)}
-                    </span>
+                    </Badge>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className={
-                        mode.isEnabled
-                          ? 'h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-emerald-dim)] border border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-mono text-[8px] font-bold uppercase'
-                          : 'h-4 px-1.5 inline-flex items-center spa-chamfer-sm spa-surface-well text-[var(--spa-text-muted)] font-mono text-[8px] uppercase'
-                      }
-                    >
+                    <Badge size="xs" variant={mode.isEnabled ? 'emerald' : 'muted'}>
                       {mode.isEnabled ? 'LIVE' : 'OFF'}
-                    </span>
+                    </Badge>
                     {onSelectPreviewMode && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectPreviewMode(mode.modeKey)}
-                        className="h-5 px-2 spa-chamfer-sm border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] hover:brightness-125 font-mono text-[9px] font-bold uppercase cursor-pointer"
+                      <Badge
+                        size="xs"
+                        variant="cyan"
+                        render={
+                          <button
+                            type="button"
+                            onClick={() => onSelectPreviewMode(mode.modeKey)}
+                            className="cursor-pointer hover:brightness-110"
+                          />
+                        }
                       >
                         Inspect
-                      </button>
+                      </Badge>
                     )}
                   </div>
                 </div>
@@ -678,22 +679,16 @@ export const RulesOverviewTab: React.FC<RulesOverviewTabProps> = ({
                 <span className="font-display text-sm font-bold uppercase text-[var(--spa-cyan)]">
                   {cornerBase.displayName}
                 </span>
-                <span
-                  className={
-                    baseSpawned
-                      ? 'h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] text-[9px] font-bold uppercase'
-                      : 'h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[var(--spa-danger)] text-[9px] font-bold uppercase'
-                  }
-                >
+                <Badge size="xs" variant={baseSpawned ? 'cyan' : 'danger'}>
                   {effectiveMode
                     ? baseSpawned
                       ? 'SPAWNED IN MODE'
                       : 'NOT SPAWNED IN MODE'
                     : 'COMMAND STRUCTURE'}
-                </span>
-                <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] text-[9px] uppercase">
+                </Badge>
+                <Badge size="xs" variant="muted">
                   {baseHealthIsResource ? 'BANK HEALTH' : 'SHIELD / HULL HP'}
-                </span>
+                </Badge>
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular select-text">
                 <span>
@@ -773,23 +768,17 @@ export const RulesOverviewTab: React.FC<RulesOverviewTabProps> = ({
                 <span className="font-display text-sm font-bold uppercase text-[var(--spa-amber-hot)]">
                   {flagshipUnit.displayName}
                 </span>
-                <span
-                  className={
-                    flagshipSpawned
-                      ? 'h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-amber-dim)] border border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] text-[9px] font-bold uppercase'
-                      : 'h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[var(--spa-danger-dim)] border border-[var(--spa-border-danger)] text-[var(--spa-danger)] text-[9px] font-bold uppercase'
-                  }
-                >
+                <Badge size="xs" variant={flagshipSpawned ? 'amber' : 'danger'}>
                   {effectiveMode
                     ? flagshipSpawned
                       ? 'SPAWNED IN MODE'
                       : 'NOT SPAWNED IN MODE'
                     : 'MOBILE COMMAND'}
-                </span>
+                </Badge>
                 {flagshipUnit.roleTag && (
-                  <span className="h-4.5 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] text-[9px] uppercase">
+                  <Badge size="xs" variant="muted">
                     {formatSlugLabel(flagshipUnit.roleTag)}
-                  </span>
+                  </Badge>
                 )}
               </div>
               <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[var(--spa-text-secondary)] spa-tabular select-text">

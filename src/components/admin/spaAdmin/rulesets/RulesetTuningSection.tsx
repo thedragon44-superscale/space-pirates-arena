@@ -2,6 +2,7 @@
 // Section 3: Simulation, Support, Cryo & AI Scaling Tuning (Sub-decks 3A–3G).
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import {
   SPAAIFlagshipTuning,
   SPAAIHarvesterTuning,
@@ -826,9 +827,9 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
                 [3G // DATA-DRIVEN AI BEHAVIOR TUNING]
               </span>
               {totalAiDirty > 0 && (
-                <span className="font-mono text-[9px] px-1.5 py-0.5 bg-amber-500/20 border border-amber-400/50 text-amber-200 uppercase">
+                <Badge size="xs" variant="amber">
                   {totalAiDirty} Modified
-                </span>
+                </Badge>
               )}
             </button>
             <div className="flex items-center gap-2">

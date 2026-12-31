@@ -31,6 +31,7 @@ import {
 import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimize';
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { DeckButton } from '@/components/shared/deckUi';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
@@ -504,9 +505,9 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
               </button>
             )}
             {savingsBadge && (
-              <span className="px-1.5 py-0.5 rounded-none bg-[var(--spa-emerald)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
-                [{savingsBadge}]
-              </span>
+              <Badge size="xs" variant="emerald">
+                {savingsBadge}
+              </Badge>
             )}
           </div>
         </div>

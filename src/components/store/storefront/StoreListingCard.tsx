@@ -79,13 +79,9 @@ export const StoreListingCard: React.FC<StoreListingCardProps> = ({
 
         {/* Top-left item type pill */}
         <Badge
-          variant="outline"
-          className={cn(
-            'absolute top-2 left-2 text-[9px] font-mono uppercase px-1.5 py-0',
-            isPack
-              ? 'border-cyan-400/50 bg-slate-950/85 text-cyan-200'
-              : 'border-fuchsia-400/50 bg-slate-950/85 text-fuchsia-200'
-          )}
+          size="xs"
+          variant={isPack ? 'cyan' : 'magenta'}
+          className="absolute top-2 left-2"
         >
           {isPack
             ? packCfg?.packMode
@@ -96,20 +92,14 @@ export const StoreListingCard: React.FC<StoreListingCardProps> = ({
 
         {/* Top-right owned count pill */}
         {(listing.ownedCount ?? 0) > 0 && (
-          <Badge
-            variant="outline"
-            className="absolute top-2 right-2 text-[9px] font-mono border-emerald-400/50 bg-slate-950/85 text-emerald-300"
-          >
+          <Badge size="xs" variant="emerald" className="absolute top-2 right-2">
             Owned: {listing.ownedCount}
           </Badge>
         )}
 
         {/* Bottom-left In Cart badge */}
         {inCartQty > 0 && (
-          <Badge
-            variant="outline"
-            className="absolute bottom-2 left-2 text-[9px] font-mono border-[var(--spa-amber)] bg-slate-950/90 text-[var(--spa-amber-hot)] spa-tabular"
-          >
+          <Badge size="xs" variant="amber" className="absolute bottom-2 left-2 spa-tabular">
             In Cart ({inCartQty})
           </Badge>
         )}
@@ -160,18 +150,18 @@ export const StoreListingCard: React.FC<StoreListingCardProps> = ({
           {isPack && packCfg && (
             <div className="flex flex-wrap gap-1.5 pt-0.5">
               {packCfg.cardsPerPack > 0 && (
-                <Badge variant="outline" className="text-[10px] font-mono border-slate-700 text-slate-300">
+                <Badge size="sm" variant="muted">
                   {packCfg.cardsPerPack} Random Pull{packCfg.cardsPerPack === 1 ? '' : 's'}
                 </Badge>
               )}
               {(packCfg.guaranteedPilotIds?.length ?? 0) > 0 && (
-                <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/40 text-emerald-300">
+                <Badge size="sm" variant="emerald">
                   +{packCfg.guaranteedPilotIds?.length} Guaranteed Pilot
                   {(packCfg.guaranteedPilotIds?.length ?? 0) > 1 ? 's' : ''}
                 </Badge>
               )}
               {packCfg.guaranteedRankSlug && (packCfg.guaranteedRankCount ?? 0) > 0 && (
-                <Badge variant="outline" className="text-[10px] font-mono border-amber-500/40 text-amber-200">
+                <Badge size="sm" variant="amber">
                   {packCfg.guaranteedRankCount}x {packCfg.guaranteedRankSlug.replace('_', ' ')}
                   {packCfg.guaranteedRankExact ? '' : '+'}
                 </Badge>

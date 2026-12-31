@@ -761,11 +761,11 @@ textarea.spa-input-deck {
 }
 
 .spa-btn-plate-sm {
-  border-image-width: 0 27px 0 27px;
+  border-image-width: 0 24px 0 24px;
 }
 
 .spa-btn-plate-md {
-  border-image-width: 0 34px 0 34px;
+  border-image-width: 0 32px 0 32px;
 }
 
 .spa-btn-plate-lg {
@@ -864,14 +864,14 @@ textarea.spa-input-deck {
   border-color: transparent;
   border-image-source: var(--spa-skin-btn-secondary-img);
   border-image-slice: var(--spa-skin-btn-secondary-slice);
-  border-image-width: 0 27px 0 27px;
+  border-image-width: 0 20px 0 20px;
   border-image-repeat: stretch;
   filter: brightness(0.36) contrast(1.24) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
   transition: filter 75ms linear;
 }
 
 .spa-nav-key-plate-sm {
-  border-image-width: 0 20px 0 20px;
+  border-image-width: 0 16px 0 16px;
 }
 
 .group\/nav:hover > .spa-nav-key-plate,
@@ -888,7 +888,7 @@ textarea.spa-input-deck {
   border-color: transparent;
   border-image-source: var(--spa-skin-btn-primary-img);
   border-image-slice: var(--spa-skin-btn-primary-slice);
-  border-image-width: 0 27px 0 27px;
+  border-image-width: 0 20px 0 20px;
   border-image-repeat: stretch;
   filter: brightness(0.96) contrast(1.08) sepia(0.28) saturate(1.55) hue-rotate(-14deg) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.42));
   transition: filter 75ms linear;
@@ -1163,12 +1163,12 @@ textarea.spa-input-deck {
 
 .spa-skin-btn-primary.spa-skin-size-xs,
 .spa-skin-btn-secondary.spa-skin-size-xs {
-  border-image-width: 0 24px 0 24px;
+  border-image-width: 0 20px 0 20px;
 }
 
 .spa-skin-btn-primary.spa-skin-size-sm,
 .spa-skin-btn-secondary.spa-skin-size-sm {
-  border-image-width: 0 27px 0 27px;
+  border-image-width: 0 24px 0 24px;
 }
 
 .spa-skin-btn-primary.spa-skin-size-lg,
@@ -1181,11 +1181,44 @@ textarea.spa-input-deck {
   border-image-source: var(--spa-skin-badge-chip-img);
   border-image-slice: var(--spa-skin-badge-chip-slice);
   border-image-width: var(--spa-skin-badge-chip-width);
-  filter: brightness(0.60) contrast(1.16);
+  filter: brightness(0.40) contrast(1.22);
 }
 
-.spa-skin-badge-chip.spa-skin-size-xs {
+/* Uniform-scale badge_chip.webp (3892x818, sliceX=537) height tiers */
+.spa-skin-badge-chip.spa-skin-size-xs,
+.spa-skin-badge-chip.spa-badge-chip-xs {
   border-image-width: 0 13px 0 13px;
+}
+
+.spa-skin-badge-chip.spa-skin-size-sm,
+.spa-skin-badge-chip.spa-badge-chip-sm {
+  border-image-width: 0 16px 0 16px;
+}
+
+/* Semantic badge_chip surface tints (bright metallic -> --spa-ink-dark; gunmetal -> #f4f5f0) */
+.spa-skin-badge-chip.spa-badge-chip-tone-default,
+.spa-skin-badge-chip.spa-badge-chip-tone-muted {
+  filter: brightness(0.40) contrast(1.22);
+}
+
+.spa-skin-badge-chip.spa-badge-chip-tone-cyan {
+  filter: brightness(0.96) contrast(1.08) sepia(0.55) saturate(2.8) hue-rotate(145deg);
+}
+
+.spa-skin-badge-chip.spa-badge-chip-tone-amber {
+  filter: brightness(0.96) contrast(1.08) sepia(0.55) saturate(2.6) hue-rotate(-8deg);
+}
+
+.spa-skin-badge-chip.spa-badge-chip-tone-emerald {
+  filter: brightness(0.94) contrast(1.08) sepia(0.55) saturate(2.4) hue-rotate(96deg);
+}
+
+.spa-skin-badge-chip.spa-badge-chip-tone-magenta {
+  filter: brightness(0.94) contrast(1.10) sepia(0.55) saturate(2.8) hue-rotate(282deg);
+}
+
+.spa-skin-badge-chip.spa-badge-chip-tone-danger {
+  filter: brightness(0.94) contrast(1.10) sepia(0.60) saturate(3.2) hue-rotate(312deg);
 }
 
 .spa-skin-tab-item {

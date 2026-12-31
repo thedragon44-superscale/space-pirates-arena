@@ -4,6 +4,7 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import {
   Select,
   SelectContent,
@@ -148,12 +149,20 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
             {isEmpty ? emptyText : activeOption?.label ?? placeholder}
           </span>
           {activeOption?.badge && (
-            <span
-              className="px-1 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] text-[9px] uppercase font-bold text-[var(--spa-text-primary)] shrink-0"
+            <Badge
+              size="xs"
+              variant={
+                activeOption.badge === 'LIVE'
+                  ? 'emerald'
+                  : activeOption.badge === 'BASE'
+                  ? 'cyan'
+                  : 'muted'
+              }
               style={activeOption.badgeColor ? { color: activeOption.badgeColor } : undefined}
+              className="shrink-0"
             >
               {activeOption.badge}
-            </span>
+            </Badge>
           )}
           {(activeOption?.metaRight || activeOption?.meta) && (
             <span className="ml-auto pl-1.5 text-[10px] text-[var(--spa-ink-dark-muted)] font-semibold spa-tabular shrink-0">
@@ -218,12 +227,20 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
               )}
               <span className="truncate">{opt.label}</span>
               {opt.badge && (
-                <span
-                  className="ml-1 px-1 bg-[var(--spa-surface-well)] border border-[var(--spa-border-dim)] text-[9px] uppercase font-bold shrink-0"
+                <Badge
+                  size="xs"
+                  variant={
+                    opt.badge === 'LIVE'
+                      ? 'emerald'
+                      : opt.badge === 'BASE'
+                      ? 'cyan'
+                      : 'muted'
+                  }
                   style={opt.badgeColor ? { color: opt.badgeColor } : undefined}
+                  className="ml-1 shrink-0"
                 >
                   {opt.badge}
-                </span>
+                </Badge>
               )}
               {(opt.metaRight || opt.meta) && (
                 <span className="ml-auto pl-2 text-[10px] text-[var(--spa-text-muted)] spa-tabular shrink-0">

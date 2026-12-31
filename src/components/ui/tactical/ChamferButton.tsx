@@ -12,11 +12,13 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
   asSpan?: boolean;
 }
 
+// Endcap-safe horizontal padding: px >= border-image-width-x + 4px
+// xs: 20+4=24px (px-6), sm: 24+4=28px (px-7), md: 32+4=36px (px-9), lg: 40+4=44px (px-11)
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
-  xs: 'h-6 px-4 text-[10px] font-sans font-bold tracking-[0.04em] leading-none gap-1',
-  sm: 'h-8 px-4 text-[11px] font-sans font-bold tracking-[0.04em] leading-none gap-1.5',
-  md: 'h-10 px-5 text-xs font-display tracking-[0.06em] leading-none gap-2',
-  lg: 'h-12 px-7 text-sm font-display tracking-[0.07em] leading-none gap-2.5',
+  xs: 'h-6 px-6 text-[10px] font-sans font-bold tracking-[0.05em] leading-none whitespace-nowrap gap-1',
+  sm: 'h-8 px-7 text-[11px] font-sans font-bold tracking-[0.05em] leading-none whitespace-nowrap gap-1.5',
+  md: 'h-10 px-9 text-xs font-display tracking-[0.06em] leading-none whitespace-nowrap gap-2',
+  lg: 'h-12 px-11 text-sm font-display tracking-[0.07em] leading-none whitespace-nowrap gap-2.5',
 };
 
 const PLATE_SIZE_CLASS: Record<ChamferButtonSize, string> = {

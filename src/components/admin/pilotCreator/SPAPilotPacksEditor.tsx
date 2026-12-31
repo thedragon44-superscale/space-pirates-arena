@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { useNavigationGuard, useWorkspaceDirty } from '../../../config/shellStore';
 import {
   type PilotAdminCatalogResponse,
@@ -489,18 +490,19 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                       <span className="font-mono font-bold text-xs text-[var(--spa-text-primary)] truncate">
                         {pc.displayName}
                       </span>
-                      <span
-                        className={cn(
-                          'px-1.5 py-0.5 rounded-none font-mono text-[9px] font-bold uppercase shrink-0',
+                      <Badge
+                        size="xs"
+                        variant={
                           pc.packMode === 'curated'
-                            ? 'bg-[var(--spa-emerald)] text-[#06070a]'
+                            ? 'emerald'
                             : pc.packMode === 'hybrid'
-                            ? 'bg-[var(--spa-magenta)] text-[#06070a]'
-                            : 'bg-[var(--spa-cyan)] text-[#06070a]'
-                        )}
+                            ? 'magenta'
+                            : 'cyan'
+                        }
+                        className="shrink-0"
                       >
                         {modeLabel}
-                      </span>
+                      </Badge>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[var(--spa-text-muted)]">
                       <span className="truncate">{pc.packSlug}</span>
@@ -512,9 +514,9 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                           </span>
                         )}
                         {!pc.isEnabled && (
-                          <span className="px-1 bg-[var(--spa-danger)] text-[#06070a] font-bold text-[9px]">
+                          <Badge size="xs" variant="danger">
                             OFF
-                          </span>
+                          </Badge>
                         )}
                       </div>
                     </div>
@@ -1111,9 +1113,9 @@ export const SPAPilotPacksEditor: React.FC<SPAPilotPacksEditorProps> = ({
                       {r.displayName}
                     </span>
                     {isYieldDirty && (
-                      <span className="px-1.5 py-0.5 bg-[var(--spa-amber)] text-[#06070a] font-mono text-[9px] font-bold uppercase">
-                        [MODIFIED]
-                      </span>
+                      <Badge size="xs" variant="amber">
+                        MODIFIED
+                      </Badge>
                     )}
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">

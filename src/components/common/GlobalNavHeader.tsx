@@ -170,7 +170,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
           {submodeTag && (
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[var(--spa-ink-dark-muted)] font-mono text-xs font-bold select-none">/</span>
-              <span className="relative h-6 px-3.5 inline-flex items-center text-[10px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--spa-cyan)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] truncate">
+              <span className="relative h-6 px-5 inline-flex items-center text-[10px] font-mono font-bold uppercase tracking-[0.06em] leading-none whitespace-nowrap text-[var(--spa-cyan)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] truncate">
                 <span aria-hidden="true" className="spa-nav-key-plate spa-nav-key-plate-sm" />
                 <span className="relative z-10 truncate">{submodeTag}</span>
               </span>
@@ -189,7 +189,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onOpenPlayModal ?? onSelectPlay}
             aria-current={playActive ? 'page' : undefined}
             className={cn(
-              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[104px] px-6 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.05em] leading-none whitespace-nowrap focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
               playActive
                 ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
                 : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
@@ -202,7 +202,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             {playActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-cyan)] shadow-[0_0_6px_var(--spa-cyan)]"
+                className="pointer-events-none absolute inset-x-5 bottom-0.5 z-10 h-[2px] bg-[var(--spa-cyan)] shadow-[0_0_6px_var(--spa-cyan)]"
               />
             )}
             <Crosshair className="relative z-10 size-3.5 shrink-0" />
@@ -215,7 +215,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onSelectFleet}
             aria-current={fleetActive ? 'page' : undefined}
             className={cn(
-              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[104px] px-6 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.05em] leading-none whitespace-nowrap focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
               fleetActive
                 ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
                 : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
@@ -228,7 +228,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             {fleetActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
+                className="pointer-events-none absolute inset-x-5 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
               />
             )}
             <Users className="relative z-10 size-3.5 shrink-0" />
@@ -241,7 +241,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onSelectArmory}
             aria-current={armoryActive ? 'page' : undefined}
             className={cn(
-              'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              'relative group/nav inline-flex items-center justify-center h-8 min-w-[104px] px-6 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.05em] leading-none whitespace-nowrap focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
               armoryActive
                 ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
                 : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
@@ -254,7 +254,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             {armoryActive && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
+                className="pointer-events-none absolute inset-x-5 bottom-0.5 z-10 h-[2px] bg-[var(--spa-amber)] shadow-[0_0_6px_var(--spa-amber)]"
               />
             )}
             <ShoppingBag className="relative z-10 size-3.5 shrink-0" />
@@ -281,7 +281,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                   onClick={onToggleComms}
                   aria-pressed={commsActive}
                   className={cn(
-                    'relative group/nav inline-flex items-center justify-center h-8 min-w-[100px] px-4 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.06em] leading-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+                    'relative group/nav inline-flex items-center justify-center h-8 min-w-[104px] px-6 gap-1.5 border-0 bg-transparent outline-none cursor-pointer select-none spa-snap active:translate-y-[1px] font-sans text-[11px] uppercase tracking-[0.05em] leading-none whitespace-nowrap focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
                     commsActive
                       ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
                       : 'font-bold text-[#f4f5f0] hover:text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
@@ -296,7 +296,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               {commsActive && (
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-4 bottom-0.5 z-10 h-[2px] bg-[var(--spa-emerald)] shadow-[0_0_6px_var(--spa-emerald)]"
+                  className="pointer-events-none absolute inset-x-5 bottom-0.5 z-10 h-[2px] bg-[var(--spa-emerald)] shadow-[0_0_6px_var(--spa-emerald)]"
                 />
               )}
               <Lock className="relative z-10 size-3.5 shrink-0" />
@@ -323,20 +323,20 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                   type="button"
                   aria-label="Open Account and Graphics Settings"
                   onClick={onOpenClientSettings}
-                  className="group/nav relative inline-flex items-center gap-2 h-8 px-4 max-w-[228px] border-0 bg-transparent outline-none spa-snap cursor-pointer shrink-0 active:translate-y-[1px] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]"
+                  className="group/nav relative inline-flex items-center gap-2 h-8 px-6 max-w-[290px] border-0 bg-transparent outline-none spa-snap cursor-pointer shrink-0 active:translate-y-[1px] whitespace-nowrap [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]"
                 />
               }
             >
               <span aria-hidden="true" className="spa-nav-key-plate" />
               <span className="relative z-10 size-1.5 bg-[var(--spa-emerald)] shrink-0" />
-              <span className="relative z-10 hidden md:inline text-[11px] font-mono font-semibold text-[#f4f5f0] truncate">
+              <span className="relative z-10 hidden md:inline text-[11px] font-mono font-bold leading-none text-[#f4f5f0] truncate">
                 {player.username}
               </span>
               {isAdmin && (
-                <span className="relative z-10 hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 spa-chamfer-sm bg-[rgba(255,176,0,0.22)] text-[var(--spa-amber-hot)] font-display text-[9px] font-bold uppercase tracking-[0.12em] leading-none shrink-0">
+                <Badge size="xs" variant="amber" className="relative z-10 hidden md:inline-flex shrink-0">
                   <Crown className="size-2.5" />
                   <span>Admin</span>
-                </span>
+                </Badge>
               )}
               <Settings className="relative z-10 size-3.5 text-[var(--spa-cyan)] shrink-0" />
             </TooltipTrigger>
@@ -430,10 +430,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                             {opt.label}
                           </span>
                           {opt.source === 'remote' && (
-                            <Badge
-                              variant="outline"
-                              className="h-3.5 rounded-none px-1 text-[8px] font-mono uppercase border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] shrink-0"
-                            >
+                            <Badge size="xs" variant="cyan" className="shrink-0">
                               {opt.mimeType?.includes('ogg') || opt.mimeType?.includes('opus')
                                 ? 'OPUS'
                                 : 'CLOUD'}
@@ -482,7 +479,7 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               render={
                 <span
                   aria-label="Fullscreen: Locked"
-                  className="relative h-8 px-3.5 inline-flex items-center gap-1.5 text-[var(--spa-cyan)] font-mono text-[10px] font-semibold uppercase tracking-[0.1em] shrink-0 cursor-default [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
+                  className="relative h-8 px-6 inline-flex items-center gap-1.5 text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase tracking-[0.05em] leading-none whitespace-nowrap shrink-0 cursor-default [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]"
                 />
               }
             >
