@@ -7,13 +7,13 @@ import { cn } from "@/lib/utils"
 import { SkinChrome } from "@/components/ui/tactical/SkinChrome"
 
 const toggleVariants = cva(
-  "relative isolate inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-none border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-75 ease-linear outline-none select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:pointer-events-none disabled:opacity-50 aria-pressed:text-cyan-100 data-pressed:text-cyan-100 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+  "relative isolate inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-none border border-transparent text-xs font-medium whitespace-nowrap transition-colors duration-75 ease-linear outline-none select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:pointer-events-none disabled:opacity-50 aria-pressed:text-[var(--spa-ink-dark)] aria-pressed:font-extrabold aria-pressed:[text-shadow:none] data-pressed:text-[var(--spa-ink-dark)] data-pressed:font-extrabold data-pressed:[text-shadow:none] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
   {
     variants: {
       variant: {
         default: "bg-transparent text-muted-foreground",
         outline:
-          "bg-transparent text-muted-foreground hover:text-foreground data-pressed:text-cyan-100",
+          "bg-transparent text-muted-foreground hover:text-foreground data-pressed:text-[var(--spa-ink-dark)] data-pressed:font-extrabold data-pressed:[text-shadow:none]",
       },
       size: {
         default: "h-8 min-w-8 px-2.5",

@@ -546,21 +546,21 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Unified Search Bar */}
           <div className="shrink-0 p-2 spa-comms-rail-divider bg-[var(--spa-bg-deck)]">
-            <div className="relative">
-              <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div className="spa-input-chrome-sm flex items-center h-8">
+              <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
               <Input
                 ref={searchInputRef}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search chats or commanders..."
-                className="h-8 pl-8 pr-7 text-xs font-mono spa-input-deck"
+                className="relative z-10 h-full pl-8 pr-7 text-xs font-mono [border-image:none] border-0 bg-transparent text-[#f4f5f0] focus:shadow-none focus-visible:shadow-none"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Clear search"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 z-10 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
                 >
                   <X className="size-3.5" />
                 </button>
@@ -751,9 +751,9 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
             />
           )}
 
-          {/* Chamfered Filter Tabs */}
+          {/* Segmented Filter Tabs */}
           <div className="shrink-0 px-2 py-1.5 spa-comms-rail-divider bg-[var(--spa-bg-deck)]">
-            <div className="grid grid-cols-4 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
+            <div className="grid grid-cols-4 gap-0.5 spa-comms-segment-bar">
               {(
                 [
                   ['all', 'All'],
@@ -770,11 +770,9 @@ export const CommsInboxRail: React.FC<CommsInboxRailProps> = ({
                     onClick={() => setInboxFilter(key)}
                     aria-pressed={active}
                     className={cn(
-                      'py-1 spa-chamfer-sm border font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
+                      'relative z-10 py-1 border font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
                       active
-                        ? key === 'party'
-                          ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)] font-bold'
-                          : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                        ? 'spa-comms-segment-active'
                         : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                     )}
                   >

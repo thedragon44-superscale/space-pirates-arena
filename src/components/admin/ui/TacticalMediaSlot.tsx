@@ -32,6 +32,7 @@ import { formatCompactBytes, optimizeImageForUpload } from '@/utils/imageOptimiz
 import { resolveNarrativeMediaUrl, withMediaRetryParam } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
+import { DeckButton } from '@/components/shared/deckUi';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { buildSpriteTransformStyle } from '@/utils/factionStyles';
 import {
@@ -444,14 +445,22 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                 disabled={disabled || uploading}
                 onClick={() => setMetaOpen((v) => !v)}
                 className={cn(
-                  'h-5 px-1.5 inline-flex items-center gap-1 rounded-none border font-mono text-[9px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40',
+                  'relative isolate h-5 px-2 inline-flex items-center gap-1 rounded-none border-0 bg-transparent font-mono text-[9px] font-bold uppercase [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] spa-snap cursor-pointer disabled:opacity-40',
                   metaOpen
-                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                    : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)]'
+                    ? 'text-[var(--spa-cyan-hot)]'
+                    : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
-                <Tag className="size-2.5" />
-                <span>Tags</span>
+                <SkinChrome
+                  slot="badge-chip"
+                  size="xs"
+                  tone={metaOpen ? 'cyan' : 'none'}
+                  underlay
+                />
+                <span className="relative z-10 inline-flex items-center gap-1">
+                  <Tag className="size-2.5" />
+                  <span>Tags</span>
+                </span>
               </button>
             )}
             {batchAlphaAvailable && (
@@ -465,19 +474,33 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                 }
                 title="Cycle batch background removal mode: OFF → Solid-BG Key → AI Cutout"
                 className={cn(
-                  'h-5 px-1.5 rounded-none border font-mono text-[9px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40',
+                  'relative isolate h-5 px-2 rounded-none border-0 bg-transparent font-mono text-[9px] font-bold uppercase [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] spa-snap cursor-pointer disabled:opacity-40',
                   batchCutoutMode === 'none'
-                    ? 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)]'
+                    ? 'text-[var(--spa-text-secondary)]'
                     : batchCutoutMode === 'solid_key'
-                    ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                    : 'border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]'
+                    ? 'text-[var(--spa-cyan-hot)]'
+                    : 'text-[var(--spa-amber-hot)]'
                 )}
               >
-                {batchCutoutMode === 'none'
-                  ? 'BG CUTOUT: OFF'
-                  : batchCutoutMode === 'solid_key'
-                  ? 'BG CUTOUT: KEY'
-                  : 'BG CUTOUT: AI'}
+                <SkinChrome
+                  slot="badge-chip"
+                  size="xs"
+                  tone={
+                    batchCutoutMode === 'none'
+                      ? 'none'
+                      : batchCutoutMode === 'solid_key'
+                      ? 'cyan'
+                      : 'amber'
+                  }
+                  underlay
+                />
+                <span className="relative z-10">
+                  {batchCutoutMode === 'none'
+                    ? 'BG CUTOUT: OFF'
+                    : batchCutoutMode === 'solid_key'
+                    ? 'BG CUTOUT: KEY'
+                    : 'BG CUTOUT: AI'}
+                </span>
               </button>
             )}
             {savingsBadge && (
@@ -498,7 +521,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             disabled={disabled || uploading}
             onChange={(e) => setBatchTagsInput(e.target.value)}
             placeholder="Tags (comma-separated, e.g. corsair, commander)"
-            className="spa-input-deck h-7 px-2 font-mono text-[10px]"
+            className="spa-input-skin-sm h-7 px-2 font-mono text-[10px] text-[#f4f5f0] outline-none"
           />
           <input
             type="text"
@@ -506,7 +529,7 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             disabled={disabled || uploading}
             onChange={(e) => setBatchLabelOverride(e.target.value)}
             placeholder="Custom label (single-file drop)"
-            className="spa-input-deck h-7 px-2 font-mono text-[10px]"
+            className="spa-input-skin-sm h-7 px-2 font-mono text-[10px] text-[#f4f5f0] outline-none"
           />
         </div>
       )}
@@ -574,15 +597,20 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
           if (!disabled) void handleFiles(e.dataTransfer.files);
         }}
         className={cn(
-          'relative z-10 w-full overflow-hidden rounded-none border-0 bg-[var(--spa-bg-obsidian)] p-2 flex items-center justify-center cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)] spa-snap',
+          'relative z-10 w-full overflow-hidden rounded-none border-0 bg-[var(--spa-bg-obsidian)] flex items-center justify-center cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--spa-cyan)] spa-snap',
+          compact ? 'p-1.5 min-h-[84px]' : isBatch ? 'p-2 min-h-[96px]' : 'p-2 min-h-[140px]',
           dragging && 'bg-[var(--spa-cyan-dim)]',
           borderClassName,
-          compact ? 'min-h-[84px]' : isBatch ? 'min-h-[96px]' : 'min-h-[140px]',
           frameClassName,
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
-        <SkinChrome slot="dropzone" tone={dragging ? 'cyan' : 'none'} className="z-20" />
+        <SkinChrome
+          slot="dropzone"
+          size={compact ? 'sm' : 'md'}
+          tone={dragging ? 'cyan' : 'none'}
+          className={cn('z-20', compact && 'spa-dropzone-compact')}
+        />
         {isImage && !isBatch && resolvedUrl && !imgError ? (
           <img
             src={retryNonce > 0 ? withMediaRetryParam(resolvedUrl, retryNonce) : resolvedUrl}
@@ -600,18 +628,19 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
             <span className="font-mono text-[10px] font-bold uppercase text-[var(--spa-danger)]">
               Preview Failed to Load
             </span>
-            <button
+            <DeckButton
               type="button"
+              variant="cyan"
+              size="sm"
               onClick={(e) => {
                 e.stopPropagation();
                 setImgError(false);
                 setRetryNonce((n) => n + 1);
               }}
-              className="h-7 px-2.5 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase cursor-pointer"
             >
               <RefreshCw className="size-3" />
               <span>Retry</span>
-            </button>
+            </DeckButton>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-1 p-3 text-center">
@@ -668,48 +697,56 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
       {/* Unified h-7 Action Bar (non-batch) */}
       {!isBatch && (
         <div className="relative z-10 flex flex-wrap items-center gap-1">
-          <button
+          <DeckButton
             type="button"
+            variant="primary"
+            size="sm"
             disabled={disabled || uploading}
             onClick={() => openUnifiedMediaLibrary(isImage ? 'cutout' : 'upload')}
-            className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] hover:bg-[var(--spa-amber)] text-[var(--spa-amber-hot)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+            className="px-2.5"
           >
             {isImage ? <Scissors className="size-3" /> : <UploadCloud className="size-3" />}
             <span>{isImage ? 'Snip & Upload' : 'Upload'}</span>
-          </button>
+          </DeckButton>
 
-          <button
+          <DeckButton
             type="button"
+            variant="cyan"
+            size="sm"
             disabled={disabled}
             onClick={() => openUnifiedMediaLibrary('browse')}
-            className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-cyan)] bg-[var(--spa-cyan-dim)] hover:bg-[var(--spa-cyan)] text-[var(--spa-cyan)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+            className="px-2.5"
           >
             <FolderOpen className="size-3" />
             <span>Library</span>
-          </button>
+          </DeckButton>
 
           {alphaEnabled && hasValue && (
-            <button
+            <DeckButton
               type="button"
+              variant="emerald"
+              size="sm"
               disabled={disabled || uploading}
               onClick={() => {
                 setCutoutOpen(true);
               }}
               title="Re-cut background / alpha on the currently assigned asset"
-              className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-emerald-400/70 bg-emerald-950/40 hover:bg-emerald-400 text-emerald-300 hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+              className="px-2.5"
             >
               <Scissors className="size-3" />
               <span>Alpha</span>
-            </button>
+            </DeckButton>
           )}
 
           {hasValue && (
             <>
-              <button
+              <DeckButton
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={() => void handleCopyPath()}
                 title={value}
-                className="h-7 px-2 inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-border-bright)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer"
+                className="px-2.5"
               >
                 {copied ? (
                   <Check className="size-3 text-[var(--spa-emerald)]" />
@@ -717,21 +754,23 @@ export const TacticalMediaSlot: React.FC<TacticalMediaSlotProps> = ({
                   <Copy className="size-3" />
                 )}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+              </DeckButton>
 
               {onChange && (
-                <button
+                <DeckButton
                   type="button"
+                  variant="danger"
+                  size="sm"
                   disabled={disabled}
                   onClick={() => {
                     onChange('');
                     setSavingsBadge(null);
                   }}
-                  className="h-7 px-2 ml-auto inline-flex items-center gap-1 rounded-none border-2 border-[var(--spa-danger)]/60 bg-[var(--spa-danger-dim)] hover:bg-[var(--spa-danger)] text-[var(--spa-danger)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40"
+                  className="ml-auto px-2.5"
                 >
                   <Trash2 className="size-3" />
                   <span>Clear</span>
-                </button>
+                </DeckButton>
               )}
             </>
           )}

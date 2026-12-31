@@ -132,12 +132,12 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
         }
       }}
     >
-      <div className={cn('flex items-stretch w-full', className)}>
+      <div className={cn('flex items-stretch gap-1 w-full', className)}>
         <PopoverTrigger
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-2 px-3 font-mono text-left text-[var(--spa-text-primary)] border-0 bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 cursor-pointer disabled:opacity-45',
+            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-2 px-3 font-mono font-bold text-left text-[var(--spa-ink-dark)] [text-shadow:none] border-0 bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 cursor-pointer disabled:opacity-45',
             size === 'sm' ? 'h-7 text-[11px]' : 'h-8 text-xs',
             dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]'
           )}
@@ -149,18 +149,18 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
             underlay
           />
           <span className="relative z-10 flex items-center gap-1.5 min-w-0 truncate">
-            <Calendar className="size-3.5 text-[var(--spa-cyan)] shrink-0" />
+            <Calendar className="size-3.5 text-[var(--spa-ink-dark)] shrink-0" />
             <span
               className={cn(
                 'truncate spa-tabular',
-                !parsed && 'text-[var(--spa-text-muted)]'
+                !parsed ? 'text-[var(--spa-ink-dark-muted)] font-semibold' : 'text-[var(--spa-ink-dark)] font-bold'
               )}
             >
               {parsed ? formatLocalSummary(parsed) : placeholder}
             </span>
           </span>
           {parsed && (
-            <span className="relative z-10 px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold text-[var(--spa-text-muted)] shrink-0">
+            <span className="relative z-10 px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold text-[var(--spa-text-primary)] shrink-0">
               LOCAL→UTC
             </span>
           )}
@@ -172,7 +172,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
             aria-label="Clear date"
             onClick={() => onChange('')}
             className={cn(
-              'inline-flex items-center justify-center shrink-0 rounded-none border-2 border-l-0 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] hover:border-[var(--spa-danger)] spa-snap cursor-pointer',
+              'spa-icon-bezel-btn spa-icon-bezel-hover-danger shrink-0 text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer',
               size === 'sm' ? 'h-7 w-7' : 'h-8 w-8'
             )}
           >
@@ -198,9 +198,10 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               key={preset.label}
               type="button"
               onClick={() => applyPresetHours(preset.hours)}
-              className="h-6 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)] text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] spa-snap cursor-pointer"
+              className="relative isolate h-6 rounded-none border-0 bg-transparent text-[9px] font-bold uppercase text-[#f4f5f0] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-[var(--spa-cyan-hot)] spa-snap cursor-pointer"
             >
-              [{preset.label}]
+              <SkinChrome slot="badge-chip" size="xs" tone="cyan" underlay />
+              <span className="relative z-10">[{preset.label}]</span>
             </button>
           ))}
           <button
@@ -209,9 +210,10 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               onChange('');
               setOpen(false);
             }}
-            className="h-6 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-danger)] hover:text-[var(--spa-danger)] text-[9px] font-bold uppercase text-[var(--spa-text-muted)] spa-snap cursor-pointer"
+            className="relative isolate h-6 rounded-none border-0 bg-transparent text-[9px] font-bold uppercase text-[#ffe0eb] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white spa-snap cursor-pointer"
           >
-            [NONE]
+            <SkinChrome slot="badge-chip" size="xs" tone="danger" underlay />
+            <span className="relative z-10">[NONE]</span>
           </button>
         </div>
 
@@ -221,7 +223,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
             type="button"
             aria-label="Previous month"
             onClick={() => shiftMonth(-1)}
-            className="h-6 w-6 inline-flex items-center justify-center rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] cursor-pointer"
+            className="spa-icon-bezel-btn h-6 w-6 text-[var(--spa-text-primary)] hover:text-[var(--spa-cyan)] cursor-pointer"
           >
             <ChevronLeft className="size-3.5" />
           </button>
@@ -232,7 +234,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
             type="button"
             aria-label="Next month"
             onClick={() => shiftMonth(1)}
-            className="h-6 w-6 inline-flex items-center justify-center rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-cyan)] text-[var(--spa-text-primary)] cursor-pointer"
+            className="spa-icon-bezel-btn h-6 w-6 text-[var(--spa-text-primary)] hover:text-[var(--spa-cyan)] cursor-pointer"
           >
             <ChevronRight className="size-3.5" />
           </button>
@@ -287,7 +289,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               maxLength={2}
               value={parsed ? String(parsed.getHours()).padStart(2, '0') : '23'}
               onChange={(e) => handleTimePart('hour', e.target.value)}
-              className="spa-input-skin w-9 h-6 text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
+              className="spa-input-skin-sm w-9 h-6 text-center text-[11px] font-bold text-[#f4f5f0] spa-tabular outline-none"
             />
             <span className="text-[var(--spa-text-muted)]">:</span>
             <input
@@ -297,7 +299,7 @@ export const TacticalDateTimePicker: React.FC<TacticalDateTimePickerProps> = ({
               maxLength={2}
               value={parsed ? String(parsed.getMinutes()).padStart(2, '0') : '59'}
               onChange={(e) => handleTimePart('minute', e.target.value)}
-              className="spa-input-skin w-9 h-6 text-center text-[11px] font-bold text-[var(--spa-text-primary)] spa-tabular outline-none"
+              className="spa-input-skin-sm w-9 h-6 text-center text-[11px] font-bold text-[#f4f5f0] spa-tabular outline-none"
             />
           </div>
 

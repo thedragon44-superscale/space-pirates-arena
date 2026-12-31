@@ -64,11 +64,13 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-2.5',
+        'relative flex flex-col gap-2 rounded-none bg-[var(--spa-surface-well)] p-3',
         className
       )}
     >
-      <div className="flex items-center justify-between gap-2">
+      <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-chrome-compact" />
+
+      <div className="relative z-10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {label && (
             <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] whitespace-normal break-words leading-tight text-balance">
@@ -94,11 +96,11 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
       </div>
 
       {options.length === 0 ? (
-        <div className="py-2 text-center font-mono text-[10px] text-[var(--spa-text-muted)]">
+        <div className="relative z-10 py-2 text-center font-mono text-[10px] text-[var(--spa-text-muted)]">
           {emptyText}
         </div>
       ) : (
-        <div className={cn('grid gap-1.5', columnsClassName)}>
+        <div className={cn('relative z-10 grid gap-1.5', columnsClassName)}>
           {options.map((opt) => {
             const active = selectedSet.has(opt.value);
             const itemDisabled = disabled || opt.disabled || (!active && atLimit);
@@ -110,7 +112,7 @@ export const TacticalChipMatrix: React.FC<TacticalChipMatrixProps> = ({
                 disabled={itemDisabled}
                 onClick={() => toggle(opt.value)}
                 className={cn(
-                  'relative isolate h-7 px-2.5 rounded-none border-0 bg-transparent font-mono text-[10px] font-bold uppercase flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed overflow-hidden',
+                  'relative isolate h-7 px-2.5 rounded-none border-0 bg-transparent font-mono text-[10px] font-bold uppercase flex items-center justify-between gap-1.5 text-left spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed overflow-hidden [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
                   active
                     ? ACTIVE_CHIP_TEXT[accent]
                     : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'

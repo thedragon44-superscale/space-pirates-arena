@@ -39,6 +39,8 @@
   --spa-text-primary: #f4f5f0;
   --spa-text-secondary: #9aa3b5;
   --spa-text-muted: #5c6475;
+  --spa-ink-dark: #06070a;
+  --spa-ink-dark-muted: #2d3444;
 
   /* Hard-Offset Zero-Blur Broadcast Shadows */
   --spa-shadow-hard: 3px 3px 0px #000000;
@@ -48,9 +50,9 @@
   --spa-shadow-focus-emerald: 2px 2px 0px var(--spa-emerald);
 
   /* Typography (100% locally bundled via @fontsource) */
-  --spa-font-display: 'Orbitron', 'Chakra Petch', sans-serif;
-  --spa-font-ui: 'Chakra Petch', 'Space Grotesk', system-ui, sans-serif;
-  --spa-font-mono: 'JetBrains Mono', 'JetBrains Mono Variable', ui-monospace, monospace;
+  --spa-font-display: 'Michroma', 'Saira', sans-serif;
+  --spa-font-ui: 'Saira', system-ui, sans-serif;
+  --spa-font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
   /* -------------------------------------------------------
      01_tactical_gunmetal — Active UI Skin Asset Tokens (41 .webp)
@@ -374,8 +376,8 @@
    --------------------------------------------------------- */
 .spa-logo-badge {
   font-family: var(--spa-font-display);
-  font-weight: 900;
-  letter-spacing: 0.14em;
+  font-weight: 400;
+  letter-spacing: 0.06em;
   color: #e6eef8;
   background: linear-gradient(180deg, #3c4657 0%, #1c222e 55%, #2b3444 100%);
   border: 1px solid rgba(200, 220, 245, 0.45);
@@ -387,8 +389,8 @@
 
 .spa-title-chrome {
   font-family: var(--spa-font-display);
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-weight: 400;
+  letter-spacing: 0.05em;
   background: linear-gradient(180deg, #ffffff 0%, #c8d6e8 48%, #7f92ab 52%, #dce7f5 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -399,8 +401,8 @@
 
 .spa-title-molten {
   font-family: var(--spa-font-display);
-  font-weight: 900;
-  letter-spacing: 0.1em;
+  font-weight: 400;
+  letter-spacing: 0.06em;
   background: linear-gradient(180deg, #fff2b2 0%, #ffb700 38%, #ff6a00 72%, #ffd066 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -462,33 +464,41 @@
 .spa-meter-track {
   height: 10px;
   background-color: var(--spa-bg-obsidian);
-  border: 2px solid var(--spa-border-dim);
-  background-image: repeating-linear-gradient(
-    90deg,
-    transparent 0px,
-    transparent 9px,
-    rgba(255, 255, 255, 0.08) 9px,
-    rgba(255, 255, 255, 0.08) 10px
-  );
+  border-style: solid;
+  border-color: transparent;
+  border-width: 1px;
+  border-image-source: var(--spa-skin-progress-track-img);
+  border-image-slice: var(--spa-skin-progress-track-slice);
+  border-image-width: 2px 6px;
+  border-image-repeat: stretch;
 }
 
 .spa-input-deck {
   border-radius: 0;
-  border-width: 2px;
   border-style: solid;
-  border-color: var(--spa-border-dim);
+  border-color: transparent;
+  border-width: 1px;
+  border-image-source: var(--spa-skin-input-img);
+  border-image-slice: var(--spa-skin-input-slice);
+  border-image-width: 3px 6px;
+  border-image-repeat: stretch;
   background-color: var(--spa-surface-well);
   color: var(--spa-text-primary);
   outline: none;
-  transition-property: border-color, box-shadow, background-color;
+  transition-property: box-shadow, background-color, filter;
   transition-duration: 75ms;
   transition-timing-function: linear;
 }
 
+textarea.spa-input-deck {
+  border-image-source: var(--spa-skin-textarea-img);
+  border-image-slice: var(--spa-skin-textarea-slice);
+  border-image-width: 6px;
+}
+
 .spa-input-deck:focus,
 .spa-input-deck:focus-within {
-  border-color: var(--spa-cyan);
-  box-shadow: var(--spa-shadow-focus-cyan);
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.72), 0 0 5px rgba(0, 229, 255, 0.28);
 }
 
 .spa-field-dirty {
@@ -533,7 +543,7 @@
   border-image-source: var(--spa-skin-panel-bezel-img);
   border-image-slice: var(--spa-skin-panel-bezel-slice);
   border-image-repeat: stretch;
-  filter: brightness(0.62) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
   transition: filter 75ms linear;
 }
 
@@ -626,7 +636,7 @@
   border-image-slice: var(--spa-skin-panel-inlet-slice);
   border-image-width: var(--spa-skin-panel-inlet-width);
   border-image-repeat: stretch;
-  filter: brightness(0.62) contrast(1.15);
+  filter: brightness(0.72) contrast(1.14);
   transition: filter 75ms linear;
 }
 
@@ -663,14 +673,14 @@
   border-style: solid;
   border-color: transparent;
   border-image-repeat: stretch;
-  filter: brightness(0.46) contrast(1.18);
+  filter: brightness(0.76) contrast(1.16);
   transition: filter 75ms linear;
 }
 
 .spa-btn-plate-primary {
   border-image-source: var(--spa-skin-btn-primary-img);
   border-image-slice: var(--spa-skin-btn-primary-slice);
-  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
+  filter: brightness(0.96) contrast(1.08) sepia(0.28) saturate(1.55) hue-rotate(-14deg);
 }
 
 .spa-btn-plate-telemetry,
@@ -679,8 +689,12 @@
   border-image-slice: var(--spa-skin-btn-secondary-slice);
 }
 
+.spa-btn-plate-telemetry {
+  filter: brightness(0.76) contrast(1.16);
+}
+
 .spa-btn-plate-danger {
-  filter: brightness(0.46) contrast(1.18) sepia(0.36) saturate(1.85) hue-rotate(132deg);
+  filter: brightness(0.72) contrast(1.18) sepia(0.36) saturate(1.85) hue-rotate(132deg);
 }
 
 .spa-btn-plate-xs {
@@ -701,17 +715,17 @@
 
 .group\/btn:hover > .spa-btn-plate-primary,
 .group\/btn:focus-visible > .spa-btn-plate-primary {
-  filter: brightness(0.62) contrast(1.2) sepia(0.32) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 6px rgba(255, 176, 0, 0.45));
+  filter: brightness(1.04) contrast(1.10) sepia(0.30) saturate(1.68) hue-rotate(-14deg) drop-shadow(0 0 6px rgba(255, 176, 0, 0.50));
 }
 
 .group\/btn:hover > .spa-btn-plate-telemetry,
 .group\/btn:focus-visible > .spa-btn-plate-telemetry {
-  filter: brightness(0.60) contrast(1.18) drop-shadow(0 0 6px rgba(0, 229, 255, 0.42));
+  filter: brightness(0.90) contrast(1.16) drop-shadow(0 0 6px rgba(0, 229, 255, 0.44));
 }
 
 .group\/btn:hover > .spa-btn-plate-danger,
 .group\/btn:focus-visible > .spa-btn-plate-danger {
-  filter: brightness(0.60) contrast(1.2) sepia(0.38) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 6px rgba(255, 46, 122, 0.48));
+  filter: brightness(0.84) contrast(1.18) sepia(0.38) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 6px rgba(255, 46, 122, 0.48));
 }
 
 /* ---------------------------------------------------------
@@ -773,7 +787,7 @@
   border-image-slice: var(--spa-skin-nav-pill-slice);
   border-image-width: var(--spa-skin-nav-pill-width);
   border-image-repeat: stretch;
-  filter: brightness(0.46) contrast(1.16);
+  filter: brightness(0.60) contrast(1.14);
   transition: filter 75ms linear, opacity 75ms linear;
 }
 
@@ -832,13 +846,13 @@
   background-image: var(--spa-skin-btn-icon-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.68) contrast(1.16);
+  filter: brightness(0.60) contrast(1.16);
   transition: filter 75ms linear;
 }
 
 .spa-icon-bezel-btn:hover::after,
 .spa-icon-bezel-btn:focus-visible::after {
-  filter: brightness(0.88) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
+  filter: brightness(1.05) contrast(1.12) drop-shadow(0 0 4px rgba(0, 229, 255, 0.44));
 }
 
 .spa-icon-bezel-btn:active {
@@ -885,75 +899,81 @@
   z-index: 0;
 }
 
-/* --- 9-Slice Hollow Containers --- */
+/* --- 9-Slice Hollow Containers (Tier 2: 70%-78% Gunmetal Chrome) --- */
 .spa-skin-panel-bezel {
   border-image-source: var(--spa-skin-panel-bezel-img);
   border-image-slice: var(--spa-skin-panel-bezel-slice);
   border-image-width: var(--spa-skin-panel-bezel-width);
-  filter: brightness(0.62) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-skin-panel-inlet {
   border-image-source: var(--spa-skin-panel-inlet-img);
   border-image-slice: var(--spa-skin-panel-inlet-slice);
   border-image-width: var(--spa-skin-panel-inlet-width);
-  filter: brightness(0.62) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-dialog {
   border-image-source: var(--spa-skin-dialog-img);
   border-image-slice: var(--spa-skin-dialog-slice);
   border-image-width: var(--spa-skin-dialog-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-skin-floating-window {
   border-image-source: var(--spa-skin-floating-window-img);
   border-image-slice: var(--spa-skin-floating-window-slice);
   border-image-width: var(--spa-skin-floating-window-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-skin-popover {
   border-image-source: var(--spa-skin-popover-img);
   border-image-slice: var(--spa-skin-popover-slice);
   border-image-width: var(--spa-skin-popover-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-skin-dropdown {
   border-image-source: var(--spa-skin-dropdown-img);
   border-image-slice: var(--spa-skin-dropdown-slice);
   border-image-width: var(--spa-skin-dropdown-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-skin-tooltip {
   border-image-source: var(--spa-skin-tooltip-img);
   border-image-slice: var(--spa-skin-tooltip-slice);
   border-image-width: var(--spa-skin-tooltip-width);
-  filter: brightness(0.68) contrast(1.16);
+  filter: brightness(0.76) contrast(1.14);
 }
 
 .spa-skin-dropzone {
   border-image-source: var(--spa-skin-dropzone-img);
   border-image-slice: var(--spa-skin-dropzone-slice);
   border-image-width: var(--spa-skin-dropzone-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.74) contrast(1.14);
+}
+
+.spa-skin-dropzone.spa-skin-size-xs,
+.spa-skin-dropzone.spa-skin-size-sm,
+.spa-dropzone-compact {
+  border-image-width: 8px;
 }
 
 .spa-skin-textarea {
   border-image-source: var(--spa-skin-textarea-img);
   border-image-slice: var(--spa-skin-textarea-slice);
   border-image-width: var(--spa-skin-textarea-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-card-outer {
   border-image-source: var(--spa-skin-card-outer-img);
   border-image-slice: var(--spa-skin-card-outer-slice);
   border-image-width: var(--spa-skin-card-outer-width);
-  filter: brightness(0.66) contrast(1.16);
+  filter: brightness(0.76) contrast(1.14);
 }
 
 .spa-skin-card-outer.spa-skin-size-xs,
@@ -970,42 +990,47 @@
   border-image-source: var(--spa-skin-input-img);
   border-image-slice: var(--spa-skin-input-slice);
   border-image-width: var(--spa-skin-input-width);
-  filter: brightness(0.66) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
+}
+
+.spa-skin-input.spa-skin-size-xs,
+.spa-skin-input.spa-skin-size-sm {
+  border-image-width: 3px 6px;
 }
 
 .spa-skin-segment-tray {
   border-image-source: var(--spa-skin-segment-tray-img);
   border-image-slice: var(--spa-skin-segment-tray-slice);
   border-image-width: var(--spa-skin-segment-tray-width);
-  filter: brightness(0.64) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-slider-track {
   border-image-source: var(--spa-skin-slider-track-img);
   border-image-slice: var(--spa-skin-slider-track-slice);
   border-image-width: var(--spa-skin-slider-track-width);
-  filter: brightness(0.66) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-switch-track {
   border-image-source: var(--spa-skin-switch-track-img);
   border-image-slice: var(--spa-skin-switch-track-slice);
   border-image-width: var(--spa-skin-switch-track-width);
-  filter: brightness(0.66) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-progress-track {
   border-image-source: var(--spa-skin-progress-track-img);
   border-image-slice: var(--spa-skin-progress-track-slice);
   border-image-width: var(--spa-skin-progress-track-width);
-  filter: brightness(0.66) contrast(1.16);
+  filter: brightness(0.72) contrast(1.14);
 }
 
 .spa-skin-scroll-track {
   border-image-source: var(--spa-skin-scroll-track-img);
   border-image-slice: var(--spa-skin-scroll-track-slice);
   border-image-width: var(--spa-skin-scroll-track-width);
-  filter: brightness(0.60) contrast(1.14);
+  filter: brightness(0.64) contrast(1.14);
 }
 
 /* --- 3-Slice Horizontal Solid Plates & Bars --- */
@@ -1014,7 +1039,7 @@
   border-image-source: var(--spa-skin-btn-primary-img);
   border-image-slice: var(--spa-skin-btn-primary-slice);
   border-image-width: var(--spa-skin-btn-primary-width);
-  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
+  filter: brightness(0.96) contrast(1.08) sepia(0.28) saturate(1.55) hue-rotate(-14deg);
 }
 
 .spa-skin-btn-secondary {
@@ -1022,7 +1047,7 @@
   border-image-source: var(--spa-skin-btn-secondary-img);
   border-image-slice: var(--spa-skin-btn-secondary-slice);
   border-image-width: var(--spa-skin-btn-secondary-width);
-  filter: brightness(0.46) contrast(1.18);
+  filter: brightness(0.76) contrast(1.16);
 }
 
 .spa-skin-btn-primary.spa-skin-size-xs,
@@ -1045,7 +1070,7 @@
   border-image-source: var(--spa-skin-badge-chip-img);
   border-image-slice: var(--spa-skin-badge-chip-slice);
   border-image-width: var(--spa-skin-badge-chip-width);
-  filter: brightness(0.42) contrast(1.18);
+  filter: brightness(0.60) contrast(1.16);
 }
 
 .spa-skin-badge-chip.spa-skin-size-xs {
@@ -1057,7 +1082,7 @@
   border-image-source: var(--spa-skin-tab-item-img);
   border-image-slice: var(--spa-skin-tab-item-slice);
   border-image-width: var(--spa-skin-tab-item-width);
-  filter: brightness(0.44) contrast(1.18);
+  filter: brightness(0.58) contrast(1.16);
 }
 
 .spa-skin-tab-item.spa-skin-size-xs,
@@ -1065,20 +1090,43 @@
   border-image-width: 0 14px 0 14px;
 }
 
+/* Tier 1 Bright Silver/White Active Plates (Pair with --spa-ink-dark) */
+.spa-skin-tab-active,
+.spa-skin-tab-active.spa-skin-plate {
+  filter: brightness(1) contrast(1.04);
+}
+
+.spa-skin-tab-active.spa-skin-tone-cyan {
+  filter: brightness(1) contrast(1.04) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
+}
+
+.spa-skin-tab-active.spa-skin-tone-amber {
+  filter: brightness(1) contrast(1.04) drop-shadow(0 0 4px rgba(255, 176, 0, 0.42));
+}
+
+.spa-skin-tab-active.spa-skin-tone-emerald {
+  filter: brightness(1) contrast(1.04) drop-shadow(0 0 4px rgba(34, 245, 158, 0.40));
+}
+
+.spa-skin-tab-active.spa-skin-tone-magenta {
+  filter: brightness(1) contrast(1.04) drop-shadow(0 0 4px rgba(255, 46, 122, 0.42));
+}
+
 .spa-skin-segment-active {
   z-index: 0;
   border-image-source: var(--spa-skin-segment-active-img);
   border-image-slice: var(--spa-skin-segment-active-slice);
   border-image-width: var(--spa-skin-segment-active-width);
-  filter: brightness(0.50) contrast(1.18);
+  filter: brightness(1) contrast(1.04);
 }
 
+/* Bright White Leather — Never Dimmed (Pair with --spa-ink-dark) */
 .spa-skin-select-trigger {
   z-index: 0;
   border-image-source: var(--spa-skin-select-trigger-img);
   border-image-slice: var(--spa-skin-select-trigger-slice);
   border-image-width: var(--spa-skin-select-trigger-width);
-  filter: brightness(0.30) contrast(1.24) saturate(0.35);
+  filter: brightness(1);
 }
 
 .spa-skin-select-trigger.spa-skin-size-xs,
@@ -1163,7 +1211,7 @@
   background-image: var(--spa-skin-btn-icon-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.68) contrast(1.16);
+  filter: brightness(0.60) contrast(1.16);
 }
 
 .spa-skin-keycap {
@@ -1171,7 +1219,7 @@
   border-image-source: var(--spa-skin-keycap-img);
   border-image-slice: var(--spa-skin-keycap-slice);
   border-image-width: var(--spa-skin-keycap-width);
-  filter: brightness(0.42) contrast(1.18);
+  filter: brightness(0.58) contrast(1.16);
 }
 
 .spa-skin-checkbox {
@@ -1179,7 +1227,7 @@
   background-image: var(--spa-skin-checkbox-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.72) contrast(1.16);
+  filter: brightness(0.75) contrast(1.14);
 }
 
 .spa-skin-radio {
@@ -1187,15 +1235,16 @@
   background-image: var(--spa-skin-radio-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.72) contrast(1.16);
+  filter: brightness(0.75) contrast(1.14);
 }
 
+/* Bright White Leather Thumb — Never Dimmed */
 .spa-skin-switch-thumb {
   border: none;
   background-image: var(--spa-skin-switch-thumb-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.78) contrast(1.16);
+  filter: brightness(1);
 }
 
 .spa-skin-slider-thumb {
@@ -1203,7 +1252,7 @@
   background-image: var(--spa-skin-slider-thumb-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.80) contrast(1.16);
+  filter: brightness(0.95) contrast(1.08);
 }
 
 /* --- Pure-White RGBA Masks (mask-image only) --- */
@@ -1250,25 +1299,67 @@
   filter: brightness(0.72) contrast(1.18) sepia(0.38) saturate(1.9) hue-rotate(132deg) drop-shadow(0 0 3px rgba(255, 59, 92, 0.42));
 }
 
+/* Tone overrides for bright active/primary solid plates (Tier 1) */
+.spa-skin-segment-active.spa-skin-tone-cyan {
+  filter: brightness(1) contrast(1.06) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
+}
+
+.spa-skin-segment-active.spa-skin-tone-amber {
+  filter: brightness(1) contrast(1.06) sepia(0.22) saturate(1.45) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.42));
+}
+
+.spa-skin-segment-active.spa-skin-tone-emerald {
+  filter: brightness(1) contrast(1.06) drop-shadow(0 0 4px rgba(34, 245, 158, 0.40));
+}
+
+.spa-skin-segment-active.spa-skin-tone-magenta {
+  filter: brightness(1) contrast(1.06) drop-shadow(0 0 4px rgba(255, 46, 122, 0.42));
+}
+
+.spa-skin-segment-active.spa-skin-tone-danger {
+  filter: brightness(1) contrast(1.06) drop-shadow(0 0 4px rgba(255, 59, 92, 0.45));
+}
+
+/* Tone overrides for white-leather select triggers (never dimmed) */
+.spa-skin-select-trigger.spa-skin-tone-cyan {
+  filter: brightness(1) drop-shadow(0 0 4px rgba(0, 229, 255, 0.40));
+}
+
+.spa-skin-select-trigger.spa-skin-tone-amber {
+  filter: brightness(1) drop-shadow(0 0 4px rgba(255, 176, 0, 0.42));
+}
+
+.spa-skin-select-trigger.spa-skin-tone-emerald {
+  filter: brightness(1) drop-shadow(0 0 4px rgba(34, 245, 158, 0.38));
+}
+
+.spa-skin-select-trigger.spa-skin-tone-magenta {
+  filter: brightness(1) drop-shadow(0 0 4px rgba(255, 46, 122, 0.40));
+}
+
+.spa-skin-select-trigger.spa-skin-tone-danger {
+  filter: brightness(1) drop-shadow(0 0 4px rgba(255, 59, 92, 0.48));
+}
+
 /* Tone overrides for darker solid plates (keep text contrast high) */
 .spa-skin-plate.spa-skin-tone-cyan {
-  filter: brightness(0.50) contrast(1.22) sepia(0.24) saturate(1.95) hue-rotate(148deg) drop-shadow(0 0 4px rgba(0, 229, 255, 0.38));
+  filter: brightness(0.72) contrast(1.18) sepia(0.20) saturate(1.80) hue-rotate(148deg) drop-shadow(0 0 4px rgba(0, 229, 255, 0.38));
 }
 
 .spa-skin-plate.spa-skin-tone-amber {
-  filter: brightness(0.50) contrast(1.22) sepia(0.36) saturate(1.75) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.38));
+  filter: brightness(0.74) contrast(1.18) sepia(0.32) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 4px rgba(255, 176, 0, 0.38));
 }
 
 .spa-skin-plate.spa-skin-tone-emerald {
-  filter: brightness(0.50) contrast(1.22) sepia(0.28) saturate(1.65) hue-rotate(96deg) drop-shadow(0 0 4px rgba(34, 245, 158, 0.36));
+  filter: brightness(0.72) contrast(1.18) sepia(0.24) saturate(1.55) hue-rotate(96deg) drop-shadow(0 0 4px rgba(34, 245, 158, 0.36));
 }
 
 .spa-skin-plate.spa-skin-tone-magenta {
-  filter: brightness(0.50) contrast(1.22) sepia(0.34) saturate(1.85) hue-rotate(288deg) drop-shadow(0 0 4px rgba(255, 46, 122, 0.38));
+  filter: brightness(0.72) contrast(1.18) sepia(0.30) saturate(1.75) hue-rotate(288deg) drop-shadow(0 0 4px rgba(255, 46, 122, 0.38));
 }
 
 .spa-skin-plate.spa-skin-tone-danger {
-  filter: brightness(0.48) contrast(1.22) sepia(0.40) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.42));
+  filter: brightness(0.70) contrast(1.20) sepia(0.38) saturate(1.90) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.42));
 }
 
 /* Tone overrides for cream-inlay structural bars */
@@ -1325,6 +1416,7 @@
 /* --- Native / Pseudo-Element Skins for Void & Composed UI Primitives --- */
 .spa-input-skin {
   background-color: var(--spa-surface-well);
+  color: var(--spa-text-primary);
   border-style: solid;
   border-color: transparent;
   border-width: 1px;
@@ -1332,7 +1424,7 @@
   border-image-slice: var(--spa-skin-input-slice);
   border-image-width: var(--spa-skin-input-width);
   border-image-repeat: stretch;
-  transition: box-shadow 75ms linear, background-color 75ms linear;
+  transition: box-shadow 75ms linear, background-color 75ms linear, filter 75ms linear;
 }
 
 .spa-input-skin:focus-visible,
@@ -1342,6 +1434,79 @@
 
 .spa-input-skin[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px rgba(255, 59, 92, 0.85), 0 0 6px rgba(255, 59, 92, 0.28);
+}
+
+/* Slim input chrome for narrow numeric boxes (48px-96px), compound fields & comms bars */
+.spa-input-chrome-sm {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--spa-surface-well);
+  color: var(--spa-text-primary);
+  transition: box-shadow 75ms linear, background-color 75ms linear;
+}
+
+.spa-input-chrome-sm::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-input-img);
+  border-image-slice: var(--spa-skin-input-slice);
+  border-image-width: 3px 6px;
+  border-image-repeat: stretch;
+  filter: brightness(0.72) contrast(1.14);
+  transition: filter 75ms linear;
+}
+
+.spa-input-chrome-sm:focus-within::after {
+  filter: brightness(1) contrast(1.08) drop-shadow(0 0 4px rgba(0, 229, 255, 0.42));
+}
+
+.spa-input-chrome-sm:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.65);
+}
+
+.spa-input-chrome-sm.spa-input-chrome-emerald:focus-within::after {
+  filter: brightness(1) contrast(1.08) drop-shadow(0 0 4px rgba(34, 245, 158, 0.45));
+}
+
+.spa-input-chrome-sm.spa-input-chrome-emerald:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(34, 245, 158, 0.72);
+}
+
+.spa-input-chrome-sm.spa-input-chrome-amber:focus-within::after {
+  filter: brightness(1) contrast(1.08) drop-shadow(0 0 4px rgba(255, 176, 0, 0.45));
+}
+
+.spa-input-chrome-sm.spa-input-chrome-amber:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 0, 0.72);
+}
+
+.spa-input-chrome-sm.spa-input-chrome-danger::after,
+.spa-input-chrome-sm[aria-invalid="true"]::after {
+  filter: brightness(0.88) contrast(1.14) sepia(0.36) saturate(1.9) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.45));
+}
+
+/* Direct void <input> slim skin when wrapper isn't practical */
+.spa-input-skin-sm {
+  background-color: var(--spa-surface-well);
+  color: var(--spa-text-primary);
+  border-style: solid;
+  border-color: transparent;
+  border-width: 1px;
+  border-image-source: var(--spa-skin-input-img);
+  border-image-slice: var(--spa-skin-input-slice);
+  border-image-width: 3px 6px;
+  border-image-repeat: stretch;
+  transition: box-shadow 75ms linear, background-color 75ms linear;
+}
+
+.spa-input-skin-sm:focus-visible,
+.spa-input-skin-sm:focus {
+  box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.72), 0 0 5px rgba(0, 229, 255, 0.28);
 }
 
 .spa-textarea-skin {
@@ -1419,36 +1584,36 @@
   border-image-source: var(--spa-skin-btn-primary-img);
   border-image-slice: var(--spa-skin-btn-primary-slice);
   border-image-width: 0 22px 0 22px;
-  filter: brightness(0.48) contrast(1.18) sepia(0.28) saturate(1.45) hue-rotate(-14deg);
+  filter: brightness(0.96) contrast(1.08) sepia(0.28) saturate(1.55) hue-rotate(-14deg);
 }
 
 .spa-ui-btn-primary:hover::before,
 .spa-ui-btn-primary:focus-visible::before {
-  filter: brightness(0.62) contrast(1.2) sepia(0.32) saturate(1.65) hue-rotate(-14deg) drop-shadow(0 0 5px rgba(255, 176, 0, 0.42));
+  filter: brightness(1.04) contrast(1.10) sepia(0.30) saturate(1.68) hue-rotate(-14deg) drop-shadow(0 0 5px rgba(255, 176, 0, 0.48));
 }
 
 .spa-ui-btn-secondary::before {
   border-image-source: var(--spa-skin-btn-secondary-img);
   border-image-slice: var(--spa-skin-btn-secondary-slice);
   border-image-width: 0 22px 0 22px;
-  filter: brightness(0.46) contrast(1.18);
+  filter: brightness(0.76) contrast(1.16);
 }
 
 .spa-ui-btn-secondary:hover::before,
 .spa-ui-btn-secondary:focus-visible::before {
-  filter: brightness(0.60) contrast(1.18) drop-shadow(0 0 5px rgba(0, 229, 255, 0.36));
+  filter: brightness(0.90) contrast(1.16) drop-shadow(0 0 5px rgba(0, 229, 255, 0.40));
 }
 
 .spa-ui-btn-danger::before {
   border-image-source: var(--spa-skin-btn-secondary-img);
   border-image-slice: var(--spa-skin-btn-secondary-slice);
   border-image-width: 0 22px 0 22px;
-  filter: brightness(0.46) contrast(1.18) sepia(0.38) saturate(1.88) hue-rotate(132deg);
+  filter: brightness(0.72) contrast(1.18) sepia(0.38) saturate(1.88) hue-rotate(132deg);
 }
 
 .spa-ui-btn-danger:hover::before,
 .spa-ui-btn-danger:focus-visible::before {
-  filter: brightness(0.60) contrast(1.2) sepia(0.40) saturate(1.98) hue-rotate(132deg) drop-shadow(0 0 5px rgba(255, 46, 122, 0.45));
+  filter: brightness(0.84) contrast(1.18) sepia(0.40) saturate(1.98) hue-rotate(132deg) drop-shadow(0 0 5px rgba(255, 46, 122, 0.48));
 }
 
 .spa-ui-btn-xs::before {
@@ -1465,12 +1630,12 @@
   background-image: var(--spa-skin-btn-icon-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.68) contrast(1.16);
+  filter: brightness(0.60) contrast(1.16);
 }
 
 .spa-ui-btn-icon:hover::before,
 .spa-ui-btn-icon:focus-visible::before {
-  filter: brightness(0.88) contrast(1.18) drop-shadow(0 0 4px rgba(0, 229, 255, 0.4));
+  filter: brightness(1.05) contrast(1.12) drop-shadow(0 0 4px rgba(0, 229, 255, 0.44));
 }
 
 .spa-tabs-trigger-skin {
@@ -1490,35 +1655,36 @@
   border-image-slice: var(--spa-skin-tab-item-slice);
   border-image-width: 0 14px 0 14px;
   border-image-repeat: stretch;
-  filter: brightness(0.38) contrast(1.16);
-  opacity: 0.42;
+  filter: brightness(0.58) contrast(1.16);
+  opacity: 0.52;
   transition: filter 75ms linear, opacity 75ms linear;
 }
 
 .spa-tabs-trigger-skin:hover::before {
-  opacity: 0.72;
+  opacity: 0.88;
+  filter: brightness(0.84) contrast(1.14);
 }
 
 .spa-tabs-trigger-skin[data-active]::before {
   opacity: 1;
-  filter: brightness(0.52) contrast(1.2) sepia(0.24) saturate(1.9) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.35));
+  filter: brightness(1) contrast(1.04) drop-shadow(0 0 4px rgba(0, 229, 255, 0.38));
 }
 
 .spa-select-trigger-skin:hover > .spa-skin-select-trigger,
 .spa-select-trigger-skin:focus-visible > .spa-skin-select-trigger {
-  filter: brightness(0.40) contrast(1.26) saturate(0.45) drop-shadow(0 0 4px rgba(0, 229, 255, 0.35));
+  filter: brightness(1) drop-shadow(0 0 5px rgba(0, 229, 255, 0.48));
 }
 
 .spa-select-trigger-skin[aria-invalid="true"] > .spa-skin-select-trigger {
-  filter: brightness(0.34) contrast(1.26) sepia(0.42) saturate(1.95) hue-rotate(132deg) drop-shadow(0 0 4px rgba(255, 59, 92, 0.42));
+  filter: brightness(1) drop-shadow(0 0 5px rgba(255, 59, 92, 0.55));
 }
 
 [data-slot="switch"][data-checked] > .spa-skin-switch-track {
-  filter: brightness(0.76) contrast(1.18) sepia(0.18) saturate(1.8) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.42));
+  filter: brightness(0.88) contrast(1.14) sepia(0.18) saturate(1.8) hue-rotate(148deg) drop-shadow(0 0 3px rgba(0, 229, 255, 0.44));
 }
 
 [data-slot="switch"][data-checked] .spa-skin-switch-thumb {
-  filter: brightness(0.92) contrast(1.18) sepia(0.18) saturate(1.75) hue-rotate(148deg) drop-shadow(0 0 4px rgba(0, 229, 255, 0.5));
+  filter: brightness(1) drop-shadow(0 0 4px rgba(0, 229, 255, 0.50));
 }
 
 [data-slot="toggle-group-item"] > .spa-skin-segment-active {
@@ -1544,48 +1710,95 @@
   background-image: var(--spa-skin-checkbox-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
+  filter: brightness(0.75) contrast(1.14);
   border: 0;
   cursor: pointer;
   outline: none;
   transition: filter 75ms linear;
 }
 
+.spa-checkbox-skin:hover {
+  filter: brightness(1.05) contrast(1.10);
+}
+
 .spa-checkbox-skin:focus-visible {
+  filter: brightness(1.05) contrast(1.10);
   box-shadow: 0 0 0 1px var(--spa-cyan);
+}
+
+.spa-checkbox-skin:checked {
+  filter: brightness(1) contrast(1.08);
 }
 
 .spa-checkbox-skin:checked::after {
   content: '';
-  width: 7px;
-  height: 7px;
-  background-color: var(--spa-cyan);
-  box-shadow: 0 0 4px rgba(0, 229, 255, 0.7);
+  width: 8px;
+  height: 5px;
+  border-left: 2px solid var(--spa-cyan);
+  border-bottom: 2px solid var(--spa-cyan);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+  filter: drop-shadow(0 0 3px rgba(0, 229, 255, 0.8));
 }
 
 .spa-checkbox-skin-amber:checked::after {
-  background-color: var(--spa-amber);
-  box-shadow: 0 0 4px rgba(255, 176, 0, 0.7);
+  border-left-color: var(--spa-amber);
+  border-bottom-color: var(--spa-amber);
+  filter: drop-shadow(0 0 3px rgba(255, 176, 0, 0.8));
 }
 
 .spa-checkbox-skin-emerald:checked::after {
-  background-color: var(--spa-emerald);
-  box-shadow: 0 0 4px rgba(34, 245, 158, 0.7);
+  border-left-color: var(--spa-emerald);
+  border-bottom-color: var(--spa-emerald);
+  filter: drop-shadow(0 0 3px rgba(34, 245, 158, 0.8));
 }
 
 /* ---------------------------------------------------------
-   FLEET COMMS — COD / BROADCAST TELEMETRY UTILITIES
-   Opaque bulkhead shells, hard-offset depth, <= 80ms snaps, zero backdrop-filter.
+   FLEET COMMS — 01_TACTICAL_GUNMETAL KIT SHELLS & CHIPS
+   Backed by panel_inlet, segment_tray, segment_active & badge_chip .webp assets.
+   Zero backdrop-filter, <= 80ms linear snaps.
    --------------------------------------------------------- */
 .spa-comms-shell {
+  position: relative;
+  isolation: isolate;
   background-color: var(--spa-bg-deck);
-  border: 1px solid var(--spa-border-dim);
   box-shadow: var(--spa-shadow-hard);
 }
 
+.spa-comms-shell::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-panel-inlet-img);
+  border-image-slice: var(--spa-skin-panel-inlet-slice);
+  border-image-width: 10px;
+  border-image-repeat: stretch;
+  filter: brightness(0.72) contrast(1.14);
+}
+
 .spa-comms-dock-shell {
+  position: relative;
+  isolation: isolate;
   background-color: var(--spa-bg-deck);
-  border: 1px solid var(--spa-border-dim);
   box-shadow: var(--spa-shadow-hard-lg);
+}
+
+.spa-comms-dock-shell::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-panel-inlet-img);
+  border-image-slice: var(--spa-skin-panel-inlet-slice);
+  border-image-width: 12px;
+  border-image-repeat: stretch;
+  filter: brightness(0.74) contrast(1.14);
 }
 
 .spa-comms-signal-cyan {
@@ -1629,20 +1842,79 @@
 }
 
 .spa-comms-segment-bar {
+  position: relative;
+  isolation: isolate;
   background-color: var(--spa-surface-well);
-  border: 1px solid var(--spa-border-dim);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.72);
+  padding: 4px;
+}
+
+.spa-comms-segment-bar::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-segment-tray-img);
+  border-image-slice: var(--spa-skin-segment-tray-slice);
+  border-image-width: 5px 10px;
+  border-image-repeat: stretch;
+  filter: brightness(0.72) contrast(1.14);
+}
+
+.spa-comms-segment-active {
+  position: relative;
+  isolation: isolate;
+  color: var(--spa-ink-dark) !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+  border-color: transparent !important;
+  background-color: transparent !important;
+}
+
+.spa-comms-segment-active::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-segment-active-img);
+  border-image-slice: var(--spa-skin-segment-active-slice);
+  border-image-width: 0 12px 0 12px;
+  border-image-repeat: stretch;
+  filter: brightness(1) contrast(1.04);
 }
 
 .spa-comms-chip {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   font-family: var(--spa-font-mono);
   font-variant-numeric: tabular-nums;
-  background-color: var(--spa-surface-well);
-  border: 1px solid var(--spa-border-dim);
+  background-color: transparent;
+  border: 0;
   line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+.spa-comms-chip::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-style: solid;
+  border-color: transparent;
+  border-image-source: var(--spa-skin-badge-chip-img);
+  border-image-slice: var(--spa-skin-badge-chip-slice);
+  border-image-width: 0 8px 0 8px;
+  border-image-repeat: stretch;
+  filter: brightness(0.58) contrast(1.16);
 }
 
 .spa-comms-unread-pill {
@@ -1651,50 +1923,21 @@
   justify-content: center;
   font-family: var(--spa-font-mono);
   font-variant-numeric: tabular-nums;
-  font-weight: 700;
-  clip-path: polygon(
-    4px 0, 100% 0, 100% calc(100% - 4px),
-    calc(100% - 4px) 100%, 0 100%, 0 4px
-  );
+  font-weight: 800;
+  border-radius: 1px;
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.75);
 }
 
-/* Cluster-aware tactical message callouts (sharp edges + subtle 6px outer corner bevel) */
-.spa-comms-callout-mine-single {
-  border-radius: 2px;
-  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
-}
-
-.spa-comms-callout-mine-first {
-  border-radius: 2px 2px 0 2px;
-  clip-path: polygon(6px 0, 100% 0, 100% 100%, 0 100%, 0 6px);
-}
-
-.spa-comms-callout-mine-middle {
-  border-radius: 2px 0 0 2px;
-}
-
-.spa-comms-callout-mine-last {
-  border-radius: 2px 0 2px 2px;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 6px 100%, 0 calc(100% - 6px));
-}
-
-.spa-comms-callout-peer-single {
-  border-radius: 2px;
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-}
-
-.spa-comms-callout-peer-first {
-  border-radius: 2px 2px 2px 0;
-  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
-}
-
-.spa-comms-callout-peer-middle {
-  border-radius: 0 2px 2px 0;
-}
-
+/* Gunmetal-compatible message bubble framing (zero clip-path clashes) */
+.spa-comms-callout-mine-single,
+.spa-comms-callout-mine-first,
+.spa-comms-callout-mine-middle,
+.spa-comms-callout-mine-last,
+.spa-comms-callout-peer-single,
+.spa-comms-callout-peer-first,
+.spa-comms-callout-peer-middle,
 .spa-comms-callout-peer-last {
-  border-radius: 0 2px 2px 2px;
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+  border-radius: 0;
 }
 
 .spa-comms-input-e2ee:focus,
@@ -1762,7 +2005,11 @@
   .spa-skin-chrome,
   .spa-skin-mask,
   .spa-input-skin,
+  .spa-input-skin-sm,
+  .spa-input-chrome-sm,
+  .spa-input-chrome-sm::after,
   .spa-textarea-skin,
+  .spa-checkbox-skin,
   .spa-badge-skin::before,
   .spa-ui-btn::before,
   .spa-tabs-trigger-skin::before,

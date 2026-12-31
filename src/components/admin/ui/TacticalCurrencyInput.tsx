@@ -125,17 +125,13 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
     <div className={cn('flex flex-col gap-1.5', className)}>
       <div
         className={cn(
-          'relative isolate inline-flex items-stretch w-full overflow-hidden bg-[var(--spa-surface-well)] px-[3px]',
+          'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden p-[2px]',
           heightCls,
-          dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]',
+          insufficientFunds && 'spa-input-chrome-danger',
+          !insufficientFunds && dirty && 'spa-input-chrome-amber shadow-[inset_3px_0_0_var(--spa-amber)]',
           disabled && 'opacity-50 pointer-events-none'
         )}
       >
-        <SkinChrome
-          slot="input"
-          tone={insufficientFunds ? 'danger' : dirty ? 'amber' : 'none'}
-          className="z-20"
-        />
         <span className="relative z-10 inline-flex items-center justify-center border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-2 font-mono text-xs font-bold text-[var(--spa-amber)] select-none shrink-0">
           $
         </span>
@@ -218,9 +214,12 @@ export const TacticalCurrencyInput: React.FC<TacticalCurrencyInputProps> = ({
               type="button"
               disabled={disabled}
               onClick={() => commitDeltaChip(inc)}
-              className="h-6 px-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-amber)] hover:text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold text-[var(--spa-text-secondary)] spa-tabular spa-snap cursor-pointer disabled:opacity-45"
+              className="relative isolate h-6 px-2.5 inline-flex items-center justify-center rounded-none border-0 bg-transparent font-mono text-[10px] font-bold text-[#f4f5f0] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] hover:text-[var(--spa-amber-hot)] spa-tabular spa-snap cursor-pointer disabled:opacity-45"
             >
-              [+${(inc / 100).toFixed(inc % 100 === 0 ? 0 : 2)}]
+              <SkinChrome slot="badge-chip" size="xs" tone="amber" underlay />
+              <span className="relative z-10">
+                [+${(inc / 100).toFixed(inc % 100 === 0 ? 0 : 2)}]
+              </span>
             </button>
           ))}
         </div>

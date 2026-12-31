@@ -73,7 +73,7 @@ function DialogContent({
             render={
               <button
                 type="button"
-                className="absolute top-3.5 right-3.5 z-30 size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
+                className="!absolute top-3.5 right-3.5 z-30 size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
               />
             }
           >

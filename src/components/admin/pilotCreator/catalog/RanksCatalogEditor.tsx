@@ -488,7 +488,8 @@ export const RanksCatalogEditor: React.FC<RanksCatalogEditorProps> = ({
                   onBusyChange(false);
                 }
               }}
-              className="h-9 px-4 text-xs font-semibold bg-emerald-500 text-slate-950 hover:bg-emerald-400 cursor-pointer"
+              variant="secondary"
+              className="h-9 px-4 text-xs font-semibold cursor-pointer"
             >
               <Save className="size-3.5 mr-1.5" />
               Save Rank Config

@@ -7,15 +7,16 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "spa-ui-btn spa-ui-btn-primary text-amber-100 hover:text-white",
+        default:
+          "spa-ui-btn spa-ui-btn-primary text-[var(--spa-ink-dark)] font-bold [text-shadow:none]",
         outline:
-          "spa-ui-btn spa-ui-btn-secondary text-foreground hover:text-cyan-100 aria-expanded:text-cyan-100",
+          "spa-ui-btn spa-ui-btn-secondary text-[#f4f5f0] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-cyan-100 aria-expanded:text-cyan-100",
         secondary:
-          "spa-ui-btn spa-ui-btn-secondary text-secondary-foreground hover:text-white aria-expanded:text-white",
+          "spa-ui-btn spa-ui-btn-secondary text-[#f4f5f0] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white aria-expanded:text-white",
         ghost:
           "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50",
         destructive:
-          "spa-ui-btn spa-ui-btn-danger text-rose-200 hover:text-white",
+          "spa-ui-btn spa-ui-btn-danger text-[#ffd4e4] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

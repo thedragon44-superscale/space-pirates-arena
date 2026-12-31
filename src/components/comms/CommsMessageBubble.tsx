@@ -362,10 +362,10 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
             onReact('❤️');
           }}
           className={cn(
-            'border text-xs leading-relaxed break-words whitespace-pre-wrap spa-snap',
+            'relative isolate text-xs leading-relaxed break-words whitespace-pre-wrap spa-snap',
             inviteMeta?.roomId
-              ? 'p-0 overflow-hidden rounded-none border-[var(--spa-border-amber)] shadow-[var(--spa-shadow-hard)]'
-              : cn('px-3 py-1.5', getBubbleCalloutClass(mine, clusterPosition)),
+              ? 'p-[4px] overflow-hidden rounded-none shadow-[var(--spa-shadow-hard)]'
+              : cn('px-3 py-2', getBubbleCalloutClass(mine, clusterPosition)),
             !inviteMeta?.roomId && (mine ? 'border-r-2' : 'border-l-2'),
             isDeleted || decryptionError
               ? 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-muted)] italic font-mono'
@@ -373,13 +373,29 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                 ? 'bg-[var(--spa-bg-deck)] text-[var(--spa-text-primary)]'
                 : mine
                   ? isEncrypted
-                    ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] border-r-[var(--spa-emerald)] text-[var(--spa-text-primary)]'
-                    : 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] border-r-[var(--spa-cyan)] text-[var(--spa-text-primary)]'
-                  : 'bg-[var(--spa-surface-bulkhead)] border-[var(--spa-border-dim)] border-l-[var(--spa-text-muted)] text-[var(--spa-text-primary)]',
+                    ? 'bg-[#081a15] border-r-[var(--spa-emerald)] text-[var(--spa-text-primary)]'
+                    : 'bg-[#081722] border-r-[var(--spa-cyan)] text-[var(--spa-text-primary)]'
+                  : 'bg-[var(--spa-surface-bulkhead)] border-l-[var(--spa-text-muted)] text-[var(--spa-text-primary)]',
             isSending && 'opacity-70',
-            isFailed && 'border-[var(--spa-border-danger)] border-r-[var(--spa-danger)] opacity-90'
+            isFailed && 'border-r-[var(--spa-danger)] opacity-90'
           )}
         >
+          <span
+            aria-hidden="true"
+            className={cn(
+              'spa-inlet-chrome spa-inlet-chrome-compact',
+              isFailed
+                ? 'spa-inlet-tone-danger'
+                : inviteMeta?.roomId
+                  ? 'spa-inlet-tone-amber'
+                  : mine
+                    ? isEncrypted
+                      ? 'spa-inlet-tone-emerald'
+                      : 'spa-inlet-tone-cyan'
+                    : ''
+            )}
+          />
+          <div className="relative z-10">
           {isDeleted ? (
             'Message unsent'
           ) : editing ? (
@@ -399,7 +415,7 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
                   }
                 }}
                 className={cn(
-                  'h-7 text-xs font-mono spa-input-deck',
+                  'h-7 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]',
                   isEncrypted && 'spa-comms-input-e2ee'
                 )}
               />
@@ -482,11 +498,12 @@ export const CommsMessageBubble: React.FC<CommsMessageBubbleProps> = ({
               )}
             </span>
           )}
+          </div>
         </div>
 
         {/* Floating Hover Tactical Action Bar */}
         {canInteract && (
-          <div className="self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 spa-snap flex items-center gap-0.5 spa-chamfer-sm bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] px-1 py-0.5 shadow-[var(--spa-shadow-hard)] shrink-0">
+          <div className="relative self-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 spa-snap flex items-center gap-0.5 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] px-1 py-0.5 shadow-[var(--spa-shadow-hard)] shrink-0">
             {onReact && (
               <>
                 {QUICK_PILL_EMOJIS.map((em) => (

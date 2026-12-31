@@ -64,17 +64,14 @@ export interface SkinChromeProps {
 const MASK_SLOTS: ReadonlySet<SkinChromeSlot> = new Set(['divider', 'hud-reticle']);
 
 const PLATE_SLOTS: ReadonlySet<SkinChromeSlot> = new Set([
-  'btn-primary',
   'btn-secondary',
   'badge-chip',
   'tab-item',
-  'segment-active',
   'keycap',
   'progress-fill',
 ]);
 
 const BAR_SLOTS: ReadonlySet<SkinChromeSlot> = new Set([
-  'select-trigger',
   'header-bar',
   'footer-bar',
   'section-header',

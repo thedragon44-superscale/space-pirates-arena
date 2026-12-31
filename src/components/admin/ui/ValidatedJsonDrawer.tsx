@@ -78,15 +78,22 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col rounded-none border-2 bg-[var(--spa-surface-well)]',
-        parseError ? 'border-[var(--spa-danger)]' : 'border-[var(--spa-border-dim)]',
+        'relative flex flex-col rounded-none bg-[var(--spa-surface-well)] p-[4px]',
         className
       )}
     >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'spa-inlet-chrome spa-inlet-chrome-compact',
+          parseError && 'spa-inlet-tone-danger'
+        )}
+      />
+
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="relative isolate flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--spa-bg-deck)] font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer overflow-hidden"
+        className="relative z-10 isolate flex items-center justify-between gap-2 px-3 py-1.5 bg-[var(--spa-bg-deck)] font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer overflow-hidden"
       >
         <SkinChrome
           slot="section-header"
@@ -114,7 +121,7 @@ export const ValidatedJsonDrawer: React.FC<ValidatedJsonDrawerProps> = ({
       </button>
 
       {open && (
-        <div className="flex flex-col gap-1.5 p-2 border-t border-[var(--spa-border-dim)]">
+        <div className="relative z-10 flex flex-col gap-1.5 p-2 border-t border-[var(--spa-border-dim)]">
           <textarea
             rows={rows}
             disabled={disabled}

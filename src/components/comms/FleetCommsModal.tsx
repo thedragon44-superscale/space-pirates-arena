@@ -154,7 +154,7 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
                     : 'text-[var(--spa-cyan)]'
               )}
             />
-            <span className="truncate tracking-[0.14em]">Fleet Comms</span>
+            <span className="truncate tracking-[0.06em]">Fleet Comms</span>
             <span className="hidden sm:inline-flex spa-comms-chip px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-[var(--spa-text-secondary)]">
               Ctrl+K
             </span>
@@ -187,18 +187,17 @@ export const FleetCommsModal: React.FC<FleetCommsModalProps> = ({
             type="button"
             onClick={closeModal}
             aria-label="Close Fleet Comms Modal"
-            className="inline-flex items-center justify-center size-6 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-danger)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
+            className="size-6 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
           >
             <X className="size-3.5" />
           </button>
         }
         style={{
-          maxWidth: 'min(var(--spa-layout-modal-max-w, 1140px), 94vw)',
+          maxWidth: 'min(96vw, 1180px)',
           maxHeight: 'min(var(--spa-layout-modal-max-h, 820px), 86vh)',
-          transform: visible ? 'scale(var(--spa-layout-modal-scale, 1))' : 'scale(0.99)',
           boxShadow: 'var(--spa-shadow-hard-lg)',
         }}
-        className="relative z-10 w-[94vw] h-[84vh] spa-snap"
+        className="relative z-10 w-[min(96vw,1180px)] h-[84vh] p-[10px] spa-snap"
         contentClassName="overflow-hidden"
       >
         {/* Modal Body */}

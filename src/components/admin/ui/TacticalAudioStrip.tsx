@@ -64,14 +64,21 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-1.5 rounded-none border-2 bg-[var(--spa-surface-well)] p-1.5 spa-snap',
-        playingHere ? 'border-[var(--spa-cyan)]' : 'border-[var(--spa-border-dim)]',
+        'relative flex flex-col gap-1.5 rounded-none bg-[var(--spa-surface-well)] p-2.5 spa-snap',
         !hasSrc && 'opacity-50',
         className
       )}
     >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'spa-inlet-chrome spa-inlet-chrome-compact',
+          playingHere && 'spa-inlet-tone-cyan'
+        )}
+      />
+
       {label && (
-        <div className="flex items-center justify-between gap-2 px-1">
+        <div className="relative z-10 flex items-center justify-between gap-2 px-1">
           <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--spa-text-secondary)] truncate">
             [{label}]
           </span>
@@ -83,7 +90,7 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="relative z-10 flex flex-wrap items-center gap-1.5">
         {/* Play / Pause (never resets position on Pause) */}
         <button
           type="button"
@@ -99,15 +106,34 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
             );
           }}
           className={cn(
-            'inline-flex items-center justify-center shrink-0 rounded-none border-2 spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
-            compact ? 'h-7 w-7' : 'h-7 px-2 gap-1 font-mono text-[10px] font-bold uppercase',
-            playingHere
-              ? 'border-[var(--spa-cyan)] bg-[var(--spa-cyan)] text-[#06070a]'
-              : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-primary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)]'
+            'relative isolate inline-flex items-center justify-center shrink-0 rounded-none spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+            compact
+              ? cn(
+                  'spa-icon-bezel-btn h-7 w-7',
+                  playingHere
+                    ? 'spa-icon-bezel-active-cyan text-[var(--spa-cyan-hot)]'
+                    : 'text-[var(--spa-text-primary)] hover:text-[var(--spa-cyan)]'
+                )
+              : cn(
+                  'h-7 px-3 gap-1 border-0 bg-transparent font-mono text-[10px] uppercase',
+                  playingHere
+                    ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                    : 'text-[#f4f5f0] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-[var(--spa-cyan-hot)]'
+                )
           )}
         >
-          {playingHere ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-          {!compact && <span>{playingHere ? 'PAUSE' : 'PLAY'}</span>}
+          {!compact && (
+            <SkinChrome
+              slot={playingHere ? 'btn-primary' : 'btn-secondary'}
+              tone={playingHere ? 'none' : 'cyan'}
+              size="xs"
+              underlay
+            />
+          )}
+          <span className="relative z-10 inline-flex items-center gap-1">
+            {playingHere ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+            {!compact && <span>{playingHere ? 'PAUSE' : 'PLAY'}</span>}
+          </span>
         </button>
 
         {/* Dedicated Stop */}
@@ -117,7 +143,7 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
           aria-label="Stop audio"
           title="Stop and reset to 0:00.0"
           onClick={() => stop()}
-          className="inline-flex h-7 w-7 items-center justify-center shrink-0 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-danger)] hover:text-[var(--spa-danger)] disabled:opacity-35 spa-snap cursor-pointer"
+          className="spa-icon-bezel-btn spa-icon-bezel-hover-danger h-7 w-7 shrink-0 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] disabled:opacity-35 cursor-pointer"
         >
           <Square className="size-3" />
         </button>
@@ -166,14 +192,21 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
             title="Toggle tactical radio bandpass filter"
             onClick={() => setRadioFilter(!radioFilter)}
             className={cn(
-              'inline-flex h-7 items-center gap-1 px-1.5 rounded-none border-2 font-mono text-[9px] font-bold uppercase tracking-wider shrink-0 spa-snap cursor-pointer',
+              'relative isolate inline-flex h-7 items-center gap-1 px-2.5 rounded-none border-0 bg-transparent font-mono text-[9px] uppercase tracking-wider shrink-0 spa-snap cursor-pointer',
               radioFilter
-                ? 'border-[var(--spa-amber)] bg-[var(--spa-amber)] text-[#06070a]'
-                : 'border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)]'
+                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+                : 'text-[#f4f5f0] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white'
             )}
           >
-            <Radio className="size-3" />
-            <span>{radioFilter ? 'RADIO' : 'CLEAN'}</span>
+            <SkinChrome
+              slot={radioFilter ? 'btn-primary' : 'btn-secondary'}
+              size="xs"
+              underlay
+            />
+            <span className="relative z-10 inline-flex items-center gap-1">
+              <Radio className="size-3" />
+              <span>{radioFilter ? 'RADIO' : 'CLEAN'}</span>
+            </span>
           </button>
         )}
 
@@ -184,10 +217,15 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
               type="button"
               aria-label={muted ? 'Unmute audio' : 'Mute audio'}
               onClick={toggleMute}
-              className="inline-flex h-7 w-7 items-center justify-center rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
+              className={cn(
+                'spa-icon-bezel-btn h-7 w-7 cursor-pointer',
+                muted || volume === 0
+                  ? 'spa-icon-bezel-active-danger text-[var(--spa-danger)]'
+                  : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+              )}
             >
               {muted || volume === 0 ? (
-                <VolumeX className="size-3.5 text-[var(--spa-danger)]" />
+                <VolumeX className="size-3.5" />
               ) : (
                 <Volume2 className="size-3.5" />
               )}

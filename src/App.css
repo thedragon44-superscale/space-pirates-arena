@@ -1,15 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/jetbrains-mono";
 @import "./styles/spa-tactical.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-display: "Orbitron", "Chakra Petch", "Rajdhani", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Chakra Petch", "Space Grotesk", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-display: var(--spa-font-display);
+  --font-sans: var(--spa-font-ui);
+  --font-mono: var(--spa-font-mono);
 }
 
 /* Base Reset for Tauri Desktop Window */
@@ -311,8 +310,10 @@ input[type='range']::-moz-range-thumb {
 }
 
 @theme inline {
-  --font-heading: var(--font-mono);
-  --font-mono: 'JetBrains Mono Variable', monospace;
+  --font-heading: var(--spa-font-display);
+  --font-display: var(--spa-font-display);
+  --font-sans: var(--spa-font-ui);
+  --font-mono: var(--spa-font-mono);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -430,6 +431,6 @@ input[type='range']::-moz-range-thumb {
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-mono;
+    @apply font-sans;
   }
 }

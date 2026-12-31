@@ -29,11 +29,11 @@ export interface TacticalSwitchProps {
   className?: string;
 }
 
-const ACTIVE_TEXT: Record<TacticalSwitchAccent, string> = {
-  cyan: 'text-[var(--spa-cyan-hot)]',
-  emerald: 'text-[var(--spa-emerald)]',
-  amber: 'text-[var(--spa-amber-hot)]',
-  magenta: 'text-[#ff7bb6]',
+const ACTIVE_ACCENT_RING: Record<TacticalSwitchAccent, string> = {
+  cyan: 'drop-shadow-[0_0_4px_rgba(0,229,255,0.45)]',
+  emerald: 'drop-shadow-[0_0_4px_rgba(34,245,158,0.45)]',
+  amber: 'drop-shadow-[0_0_4px_rgba(255,176,0,0.45)]',
+  magenta: 'drop-shadow-[0_0_4px_rgba(255,46,122,0.45)]',
 };
 
 export const TacticalSwitch: React.FC<TacticalSwitchProps> = ({
@@ -62,38 +62,35 @@ export const TacticalSwitch: React.FC<TacticalSwitchProps> = ({
       }}
       className={cn(
         'relative isolate inline-grid grid-cols-2 shrink-0 rounded-none border-0 bg-[var(--spa-bg-obsidian)] p-[3px] font-mono font-bold uppercase tracking-wider spa-snap cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
-        isSm ? 'h-6 min-w-[70px] text-[9px]' : 'h-7 min-w-[82px] text-[10px]',
+        isSm ? 'h-6 min-w-[54px] text-[9px]' : 'h-7 min-w-[74px] text-[10px]',
         className
       )}
     >
       <SkinChrome slot="switch-track" tone={checked ? accent : 'none'} className="z-20" />
       <span
         className={cn(
-          'relative z-10 inline-flex items-center justify-center px-1.5 leading-none spa-snap',
-          !checked ? 'text-[var(--spa-text-primary)]' : 'text-[var(--spa-text-muted)]'
+          'relative z-10 inline-flex items-center justify-center px-1 leading-none spa-snap',
+          !checked
+            ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+            : 'text-[var(--spa-text-muted)]'
         )}
       >
-        {!checked && (
-          <SkinChrome
-            slot="switch-thumb"
-            underlay
-            className="opacity-70 brightness-50"
-          />
-        )}
+        {!checked && <SkinChrome slot="switch-thumb" underlay />}
         <span className="relative z-10">{offLabel}</span>
       </span>
       <span
         className={cn(
-          'relative z-10 inline-flex items-center justify-center px-1.5 leading-none spa-snap',
-          checked ? ACTIVE_TEXT[accent] : 'text-[var(--spa-text-muted)]'
+          'relative z-10 inline-flex items-center justify-center px-1 leading-none spa-snap',
+          checked
+            ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+            : 'text-[var(--spa-text-muted)]'
         )}
       >
         {checked && (
           <SkinChrome
             slot="switch-thumb"
-            tone={accent}
             underlay
-            className="brightness-75"
+            className={ACTIVE_ACCENT_RING[accent]}
           />
         )}
         <span className="relative z-10">{onLabel}</span>
@@ -149,7 +146,7 @@ export const TacticalSwitchRow: React.FC<TacticalSwitchRowProps> = ({
     <div
       data-config-field={fieldId}
       className={cn(
-        'relative h-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-none bg-[var(--spa-surface-well)] spa-snap',
+        'relative h-full flex items-center justify-between gap-2 px-2 py-2 rounded-none bg-[var(--spa-surface-well)] spa-snap',
         dirty && 'bg-[rgba(255,176,0,0.07)]',
         isHighlighted && 'bg-[var(--spa-cyan-dim)]',
         disabled && 'opacity-65',
@@ -161,7 +158,7 @@ export const TacticalSwitchRow: React.FC<TacticalSwitchRowProps> = ({
         className={cn('spa-inlet-chrome spa-inlet-chrome-compact', toneClass)}
       />
 
-      <div className="relative z-10 flex flex-col gap-0.5 min-w-0">
+      <div className="relative z-10 flex flex-col gap-0.5 min-w-0 flex-1">
         <div className="flex items-start gap-1.5 min-w-0">
           <span
             title={label}

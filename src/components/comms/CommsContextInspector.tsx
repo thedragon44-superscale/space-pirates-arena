@@ -289,14 +289,14 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
               <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-[var(--spa-text-secondary)]">
                 Channel Encryption
               </span>
-              <div className="grid grid-cols-2 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
+              <div className="grid grid-cols-2 gap-0.5 spa-comms-segment-bar">
                 <button
                   type="button"
                   onClick={() => onSwitchDmMode('standard')}
                   className={cn(
-                    'flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                    'relative z-10 flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
                     target.mode === 'standard'
-                      ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                      ? 'spa-comms-segment-active'
                       : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                   )}
                 >
@@ -307,9 +307,9 @@ export const CommsContextInspector: React.FC<CommsContextInspectorProps> = ({
                   type="button"
                   onClick={() => onSwitchDmMode('e2ee')}
                   className={cn(
-                    'flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
+                    'relative z-10 flex items-center justify-center gap-1 py-1.5 border font-mono text-[10px] uppercase cursor-pointer spa-snap',
                     target.mode === 'e2ee'
-                      ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)] font-bold'
+                      ? 'spa-comms-segment-active'
                       : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                   )}
                 >

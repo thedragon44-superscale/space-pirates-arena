@@ -121,7 +121,7 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
         aria-label={ariaLabel}
         title={title}
         className={cn(
-          'w-full rounded-none font-mono text-[var(--spa-text-primary)] spa-snap disabled:opacity-50',
+          'w-full rounded-none font-mono font-bold text-[var(--spa-ink-dark)] [text-shadow:none] spa-snap disabled:opacity-50',
           compact ? 'h-7 px-3 text-[11px]' : 'h-8 px-3 text-xs',
           dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]',
           !dirty && ACCENT_HOVER_FOCUS[accent],
@@ -142,21 +142,21 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
           <span
             className={cn(
               'truncate',
-              !activeOption && 'text-[var(--spa-text-muted)]'
+              !activeOption ? 'text-[var(--spa-ink-dark-muted)] font-semibold' : 'text-[var(--spa-ink-dark)] font-bold'
             )}
           >
             {isEmpty ? emptyText : activeOption?.label ?? placeholder}
           </span>
           {activeOption?.badge && (
             <span
-              className="px-1 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] text-[9px] uppercase font-bold shrink-0"
+              className="px-1 bg-[var(--spa-surface-bulkhead)] border border-[var(--spa-border-dim)] text-[9px] uppercase font-bold text-[var(--spa-text-primary)] shrink-0"
               style={activeOption.badgeColor ? { color: activeOption.badgeColor } : undefined}
             >
               {activeOption.badge}
             </span>
           )}
           {(activeOption?.metaRight || activeOption?.meta) && (
-            <span className="ml-auto pl-1.5 text-[10px] text-[var(--spa-text-muted)] spa-tabular shrink-0">
+            <span className="ml-auto pl-1.5 text-[10px] text-[var(--spa-ink-dark-muted)] font-semibold spa-tabular shrink-0">
               {activeOption.metaRight || activeOption.meta}
             </span>
           )}
@@ -185,7 +185,7 @@ export const TacticalSelect: React.FC<TacticalSelectProps> = ({
                   }
                 }}
                 placeholder={searchPlaceholder}
-                className="spa-input-skin w-full h-7 pl-6 pr-2 outline-none font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
+                className="spa-input-skin-sm w-full h-7 pl-6 pr-2 outline-none font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)]"
               />
             </div>
           </div>

@@ -13,10 +13,10 @@ export interface ChamferButtonProps extends React.ButtonHTMLAttributes<HTMLButto
 }
 
 const SIZE_CLASSES: Record<ChamferButtonSize, string> = {
-  xs: 'h-6 px-3 text-[10px] tracking-[0.12em] gap-1',
-  sm: 'h-8 px-4 text-[11px] tracking-[0.13em] gap-1.5',
-  md: 'h-10 px-5 text-xs tracking-[0.14em] gap-2',
-  lg: 'h-12 px-7 text-sm tracking-[0.16em] gap-2.5',
+  xs: 'h-6 px-3 text-[10px] tracking-[0.04em] gap-1',
+  sm: 'h-8 px-4 text-[11px] tracking-[0.05em] gap-1.5',
+  md: 'h-10 px-5 text-xs tracking-[0.06em] gap-2',
+  lg: 'h-12 px-7 text-sm tracking-[0.07em] gap-2.5',
 };
 
 const PLATE_SIZE_CLASS: Record<ChamferButtonSize, string> = {
@@ -34,13 +34,13 @@ const PLATE_VARIANT_CLASS: Partial<Record<ChamferButtonVariant, string>> = {
 
 const INNER_TEXT_VARIANT: Record<ChamferButtonVariant, string> = {
   primary:
-    'text-[#fff3d1] font-extrabold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] group-hover/btn:text-white',
+    'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]',
   telemetry:
-    'text-[var(--spa-text-primary)] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] group-hover/btn:text-white',
+    'text-[#f4f5f0] font-normal [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] group-hover/btn:text-white',
   danger:
-    'text-[#ffd4e4] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] group-hover/btn:text-white',
+    'text-[#ffe0eb] font-normal [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] group-hover/btn:text-white',
   ghost:
-    'bg-transparent text-[var(--spa-text-secondary)] font-bold hover:bg-[rgba(16,23,38,0.72)] hover:text-[var(--spa-text-primary)]',
+    'bg-transparent text-[var(--spa-text-secondary)] font-normal hover:bg-[rgba(16,23,38,0.72)] hover:text-[var(--spa-text-primary)]',
 };
 
 export const ChamferButton = React.forwardRef<HTMLButtonElement, ChamferButtonProps>(

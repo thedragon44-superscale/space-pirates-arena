@@ -30,6 +30,7 @@ import {
   ChamferButton,
   CockpitCanopyOverlay,
   SecondaryWorkbenchBar,
+  TacticalSelect,
 } from '@/components/ui/tactical';
 import { PracticeSectorPanel } from './PracticeSectorPanel';
 
@@ -142,7 +143,7 @@ export const PracticeLobbyView: React.FC<PracticeLobbyViewProps> = ({
               <ArrowLeft className="size-3.5" />
               <span>Arena Lobby</span>
             </ChamferButton>
-            <div className="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)]">
+            <div className="flex items-center gap-1.5 font-display text-xs font-normal uppercase tracking-[0.06em] text-[var(--spa-amber-hot)]">
               <Crosshair className="size-4" />
               <span>Practice Mode Staging</span>
             </div>
@@ -156,21 +157,17 @@ export const PracticeLobbyView: React.FC<PracticeLobbyViewProps> = ({
                   <FlaskConical className="size-3.5 shrink-0" />
                   <span>Sandbox Bundle</span>
                 </span>
-                <select
-                  aria-label="Sandbox Bundle"
+                <TacticalSelect
+                  compact
+                  accent="amber"
+                  ariaLabel="Sandbox Bundle"
                   value={sandboxAuthorId && sandboxAuthorId > 0 ? String(sandboxAuthorId) : 'live'}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  onValueChange={(val) => {
                     onSandboxAuthorIdChange(val === 'live' ? null : Number(val));
                   }}
-                  className="h-7 px-2 bg-[#080e1a] border border-amber-400/60 text-amber-100 font-mono text-[11px] font-bold outline-none cursor-pointer"
-                >
-                  {sandboxOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={sandboxOptions}
+                  className="w-44"
+                />
                 {sandboxAuthorId != null && sandboxAuthorId > 0 && (
                   <span className="hidden lg:inline-flex items-center gap-1 rounded-full border border-amber-400/60 bg-amber-950/75 px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase text-amber-200">
                     {sandboxLoading ? 'Syncing...' : activeDraftCountSummary ?? 'Active'}

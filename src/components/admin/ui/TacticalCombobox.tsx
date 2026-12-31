@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
-import type { DeckControlSize } from '@/components/shared/deckUi';
+import { DeckButton, type DeckControlSize } from '@/components/shared/deckUi';
 
 export interface TacticalComboboxOption {
   value: string;
@@ -114,12 +114,12 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
         }
       }}
     >
-      <div className={cn('relative flex items-stretch w-full', className)}>
+      <div className={cn('relative flex items-stretch gap-1 w-full', className)}>
         <PopoverTrigger
           disabled={disabled}
           aria-label={ariaLabel}
           className={cn(
-            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-1.5 px-3 font-mono text-left cursor-pointer border-0 bg-transparent text-[var(--spa-text-primary)] outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 disabled:cursor-not-allowed',
+            'spa-select-trigger-skin relative isolate flex-1 min-w-0 flex items-center justify-between gap-1.5 px-3 font-mono font-bold text-left cursor-pointer border-0 bg-transparent text-[var(--spa-ink-dark)] [text-shadow:none] outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:opacity-45 disabled:cursor-not-allowed',
             size === 'sm' ? 'h-7 text-[11px]' : 'h-8 text-xs',
             dirty && 'shadow-[inset_3px_0_0_var(--spa-amber)]'
           )}
@@ -140,18 +140,18 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
             <span
               className={cn(
                 'truncate',
-                !value && 'text-[var(--spa-text-muted)]'
+                !value ? 'text-[var(--spa-ink-dark-muted)] font-semibold' : 'text-[var(--spa-ink-dark)] font-bold'
               )}
             >
               {selectedOption ? selectedOption.label : value || placeholder}
             </span>
             {selectedOption?.badge && (
-              <span className="px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] shrink-0">
+              <span className="px-1 bg-[var(--spa-bg-deck)] border border-[var(--spa-border-dim)] text-[9px] font-bold uppercase text-[var(--spa-text-primary)] shrink-0">
                 {selectedOption.badge}
               </span>
             )}
           </span>
-          <ChevronDown className="relative z-10 size-3.5 text-[var(--spa-text-muted)] shrink-0" />
+          <ChevronDown className="relative z-10 size-3.5 text-[var(--spa-ink-dark)] shrink-0" />
         </PopoverTrigger>
 
         {allowClear && value && !disabled && (
@@ -163,7 +163,7 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
               onChange('');
             }}
             className={cn(
-              'inline-flex items-center justify-center shrink-0 rounded-none border-2 border-l-0 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] hover:border-[var(--spa-danger)] spa-snap cursor-pointer',
+              'spa-icon-bezel-btn spa-icon-bezel-hover-danger shrink-0 text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer',
               size === 'sm' ? 'h-7 w-7' : 'h-8 w-8'
             )}
           >
@@ -173,37 +173,40 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
       </div>
 
       <PopoverContent
+        frameless
         align="start"
         sideOffset={4}
-        className="z-[110] w-[320px] max-w-[90vw] gap-0"
+        className="z-[110] w-[320px] max-w-[90vw] shadow-[0_16px_42px_rgba(0,0,0,0.88)]"
       >
-        {/* Search Input */}
-        <div className="p-2 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
-          <div className="relative flex items-center">
-            <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2.5 z-10 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  if (filtered.length > 0 && !filtered[0].disabled) {
-                    selectValue(filtered[0].value);
-                  } else if (canCreate) {
-                    selectValue(trimmedQuery);
+        <div className="relative isolate flex flex-col spa-surface-bulkhead-fill p-[4px]">
+          <SkinChrome slot="dropdown" className="z-20" />
+          {/* Search Input */}
+          <div className="relative z-10 p-2 border-b border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+            <div className="spa-input-chrome-sm flex items-center h-7">
+              <Search className="size-3.5 text-[var(--spa-cyan)] absolute left-2 z-10 pointer-events-none" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (filtered.length > 0 && !filtered[0].disabled) {
+                      selectValue(filtered[0].value);
+                    } else if (canCreate) {
+                      selectValue(trimmedQuery);
+                    }
                   }
-                }
-              }}
-              placeholder={searchPlaceholder}
-              className="spa-input-skin w-full h-7 pl-7 pr-2 font-mono text-[11px] text-[var(--spa-text-primary)] placeholder:text-[var(--spa-text-muted)] outline-none"
-            />
+                }}
+                placeholder={searchPlaceholder}
+                className="relative z-10 w-full h-full pl-7 pr-2 bg-transparent font-mono text-[11px] text-[#f4f5f0] placeholder:text-[var(--spa-text-muted)] outline-none"
+              />
+            </div>
           </div>
-        </div>
 
-        {/* Options List */}
-        <div className="max-h-64 overflow-y-auto p-1 flex flex-col gap-1">
+          {/* Options List */}
+          <div className="relative z-10 max-h-64 overflow-y-auto p-1 flex flex-col gap-1">
           {filtered.length === 0 ? (
             <div className="px-2.5 py-4 text-center font-mono text-[10px] uppercase text-[var(--spa-text-muted)]">
               {emptyText}
@@ -291,12 +294,10 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
                             togglePlay(opt.audioPath!);
                           }}
                           className={cn(
-                            'inline-flex h-6 w-6 mr-1 items-center justify-center rounded-none border shrink-0 cursor-pointer spa-snap',
+                            'spa-icon-bezel-btn h-6 w-6 mr-1 shrink-0 cursor-pointer',
                             audioPlayingHere
-                              ? 'border-[#06070a] bg-[var(--spa-amber)] text-[#06070a]'
-                              : isActive
-                              ? 'border-[#06070a]/40 bg-[#06070a]/15 text-[#06070a]'
-                              : 'border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[var(--spa-cyan)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a]'
+                              ? 'spa-icon-bezel-active-amber text-[var(--spa-amber-hot)]'
+                              : 'text-[var(--spa-cyan)] hover:text-white'
                           )}
                         >
                           {audioPlayingHere ? (
@@ -312,23 +313,26 @@ export const TacticalCombobox: React.FC<TacticalComboboxProps> = ({
               </div>
             ))
           )}
-        </div>
-
-        {/* Creatable Footer */}
-        {canCreate && (
-          <div className="p-1.5 border-t-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
-            <button
-              type="button"
-              onClick={() => selectValue(trimmedQuery)}
-              className="w-full h-7 px-2 flex items-center gap-1.5 rounded-none border-2 border-[var(--spa-amber)] bg-[var(--spa-amber-dim)] hover:bg-[var(--spa-amber)] text-[var(--spa-amber-hot)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer"
-            >
-              <Plus className="size-3 shrink-0" />
-              <span className="truncate">
-                {createLabelPrefix} &quot;{trimmedQuery}&quot;
-              </span>
-            </button>
           </div>
-        )}
+
+          {/* Creatable Footer */}
+          {canCreate && (
+            <div className="relative z-10 p-1.5 border-t border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)]">
+              <DeckButton
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => selectValue(trimmedQuery)}
+                className="w-full justify-start"
+              >
+                <Plus className="size-3 shrink-0" />
+                <span className="truncate">
+                  {createLabelPrefix} &quot;{trimmedQuery}&quot;
+                </span>
+              </DeckButton>
+            </div>
+          )}
+        </div>
       </PopoverContent>
     </Popover>
   );

@@ -40,7 +40,7 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "spa-select-trigger-skin relative isolate flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-none border-0 bg-transparent px-3 py-1.5 text-xs whitespace-nowrap text-foreground transition-colors outline-none select-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:relative *:data-[slot=select-value]:z-10 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "spa-select-trigger-skin relative isolate flex w-fit cursor-pointer items-center justify-between gap-1.5 rounded-none border-0 bg-transparent px-3 py-1.5 text-xs font-bold whitespace-nowrap text-[var(--spa-ink-dark)] [text-shadow:none] transition-colors outline-none select-none focus-visible:ring-1 focus-visible:ring-cyan-400/70 disabled:cursor-not-allowed disabled:opacity-50 data-placeholder:text-[var(--spa-ink-dark-muted)] data-[size=default]:h-8 data-[size=sm]:h-7 *:data-[slot=select-value]:relative *:data-[slot=select-value]:z-10 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className
       )}
       {...props}
@@ -49,7 +49,7 @@ function SelectTrigger({
       {children}
       <SelectPrimitive.Icon
         render={
-          <ChevronDown className="relative z-10 pointer-events-none size-3.5 text-muted-foreground" />
+          <ChevronDown className="relative z-10 pointer-events-none size-3.5 text-[var(--spa-ink-dark)]" />
         }
       />
     </SelectPrimitive.Trigger>

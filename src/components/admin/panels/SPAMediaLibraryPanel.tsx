@@ -1209,7 +1209,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                                   )
                                   .catch((err) => setError(err instanceof Error ? err.message : String(err)));
                               }}
-                              className="accent-amber-400 cursor-pointer"
+                              className="spa-checkbox-skin spa-checkbox-skin-amber"
                             />
                             <span>SANDBOX</span>
                           </label>

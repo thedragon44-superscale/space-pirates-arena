@@ -184,16 +184,16 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
           <div
             role="group"
             aria-label="Encryption mode"
-            className="inline-flex items-center p-0.5 spa-comms-segment-bar spa-chamfer-sm"
+            className="inline-flex items-center gap-0.5 spa-comms-segment-bar"
           >
             <button
               type="button"
               onClick={() => onSwitchDmMode('standard')}
               aria-pressed={activeTarget.mode === 'standard'}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
+                'relative z-10 inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
                 activeTarget.mode === 'standard'
-                  ? 'bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan-hot)] font-bold border border-[var(--spa-border-cyan)]'
+                  ? 'spa-comms-segment-active'
                   : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
               )}
             >
@@ -205,9 +205,9 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
               onClick={() => onSwitchDmMode('e2ee')}
               aria-pressed={activeTarget.mode === 'e2ee'}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
+                'relative z-10 inline-flex items-center gap-1 px-2 py-1 font-mono text-[10px] uppercase tracking-wider cursor-pointer spa-snap',
                 activeTarget.mode === 'e2ee'
-                  ? 'bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)] font-bold border border-[var(--spa-border-emerald)]'
+                  ? 'spa-comms-segment-active'
                   : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
               )}
             >
@@ -305,7 +305,7 @@ export const CommsThreadHeader: React.FC<CommsThreadHeaderProps> = ({
                     value={headerManualRoomId}
                     onChange={(e) => setHeaderManualRoomId(e.target.value)}
                     placeholder="Room ID..."
-                    className="h-7 text-xs font-mono spa-input-deck"
+                    className="h-7 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]"
                   />
                   <ChamferButton
                     type="button"

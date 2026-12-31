@@ -1,7 +1,8 @@
-// src/components/admin/ui/DeckButton.tsx
-// Toonami Broadcast Deck tactile buttons (zero rounded corners, 2px borders, hard-offset snap).
+// src/components/shared/deckUi/DeckButton.tsx
+// Broadcast Deck tactile buttons backed by 01_tactical_gunmetal SkinChrome plates.
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { SkinChrome, type SkinChromeSlot, type SkinChromeTone } from '@/components/ui/tactical/SkinChrome';
 
 export type DeckButtonVariant =
   | 'primary'
@@ -22,34 +23,34 @@ export interface DeckButtonProps extends React.ButtonHTMLAttributes<HTMLButtonEl
   active?: boolean;
 }
 
-const PLATE_BY_VARIANT: Partial<Record<DeckButtonVariant, string>> = {
-  primary: 'spa-btn-plate-primary',
-  amber: 'spa-btn-plate-primary',
-  secondary: 'spa-btn-plate-telemetry',
-  outline: 'spa-btn-plate-telemetry',
-  cyan: 'spa-btn-plate-telemetry',
-  emerald: 'spa-btn-plate-telemetry spa-inlet-tone-emerald',
-  magenta: 'spa-btn-plate-danger',
-  danger: 'spa-btn-plate-danger',
+const SKIN_BY_VARIANT: Partial<
+  Record<DeckButtonVariant, { slot: SkinChromeSlot; tone: SkinChromeTone }>
+> = {
+  primary: { slot: 'btn-primary', tone: 'none' },
+  amber: { slot: 'btn-primary', tone: 'none' },
+  secondary: { slot: 'btn-secondary', tone: 'none' },
+  outline: { slot: 'btn-secondary', tone: 'none' },
+  cyan: { slot: 'btn-secondary', tone: 'cyan' },
+  emerald: { slot: 'btn-secondary', tone: 'emerald' },
+  magenta: { slot: 'btn-secondary', tone: 'magenta' },
+  danger: { slot: 'btn-secondary', tone: 'danger' },
 };
 
 const TEXT_BY_VARIANT: Record<DeckButtonVariant, string> = {
-  primary:
-    'text-[#fff3d1] font-extrabold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
+  primary: 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]',
+  amber: 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]',
   secondary:
-    'text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] hover:text-white',
-  amber:
-    'text-[var(--spa-amber-hot)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+    'text-[#f4f5f0] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   cyan:
-    'text-[var(--spa-cyan)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+    'text-[#d8fbff] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   magenta:
-    'text-[#ff8cc0] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+    'text-[#ffd6ea] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   emerald:
-    'text-[var(--spa-emerald)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+    'text-[#d5ffec] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   danger:
-    'text-[#ffb4c4] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-white',
+    'text-[#ffe0eb] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   outline:
-    'text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.9)] hover:text-white',
+    'text-[#f4f5f0] font-bold [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white',
   ghost:
     'border border-transparent bg-transparent text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-dim)] hover:bg-[var(--spa-surface-well)] hover:text-[var(--spa-text-primary)] spa-snap',
 };
@@ -59,7 +60,7 @@ const ICON_TONE_CLASS: Record<DeckButtonVariant, string> = {
   amber: 'text-[var(--spa-amber-hot)] spa-icon-bezel-active-amber',
   secondary: 'text-[var(--spa-text-primary)] hover:text-[var(--spa-cyan)]',
   outline: 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)]',
-  cyan: 'text-[var(--spa-cyan)]',
+  cyan: 'text-[var(--spa-cyan)] spa-icon-bezel-active-cyan',
   emerald: 'text-[var(--spa-emerald)] spa-icon-bezel-active-emerald',
   magenta: 'text-[#ff8cc0] spa-icon-bezel-hover-danger',
   danger: 'text-[#ff8aa0] spa-icon-bezel-active-danger',
@@ -68,14 +69,15 @@ const ICON_TONE_CLASS: Record<DeckButtonVariant, string> = {
 
 export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
   ({ variant = 'outline', size = 'md', active = false, type = 'button', className, children, ...rest }, ref) => {
-    const isPlated = variant !== 'ghost';
+    const skin = SKIN_BY_VARIANT[variant];
+    const isPlated = Boolean(skin);
 
     return (
       <button
         ref={ref}
         type={type}
         className={cn(
-          'group/btn relative inline-flex items-center justify-center gap-1.5 rounded-none font-mono font-bold uppercase tracking-[0.08em] whitespace-nowrap cursor-pointer active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
+          'group/btn relative isolate inline-flex items-center justify-center gap-1.5 rounded-none border-0 bg-transparent font-mono uppercase tracking-[0.06em] whitespace-nowrap cursor-pointer active:translate-y-[1px] disabled:opacity-45 disabled:cursor-not-allowed spa-snap',
           size === 'sm' ? 'h-7 px-3.5 text-[10px]' : 'h-8 px-4 text-[11px]',
           TEXT_BY_VARIANT[variant],
           !isPlated && active && 'border-[var(--spa-border-bright)] bg-[var(--spa-surface-well)] text-[var(--spa-text-primary)]',
@@ -83,14 +85,17 @@ export const DeckButton = React.forwardRef<HTMLButtonElement, DeckButtonProps>(
         )}
         {...rest}
       >
-        {isPlated && (
-          <span
-            aria-hidden="true"
+        {skin && (
+          <SkinChrome
+            slot={skin.slot}
+            tone={skin.tone}
+            size={size === 'sm' ? 'xs' : 'sm'}
+            underlay
             className={cn(
-              'spa-btn-plate',
-              size === 'sm' ? 'spa-btn-plate-xs' : 'spa-btn-plate-sm',
-              PLATE_BY_VARIANT[variant],
-              active && 'brightness-125 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
+              skin.slot === 'btn-primary'
+                ? 'group-hover/btn:brightness-105 group-focus-visible/btn:brightness-105'
+                : 'group-hover/btn:brightness-110 group-focus-visible/btn:brightness-110',
+              active && 'brightness-110 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
             )}
           />
         )}

@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import type { SpriteFraming } from '@/services/campaignService';
 import { resolveNarrativeMediaUrl } from '@/utils/mediaUrl';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { TacticalSegmentedControl } from './TacticalSegmentedControl';
 import { TacticalSliderField } from '@/components/shared/deckUi';
 import { TacticalSwitchRow } from './TacticalSwitch';
@@ -61,12 +62,14 @@ export const SpriteFramingDeck: React.FC<SpriteFramingDeckProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col gap-2.5 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-bulkhead)] p-2.5',
+        'relative flex flex-col gap-2.5 rounded-none bg-[var(--spa-surface-bulkhead)] p-3',
         className
       )}
     >
+      <span aria-hidden="true" className="spa-inlet-chrome spa-inlet-chrome-compact" />
+
       {/* Top Switcher & Quick Presets */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
         <TacticalSegmentedControl
           value={viewport}
           onValueChange={setViewport}
@@ -88,16 +91,22 @@ export const SpriteFramingDeck: React.FC<SpriteFramingDeckProps> = ({
                   flipX: preset.label === 'RESET' ? false : flipX,
                 })
               }
-              className="h-6 px-1.5 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] hover:border-[var(--spa-amber)] hover:text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase text-[var(--spa-text-secondary)] spa-snap cursor-pointer disabled:opacity-40"
+              className="relative isolate h-6 px-2 rounded-none border-0 bg-transparent font-mono text-[9px] font-bold uppercase text-[#f4f5f0] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer disabled:opacity-40"
             >
-              [{preset.label}]
+              <SkinChrome
+                slot="badge-chip"
+                size="xs"
+                tone={preset.label === 'RESET' ? 'amber' : 'none'}
+                underlay
+              />
+              <span className="relative z-10">[{preset.label}]</span>
             </button>
           ))}
         </div>
       </div>
 
       {/* Live Cropped Viewport Stage */}
-      <div className="flex items-center justify-center p-3 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] spa-microgrid">
+      <div className="relative z-10 flex items-center justify-center p-3 rounded-none border border-[var(--spa-border-dim)] bg-[var(--spa-bg-obsidian)] spa-microgrid">
         <div
           className={cn(
             'relative overflow-hidden rounded-none border-2 border-[var(--spa-cyan)] bg-[#08090e] flex items-center justify-center shadow-[3px_3px_0px_#000000]',
@@ -128,7 +137,7 @@ export const SpriteFramingDeck: React.FC<SpriteFramingDeckProps> = ({
       </div>
 
       {/* 3 Sliders + Flip X Rocker */}
-      <div className="grid grid-cols-1 gap-2">
+      <div className="relative z-10 grid grid-cols-1 gap-2">
         <TacticalSliderField
           label="Scale"
           value={scalePct}

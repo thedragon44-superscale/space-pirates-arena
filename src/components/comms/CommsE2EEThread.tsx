@@ -855,7 +855,7 @@ export const CommsE2EEThread: React.FC<CommsE2EEThreadProps> = ({
               ? `Send E2EE secret message to ${peerName}...`
               : `${peerName} hasn't opted into E2EE — switch to Standard above.`
           }
-          className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
+          className="h-9 text-xs font-mono spa-input-skin-sm spa-comms-input-e2ee text-[#f4f5f0]"
         />
         <ChamferButton
           type="submit"

@@ -81,7 +81,7 @@ export const CommsCreateChannelDialogs: React.FC<CommsCreateChannelDialogsProps>
                 maxLength={80}
                 onChange={(e) => onGroupNameChange(e.target.value)}
                 placeholder="Corsair Vanguard, Fleet Command..."
-                className="h-9 text-xs font-mono spa-input-deck"
+                className="h-9 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]"
               />
             </div>
 
@@ -160,7 +160,7 @@ export const CommsCreateChannelDialogs: React.FC<CommsCreateChannelDialogsProps>
                 maxLength={60}
                 onChange={(e) => onPartyNameChange(e.target.value)}
                 placeholder="Strike Squad"
-                className="h-9 text-xs font-mono spa-input-deck"
+                className="h-9 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]"
               />
             </div>
 

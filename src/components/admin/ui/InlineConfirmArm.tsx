@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 
 export interface InlineConfirmArmProps {
   onConfirm: () => void;
@@ -50,12 +51,17 @@ export const InlineConfirmArm: React.FC<InlineConfirmArmProps> = ({
         className={cn(
           iconOnly
             ? 'spa-icon-bezel-btn spa-icon-bezel-hover-danger h-7 w-7 text-[var(--spa-danger)] hover:text-[#ff6b85] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0'
-            : 'inline-flex items-center justify-center gap-1 rounded-none border-2 border-[var(--spa-danger)]/55 bg-[var(--spa-danger-dim)] text-[var(--spa-danger)] hover:bg-[var(--spa-danger)] hover:text-[#06070a] font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 h-7 px-2',
+            : 'relative isolate inline-flex items-center justify-center gap-1 rounded-none border-0 bg-transparent text-[#ffe0eb] [text-shadow:0_1px_2px_rgba(0,0,0,0.95)] hover:text-white font-mono text-[10px] font-bold uppercase spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0 h-7 px-3',
           className
         )}
       >
-        <Trash2 className="size-3.5" />
-        {!iconOnly && <span>{label}</span>}
+        {!iconOnly && (
+          <SkinChrome slot="btn-secondary" size="xs" tone="danger" underlay />
+        )}
+        <span className="relative z-10 inline-flex items-center gap-1">
+          <Trash2 className="size-3.5" />
+          {!iconOnly && <span>{label}</span>}
+        </span>
       </button>
     );
   }

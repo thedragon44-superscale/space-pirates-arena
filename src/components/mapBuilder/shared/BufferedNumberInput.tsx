@@ -14,6 +14,8 @@ export interface BufferedNumberInputProps {
   className?: string;
   ariaLabel?: string;
   disabled?: boolean;
+  /** Strips outer input_field border-image when embedded inside a compound .spa-input-chrome-sm wrapper. */
+  bare?: boolean;
 }
 
 function clampNumber(
@@ -45,6 +47,7 @@ export const BufferedNumberInput: React.FC<BufferedNumberInputProps> = ({
   className,
   ariaLabel,
   disabled = false,
+  bare = false,
 }) => {
   const [text, setText] = useState<string>(String(value));
   const [focused, setFocused] = useState<boolean>(false);
@@ -149,7 +152,12 @@ export const BufferedNumberInput: React.FC<BufferedNumberInputProps> = ({
           e.currentTarget.blur();
         }
       }}
-      className={cn(className)}
+      className={cn(
+        bare
+          ? '[border-image:none] border-0 bg-transparent text-[var(--spa-text-primary)] shadow-none focus-visible:shadow-none focus:shadow-none'
+          : 'spa-input-skin-sm px-2',
+        className
+      )}
     />
   );
 };

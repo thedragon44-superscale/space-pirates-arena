@@ -236,7 +236,7 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
                 maxLength={140}
                 onChange={(e) => setCustomDraft(e.target.value)}
                 placeholder="LFG 2v2, trading pilots..."
-                className="h-8 flex-1 min-w-0 text-[11px] font-mono spa-input-deck"
+                className="h-8 flex-1 min-w-0 text-[11px] font-mono spa-input-skin-sm text-[#f4f5f0]"
               />
               <ChamferButton
                 type="submit"
@@ -256,7 +256,7 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
               <Shield className="size-3 text-[var(--spa-cyan)] shrink-0" />
               <span>Direct Messages From</span>
             </Label>
-            <div className="grid grid-cols-2 gap-1 p-0.5 spa-comms-segment-bar spa-chamfer-sm">
+            <div className="grid grid-cols-2 gap-0.5 spa-comms-segment-bar">
               {(['everyone', 'friends_only'] as const).map((mode) => (
                 <button
                   key={mode}
@@ -264,9 +264,9 @@ export const CommsPresencePopover: React.FC<CommsPresencePopoverProps> = ({
                   disabled={saving}
                   onClick={() => void applyPatch({ dmPrivacy: mode })}
                   className={cn(
-                    'h-8 px-2 border text-[10px] font-mono uppercase cursor-pointer spa-snap',
+                    'relative z-10 h-8 px-2 border text-[10px] font-mono uppercase cursor-pointer spa-snap',
                     currentPrivacy === mode
-                      ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                      ? 'spa-comms-segment-active'
                       : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                   )}
                 >

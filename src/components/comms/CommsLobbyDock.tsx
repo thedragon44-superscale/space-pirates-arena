@@ -285,24 +285,24 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                 )}
               </button>
 
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="relative z-10 flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => expandFromDock(dock.id)}
                   aria-label={`Expand ${dock.title} to Fleet Comms Modal`}
                   title="Expand to Modal"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                  className="spa-icon-bezel-btn size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
                 >
-                  <ArrowUpRight className="size-3.5" />
+                  <ArrowUpRight className="size-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => closeDockThread(dock.id)}
                   aria-label={`Close ${dock.title}`}
                   title="Close"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
+                  className="spa-icon-bezel-btn spa-icon-bezel-hover-danger size-6 text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
                 >
-                  <X className="size-3.5" />
+                  <X className="size-3" />
                 </button>
               </div>
             </div>
@@ -355,33 +355,33 @@ export const CommsLobbyDock: React.FC<CommsLobbyDockProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-0.5 shrink-0">
+              <div className="relative z-10 flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => expandFromDock(dock.id)}
                   aria-label="Expand to Modal"
                   title="Expand to Modal"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                  className="spa-icon-bezel-btn size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer"
                 >
-                  <ArrowUpRight className="size-3.5" />
+                  <ArrowUpRight className="size-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => toggleDockMinimize(dock.id)}
                   aria-label="Minimize"
                   title="Minimize"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] spa-snap cursor-pointer"
+                  className="spa-icon-bezel-btn size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-amber-hot)] cursor-pointer"
                 >
-                  <Minus className="size-3.5" />
+                  <Minus className="size-3" />
                 </button>
                 <button
                   type="button"
                   onClick={() => closeDockThread(dock.id)}
                   aria-label="Close"
                   title="Close"
-                  className="inline-flex items-center justify-center size-6 text-[var(--spa-text-secondary)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
+                  className="spa-icon-bezel-btn spa-icon-bezel-hover-danger size-6 text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
                 >
-                  <X className="size-3.5" />
+                  <X className="size-3" />
                 </button>
               </div>
             </header>

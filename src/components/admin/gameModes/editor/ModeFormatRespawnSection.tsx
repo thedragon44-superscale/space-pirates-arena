@@ -10,6 +10,7 @@ import {
   TacticalField,
   TacticalNumberInput,
   TacticalSegmentedControl,
+  TacticalSelect,
   TacticalSwitchRow,
 } from '../../ui';
 import {
@@ -447,42 +448,47 @@ export const ModeFormatRespawnSection: React.FC<ModeFormatRespawnSectionProps> =
                           <span className="font-mono text-[10px] font-bold text-[var(--spa-cyan)] w-5 shrink-0">
                             #{idx + 1}
                           </span>
-                          <select
+                          <TacticalSelect
+                            size="sm"
+                            accent="cyan"
+                            searchable
+                            ariaLabel={`Slot ${idx + 1} unit class`}
                             value={slot.unitClass}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               updateModeUnitSlot(field, idx, {
-                                unitClass: e.target.value,
+                                unitClass: val,
                               })
                             }
-                            className="spa-input-deck h-7 flex-1 min-w-[140px] px-2 font-mono text-[11px]"
-                          >
-                            {deployableUnits.map((u) => (
-                              <option key={u.unitClass} value={u.unitClass}>
-                                {u.displayName || formatUnitClassName(u.unitClass)} (W
-                                {u.weightClass})
-                              </option>
-                            ))}
-                          </select>
-                          <select
+                            options={deployableUnits.map((u) => ({
+                              value: u.unitClass,
+                              label: `${u.displayName || formatUnitClassName(u.unitClass)} (W${u.weightClass})`,
+                            }))}
+                            className="flex-1 min-w-[140px]"
+                          />
+                          <TacticalSelect
+                            size="sm"
+                            accent="cyan"
+                            searchable
+                            ariaLabel={`Slot ${idx + 1} pilot`}
                             value={String(slot.pilotId ?? 0)}
-                            onChange={(e) =>
+                            onValueChange={(val) =>
                               updateModeUnitSlot(field, idx, {
-                                pilotId: Number(e.target.value) || 0,
+                                pilotId: Number(val) || 0,
                               })
                             }
-                            className="spa-input-deck h-7 flex-1 min-w-[140px] px-2 font-mono text-[11px]"
-                          >
-                            <option value="0">No Pilot (Default AI)</option>
-                            {pilotCatalog.map((p) => (
-                              <option key={p.pilotId} value={String(p.pilotId)}>
-                                {p.name} [{p.rankSlug}]
-                              </option>
-                            ))}
-                          </select>
+                            options={[
+                              { value: '0', label: 'No Pilot (Default AI)' },
+                              ...pilotCatalog.map((p) => ({
+                                value: String(p.pilotId),
+                                label: `${p.name} [${p.rankSlug}]`,
+                              })),
+                            ]}
+                            className="flex-1 min-w-[140px]"
+                          />
                           <button
                             type="button"
                             onClick={() => removeModeUnitSlot(field, idx)}
-                            className="text-[var(--spa-text-muted)] hover:text-[var(--spa-danger)] cursor-pointer p-1"
+                            className="spa-icon-bezel-btn spa-icon-bezel-hover-danger size-7 shrink-0 text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
                             aria-label={`Remove slot ${idx + 1}`}
                           >
                             <X className="size-3.5" />

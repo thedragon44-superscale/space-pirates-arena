@@ -847,7 +847,7 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
                   value={manualRoomId}
                   onChange={(e) => setManualRoomId(e.target.value)}
                   placeholder="Room ID..."
-                  className="h-7 text-xs font-mono spa-input-deck"
+                  className="h-7 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]"
                 />
                 <ChamferButton
                   type="button"
@@ -908,8 +908,8 @@ export const CommsChannelThread: React.FC<CommsChannelThreadProps> = ({
           }
           className={
             compactMode
-              ? 'h-8 text-xs font-mono spa-input-deck'
-              : 'h-9 text-xs font-mono spa-input-deck'
+              ? 'h-8 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]'
+              : 'h-9 text-xs font-mono spa-input-skin-sm text-[#f4f5f0]'
           }
         />
         <ChamferButton

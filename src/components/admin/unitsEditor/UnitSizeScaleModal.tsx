@@ -46,7 +46,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Slider as SliderPrimitive } from '@base-ui/react/slider';
-import { TacticalFrame } from '@/components/ui/tactical';
+import { SkinChrome, TacticalFrame } from '@/components/ui/tactical';
 import {
   DeckButton,
   DeckIconButton,
@@ -903,14 +903,17 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                   className="w-full"
                 >
                   <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none">
-                    <SliderPrimitive.Track className="spa-meter-track relative grow overflow-hidden rounded-none w-full">
-                      <SliderPrimitive.Indicator className="h-full bg-[var(--spa-cyan)]" />
+                    <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] w-full">
+                      <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
+                        <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
+                      </SliderPrimitive.Indicator>
+                      <SkinChrome slot="slider-track" tone="cyan" className="z-10" />
                     </SliderPrimitive.Track>
                     <SliderPrimitive.Thumb
                       aria-label="Unit diameter in pixels"
-                      className="relative flex items-center justify-center w-[12px] h-[18px] shrink-0 cursor-pointer rounded-none border-2 border-[var(--spa-cyan)] bg-[#0c0e14] shadow-[2px_2px_0px_#000000] outline-none"
+                      className="relative flex items-center justify-center w-3.5 h-5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/75"
                     >
-                      <span className="block w-[2px] h-[10px] bg-[var(--spa-border-bright)]" />
+                      <SkinChrome slot="slider-thumb" tone="cyan" />
                     </SliderPrimitive.Thumb>
                   </SliderPrimitive.Control>
                 </SliderPrimitive.Root>

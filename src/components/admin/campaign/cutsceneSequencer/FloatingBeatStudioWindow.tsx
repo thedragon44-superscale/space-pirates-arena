@@ -1448,6 +1448,7 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                               Boolean(selectedBubble.tail?.enabled) &&
                               selectedBubble.style !== 'narration_tag'
                             }
+                            className="spa-checkbox-skin spa-checkbox-skin-amber"
                             onChange={(e) =>
                               onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
                                 tail: {
@@ -1459,7 +1460,6 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                                 },
                               })
                             }
-                            className="accent-amber-400 cursor-pointer"
                           />
                           <span>Tail</span>
                         </label>

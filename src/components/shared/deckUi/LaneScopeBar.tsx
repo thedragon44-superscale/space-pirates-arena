@@ -15,6 +15,7 @@ import {
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/config';
 import { getAuthHeaders, getAuthToken } from '@/services/walletService';
+import { TacticalSelect } from '@/components/ui/tactical';
 
 export type LaneScope = 'live' | 'drafts';
 export type LaneSortBy = 'updated_desc' | 'name_asc' | 'author_asc';
@@ -173,47 +174,43 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
       {/* Admin Author Filter & Sort Controls (visible in Dev Drafts lane) */}
       {isAdmin && scope === 'drafts' && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <label className="flex-1 min-w-[110px] flex items-center gap-1 bg-[#050810] border border-[var(--spa-border-dim)] px-1.5 py-0.5">
+          <div className="flex-1 min-w-[120px] flex items-center gap-1">
             <User className="size-3 text-amber-300/80 shrink-0" />
-            <select
-              aria-label="Filter drafts by dev author"
-              value={authorFilter ?? ''}
-              onChange={(e) => {
-                const v = e.target.value;
-                onAuthorFilterChange(v ? Number(v) : null);
+            <TacticalSelect
+              compact
+              accent="amber"
+              ariaLabel="Filter drafts by dev author"
+              value={authorFilter ? String(authorFilter) : '__all__'}
+              onValueChange={(v) => {
+                onAuthorFilterChange(v === '__all__' ? null : Number(v));
               }}
-              className="w-full bg-transparent text-[10px] font-mono text-[var(--spa-text-primary)] outline-none cursor-pointer"
-            >
-              <option value="" className="bg-[#080d18]">
-                All Devs
-              </option>
-              {devAuthors.map((a) => (
-                <option key={a.id} value={a.id} className="bg-[#080d18]">
-                  @{a.username}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={[
+                { value: '__all__', label: 'All Devs' },
+                ...devAuthors.map((a) => ({
+                  value: String(a.id),
+                  label: `@${a.username}`,
+                })),
+              ]}
+              className="flex-1 min-w-0"
+            />
+          </div>
 
-          <label className="flex items-center gap-1 bg-[#050810] border border-[var(--spa-border-dim)] px-1.5 py-0.5">
+          <div className="flex items-center gap-1 w-[124px] shrink-0">
             <ArrowUpDown className="size-3 text-cyan-300/80 shrink-0" />
-            <select
-              aria-label="Sort drafts"
+            <TacticalSelect
+              compact
+              accent="cyan"
+              ariaLabel="Sort drafts"
               value={sortBy}
-              onChange={(e) => onSortChange(e.target.value as LaneSortBy)}
-              className="bg-transparent text-[10px] font-mono text-[var(--spa-text-primary)] outline-none cursor-pointer"
-            >
-              <option value="updated_desc" className="bg-[#080d18]">
-                Recent
-              </option>
-              <option value="name_asc" className="bg-[#080d18]">
-                Name A–Z
-              </option>
-              <option value="author_asc" className="bg-[#080d18]">
-                Author
-              </option>
-            </select>
-          </label>
+              onValueChange={(v) => onSortChange(v as LaneSortBy)}
+              options={[
+                { value: 'updated_desc', label: 'Recent' },
+                { value: 'name_asc', label: 'Name A–Z' },
+                { value: 'author_asc', label: 'Author' },
+              ]}
+              className="flex-1 min-w-0"
+            />
+          </div>
         </div>
       )}
     </div>

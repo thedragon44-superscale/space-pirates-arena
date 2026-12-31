@@ -165,10 +165,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onOpenPlayModal ?? onSelectPlay}
             aria-current={activeMode === 'play' && !commsDrawerOpen ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
+              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
               activeMode === 'play'
-                ? 'text-[var(--spa-cyan)]'
-                : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
+                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
@@ -176,8 +176,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               className={cn(
                 'spa-nav-pill-bg',
                 activeMode === 'play'
-                  ? 'brightness-125 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-115'
+                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(0,229,255,0.45)]'
+                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
               )}
             />
             {activeMode === 'play' && (
@@ -196,10 +196,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onSelectFleet}
             aria-current={activeMode === 'fleet' && !commsDrawerOpen ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
+              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
               activeMode === 'fleet'
-                ? 'text-[var(--spa-amber-hot)]'
-                : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
+                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
@@ -207,8 +207,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               className={cn(
                 'spa-nav-pill-bg',
                 activeMode === 'fleet'
-                  ? 'brightness-125 sepia-[0.28] saturate-150 -hue-rotate-15 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-115'
+                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
+                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
               )}
             />
             {activeMode === 'fleet' && (
@@ -227,10 +227,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
             onClick={onSelectArmory}
             aria-current={activeMode === 'armory' && !commsDrawerOpen ? 'page' : undefined}
             className={cn(
-              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
+              'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
               activeMode === 'armory'
-                ? 'text-[var(--spa-amber-hot)]'
-                : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
+                : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
             )}
           >
             <span
@@ -238,8 +238,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
               className={cn(
                 'spa-nav-pill-bg',
                 activeMode === 'armory'
-                  ? 'brightness-125 sepia-[0.28] saturate-150 -hue-rotate-15 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
-                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-115'
+                  ? 'brightness-100 drop-shadow-[0_0_5px_rgba(255,176,0,0.45)]'
+                  : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
               )}
             />
             {activeMode === 'armory' && (
@@ -272,10 +272,10 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                   onClick={onToggleComms}
                   aria-pressed={commsDrawerOpen}
                   className={cn(
-                    'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.14em] spa-snap cursor-pointer [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]',
+                    'group/pill relative z-10 h-8 px-4 sm:px-5 inline-flex items-center gap-1.5 font-display text-[11px] uppercase tracking-[0.06em] spa-snap cursor-pointer',
                     commsDrawerOpen
-                      ? 'text-[var(--spa-emerald)]'
-                      : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                      ? 'text-[var(--spa-ink-dark)] font-semibold [text-shadow:none]'
+                      : 'font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] [text-shadow:0_1px_2px_rgba(0,0,0,0.92)]'
                   )}
                 />
               }
@@ -285,8 +285,8 @@ export const GlobalNavHeader: React.FC<GlobalNavHeaderProps> = ({
                 className={cn(
                   'spa-nav-pill-bg',
                   commsDrawerOpen
-                    ? 'brightness-125 -hue-rotate-30 saturate-125 drop-shadow-[0_0_5px_rgba(34,245,158,0.45)]'
-                    : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-115'
+                    ? 'brightness-100 drop-shadow-[0_0_5px_rgba(34,245,158,0.45)]'
+                    : 'opacity-80 group-hover/pill:opacity-100 group-hover/pill:brightness-90'
                 )}
               />
               {commsDrawerOpen && (

@@ -30,13 +30,6 @@ const ACCENT_BAR: Record<TacticalTabAccent, string> = {
   emerald: 'bg-[var(--spa-emerald)]',
 };
 
-const ACCENT_ACTIVE_TEXT: Record<TacticalTabAccent, string> = {
-  cyan: 'text-[var(--spa-cyan)]',
-  amber: 'text-[var(--spa-amber-hot)]',
-  magenta: 'text-[#ff7bb6]',
-  emerald: 'text-[var(--spa-emerald)]',
-};
-
 export function TacticalTabBar<T extends string = string>({
   items,
   value,
@@ -72,18 +65,15 @@ export function TacticalTabBar<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative isolate inline-flex items-center gap-2 font-display font-bold uppercase spa-snap select-none overflow-hidden',
+              'relative isolate inline-flex items-center gap-2 font-display uppercase spa-snap select-none overflow-hidden',
               isVertical ? 'w-full justify-between text-left' : '',
               size === 'sm'
-                ? 'px-3.5 py-1.5 text-[10px] tracking-[0.12em]'
-                : 'px-4 py-2 text-[11px] tracking-[0.14em]',
+                ? 'px-3.5 py-1.5 text-[10px] tracking-[0.05em]'
+                : 'px-4 py-2 text-[11px] tracking-[0.06em]',
               item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
               active
-                ? cn(
-                    'border-0 bg-transparent',
-                    ACCENT_ACTIVE_TEXT[accent]
-                  )
-                : 'border-0 bg-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
+                ? 'border-0 bg-transparent text-[var(--spa-ink-dark)] font-bold [text-shadow:none]'
+                : 'border-0 bg-transparent font-normal text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
             <SkinChrome
@@ -91,7 +81,7 @@ export function TacticalTabBar<T extends string = string>({
               size="sm"
               tone={active ? accent : 'none'}
               underlay
-              className={active ? 'opacity-100' : 'opacity-55 hover:opacity-80'}
+              className={active ? 'spa-skin-tab-active opacity-100' : 'opacity-65 hover:opacity-90'}
             />
             {/* Active indicator strip */}
             {active && (

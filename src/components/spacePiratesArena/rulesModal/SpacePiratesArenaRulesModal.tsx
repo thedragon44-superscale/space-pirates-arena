@@ -1,7 +1,7 @@
 // src/components/spacePiratesArena/rulesModal/SpacePiratesArenaRulesModal.tsx
 // Read-only, 100% PostgreSQL & Control-Registry-driven Space Pirate's Arena Field Manual.
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, X } from 'lucide-react';
 import type {
   SPAGameMode,
   SPAResource,
@@ -149,7 +149,10 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
         if (!nextOpen) onClose();
       }}
     >
-      <DialogContent className="w-[min(1024px,92vw)] sm:max-w-[min(1024px,92vw)] h-[min(740px,86vh)] flex flex-col border-0 bg-transparent p-0 shadow-none select-none">
+      <DialogContent
+        showCloseButton={false}
+        className="w-[min(1024px,92vw)] sm:max-w-[min(1024px,92vw)] h-[min(740px,86vh)] flex flex-col border-0 bg-transparent p-0 shadow-none select-none"
+      >
         <TacticalFrame
           variant="bulkhead"
           chamfer="lg"
@@ -158,21 +161,29 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
           contentClassName="flex flex-col overflow-hidden"
         >
           {/* Header */}
-          <DialogHeader className="shrink-0 px-6 py-4 bg-[rgba(8,12,22,0.94)] border-b border-[var(--spa-border-dim)] pr-12">
-            <div className="flex items-center gap-3 min-w-0">
+          <DialogHeader className="shrink-0 px-6 py-4 bg-[rgba(8,12,22,0.94)] border-b border-[var(--spa-border-dim)] flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="size-9 spa-surface-well spa-chamfer-sm text-[var(--spa-cyan)] flex items-center justify-center shrink-0">
                 <BookOpen className="size-4" />
               </div>
               <div className="min-w-0">
-                <DialogDescription className="text-[10px] font-mono font-bold uppercase tracking-[0.16em] text-[var(--spa-cyan)]">
+                <DialogDescription className="text-[10px] font-mono font-bold uppercase tracking-[0.12em] text-[var(--spa-cyan)]">
                   Arena Field Manual · Live PostgreSQL Rules
                   {effectiveMode ? ` · ${effectiveMode.displayName}` : rs ? ` · ${rs.name}` : ''}
                 </DialogDescription>
-                <DialogTitle className="font-display text-xl sm:text-2xl font-bold uppercase tracking-[0.08em] text-[var(--spa-text-primary)] leading-tight truncate">
+                <DialogTitle className="font-display text-lg sm:text-xl font-normal uppercase tracking-[0.05em] text-[var(--spa-text-primary)] leading-tight truncate">
                   Space Pirate&apos;s Arena — Rules, Economy &amp; Roster
                 </DialogTitle>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Field Manual"
+              className="shrink-0 size-7 spa-icon-bezel-btn spa-icon-bezel-hover-danger text-[var(--spa-text-secondary)] hover:text-[#ff9bb0] cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
           </DialogHeader>
 
           {!config || !rs ? (
@@ -204,8 +215,6 @@ export const SpacePiratesArenaRulesModal: React.FC<SpacePiratesArenaRulesModalPr
                       options={modePreviewOptions}
                       ariaLabel="Preview game mode rules"
                       className="w-56"
-                      triggerClassName="border-2 rounded-none bg-[var(--spa-surface-well)] hover:border-[var(--spa-cyan)] focus-visible:border-[var(--spa-cyan)] focus-visible:shadow-[2px_2px_0px_var(--spa-cyan)]"
-                      contentClassName="z-[110] rounded-none border-2 border-[var(--spa-border-bright)] bg-[var(--spa-surface-bulkhead)] shadow-[4px_4px_0px_#000000]"
                     />
                   </div>
                 ) : (

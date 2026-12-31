@@ -97,9 +97,9 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
   return (
     <div
       className={cn(
-        'spa-input-deck inline-flex items-stretch w-full overflow-hidden',
+        'spa-input-chrome-sm inline-flex items-stretch w-full overflow-hidden p-[2px]',
         heightCls,
-        dirty && 'border-l-4 border-l-[var(--spa-amber)]',
+        dirty && 'spa-input-chrome-amber shadow-[inset_3px_0_0_var(--spa-amber)]',
         disabled && 'opacity-50 pointer-events-none',
         className
       )}
@@ -112,7 +112,7 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
           onPointerMove={handleScrubMove}
           onPointerUp={handleScrubUp}
           onPointerCancel={handleScrubUp}
-          className="flex items-center justify-center px-1 border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)] cursor-ew-resize select-none shrink-0"
+          className="relative z-10 flex items-center justify-center px-1 border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-muted)] hover:text-[var(--spa-cyan)] cursor-ew-resize select-none shrink-0"
         >
           <GripVertical className="size-3" />
         </div>
@@ -125,13 +125,14 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
           disabled={disabled || (min !== undefined && value <= min)}
           aria-label={`Decrease ${ariaLabel || 'value'}`}
           onClick={() => clampAndCommit(value - step)}
-          className="flex items-center justify-center w-6 border-r-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a] disabled:opacity-35 spa-snap cursor-pointer shrink-0"
+          className="relative z-10 flex items-center justify-center w-6 border-r border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a] disabled:opacity-35 spa-snap cursor-pointer shrink-0"
         >
           <Minus className="size-3" />
         </button>
       )}
 
       <BufferedNumberInput
+        bare
         value={value}
         onCommit={onCommit}
         min={min}
@@ -142,13 +143,13 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
         disabled={disabled}
         ariaLabel={ariaLabel}
         className={cn(
-          'h-full flex-1 min-w-0 rounded-none border-0 bg-transparent px-2 text-right font-mono font-semibold text-[var(--spa-text-primary)] spa-tabular shadow-none focus-visible:ring-0 focus-visible:border-0',
+          'relative z-10 h-full flex-1 min-w-0 rounded-none border-0 bg-transparent px-1.5 text-right font-mono font-semibold text-[#f4f5f0] spa-tabular shadow-none focus-visible:ring-0 focus-visible:border-0',
           textCls
         )}
       />
 
       {unit && (
-        <span className="inline-flex items-center justify-center border-l-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-1.5 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)] select-none shrink-0">
+        <span className="relative z-10 inline-flex items-center justify-center border-l border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] px-1.5 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-muted)] select-none shrink-0">
           {unit}
         </span>
       )}
@@ -160,7 +161,7 @@ export const TacticalNumberInput: React.FC<TacticalNumberInputProps> = ({
           disabled={disabled || (max !== undefined && value >= max)}
           aria-label={`Increase ${ariaLabel || 'value'}`}
           onClick={() => clampAndCommit(value + step)}
-          className="flex items-center justify-center w-6 border-l-2 border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a] disabled:opacity-35 spa-snap cursor-pointer shrink-0"
+          className="relative z-10 flex items-center justify-center w-6 border-l border-[var(--spa-border-dim)] bg-[var(--spa-bg-deck)] text-[var(--spa-text-secondary)] hover:bg-[var(--spa-cyan)] hover:text-[#06070a] disabled:opacity-35 spa-snap cursor-pointer shrink-0"
         >
           <Plus className="size-3" />
         </button>

@@ -29,12 +29,12 @@ export interface TacticalSegmentedControlProps<T extends string = string> {
   className?: string;
 }
 
-const PRESSED_TEXT: Record<TacticalSegmentAccent, string> = {
-  cyan: 'text-[var(--spa-cyan-hot)]',
-  amber: 'text-[var(--spa-amber-hot)]',
-  emerald: 'text-[var(--spa-emerald)]',
-  magenta: 'text-[#ff7bb6]',
-  danger: 'text-[#ff8aa1]',
+const PRESSED_ACCENT_BAR: Record<TacticalSegmentAccent, string> = {
+  cyan: 'bg-[var(--spa-cyan)]',
+  amber: 'bg-[var(--spa-amber)]',
+  emerald: 'bg-[var(--spa-emerald)]',
+  magenta: 'bg-[var(--spa-magenta)]',
+  danger: 'bg-[var(--spa-danger)]',
 };
 
 export function TacticalSegmentedControl<T extends string = string>({
@@ -75,16 +75,25 @@ export function TacticalSegmentedControl<T extends string = string>({
             disabled={disabled || opt.disabled}
             title={opt.title}
             className={cn(
-              'relative isolate z-10 inline-flex items-center justify-center gap-1 rounded-none border border-transparent font-mono font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none',
+              'relative isolate z-10 inline-flex items-center justify-center gap-1 rounded-none border border-transparent font-mono font-bold uppercase tracking-[0.06em] spa-snap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none',
               size === 'sm' ? 'h-6 px-2.5 text-[10px]' : 'h-7 px-3 text-[11px]',
               fullWidth && 'flex-1 min-w-0',
               isActive
-                ? PRESSED_TEXT[accent]
+                ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
                 : 'text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
             )}
           >
             {isActive && (
-              <SkinChrome slot="segment-active" tone={accent} size="xs" underlay />
+              <>
+                <SkinChrome slot="segment-active" tone={accent} size="xs" underlay />
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'pointer-events-none absolute inset-x-1.5 bottom-0 z-10 h-[2px]',
+                    PRESSED_ACCENT_BAR[accent]
+                  )}
+                />
+              </>
             )}
             <span className="relative z-10 inline-flex items-center gap-1 min-w-0">
               {opt.icon && <span className="shrink-0 inline-flex items-center">{opt.icon}</span>}

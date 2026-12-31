@@ -160,7 +160,7 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
             placeholder="Enter Recovery Passphrase..."
-            className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
+            className="h-9 text-xs font-mono spa-input-skin-sm spa-comms-input-e2ee text-[#f4f5f0]"
           />
         </div>
 
@@ -175,7 +175,7 @@ export const CommsVaultCard: React.FC<CommsVaultCardProps> = ({
               value={pinConfirm}
               onChange={(e) => setPinConfirm(e.target.value)}
               placeholder="Re-enter Recovery Passphrase..."
-              className="h-9 text-xs font-mono spa-input-deck spa-comms-input-e2ee"
+              className="h-9 text-xs font-mono spa-input-skin-sm spa-comms-input-e2ee text-[#f4f5f0]"
             />
           </div>
         )}

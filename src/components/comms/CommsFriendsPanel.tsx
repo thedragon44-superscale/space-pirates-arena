@@ -171,7 +171,7 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div
             className={cn(
-              'grid grid-cols-4 gap-0.5 p-0.5 spa-comms-segment-bar spa-chamfer-sm',
+              'grid grid-cols-4 gap-0.5 spa-comms-segment-bar',
               compact && 'w-full'
             )}
           >
@@ -188,10 +188,10 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
                 type="button"
                 onClick={() => setSubTab(key)}
                 className={cn(
-                  'spa-chamfer-sm border font-mono spa-tabular uppercase cursor-pointer spa-snap text-center truncate',
+                  'relative z-10 border font-mono spa-tabular uppercase cursor-pointer spa-snap text-center truncate',
                   compact ? 'px-1 py-1 text-[9px]' : 'px-2.5 py-1 text-[10px]',
                   subTab === key
-                    ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-border-cyan)] text-[var(--spa-cyan-hot)] font-bold'
+                    ? 'spa-comms-segment-active'
                     : 'border-transparent text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)]'
                 )}
               >
@@ -200,19 +200,19 @@ export const CommsFriendsPanel: React.FC<CommsFriendsPanelProps> = ({
             ))}
           </div>
 
-          <div className={cn('relative', compact ? 'w-full' : 'w-full sm:w-64')}>
-            <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className={cn('spa-input-chrome-sm flex items-center h-8', compact ? 'w-full' : 'w-full sm:w-64')}>
+            <Search className="size-3.5 text-[var(--spa-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
             <Input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Find commander to add or DM..."
-              className="h-8 pl-8 pr-7 text-xs font-mono spa-input-deck"
+              className="relative z-10 h-full pl-8 pr-7 text-xs font-mono [border-image:none] border-0 bg-transparent text-[#f4f5f0] focus:shadow-none focus-visible:shadow-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 z-10 text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] spa-snap cursor-pointer"
               >
                 <X className="size-3.5" />
               </button>
