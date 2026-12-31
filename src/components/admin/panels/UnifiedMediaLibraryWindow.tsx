@@ -14,8 +14,8 @@ import {
 import type { NarrativeAssetCategory } from '@/services/campaignAdminService';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 import { useMediaLibraryStore } from '@/stores/useMediaLibraryStore';
-import { cn } from '@/lib/utils';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { TacticalTabBar, type TacticalTabItem } from '@/components/ui/tactical';
 import { FloatingWindow } from '@/components/common/FloatingWindow';
 import { SPAMediaLibraryPanel } from './SPAMediaLibraryPanel';
 
@@ -25,16 +25,12 @@ export interface UnifiedMediaLibraryWindowProps {
   canManageSfxBindings?: boolean;
 }
 
-const CATEGORY_TABS: ReadonlyArray<{
-  id: NarrativeAssetCategory;
-  label: string;
-  icon: React.ReactNode;
-}> = [
-  { id: 'music', label: 'Music (BGM)', icon: <Music className="size-3.5" /> },
-  { id: 'sfx', label: 'Sound Effects', icon: <Volume2 className="size-3.5" /> },
-  { id: 'voice', label: 'Voice Clips', icon: <Mic className="size-3.5" /> },
-  { id: 'portrait', label: 'Portraits', icon: <UserSquare2 className="size-3.5" /> },
-  { id: 'backdrop', label: 'Backdrops', icon: <ImageIcon className="size-3.5" /> },
+const CATEGORY_TABS: ReadonlyArray<TacticalTabItem<NarrativeAssetCategory>> = [
+  { id: 'music', label: 'Music (BGM)', icon: <Music className="size-3.5" />, accent: 'cyan' },
+  { id: 'sfx', label: 'Sound Effects', icon: <Volume2 className="size-3.5" />, accent: 'cyan' },
+  { id: 'voice', label: 'Voice Clips', icon: <Mic className="size-3.5" />, accent: 'cyan' },
+  { id: 'portrait', label: 'Portraits', icon: <UserSquare2 className="size-3.5" />, accent: 'cyan' },
+  { id: 'backdrop', label: 'Backdrops', icon: <ImageIcon className="size-3.5" />, accent: 'cyan' },
 ];
 
 export const UnifiedMediaLibraryWindow: React.FC<UnifiedMediaLibraryWindowProps> = ({
@@ -102,34 +98,21 @@ export const UnifiedMediaLibraryWindow: React.FC<UnifiedMediaLibraryWindowProps>
         }
         maxHeightClass="max-h-[calc(100vh-76px)]"
       >
-        <div className="flex flex-col h-[min(740px,calc(100vh-148px))] min-h-[420px] overflow-hidden bg-[var(--spa-surface-deck)]">
-          {/* 5-Category Tab Bar (hidden when lockCategory === true) */}
+        <div className="flex flex-col h-[min(740px,calc(100vh-148px))] min-h-[420px] overflow-hidden bg-[var(--spa-bg-obsidian)]">
+          {/* Skinned 5-Category Tab Bar (tab_item.webp — hidden when lockCategory === true) */}
           {!lockCategory && (
-            <div className="shrink-0 px-4 py-2 bg-[var(--spa-bg-obsidian)] border-b-2 border-[var(--spa-border-dim)] flex flex-wrap items-center gap-1.5">
-              {CATEGORY_TABS.map((tab) => {
-                const active = tab.id === category;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      if (tab.id !== category) {
-                        useAdminAudioStore.getState().stop();
-                        setCategory(tab.id);
-                      }
-                    }}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-none border-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] spa-snap cursor-pointer',
-                      active
-                        ? 'bg-[var(--spa-cyan)] border-[var(--spa-cyan)] text-[#06070a]'
-                        : 'bg-[var(--spa-surface-well)] border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:border-[var(--spa-cyan)] hover:text-[var(--spa-cyan)]'
-                    )}
-                  >
-                    {tab.icon}
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+            <div className="shrink-0 px-4 pt-2.5 pb-2 border-b border-white/[0.08]">
+              <TacticalTabBar
+                items={CATEGORY_TABS}
+                value={category}
+                onChange={(next) => {
+                  if (next !== category) {
+                    useAdminAudioStore.getState().stop();
+                    setCategory(next);
+                  }
+                }}
+                size="sm"
+              />
             </div>
           )}
 

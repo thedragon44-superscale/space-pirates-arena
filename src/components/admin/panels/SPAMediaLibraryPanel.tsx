@@ -43,7 +43,9 @@ import { resolveNarrativeMediaUrl, withMediaRetryParam } from '../../../utils/me
 import { useAdminAudioStore } from '../../../stores/useAdminAudioStore';
 import type { MediaLibraryMode } from '../../../stores/useMediaLibraryStore';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { ChamferButton, SkinChrome } from '@/components/ui/tactical';
 import { AlphaCutoutDialog } from '@/components/shared/AlphaCutoutDialog';
 import { SmartAssetDropzone } from '@/components/shared/SmartAssetDropzone';
 import {
@@ -489,20 +491,20 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
   );
 
   return (
-    <div className="flex-1 min-h-0 h-full w-full flex flex-col overflow-hidden bg-[var(--spa-surface-deck)]">
+    <div className="flex-1 min-h-0 h-full w-full flex flex-col overflow-hidden bg-[var(--spa-bg-obsidian)]">
       {/* Fixed Top Deck Header + Search + Filters */}
-      <div className="shrink-0 px-5 py-3 bg-[var(--spa-surface-bulkhead)] border-b-2 border-[var(--spa-border-dim)] flex flex-col gap-2.5">
+      <div className="shrink-0 px-5 py-3 border-b border-white/[0.08] flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="inline-flex items-center gap-2 text-[var(--spa-cyan)] font-display text-sm font-bold uppercase tracking-[0.08em]">
               {activeCategoryMeta.icon}
               <span>{activeCategoryMeta.label}</span>
             </span>
-            <span className="px-2 py-0.5 border border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)] font-mono text-[10px] font-bold uppercase tabular-nums select-text">
+            <Badge size="xs" variant="cyan" className="spa-tabular select-text">
               {filteredAssets.length}
               {filteredAssets.length !== assets.length ? ` / ${assets.length}` : ''} ·{' '}
               {formatBytes(totalBytes)}
-            </span>
+            </Badge>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 flex-1 justify-end min-w-[240px]">
@@ -515,14 +517,14 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={`Search ${activeCategoryMeta.label.toLowerCase()}...`}
                   aria-label="Search media library"
-                  className="h-8 pl-8 pr-7 rounded-none bg-[var(--spa-surface-well)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                  className="h-8 pl-8 pr-7 text-xs font-mono text-[var(--spa-text-primary)]"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery('')}
                     aria-label="Clear search"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-10 text-[var(--spa-text-muted)] hover:text-[var(--spa-text-primary)] cursor-pointer"
                   >
                     <X className="size-3" />
                   </button>
@@ -623,7 +625,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 flex flex-col gap-3.5">
         {/* Error Banner */}
         {error && (
-          <div className="px-3 py-2 bg-[var(--spa-danger-dim)] border-2 border-[var(--spa-danger)] text-[var(--spa-text-primary)] text-xs font-mono flex items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[var(--spa-danger-dim)] text-[var(--spa-text-primary)] text-xs font-mono flex items-center justify-between gap-2">
             <span className="text-[var(--spa-danger)] font-bold">{error}</span>
             <button
               type="button"
@@ -638,7 +640,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
 
         {/* Delete Reference Conflict Banner */}
         {deleteConflict && (
-          <div className="p-3 bg-[var(--spa-amber-dim)] border-2 border-[var(--spa-amber)] text-[var(--spa-text-primary)] text-xs font-mono flex flex-col gap-2">
+          <div className="p-3 bg-[var(--spa-amber-dim)] text-[var(--spa-text-primary)] text-xs font-mono flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 font-bold text-[var(--spa-amber-hot)]">
                 <AlertTriangle className="size-4 shrink-0" />
@@ -656,12 +658,9 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
             {deleteConflict.references.length > 0 && (
               <div className="text-[10px] flex flex-wrap gap-1.5 select-text">
                 {deleteConflict.references.map((ref, idx) => (
-                  <span
-                    key={`${ref.table}_${ref.id}_${idx}`}
-                    className="px-1.5 py-0.5 border border-[var(--spa-border-amber)] bg-[var(--spa-surface-well)] text-[var(--spa-amber-hot)] text-[9px] font-mono"
-                  >
+                  <Badge key={`${ref.table}_${ref.id}_${idx}`} size="xs" variant="amber">
                     {ref.table}: {ref.label}
-                  </span>
+                  </Badge>
                 ))}
               </div>
             )}
@@ -689,7 +688,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
         {/* MODE: PRE-SAVE IMAGE CUTOUT WORKBENCH */}
         {effectiveMode === 'cutout' && !isAudioCategory ? (
           <div className="flex flex-col gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 bg-white/[0.03]">
               <label className="flex flex-col gap-1">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--spa-text-secondary)]">
                   Custom Label (Optional)
@@ -700,7 +699,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                   disabled={uploadingCutout}
                   onChange={(e) => setCustomLabel(e.target.value)}
                   placeholder="Defaults to cleaned filename..."
-                  className="h-8 rounded-none bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                  className="h-8 text-xs font-mono text-[var(--spa-text-primary)]"
                 />
               </label>
 
@@ -714,7 +713,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                   disabled={uploadingCutout}
                   onChange={(e) => setCustomTags(e.target.value)}
                   placeholder="e.g. corsair, commander, hero"
-                  className="h-8 rounded-none bg-[var(--spa-bg-obsidian)] border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-cyan)] text-xs font-mono text-[var(--spa-text-primary)]"
+                  className="h-8 text-xs font-mono text-[var(--spa-text-primary)]"
                 />
               </label>
             </div>
@@ -794,12 +793,14 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
             Loading {activeCategoryMeta.label.toLowerCase()}...
           </div>
         ) : assets.length === 0 ? (
-          <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)] border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-3">
-            <span>No {activeCategoryMeta.label.toLowerCase()} uploaded yet.</span>
+          <div className="relative py-12 px-6 text-center font-mono text-xs text-[var(--spa-text-muted)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-3">
+            <SkinChrome slot="dropzone" size="sm" />
+            <span className="relative z-10">No {activeCategoryMeta.label.toLowerCase()} uploaded yet.</span>
             <DeckButton
               type="button"
               variant="primary"
               size="sm"
+              className="relative z-10"
               onClick={() => onModeChange(isAudioCategory ? 'upload' : 'cutout')}
             >
               {isAudioCategory ? (
@@ -816,9 +817,10 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
             </DeckButton>
           </div>
         ) : filteredAssets.length === 0 ? (
-          <div className="py-12 text-center font-mono text-xs text-[var(--spa-text-muted)] border-2 border-dashed border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-2.5">
-            <span>No {activeCategoryMeta.label.toLowerCase()} match the active filters.</span>
-            <DeckButton type="button" variant="secondary" size="sm" onClick={handleClearFilters}>
+          <div className="relative py-12 px-6 text-center font-mono text-xs text-[var(--spa-text-muted)] bg-[var(--spa-surface-well)] flex flex-col items-center gap-2.5">
+            <SkinChrome slot="dropzone" size="sm" />
+            <span className="relative z-10">No {activeCategoryMeta.label.toLowerCase()} match the active filters.</span>
+            <DeckButton type="button" variant="secondary" size="sm" className="relative z-10" onClick={handleClearFilters}>
               CLEAR FILTERS
             </DeckButton>
           </div>
@@ -833,10 +835,8 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                 <div
                   key={asset.id}
                   className={cn(
-                    'p-3 border-2 bg-[var(--spa-surface-well)] flex flex-col gap-2 spa-snap',
-                    isSelected
-                      ? 'border-[var(--spa-emerald)]'
-                      : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-border-bright)]'
+                    'p-3 bg-white/[0.03] hover:bg-white/[0.05] flex flex-col gap-2 spa-snap',
+                    isSelected && 'ring-1 ring-[var(--spa-emerald)]/70 bg-[var(--spa-emerald-dim)]'
                   )}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -845,27 +845,17 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                         <span className="font-display text-xs font-bold uppercase tracking-wide text-[var(--spa-text-primary)] truncate select-text">
                           {asset.label}
                         </span>
-                        <span
-                          className={cn(
-                            'h-4 px-1.5 inline-flex items-center border font-mono text-[9px] font-bold uppercase',
-                            codec === 'OPUS'
-                              ? 'border-[var(--spa-border-emerald)] bg-[var(--spa-emerald-dim)] text-[var(--spa-emerald)]'
-                              : 'border-[var(--spa-border-cyan)] bg-[var(--spa-cyan-dim)] text-[var(--spa-cyan)]'
-                          )}
-                        >
+                        <Badge size="xs" variant={codec === 'OPUS' ? 'emerald' : 'cyan'}>
                           {codec}
-                        </span>
+                        </Badge>
 
                         {category === 'sfx' &&
                           boundCues.map((cueKey) => {
                             if (!canManageSfxBindings) {
                               return (
-                                <span
-                                  key={cueKey}
-                                  className="inline-flex items-center h-4 px-1.5 text-[9px] font-mono border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)]"
-                                >
+                                <Badge key={cueKey} size="xs" variant="amber">
                                   {cueKey}
-                                </span>
+                                </Badge>
                               );
                             }
                             const isArmed =
@@ -875,48 +865,51 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                               return (
                                 <span
                                   key={cueKey}
-                                  className="inline-flex items-center gap-1 h-5 px-1.5 border border-[var(--spa-danger)] bg-[var(--spa-surface-void)] font-mono text-[9px] font-bold uppercase"
+                                  className="inline-flex items-center gap-1 h-5 px-1.5 bg-[var(--spa-surface-void)] font-mono text-[9px] font-bold uppercase"
                                 >
                                   <span className="text-[var(--spa-danger)]">UNBIND {cueKey}?</span>
                                   <button
                                     type="button"
                                     disabled={busyBindingAssetId === asset.id}
                                     onClick={() => void handleUnbindSfxCue(cueKey, asset.id)}
-                                    className="px-1 bg-[var(--spa-danger)] text-[#06070a] font-bold cursor-pointer disabled:opacity-40"
+                                    className="px-1.5 py-0.5 bg-[var(--spa-danger)] text-[#06070a] font-bold cursor-pointer disabled:opacity-40"
                                   >
-                                    [YES]
+                                    YES
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setArmedUnbind(null)}
-                                    className="px-1 border border-[var(--spa-border-dim)] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] cursor-pointer"
+                                    className="px-1.5 py-0.5 bg-white/[0.06] text-[var(--spa-text-secondary)] hover:text-[var(--spa-text-primary)] cursor-pointer"
                                   >
-                                    [NO]
+                                    NO
                                   </button>
                                 </span>
                               );
                             }
                             return (
-                              <button
+                              <Badge
                                 key={cueKey}
-                                type="button"
-                                onClick={() => setArmedUnbind({ assetId: asset.id, cueKey })}
-                                title={`Click to arm unbind for ${cueKey} (reverts to built-in synth)`}
-                                className="inline-flex items-center gap-1 h-4 px-1.5 text-[9px] font-mono border border-[var(--spa-border-amber)] bg-[var(--spa-amber-dim)] text-[var(--spa-amber-hot)] hover:bg-[var(--spa-danger-dim)] hover:border-[var(--spa-danger)] hover:text-[var(--spa-danger)] spa-snap cursor-pointer"
+                                size="xs"
+                                variant="amber"
+                                render={
+                                  <button
+                                    type="button"
+                                    onClick={() => setArmedUnbind({ assetId: asset.id, cueKey })}
+                                    title={`Click to arm unbind for ${cueKey} (reverts to built-in synth)`}
+                                    className="cursor-pointer hover:brightness-110"
+                                  />
+                                }
                               >
                                 <span>{cueKey}</span>
                                 <X className="size-2.5" />
-                              </button>
+                              </Badge>
                             );
                           })}
 
                         {asset.tags?.map((tag) => (
-                          <span
-                            key={tag}
-                            className="h-4 px-1.5 inline-flex items-center border border-[var(--spa-border-dim)] bg-[var(--spa-surface-deck)] font-mono text-[9px] text-[var(--spa-text-secondary)]"
-                          >
+                          <Badge key={tag} size="xs" variant="muted">
                             {tag}
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                       <div
@@ -1035,10 +1028,8 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                   }}
                   title="Drag onto Cutscene Stage to spawn layer, or double-click to select"
                   className={cn(
-                    'rounded-none overflow-hidden border-2 bg-[var(--spa-surface-well)] flex flex-col spa-snap',
-                    isSelected
-                      ? 'border-[var(--spa-emerald)]'
-                      : 'border-[var(--spa-border-dim)] hover:border-[var(--spa-cyan)]',
+                    'rounded-none overflow-hidden bg-white/[0.03] hover:bg-white/[0.055] flex flex-col spa-snap',
+                    isSelected && 'ring-1 ring-[var(--spa-emerald)]/75 bg-[var(--spa-emerald-dim)]',
                     onSelect ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                   )}
                 >
@@ -1097,19 +1088,19 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                         className="w-full h-full object-cover"
                       />
                       {isSelected && (
-                        <span className="absolute top-1.5 left-1.5 h-4 px-1.5 inline-flex items-center gap-1 font-mono text-[8px] font-bold uppercase bg-[var(--spa-emerald)] text-[#06070a]">
+                        <Badge size="xs" variant="emerald" className="absolute top-1.5 left-1.5">
                           <Check className="size-2.5" />
-                          <span>ASSIGNED</span>
-                        </span>
+                          <span>Assigned</span>
+                        </Badge>
                       )}
-                      <span className="absolute top-1.5 right-1.5 h-4 px-1.5 inline-flex items-center font-mono text-[8px] font-bold uppercase bg-[var(--spa-surface-void)]/90 border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)]">
+                      <Badge size="xs" variant="cyan" className="absolute top-1.5 right-1.5">
                         {codec}
                         {useThumb ? ' · THUMB' : ''}
-                      </span>
+                      </Badge>
                     </div>
                   )}
 
-                  <div className="p-2.5 flex flex-col gap-1.5 border-t border-[var(--spa-border-dim)]">
+                  <div className="p-2.5 flex flex-col gap-2">
                     <div
                       className="font-display text-[11px] font-bold uppercase text-[var(--spa-text-primary)] truncate select-text"
                       title={asset.label}
@@ -1119,12 +1110,9 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                     {asset.tags && asset.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {asset.tags.slice(0, 3).map((tag) => (
-                          <span
-                            key={tag}
-                            className="px-1 py-0.5 border border-[var(--spa-border-dim)] bg-[var(--spa-surface-deck)] font-mono text-[8px] text-[var(--spa-text-muted)]"
-                          >
+                          <Badge key={tag} size="xs" variant="muted">
                             {tag}
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                     )}
@@ -1137,6 +1125,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                           onClick={() => setExistingCutoutAsset(asset)}
                           title="Remove background / alpha cutout"
                           ariaLabel={`Alpha cutout for ${asset.label}`}
+                          className="size-6"
                         >
                           <Scissors className="size-3 text-[var(--spa-cyan)]" />
                         </DeckIconButton>
@@ -1146,6 +1135,7 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                           onClick={() => void handleCopyPath(asset)}
                           title="Copy URL"
                           ariaLabel={`Copy URL for ${asset.label}`}
+                          className="size-6"
                         >
                           {copiedId === asset.id ? (
                             <Check className="size-3 text-[var(--spa-emerald)]" />
@@ -1159,41 +1149,44 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                             confirmPrompt="DEL?"
                             ariaLabel={`Delete ${asset.label}`}
                             onConfirm={() => void handleDelete(asset, false)}
+                            className="size-6"
                           />
                         )}
                       </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-[var(--spa-border-dim)]/60 font-mono text-[9px]">
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                       {asset.isPublished !== false ? (
                         <>
-                          <button
+                          <ChamferButton
                             type="button"
+                            variant="telemetry"
+                            size="xs"
                             onClick={() => {
                               void adminCloneNarrativeAssetToDraft(asset.id)
                                 .then(() => setLaneScope('drafts'))
                                 .catch((e) => setError(e instanceof Error ? e.message : String(e)));
                             }}
-                            className="px-1.5 py-0.5 border border-cyan-400/50 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20 uppercase cursor-pointer"
                           >
                             Clone Draft
-                          </button>
+                          </ChamferButton>
                           {isAdmin && (
-                            <button
+                            <ChamferButton
                               type="button"
+                              variant="danger"
+                              size="xs"
                               onClick={() => {
                                 void adminDeactivateNarrativeAsset(asset.id)
                                   .then(() => fetchAssets())
                                   .catch((e) => setError(e instanceof Error ? e.message : String(e)));
                               }}
-                              className="px-1.5 py-0.5 border border-rose-400/50 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20 uppercase cursor-pointer"
                             >
                               Deactivate
-                            </button>
+                            </ChamferButton>
                           )}
                         </>
                       ) : (
                         <>
-                          <label className="inline-flex items-center gap-1 px-1.5 py-0.5 border border-amber-400/40 bg-black/30 text-amber-200 cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 px-2 py-1 bg-white/[0.04] text-[var(--spa-amber-hot)] font-mono text-[9px] font-bold uppercase cursor-pointer select-none">
                             <input
                               type="checkbox"
                               checked={Boolean(asset.isSandboxActive)}
@@ -1211,20 +1204,21 @@ export const SPAMediaLibraryPanel: React.FC<SPAMediaLibraryPanelProps> = ({
                               }}
                               className="spa-checkbox-skin spa-checkbox-skin-amber"
                             />
-                            <span>SANDBOX</span>
+                            <span>Sandbox</span>
                           </label>
                           {isAdmin && (
-                            <button
+                            <ChamferButton
                               type="button"
+                              variant="primary"
+                              size="xs"
                               onClick={() => {
                                 void adminPublishNarrativeAsset(asset.id)
                                   .then(() => fetchAssets())
                                   .catch((e) => setError(e instanceof Error ? e.message : String(e)));
                               }}
-                              className="px-1.5 py-0.5 border border-emerald-400/60 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/35 uppercase cursor-pointer"
                             >
                               Publish
-                            </button>
+                            </ChamferButton>
                           )}
                         </>
                       )}

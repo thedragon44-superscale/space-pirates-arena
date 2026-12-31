@@ -15,7 +15,8 @@ import {
 import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/config';
 import { getAuthHeaders, getAuthToken } from '@/services/walletService';
-import { TacticalSelect } from '@/components/ui/tactical';
+import { Badge } from '@/components/ui/badge';
+import { ChamferButton, SkinChrome, TacticalSelect } from '@/components/ui/tactical';
 
 export type LaneScope = 'live' | 'drafts';
 export type LaneSortBy = 'updated_desc' | 'name_asc' | 'author_asc';
@@ -121,37 +122,62 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
   className,
 }) => {
   return (
-    <div
-      className={cn(
-        'flex flex-col gap-1.5 border border-[var(--spa-border-dim)] bg-[#080d18]/90',
-        compact ? 'p-1.5' : 'p-2',
-        className
-      )}
-    >
-      {/* Segmented Lane Toggle */}
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      {/* Skinned 2-Column Segmented Lane Toggle (segment_tray + white-leather segment_active) */}
       <div
         role="tablist"
         aria-label="Content Lane Scope"
-        className="flex flex-wrap gap-1 bg-[#050810] p-0.5 border border-[var(--spa-border-dim)]"
+        className="spa-segment-tray-shell relative grid grid-cols-2 w-full p-[5px] gap-0.5"
       >
+        <SkinChrome slot="segment-tray" className="z-20" />
+
         <button
           type="button"
           role="tab"
           aria-selected={scope === 'live'}
           onClick={() => onScopeChange('live')}
           className={cn(
-            'flex-1 min-w-fit flex items-center justify-center gap-1 px-1.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer',
+            'relative isolate z-10 flex items-center justify-center gap-1.5 px-3 rounded-none border-0 bg-transparent font-sans text-[11px] uppercase tracking-[0.06em] leading-none whitespace-nowrap spa-snap cursor-pointer outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+            compact ? 'h-7' : 'h-8',
             scope === 'live'
-              ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/60'
-              : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white'
+              ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+              : 'font-bold text-[var(--spa-text-secondary)] hover:text-[#f4f5f0]'
           )}
         >
-          {isAdmin ? (
-            <Globe className="size-3 shrink-0" />
-          ) : (
-            <Lock className="size-3 shrink-0 text-emerald-300/80" />
+          {scope === 'live' && (
+            <>
+              <SkinChrome slot="segment-active" size="xs" underlay />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-3 bottom-0 z-10 h-[2px] bg-[var(--spa-emerald)]"
+              />
+            </>
           )}
-          <span>{isAdmin ? 'Live' : 'Live · Read-Only'}</span>
+          <span className="relative z-10 inline-flex items-center justify-center gap-1.5 min-w-0 truncate">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-1.5 shrink-0',
+                scope === 'live' ? 'bg-emerald-600' : 'bg-[var(--spa-emerald)]/70'
+              )}
+            />
+            {isAdmin ? (
+              <Globe
+                className={cn(
+                  'size-3 shrink-0',
+                  scope === 'live' ? 'text-emerald-700' : 'text-[var(--spa-emerald)]/80'
+                )}
+              />
+            ) : (
+              <Lock
+                className={cn(
+                  'size-3 shrink-0',
+                  scope === 'live' ? 'text-emerald-700' : 'text-[var(--spa-emerald)]/80'
+                )}
+              />
+            )}
+            <span className="truncate">{isAdmin ? 'Live' : 'Live · Read-Only'}</span>
+          </span>
         </button>
 
         <button
@@ -160,14 +186,38 @@ export const LaneScopeBar: React.FC<LaneScopeBarProps> = ({
           aria-selected={scope === 'drafts'}
           onClick={() => onScopeChange('drafts')}
           className={cn(
-            'flex-1 min-w-fit flex items-center justify-center gap-1 px-1.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.04em] whitespace-nowrap transition-colors cursor-pointer',
+            'relative isolate z-10 flex items-center justify-center gap-1.5 px-3 rounded-none border-0 bg-transparent font-sans text-[11px] uppercase tracking-[0.06em] leading-none whitespace-nowrap spa-snap cursor-pointer outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+            compact ? 'h-7' : 'h-8',
             scope === 'drafts'
-              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/60'
-              : 'border border-transparent text-[var(--spa-text-secondary)] hover:text-white'
+              ? 'text-[var(--spa-ink-dark)] font-extrabold [text-shadow:none]'
+              : 'font-bold text-[var(--spa-text-secondary)] hover:text-[#f4f5f0]'
           )}
         >
-          <FlaskConical className="size-3 shrink-0" />
-          <span>{isAdmin ? 'Dev Drafts' : 'My Drafts'}</span>
+          {scope === 'drafts' && (
+            <>
+              <SkinChrome slot="segment-active" size="xs" underlay />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-3 bottom-0 z-10 h-[2px] bg-[var(--spa-amber)]"
+              />
+            </>
+          )}
+          <span className="relative z-10 inline-flex items-center justify-center gap-1.5 min-w-0 truncate">
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-1.5 shrink-0',
+                scope === 'drafts' ? 'bg-amber-600' : 'bg-[var(--spa-amber)]/70'
+              )}
+            />
+            <FlaskConical
+              className={cn(
+                'size-3 shrink-0',
+                scope === 'drafts' ? 'text-amber-700' : 'text-[var(--spa-amber)]/80'
+              )}
+            />
+            <span className="truncate">{isAdmin ? 'Dev Drafts' : 'My Drafts'}</span>
+          </span>
         </button>
       </div>
 
@@ -250,57 +300,56 @@ export const DraftActionBar: React.FC<DraftActionBarProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-wrap items-center gap-2 px-2.5 py-1.5 border font-mono text-[10px]',
-        isPublished
-          ? 'border-emerald-500/35 bg-emerald-950/20 text-emerald-200'
-          : 'border-amber-500/45 bg-amber-950/25 text-amber-200',
+        'flex flex-wrap items-center gap-2 px-2.5 py-1.5 bg-white/[0.03] font-mono text-[10px]',
         className
       )}
     >
-      <span className="inline-flex items-center gap-1 font-bold uppercase tracking-[0.08em]">
+      <Badge size="xs" variant={isPublished ? 'emerald' : 'amber'}>
         {isPublished ? (
           <>
-            <Globe className="size-3 text-emerald-300" />
+            <Globe className="size-2.5" />
             <span>{isAdmin ? 'LIVE' : 'LIVE · READ-ONLY'}</span>
           </>
         ) : (
           <>
-            <FlaskConical className="size-3 text-amber-300" />
+            <FlaskConical className="size-2.5" />
             <span>
               DRAFT{item.authorUsername ? ` · @${item.authorUsername}` : ''}
               {isClone ? ' · CLONE' : ''}
             </span>
           </>
         )}
-      </span>
+      </Badge>
 
-      <div className="flex items-center gap-1.5 ml-auto">
+      <div className="flex flex-wrap items-center gap-1.5 ml-auto">
         {isPublished && onCloneToDraft && (
-          <button
+          <ChamferButton
             type="button"
+            variant="telemetry"
+            size="xs"
             disabled={busy}
             onClick={onCloneToDraft}
-            className="inline-flex items-center gap-1 px-2 py-0.5 border border-cyan-400/60 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25 uppercase font-bold cursor-pointer disabled:opacity-50"
           >
-            <Copy className="size-3" />
+            <Copy className="size-3 shrink-0 text-[var(--spa-cyan)]" />
             <span>Clone to My Drafts</span>
-          </button>
+          </ChamferButton>
         )}
 
         {isPublished && isAdmin && onDeactivate && (
-          <button
+          <ChamferButton
             type="button"
+            variant="danger"
+            size="xs"
             disabled={busy}
             onClick={onDeactivate}
-            className="inline-flex items-center gap-1 px-2 py-0.5 border border-rose-400/60 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 uppercase font-bold cursor-pointer disabled:opacity-50"
           >
-            <PowerOff className="size-3" />
+            <PowerOff className="size-3 shrink-0" />
             <span>Deactivate</span>
-          </button>
+          </ChamferButton>
         )}
 
         {!isPublished && onToggleSandbox && (
-          <label className="inline-flex items-center gap-1.5 px-2 py-0.5 border border-amber-400/45 bg-black/35 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-1.5 px-2 py-1 bg-white/[0.03] text-[var(--spa-amber-hot)] cursor-pointer select-none">
             <input
               type="checkbox"
               disabled={busy}
@@ -313,15 +362,16 @@ export const DraftActionBar: React.FC<DraftActionBarProps> = ({
         )}
 
         {!isPublished && isAdmin && onPublish && (
-          <button
+          <ChamferButton
             type="button"
+            variant="primary"
+            size="xs"
             disabled={busy}
             onClick={onPublish}
-            className="inline-flex items-center gap-1 px-2.5 py-0.5 border border-emerald-400/70 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/35 uppercase font-bold cursor-pointer disabled:opacity-50"
           >
-            <Rocket className="size-3" />
+            <Rocket className="size-3 shrink-0" />
             <span>{isClone ? 'Publish & Merge' : 'Publish Live'}</span>
-          </button>
+          </ChamferButton>
         )}
       </div>
     </div>
