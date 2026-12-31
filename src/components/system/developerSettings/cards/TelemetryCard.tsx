@@ -2,6 +2,7 @@
 import React from 'react';
 import { Activity } from 'lucide-react';
 import { useDiagnosticsModalStore } from '../../../../services/diagnosticsCollector';
+import { Badge } from '@/components/ui/badge';
 import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { DiagnosticsTelemetryPanel } from '../../DiagnosticsTelemetryPanel';
 import { getTelemetryVisibility } from '../searchUtils';
@@ -40,9 +41,9 @@ export const TelemetryCard: React.FC<TelemetryCardProps> = ({
             Match WS stream, and Raspberry Pi 5 server vitals.
           </p>
         </div>
-        <span className="h-5 px-2 inline-flex items-center spa-chamfer-sm text-[10px] font-mono bg-[var(--spa-cyan-dim)] border border-[var(--spa-border-cyan)] text-[var(--spa-cyan)] shrink-0">
+        <Badge size="xs" variant="cyan" className="shrink-0">
           {isAdmin ? 'Admin Full Telemetry' : 'Client + Ping Telemetry'}
-        </span>
+        </Badge>
       </div>
 
       {diagnosticsModalOpen ? (

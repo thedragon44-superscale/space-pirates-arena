@@ -4,6 +4,6 @@ Type=Application
 Name=Run Script Here
 Comment=Pick any .sh script in this folder, make it executable, and run it
 Exec=/home/blacc/.local/bin/run-sh-picker %k
-Icon=utilities-terminal
+Icon=/home/blacc/Documents/space_pirates_arena/src/assets/assault.webp
 Terminal=true
 Categories=Utility;Development;

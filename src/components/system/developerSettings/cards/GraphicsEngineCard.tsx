@@ -5,6 +5,7 @@ import {
   useSettingsStore,
 } from '../../../../config/settingsStore';
 import { probeWebGL2Support } from '../../../../renderer/webgl2/glUtils';
+import { Badge } from '@/components/ui/badge';
 import {
   TacticalFrame,
   TelemetryWell,
@@ -62,61 +63,63 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <UnitSpriteShowcase mode="card" units={GRAPHICS_UNITS} className="w-10 h-9" />
-          <span
-            className={`h-5 px-2 inline-flex items-center spa-chamfer-sm border font-mono text-[10px] font-bold shrink-0 ${
-              webgl2Available
-                ? 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
-                : 'bg-[var(--spa-danger-dim)] border-[var(--spa-border-danger)] text-[var(--spa-danger)]'
-            }`}
-          >
+          <Badge size="xs" variant={webgl2Available ? 'emerald' : 'danger'} className="shrink-0">
             {webgl2Available ? 'WebGL2 Ready' : 'WebGL2 Unavailable'}
-          </span>
+          </Badge>
         </div>
       </div>
 
       <div className="flex flex-col gap-3.5">
         {(vis.showAll || vis.gRenderer) && (
-          <ToggleGroup
-            multiple={false}
-            spacing={2}
-            value={[webgl2Available ? rendererMode : 'canvas2d']}
-            onValueChange={(nextValues) => {
-              if (nextValues.length === 0) return;
-              const next = nextValues[0];
-              if (next === 'webgl2' && webgl2Available) {
-                setSetting('rendererMode', 'webgl2');
-              } else if (next === 'canvas2d') {
-                setSetting('rendererMode', 'canvas2d');
-              }
-            }}
-            aria-label="Renderer Mode"
-            className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5"
-          >
-            <ToggleGroupItem
-              value="webgl2"
-              disabled={!webgl2Available}
-              className="h-auto p-3.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)] text-left flex-col items-start justify-start whitespace-normal spa-snap data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-white cursor-pointer"
+          <TelemetryWell compact contentClassName="p-1.5">
+            <ToggleGroup
+              multiple={false}
+              spacing={1}
+              value={[webgl2Available ? rendererMode : 'canvas2d']}
+              onValueChange={(nextValues) => {
+                if (nextValues.length === 0) return;
+                const next = nextValues[0];
+                if (next === 'webgl2' && webgl2Available) {
+                  setSetting('rendererMode', 'webgl2');
+                } else if (next === 'canvas2d') {
+                  setSetting('rendererMode', 'canvas2d');
+                }
+              }}
+              aria-label="Renderer Mode"
+              className="w-full grid grid-cols-1 sm:grid-cols-2 gap-1.5"
             >
-              <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-emerald)]">
-                Ultra (WebGL2)
-              </div>
-              <div className="text-[11px] font-sans font-normal text-[var(--spa-text-secondary)] mt-1 leading-relaxed">
-                Normal-mapped ship lighting, GPU nebula &amp; dynamic point lights.
-              </div>
-            </ToggleGroupItem>
+              <ToggleGroupItem
+                value="webgl2"
+                tone="emerald"
+                disabled={!webgl2Available}
+                className="group/rend h-16 px-5 bg-[var(--spa-bg-deck)]/75 hover:bg-[var(--spa-surface-bulkhead)] text-left"
+              >
+                <span className="min-w-0 w-full flex flex-col items-start justify-center gap-1 overflow-hidden text-left">
+                  <span className="font-sans text-xs font-extrabold uppercase tracking-[0.05em] leading-none text-[var(--spa-emerald)] group-data-pressed/rend:text-[var(--spa-ink-dark)] group-data-pressed/rend:[text-shadow:none] truncate w-full">
+                    WEBGL2
+                  </span>
+                  <span className="font-mono text-[10px] font-medium leading-tight text-[var(--spa-text-secondary)] group-data-pressed/rend:text-[var(--spa-ink-dark-muted)] group-data-pressed/rend:font-semibold group-data-pressed/rend:[text-shadow:none] truncate w-full">
+                    Normal-mapped PBR, GPU nebula &amp; dynamic lights
+                  </span>
+                </span>
+              </ToggleGroupItem>
 
-            <ToggleGroupItem
-              value="canvas2d"
-              className="h-auto p-3.5 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] hover:border-[var(--spa-border-bright)] text-left flex-col items-start justify-start whitespace-normal spa-snap data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-white cursor-pointer"
-            >
-              <div className="font-display text-sm font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
-                Standard (Canvas2D)
-              </div>
-              <div className="text-[11px] font-sans font-normal text-[var(--spa-text-secondary)] mt-1 leading-relaxed">
-                HiDPI mipmapped 2D Canvas with additive VFX fallback.
-              </div>
-            </ToggleGroupItem>
-          </ToggleGroup>
+              <ToggleGroupItem
+                value="canvas2d"
+                tone="cyan"
+                className="group/rend h-16 px-5 bg-[var(--spa-bg-deck)]/75 hover:bg-[var(--spa-surface-bulkhead)] text-left"
+              >
+                <span className="min-w-0 w-full flex flex-col items-start justify-center gap-1 overflow-hidden text-left">
+                  <span className="font-sans text-xs font-extrabold uppercase tracking-[0.05em] leading-none text-[var(--spa-cyan)] group-data-pressed/rend:text-[var(--spa-ink-dark)] group-data-pressed/rend:[text-shadow:none] truncate w-full">
+                    CANVAS2D
+                  </span>
+                  <span className="font-mono text-[10px] font-medium leading-tight text-[var(--spa-text-secondary)] group-data-pressed/rend:text-[var(--spa-ink-dark-muted)] group-data-pressed/rend:font-semibold group-data-pressed/rend:[text-shadow:none] truncate w-full">
+                    HiDPI mipmapped 2D Canvas with additive VFX
+                  </span>
+                </span>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </TelemetryWell>
         )}
 
         {/* Video Quality Preset Selector */}
@@ -126,19 +129,12 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({
               <span className="font-semibold text-[var(--spa-text-primary)]">
                 Video Quality Preset
               </span>
-              <span
-                className={`spa-tabular font-mono text-[10px] font-bold uppercase px-1.5 py-0.5 spa-chamfer-sm border ${
-                  videoPreset === 'custom'
-                    ? 'bg-[var(--spa-amber-dim)] border-[var(--spa-border-amber)] text-[var(--spa-amber-hot)]'
-                    : 'bg-[var(--spa-emerald-dim)] border-[var(--spa-border-emerald)] text-[var(--spa-emerald)]'
-                }`}
-              >
+              <Badge size="xs" variant={videoPreset === 'custom' ? 'amber' : 'emerald'}>
                 {videoPreset === 'custom' ? 'Custom' : VIDEO_PRESET_META[videoPreset].label}
-              </span>
+              </Badge>
             </div>
             <ToggleGroup
               multiple={false}
-              spacing={2}
               value={videoPreset === 'custom' ? [] : [videoPreset]}
               onValueChange={(nextValues) => {
                 if (nextValues.length === 0) return;
@@ -148,13 +144,14 @@ export const GraphicsEngineCard: React.FC<GraphicsEngineCardProps> = ({
                 }
               }}
               aria-label="Video Quality Preset"
-              className="w-full grid grid-cols-3 gap-2"
+              className="w-full grid grid-cols-3"
             >
               {VIDEO_PRESET_ORDER.map((presetId) => (
                 <ToggleGroupItem
                   key={presetId}
                   value={presetId}
-                  className="h-9 px-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[11px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-emerald-dim)] data-pressed:border-[var(--spa-emerald)] data-pressed:text-[var(--spa-emerald)] spa-snap cursor-pointer"
+                  tone="emerald"
+                  className="h-8 text-[11px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                 >
                   {presetId === 'esports'
                     ? 'Esports'

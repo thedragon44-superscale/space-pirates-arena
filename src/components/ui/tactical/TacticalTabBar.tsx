@@ -65,11 +65,11 @@ export function TacticalTabBar<T extends string = string>({
             disabled={item.disabled}
             onClick={() => onChange(item.id)}
             className={cn(
-              'relative isolate inline-flex items-center gap-1.5 rounded-none border-0 bg-transparent font-sans uppercase leading-none tracking-[0.04em] spa-snap select-none overflow-hidden outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
+              'group/tab relative isolate inline-flex items-center gap-1.5 rounded-none border-0 bg-transparent font-sans uppercase leading-none tracking-[0.04em] whitespace-nowrap spa-snap select-none overflow-hidden outline-none focus-visible:brightness-115 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)]',
               isVertical ? 'w-full justify-between text-left' : 'justify-center',
               size === 'sm'
-                ? 'px-3.5 py-1.5 text-[10px]'
-                : 'px-4 py-2 text-[11px]',
+                ? 'h-7 px-6 text-[10px]'
+                : 'h-8 px-7 text-[11px]',
               item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer',
               active
                 ? 'text-[var(--spa-ink-dark)] font-bold [text-shadow:none]'
@@ -81,7 +81,11 @@ export function TacticalTabBar<T extends string = string>({
               size="sm"
               tone={active ? accent : 'none'}
               underlay
-              className={active ? 'spa-skin-tab-active opacity-100' : 'opacity-65 hover:opacity-90'}
+              className={
+                active
+                  ? 'spa-skin-tab-active opacity-100'
+                  : 'opacity-65 group-hover/tab:opacity-100 group-hover/tab:brightness-90'
+              }
             />
             {/* Active indicator strip */}
             {active && (

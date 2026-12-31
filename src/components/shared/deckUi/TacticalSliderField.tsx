@@ -111,20 +111,20 @@ export const TacticalSliderField: React.FC<TacticalSliderFieldProps> = ({
             }}
             className="w-full"
           >
-            <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-40">
-              <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] select-none w-full">
+            <SliderPrimitive.Control className="relative flex w-full min-h-6 touch-none items-center select-none data-disabled:opacity-40">
+              <SliderPrimitive.Track className="relative h-4 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] select-none w-full">
                 <SliderPrimitive.Indicator
                   className="relative h-full overflow-hidden select-none"
                 >
-                  <SkinChrome slot="progress-fill" tone={accent} className="inset-y-[2px]" />
+                  <SkinChrome slot="progress-fill" tone={accent} className="inset-y-[3px]" />
                 </SliderPrimitive.Indicator>
-                <SkinChrome slot="slider-track" tone={accent} className="z-10" />
+                <SkinChrome slot="slider-track" className="z-10" />
               </SliderPrimitive.Track>
               <SliderPrimitive.Thumb
                 aria-label={label}
-                className="relative flex items-center justify-center w-3.5 h-5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none spa-snap focus-visible:ring-1 focus-visible:ring-cyan-400/75 disabled:pointer-events-none"
+                className="relative flex items-center justify-center w-[18px] h-6 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] spa-snap hover:brightness-110 focus-visible:brightness-110 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)] disabled:pointer-events-none"
               >
-                <SkinChrome slot="slider-thumb" tone={accent} />
+                <SkinChrome slot="slider-thumb" />
               </SliderPrimitive.Thumb>
             </SliderPrimitive.Control>
           </SliderPrimitive.Root>

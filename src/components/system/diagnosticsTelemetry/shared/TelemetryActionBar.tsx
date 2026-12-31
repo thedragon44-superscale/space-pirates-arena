@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getApiBaseUrl } from '../../../../config';
 import { cn } from '@/lib/utils';
+import { Badge } from '@/components/ui/badge';
 import { ChamferButton, TelemetryWell } from '@/components/ui/tactical';
 import { fmtMs } from '../formatters';
 
@@ -71,7 +72,7 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
   };
 
   return (
-    <TelemetryWell contentClassName="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
+    <TelemetryWell compact contentClassName="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
       <div className="flex items-center gap-2 min-w-0">
         <span
           className={cn(
@@ -83,42 +84,39 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
           {getApiBaseUrl().replace(/^https?:\/\//, '')}
         </span>
         {backendFetchMs !== null && isAdmin && (
-          <span className="h-4 px-1.5 inline-flex items-center spa-chamfer-sm bg-[rgba(16,23,38,0.9)] border border-[var(--spa-border-dim)] text-[9px] font-mono text-[var(--spa-text-secondary)]">
+          <Badge size="xs" variant="muted" className="shrink-0 spa-tabular">
             poll {fmtMs(backendFetchMs)}
-          </span>
+          </Badge>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex flex-wrap items-center gap-1.5">
         <ChamferButton
           type="button"
-          variant="ghost"
+          variant="telemetry"
           size="xs"
           onClick={onTogglePaused}
-          className="bg-[var(--spa-border-dim)]"
         >
-          {paused ? <Play className="size-3" /> : <Pause className="size-3" />}
+          {paused ? <Play className="size-3 shrink-0" /> : <Pause className="size-3 shrink-0" />}
           <span>{paused ? 'Resume' : 'Pause'}</span>
         </ChamferButton>
         <ChamferButton
           type="button"
-          variant="ghost"
+          variant="telemetry"
           size="xs"
           disabled={pollingNow}
           onClick={onPoll}
-          className="bg-[var(--spa-border-dim)]"
         >
-          <RefreshCw className={cn('size-3', pollingNow && 'opacity-50')} />
+          <RefreshCw className={cn('size-3 shrink-0', pollingNow && 'opacity-50')} />
           <span>Poll</span>
         </ChamferButton>
         <ChamferButton
           type="button"
-          variant="ghost"
+          variant="telemetry"
           size="xs"
           onClick={onClear}
-          className="bg-[var(--spa-border-dim)]"
         >
-          <Trash2 className="size-3" />
+          <Trash2 className="size-3 shrink-0" />
           <span>Clear</span>
         </ChamferButton>
         <ChamferButton
@@ -128,11 +126,11 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
           onClick={() => void handleCopyReport()}
         >
           {copied ? (
-            <Check className="size-3 text-[var(--spa-emerald)]" />
+            <Check className="size-3 shrink-0 text-[var(--spa-emerald)]" />
           ) : (
-            <Copy className="size-3 text-[var(--spa-cyan)]" />
+            <Copy className="size-3 shrink-0 text-[var(--spa-cyan)]" />
           )}
-          <span>{copied ? 'Copied' : 'Copy JSON'}</span>
+          <span>{copied ? 'Copied' : 'Copy'}</span>
         </ChamferButton>
         {onOpenFloatingModal && (
           <ChamferButton
@@ -141,7 +139,7 @@ export const TelemetryActionBar: React.FC<TelemetryActionBarProps> = ({
             size="xs"
             onClick={onOpenFloatingModal}
           >
-            <Activity className="size-3" />
+            <Activity className="size-3 shrink-0" />
             <span>Pop Out</span>
           </ChamferButton>
         )}

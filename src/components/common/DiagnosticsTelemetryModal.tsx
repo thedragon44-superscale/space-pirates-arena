@@ -4,7 +4,6 @@
 import React, { useState } from 'react';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { useDiagnosticsModalStore } from '../../services/diagnosticsCollector';
-import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { FloatingWindow } from './FloatingWindow';
 import { DiagnosticsTelemetryPanel } from '../system/DiagnosticsTelemetryPanel';
@@ -34,17 +33,15 @@ export const DiagnosticsTelemetryModal: React.FC<DiagnosticsTelemetryModalProps>
             : 'Client UI · Cloudflare Tunnel · Match WS'
         }
         badge={
-          <Button
+          <button
             type="button"
-            variant="outline"
-            size="icon-xs"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? 'Compact telemetry window' : 'Expand telemetry window'}
             title={expanded ? 'Compact view' : 'Expand view'}
-            className="h-5 w-5 bg-white/[0.04] hover:bg-white/[0.12] border-white/15 text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="size-6 spa-icon-bezel-btn border-0 outline-none text-[var(--spa-text-secondary)] hover:text-[var(--spa-cyan)] cursor-pointer shrink-0"
           >
-            {expanded ? <Minimize2 className="size-2.5" /> : <Maximize2 className="size-2.5" />}
-          </Button>
+            {expanded ? <Minimize2 className="size-3" /> : <Maximize2 className="size-3" />}
+          </button>
         }
         accentColor="#22d3ee"
         isOpen={open}
@@ -53,7 +50,11 @@ export const DiagnosticsTelemetryModal: React.FC<DiagnosticsTelemetryModalProps>
         defaultOffset={{ x: 16, y: 54 }}
         boundsRef={boundsRef}
         zIndex={60}
-        widthClass={expanded ? 'w-[680px] max-w-[calc(100vw-24px)]' : 'w-[440px] max-w-[calc(100vw-24px)]'}
+        widthClass={
+          expanded
+            ? 'w-[740px] max-w-[94vw]'
+            : 'w-[540px] min-w-[460px] max-w-[94vw]'
+        }
         maxHeightClass="max-h-[calc(100vh-76px)]"
       >
         <DiagnosticsTelemetryPanel isAdmin={isAdmin} compact={!expanded} />

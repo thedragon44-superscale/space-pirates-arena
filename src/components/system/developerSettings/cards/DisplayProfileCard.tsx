@@ -11,7 +11,7 @@ import {
   type SeatColorPalette,
   useSettingsStore,
 } from '../../../../config/settingsStore';
-import { TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
+import { ChamferButton, TacticalFrame, TelemetryWell } from '@/components/ui/tactical';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TacticalSliderField } from '@/components/shared/deckUi';
 import {
@@ -71,8 +71,10 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
             Canvas resolution scaling, frame caps, colorblind palettes, and client HUD options.
           </p>
         </div>
-        <button
+        <ChamferButton
           type="button"
+          variant="telemetry"
+          size="xs"
           onClick={() => {
             resetDisplayToAdminDefault();
             setSetting('renderDelay', adminDevConfig?.netcode.renderDelayMs ?? 120);
@@ -81,10 +83,10 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
               adminDevConfig?.netcode.adaptiveRenderDelay ?? true
             );
           }}
-          className="h-6 px-2.5 spa-chamfer-sm border border-[var(--spa-border-amber)] bg-[rgba(255,157,0,0.12)] hover:bg-[rgba(255,157,0,0.22)] text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold uppercase shrink-0 cursor-pointer"
+          className="shrink-0"
         >
           Reset to Admin Default
-        </button>
+        </ChamferButton>
       </div>
 
       <div className="flex flex-col gap-3.5">
@@ -101,7 +103,6 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
 
             <ToggleGroup
               multiple={false}
-              spacing={2}
               value={
                 userDisplaySettings.preset && userDisplaySettings.preset !== 'custom'
                   ? [userDisplaySettings.preset]
@@ -115,14 +116,15 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
                 }
               }}
               aria-label="Player Display Presets"
-              className="w-full grid grid-cols-1 sm:grid-cols-3 gap-2"
+              className="w-full grid grid-cols-1 sm:grid-cols-3"
             >
               {PLAYER_DISPLAY_PRESET_ORDER.map((presetId) => (
                 <ToggleGroupItem
                   key={presetId}
                   value={presetId}
+                  tone="cyan"
                   title={PLAYER_DISPLAY_PRESET_META[presetId].description}
-                  className="h-9 px-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-[11px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] spa-snap cursor-pointer"
+                  className="h-8 text-[11px] font-mono font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                 >
                   {PLAYER_DISPLAY_PRESET_META[presetId].label}
                 </ToggleGroupItem>
@@ -186,20 +188,20 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
                 </div>
                 <ToggleGroup
                   multiple={false}
-                  spacing={1}
                   value={[String(effectiveTargetFpsCap)]}
                   onValueChange={(vals) => {
                     if (!vals.length) return;
                     setUserDisplaySetting('targetFpsCap', Number(vals[0]));
                   }}
                   aria-label="Target FPS Cap"
-                  className="w-full grid grid-cols-5 gap-1.5"
+                  className="w-full grid grid-cols-5"
                 >
                   {PLAYER_FPS_CAP_OPTIONS.map((fps) => (
                     <ToggleGroupItem
                       key={fps}
                       value={String(fps)}
-                      className="h-7 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[#060911] font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-[var(--spa-cyan)] cursor-pointer"
+                      tone="cyan"
+                      className="h-7 font-mono text-[10px] font-bold uppercase text-[var(--spa-text-secondary)] hover:text-white"
                     >
                       {fps === 0 ? 'MAX' : `${fps}`}
                     </ToggleGroupItem>
@@ -233,46 +235,51 @@ export const DisplayProfileCard: React.FC<DisplayProfileCardProps> = ({
                 {SEAT_PALETTE_LABELS[seatColorPalette]}
               </span>
             </div>
-            <ToggleGroup
-              multiple={false}
-              spacing={2}
-              value={[seatColorPalette]}
-              onValueChange={(nextValues) => {
-                if (nextValues.length === 0) return;
-                const next = nextValues[0] as SeatColorPalette;
-                if (next in SEAT_COLOR_PALETTES) {
-                  setSetting('seatColorPalette', next);
-                }
-              }}
-              aria-label="Seat Color Palette"
-              className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2"
-            >
-              {SEAT_PALETTE_ORDER.map((palId, idx) => {
-                const swatches = SEAT_COLOR_PALETTES[palId];
-                const isLastOdd =
-                  SEAT_PALETTE_ORDER.length % 2 === 1 && idx === SEAT_PALETTE_ORDER.length - 1;
-                return (
-                  <ToggleGroupItem
-                    key={palId}
-                    value={palId}
-                    className={`h-auto px-3 py-2 spa-chamfer-sm border border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] text-left flex items-center justify-between gap-2 text-[11px] font-sans font-semibold text-[var(--spa-text-secondary)] hover:border-[var(--spa-border-bright)] hover:text-white data-pressed:bg-[var(--spa-cyan-dim)] data-pressed:border-[var(--spa-cyan)] data-pressed:text-white spa-snap cursor-pointer ${
-                      isLastOdd ? 'sm:col-span-2' : ''
-                    }`}
-                  >
-                    <span className="truncate">{SEAT_PALETTE_LABELS[palId]}</span>
-                    <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                      {swatches.map((hex, swatchIdx) => (
-                        <span
-                          key={swatchIdx}
-                          className="inline-block size-3 rounded-[2px] border border-black/50"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </span>
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
+            <TelemetryWell compact contentClassName="p-1.5">
+              <ToggleGroup
+                multiple={false}
+                spacing={1}
+                value={[seatColorPalette]}
+                onValueChange={(nextValues) => {
+                  if (nextValues.length === 0) return;
+                  const next = nextValues[0] as SeatColorPalette;
+                  if (next in SEAT_COLOR_PALETTES) {
+                    setSetting('seatColorPalette', next);
+                  }
+                }}
+                aria-label="Seat Color Palette"
+                className="w-full grid grid-cols-1 sm:grid-cols-2 gap-1.5"
+              >
+                {SEAT_PALETTE_ORDER.map((palId, idx) => {
+                  const swatches = SEAT_COLOR_PALETTES[palId];
+                  const isLastOdd =
+                    SEAT_PALETTE_ORDER.length % 2 === 1 && idx === SEAT_PALETTE_ORDER.length - 1;
+                  return (
+                    <ToggleGroupItem
+                      key={palId}
+                      value={palId}
+                      tone="cyan"
+                      className={`h-9 px-3 bg-[var(--spa-bg-deck)]/75 hover:bg-[var(--spa-surface-bulkhead)] text-[11px] font-sans font-semibold text-[var(--spa-text-secondary)] hover:text-white ${
+                        isLastOdd ? 'sm:col-span-2' : ''
+                      }`}
+                    >
+                      <span className="flex w-full items-center justify-between gap-2 min-w-0">
+                        <span className="truncate">{SEAT_PALETTE_LABELS[palId]}</span>
+                        <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                          {swatches.map((hex, swatchIdx) => (
+                            <span
+                              key={swatchIdx}
+                              className="inline-block size-3 rounded-[2px] border border-black/50"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                      </span>
+                    </ToggleGroupItem>
+                  );
+                })}
+              </ToggleGroup>
+            </TelemetryWell>
           </div>
         )}
 

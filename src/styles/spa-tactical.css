@@ -110,7 +110,7 @@
 
   --spa-skin-slider-track-img: url('../assets/frames/slider_track.webp');
   --spa-skin-slider-track-slice: 130 326 130 326;
-  --spa-skin-slider-track-width: 4px 10px 4px 10px;
+  --spa-skin-slider-track-width: 5px 20px 5px 20px;
 
   --spa-skin-switch-track-img: url('../assets/frames/switch_track.webp');
   --spa-skin-switch-track-slice: 336 645 336 645;
@@ -1352,7 +1352,28 @@ textarea.spa-input-deck {
   border-image-slice: var(--spa-skin-progress-fill-slice);
   border-image-width: var(--spa-skin-progress-fill-width);
   border-image-repeat: stretch;
-  filter: brightness(0.88) contrast(1.22);
+  filter: brightness(1.04) contrast(1.18);
+}
+
+/* Vivid Energy Fill Tints for progress_fill.webp inside slider_track / progress_track */
+.spa-skin-progress-fill.spa-skin-plate.spa-skin-tone-cyan {
+  filter: brightness(1.16) contrast(1.22) sepia(0.85) saturate(4.8) hue-rotate(146deg);
+}
+
+.spa-skin-progress-fill.spa-skin-plate.spa-skin-tone-amber {
+  filter: brightness(1.14) contrast(1.20) sepia(0.88) saturate(4.6) hue-rotate(-6deg);
+}
+
+.spa-skin-progress-fill.spa-skin-plate.spa-skin-tone-emerald {
+  filter: brightness(1.14) contrast(1.20) sepia(0.85) saturate(4.2) hue-rotate(96deg);
+}
+
+.spa-skin-progress-fill.spa-skin-plate.spa-skin-tone-magenta {
+  filter: brightness(1.12) contrast(1.22) sepia(0.85) saturate(4.8) hue-rotate(282deg);
+}
+
+.spa-skin-progress-fill.spa-skin-plate.spa-skin-tone-danger {
+  filter: brightness(1.12) contrast(1.22) sepia(0.88) saturate(5.0) hue-rotate(312deg);
 }
 
 /* --- 3-Slice Vertical Solid Bars --- */
@@ -1414,12 +1435,13 @@ textarea.spa-input-deck {
   filter: brightness(1);
 }
 
+/* Bright White Leather Vertical Fader Thumb — 100% True Luminance */
 .spa-skin-slider-thumb {
   border: none;
   background-image: var(--spa-skin-slider-thumb-img);
   background-size: 100% 100%;
   background-repeat: no-repeat;
-  filter: brightness(0.95) contrast(1.08);
+  filter: none;
 }
 
 /* --- Pure-White RGBA Masks (mask-image only) --- */
