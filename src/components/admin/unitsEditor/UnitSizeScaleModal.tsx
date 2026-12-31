@@ -45,8 +45,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Slider as SliderPrimitive } from '@base-ui/react/slider';
-import { SkinChrome, TacticalFrame } from '@/components/ui/tactical';
+import { Slider } from '@/components/ui/slider';
+import { TacticalFrame } from '@/components/ui/tactical';
 import {
   DeckButton,
   DeckIconButton,
@@ -891,7 +891,9 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
               </div>
 
               <div className="flex-1 min-w-[160px] px-1">
-                <SliderPrimitive.Root
+                <Slider
+                  aria-label="Unit diameter in pixels"
+                  accent="cyan"
                   value={draftPx}
                   min={MIN_SPA_UNIT_SIZE_PX}
                   max={MAX_SPA_UNIT_SIZE_PX}
@@ -900,23 +902,7 @@ export const UnitSizeScaleModal: React.FC<UnitSizeScaleModalProps> = ({
                     const next = Array.isArray(val) ? Number(val[0]) : Number(val);
                     if (Number.isFinite(next)) setDraftPx(clampArenaUnitSizePx(next));
                   }}
-                  className="w-full"
-                >
-                  <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none">
-                    <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] w-full">
-                      <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
-                        <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
-                      </SliderPrimitive.Indicator>
-                      <SkinChrome slot="slider-track" tone="cyan" className="z-10" />
-                    </SliderPrimitive.Track>
-                    <SliderPrimitive.Thumb
-                      aria-label="Unit diameter in pixels"
-                      className="relative flex items-center justify-center w-3.5 h-5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none focus-visible:ring-1 focus-visible:ring-cyan-400/75"
-                    >
-                      <SkinChrome slot="slider-thumb" tone="cyan" />
-                    </SliderPrimitive.Thumb>
-                  </SliderPrimitive.Control>
-                </SliderPrimitive.Root>
+                />
               </div>
 
               {deltaPx !== 0 && (

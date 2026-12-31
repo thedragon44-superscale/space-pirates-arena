@@ -3,9 +3,9 @@
 // True Play/Pause (preserves playback position), dedicated Stop, 20Hz seek scrubber,
 // tabular 0:04.2 / 0:18.5 readout, CLEAN | RADIO filter toggle, and volume/mute.
 import React from 'react';
-import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { Pause, Play, Radio, Square, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Slider } from '@/components/ui/slider';
 import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
 import { useAdminAudioStore } from '@/stores/useAdminAudioStore';
 
@@ -148,9 +148,11 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
           <Square className="size-3" />
         </button>
 
-        {/* Seekable Broadcast Meter Slider */}
+        {/* Seekable Recessed LED Slider */}
         <div className="flex-1 min-w-[90px] px-1">
-          <SliderPrimitive.Root
+          <Slider
+            aria-label="Audio playback position"
+            accent="cyan"
             value={displayCurrent}
             min={0}
             max={Math.max(0.1, displayDuration)}
@@ -160,23 +162,7 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
               const scalar = Array.isArray(raw) ? Number(raw[0]) : Number(raw);
               if (Number.isFinite(scalar)) seek(scalar);
             }}
-            className="w-full"
-          >
-            <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none data-disabled:opacity-40">
-              <SliderPrimitive.Track className="relative h-3 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] w-full">
-                <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
-                  <SkinChrome slot="progress-fill" tone="cyan" className="inset-y-[2px]" />
-                </SliderPrimitive.Indicator>
-                <SkinChrome slot="slider-track" tone="cyan" className="z-10" />
-              </SliderPrimitive.Track>
-              <SliderPrimitive.Thumb
-                aria-label="Audio playback position"
-                className="relative block w-3 h-4.5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none"
-              >
-                <SkinChrome slot="slider-thumb" tone="cyan" />
-              </SliderPrimitive.Thumb>
-            </SliderPrimitive.Control>
-          </SliderPrimitive.Root>
+          />
         </div>
 
         {/* Tabular Timecode Readout */}
@@ -231,8 +217,10 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
               )}
             </button>
             {!compact && (
-              <div className="w-14">
-                <SliderPrimitive.Root
+              <div className="w-16">
+                <Slider
+                  aria-label="Audio volume"
+                  accent="amber"
                   value={muted ? 0 : Math.round(volume * 100)}
                   min={0}
                   max={100}
@@ -241,23 +229,7 @@ export const TacticalAudioStrip: React.FC<TacticalAudioStripProps> = ({
                     const scalar = Array.isArray(raw) ? Number(raw[0]) : Number(raw);
                     if (Number.isFinite(scalar)) setVolume(scalar / 100);
                   }}
-                  className="w-full"
-                >
-                  <SliderPrimitive.Control className="relative flex w-full touch-none items-center select-none">
-                    <SliderPrimitive.Track className="relative h-2.5 grow overflow-hidden rounded-none bg-[var(--spa-bg-obsidian)] w-full">
-                      <SliderPrimitive.Indicator className="relative h-full overflow-hidden">
-                        <SkinChrome slot="progress-fill" tone="amber" className="inset-y-[2px]" />
-                      </SliderPrimitive.Indicator>
-                      <SkinChrome slot="slider-track" tone="amber" className="z-10" />
-                    </SliderPrimitive.Track>
-                    <SliderPrimitive.Thumb
-                      aria-label="Audio volume"
-                      className="relative block w-2.5 h-3.5 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none"
-                    >
-                      <SkinChrome slot="slider-thumb" tone="amber" />
-                    </SliderPrimitive.Thumb>
-                  </SliderPrimitive.Control>
-                </SliderPrimitive.Root>
+                />
               </div>
             )}
           </div>

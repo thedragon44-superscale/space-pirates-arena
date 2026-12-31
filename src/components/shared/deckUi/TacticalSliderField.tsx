@@ -1,11 +1,10 @@
 // src/components/admin/ui/TacticalSliderField.tsx
 // Broadcast Deck slider + numeric composite wrapped in TacticalField.
-// Uses @base-ui/react/slider directly with Toonami .spa-meter-track + 12x18px studio fader thumb.
+// Uses canonical skinned <Slider /> (slider_track.webp + LED rail + white-leather slider_thumb.webp).
 import React from 'react';
-import { Slider as SliderPrimitive } from '@base-ui/react/slider';
 import { Infinity as InfinityIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { SkinChrome } from '@/components/ui/tactical/SkinChrome';
+import { Slider } from '@/components/ui/slider';
 import { TacticalField } from './TacticalField';
 import { TacticalNumberInput } from './TacticalNumberInput';
 import type { DeckControlSize } from './DeckButton';
@@ -92,9 +91,11 @@ export const TacticalSliderField: React.FC<TacticalSliderFieldProps> = ({
       className={className}
     >
       <div className="flex items-center gap-2">
-        {/* Broadcast Meter Track Slider */}
-        <div className="flex-1 min-w-[80px] py-1">
-          <SliderPrimitive.Root
+        {/* Recessed LED Hardware Slider */}
+        <div className="flex-1 min-w-[80px]">
+          <Slider
+            aria-label={label}
+            accent={accent}
             value={clampedSliderVal}
             min={min}
             max={max}
@@ -109,25 +110,7 @@ export const TacticalSliderField: React.FC<TacticalSliderFieldProps> = ({
                 onChange(clamped);
               }
             }}
-            className="w-full"
-          >
-            <SliderPrimitive.Control className="relative flex w-full min-h-6 touch-none items-center select-none data-disabled:opacity-40">
-              <SliderPrimitive.Track className="relative h-4 grow overflow-hidden rounded-none bg-[var(--spa-surface-well)] select-none w-full">
-                <SliderPrimitive.Indicator
-                  className="relative h-full overflow-hidden select-none"
-                >
-                  <SkinChrome slot="progress-fill" tone={accent} className="inset-y-[3px]" />
-                </SliderPrimitive.Indicator>
-                <SkinChrome slot="slider-track" className="z-10" />
-              </SliderPrimitive.Track>
-              <SliderPrimitive.Thumb
-                aria-label={label}
-                className="relative flex items-center justify-center w-[18px] h-6 shrink-0 cursor-pointer rounded-none border-0 bg-transparent outline-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] spa-snap hover:brightness-110 focus-visible:brightness-110 focus-visible:drop-shadow-[0_0_5px_var(--spa-cyan)] disabled:pointer-events-none"
-              >
-                <SkinChrome slot="slider-thumb" />
-              </SliderPrimitive.Thumb>
-            </SliderPrimitive.Control>
-          </SliderPrimitive.Root>
+          />
         </div>
 
         {/* Flush Numeric Readout or Unlimited Indicator */}
