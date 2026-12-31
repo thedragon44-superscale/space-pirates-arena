@@ -113,8 +113,16 @@ export const useShellStore = create<ShellStoreState>((set, get) => ({
     return warnings;
   },
 
-  setAdminTabBridge: (activeAdminTab, onNavigateAdminTab) =>
-    set({ activeAdminTab, onNavigateAdminTab }),
+  setAdminTabBridge: (activeAdminTab, onNavigateAdminTab) => {
+    const state = get();
+    if (
+      state.activeAdminTab === activeAdminTab &&
+      state.onNavigateAdminTab === onNavigateAdminTab
+    ) {
+      return;
+    }
+    set({ activeAdminTab, onNavigateAdminTab });
+  },
 
   setPendingAdminTab: (pendingAdminTab) => set({ pendingAdminTab }),
 }));

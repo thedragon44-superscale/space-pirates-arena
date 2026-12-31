@@ -178,31 +178,43 @@ export const SPAAdminDashboard: React.FC<SPAAdminDashboardProps> = ({
     [onSelectSuite]
   );
 
+  const applyAdminConfigTabRouteRef = useRef(applyAdminConfigTabRoute);
+  applyAdminConfigTabRouteRef.current = applyAdminConfigTabRoute;
+
+  const stableAdminTabBridge = useCallback((next: AdminConfigTab) => {
+    applyAdminConfigTabRouteRef.current(next);
+  }, []);
+
   // Consume cross-suite Jump-to-Tab intent (e.g. from DeveloperSettingsDashboard -> SPAAdminDashboard)
   const pendingAdminTab = useShellStore((s) => s.pendingAdminTab);
+  const setAdminTabBridge = useShellStore((s) => s.setAdminTabBridge);
   useEffect(() => {
     if (!pendingAdminTab) return;
     useShellStore.getState().setPendingAdminTab(null);
     if (pendingAdminTab !== 'dev-tuning') {
-      applyAdminConfigTabRoute(pendingAdminTab);
+      applyAdminConfigTabRouteRef.current(pendingAdminTab);
     }
-  }, [pendingAdminTab, applyAdminConfigTabRoute]);
+  }, [pendingAdminTab]);
 
   // Bridge shell-mounted VariableInfoModal "Jump to Tab" navigation into this workbench
+  const configTab: AdminConfigTab | undefined =
+    activeTab === 'store' || activeTab === 'login-spread'
+      ? undefined
+      : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
+        ? 'game-modes'
+        : activeTab === 'lore-ai' && navRoute.loreSubTab === 'pilots'
+          ? 'pilot-creator'
+          : activeTab;
+
   useEffect(() => {
-    const configTab: AdminConfigTab | undefined =
-      activeTab === 'store' || activeTab === 'login-spread'
-        ? undefined
-        : activeTab === 'rulesets' && arenaConfigSubTab === 'modes'
-          ? 'game-modes'
-          : activeTab === 'lore-ai' && navRoute.loreSubTab === 'pilots'
-            ? 'pilot-creator'
-            : activeTab;
-    useShellStore.getState().setAdminTabBridge(configTab, applyAdminConfigTabRoute);
+    setAdminTabBridge(configTab, stableAdminTabBridge);
+  }, [configTab, setAdminTabBridge, stableAdminTabBridge]);
+
+  useEffect(() => {
     return () => {
-      useShellStore.getState().setAdminTabBridge(undefined, null);
+      setAdminTabBridge(undefined, null);
     };
-  }, [activeTab, arenaConfigSubTab, navRoute.loreSubTab, applyAdminConfigTabRoute]);
+  }, [setAdminTabBridge]);
 
   // Warn via GlobalNavHeader guard if Ruleset, Resource, or Unit drafts have unsaved edits
   useNavigationGuard('spa-admin', () => {

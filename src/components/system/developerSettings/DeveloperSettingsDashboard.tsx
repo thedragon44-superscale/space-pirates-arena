@@ -1,6 +1,7 @@
 // src/components/system/developerSettings/DeveloperSettingsDashboard.tsx
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, SlidersHorizontal } from 'lucide-react';
+import type { AdminConfigTab } from '../../../constants/variableDocs';
 import { useDisplayConfigStore } from '../../../config/displayConfigResolver';
 import { SEAT_PALETTE_LABELS, useSettingsStore } from '../../../config/settingsStore';
 import { useShellStore, useSubmodeTag } from '../../../config/shellStore';
@@ -48,23 +49,29 @@ export const DeveloperSettingsDashboard: React.FC<DeveloperSettingsProps> = ({
   const [filterQuery, setFilterQuery] = useState('');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
+  const setAdminTabBridge = useShellStore((s) => s.setAdminTabBridge);
+  const onSelectSuiteRef = useRef(onSelectSuite);
+  onSelectSuiteRef.current = onSelectSuite;
+
+  const stableAdminTabBridge = useCallback((next: AdminConfigTab) => {
+    if (next === 'dev-tuning') {
+      setFilterQuery('');
+      return;
+    }
+    if (onSelectSuiteRef.current) {
+      useShellStore.getState().setPendingAdminTab(next);
+      onSelectSuiteRef.current('spa-admin');
+    }
+  }, []);
+
   // Bridge shell-mounted VariableInfoModal "Locate & Highlight / Jump to Tab" into Developer Settings
   useEffect(() => {
     if (!isAdmin) return;
-    useShellStore.getState().setAdminTabBridge('dev-tuning', (next) => {
-      if (next === 'dev-tuning') {
-        setFilterQuery('');
-        return;
-      }
-      if (onSelectSuite) {
-        useShellStore.getState().setPendingAdminTab(next);
-        onSelectSuite('spa-admin');
-      }
-    });
+    setAdminTabBridge('dev-tuning', stableAdminTabBridge);
     return () => {
-      useShellStore.getState().setAdminTabBridge(undefined, null);
+      setAdminTabBridge(undefined, null);
     };
-  }, [isAdmin, onSelectSuite]);
+  }, [isAdmin, setAdminTabBridge, stableAdminTabBridge]);
 
   const videoPreset = useSettingsStore((s) => s.videoPreset);
   const seatColorPalette = useSettingsStore((s) => s.seatColorPalette);
