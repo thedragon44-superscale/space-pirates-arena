@@ -66,7 +66,14 @@ func GetPlayerStoreCart(playerID int) ([]models.StoreCartItem, error) {
 		listings = append(listings, l)
 		items = append(items, ci)
 	}
-	_ = enrichStoreListingsBatch(listings, playerID)
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+
+	if err := enrichStoreListingsBatch(listings, playerID); err != nil {
+		return nil, err
+	}
 	for i := range items {
 		items[i].Listing = listings[i]
 	}
@@ -199,7 +206,13 @@ func CheckoutStoreWithSpaceBucksTx(playerID int, req models.StoreCheckoutRequest
 		lockedListings[l.ID] = l
 		orderedListings = append(orderedListings, l)
 	}
-	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 
 	if len(lockedListings) != len(agg) {
 		return nil, ErrStoreListingNotFound
@@ -504,7 +517,7 @@ func loadOrderItemsBatch(orders []models.StoreOrder) error {
 			orders[idx].Items = append(orders[idx].Items, oi)
 		}
 	}
-	return nil
+	return rows.Err()
 }
 
 func scanStoreOrderRows(rows *sql.Rows) ([]models.StoreOrder, error) {
@@ -518,6 +531,7 @@ func scanStoreOrderRows(rows *sql.Rows) ([]models.StoreOrder, error) {
 			&o.SubtotalCents, &o.DiscountCents, &o.TotalCents,
 			&promoID, &o.PromoCodeSnapshot, &o.Status, &o.CreatedAt, &paidAt, &fulfilledAt,
 		); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
 		if promoID.Valid {
@@ -534,6 +548,13 @@ func scanStoreOrderRows(rows *sql.Rows) ([]models.StoreOrder, error) {
 		}
 		out = append(out, o)
 	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	// Release the primary query connection before issuing the batched order-items query.
+	_ = rows.Close()
+
 	if err := loadOrderItemsBatch(out); err != nil {
 		return nil, err
 	}

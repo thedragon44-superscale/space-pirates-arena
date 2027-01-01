@@ -9,7 +9,31 @@ import (
 	"time"
 
 	"space-pirates-arena-server/internal/models"
+
+	"github.com/lib/pq"
 )
+
+func isCatalogDoctrineCompatibleWithMacro(
+	layer, macroObjective, targetPriority, tacticalManeuver string,
+	compatibleMacros []string,
+) bool {
+	if (layer == "targeting" || layer == "tactical") && len(compatibleMacros) > 0 {
+		normMacro := models.NormalizeMacroObjective(macroObjective)
+		for _, m := range compatibleMacros {
+			if models.NormalizeMacroObjective(m) == normMacro {
+				return true
+			}
+		}
+		return false
+	}
+	if layer == "targeting" {
+		return models.IsTargetPriorityCompatibleWithMacro(macroObjective, targetPriority)
+	}
+	if layer == "tactical" {
+		return models.IsTacticalManeuverCompatibleWithMacro(macroObjective, tacticalManeuver)
+	}
+	return true
+}
 
 func normalizeFleetCommanderConfigForSave(src *models.FleetCommanderConfig) string {
 	if src == nil {
@@ -148,21 +172,52 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		macroObjective   string
 		targetPriority   string
 		tacticalManeuver string
+		compatibleMacros []string
 	}
-	equippedDocs := make([]equippedDocMeta, 0, len(p.DoctrineIDs))
+	uniqueDocIDs := make([]int64, 0, len(p.DoctrineIDs))
+	seenDocPre := make(map[int]bool, len(p.DoctrineIDs))
+	for _, docID := range p.DoctrineIDs {
+		if docID > 0 && !seenDocPre[docID] {
+			seenDocPre[docID] = true
+			uniqueDocIDs = append(uniqueDocIDs, int64(docID))
+		}
+	}
+	docMetaByID := make(map[int]equippedDocMeta, len(uniqueDocIDs))
+	if len(uniqueDocIDs) > 0 {
+		dRows, err := tx.Query(`
+			SELECT doctrine_id, slug, brain_layer, macro_objective, target_priority, tactical_maneuver,
+			       COALESCE(compatible_macros, '{}'::text[])
+			  FROM public.spa_catalog_doctrines
+			 WHERE doctrine_id = ANY($1)
+		`, pq.Array(uniqueDocIDs))
+		if err != nil {
+			return 0, fmt.Errorf("lookup doctrines for pilot %s: %w", p.Slug, err)
+		}
+		for dRows.Next() {
+			var meta equippedDocMeta
+			if err := dRows.Scan(&meta.id, &meta.slug, &meta.layer, &meta.macroObjective, &meta.targetPriority, &meta.tacticalManeuver, pq.Array(&meta.compatibleMacros)); err != nil {
+				_ = dRows.Close()
+				return 0, fmt.Errorf("scan doctrine for pilot %s: %w", p.Slug, err)
+			}
+			docMetaByID[meta.id] = meta
+		}
+		if err := dRows.Err(); err != nil {
+			_ = dRows.Close()
+			return 0, err
+		}
+		if err := dRows.Close(); err != nil {
+			return 0, err
+		}
+	}
+	equippedDocs := make([]equippedDocMeta, 0, len(uniqueDocIDs))
 	var selectedMacro *equippedDocMeta
 	for _, docID := range p.DoctrineIDs {
 		if docID <= 0 {
 			continue
 		}
-		var meta equippedDocMeta
-		meta.id = docID
-		if err := tx.QueryRow(`
-			SELECT slug, brain_layer, macro_objective, target_priority, tactical_maneuver
-			  FROM public.spa_catalog_doctrines
-			 WHERE doctrine_id = $1
-		`, docID).Scan(&meta.slug, &meta.layer, &meta.macroObjective, &meta.targetPriority, &meta.tacticalManeuver); err != nil {
-			return 0, fmt.Errorf("unknown doctrine %d for pilot %s: %w", docID, p.Slug, err)
+		meta, ok := docMetaByID[docID]
+		if !ok {
+			return 0, fmt.Errorf("unknown doctrine %d for pilot %s: %w", docID, p.Slug, sql.ErrNoRows)
 		}
 		if !allowedSet[meta.layer] {
 			return 0, fmt.Errorf("rank %s cannot equip doctrine %d of layer %q", p.RankSlug, docID, meta.layer)
@@ -175,13 +230,13 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 	}
 	if selectedMacro != nil {
 		for _, meta := range equippedDocs {
-			if meta.layer == "targeting" && !models.IsTargetPriorityCompatibleWithMacro(selectedMacro.macroObjective, meta.targetPriority) {
+			if meta.layer == "targeting" && !isCatalogDoctrineCompatibleWithMacro(meta.layer, selectedMacro.macroObjective, meta.targetPriority, meta.tacticalManeuver, meta.compatibleMacros) {
 				return 0, fmt.Errorf(
 					"targeting doctrine %q (%s) contradicts macro objective %q on pilot %s",
 					meta.slug, meta.targetPriority, selectedMacro.macroObjective, p.Slug,
 				)
 			}
-			if meta.layer == "tactical" && !models.IsTacticalManeuverCompatibleWithMacro(selectedMacro.macroObjective, meta.tacticalManeuver) {
+			if meta.layer == "tactical" && !isCatalogDoctrineCompatibleWithMacro(meta.layer, selectedMacro.macroObjective, meta.targetPriority, meta.tacticalManeuver, meta.compatibleMacros) {
 				return 0, fmt.Errorf(
 					"tactical doctrine %q (%s) contradicts macro objective %q on pilot %s",
 					meta.slug, meta.tacticalManeuver, selectedMacro.macroObjective, p.Slug,
@@ -273,46 +328,67 @@ func upsertPilotWithKitInTx(tx *sql.Tx, p *models.PilotProfile) (int, error) {
 		return 0, fmt.Errorf("upsert spa_pilots (%s): %w", p.Slug, err)
 	}
 
-	// Re-insert ordered kit bindings (DB triggers enforce min_rank_order <= pilot.rank_order)
+	// Re-insert ordered kit bindings in batched UNNEST queries (DB triggers enforce min_rank_order <= pilot.rank_order)
+	docIDs := make([]int64, 0, len(p.DoctrineIDs))
+	docOrders := make([]int64, 0, len(p.DoctrineIDs))
 	seenDoc := make(map[int]bool, len(p.DoctrineIDs))
 	for i, docID := range p.DoctrineIDs {
 		if docID <= 0 || seenDoc[docID] {
 			continue
 		}
 		seenDoc[docID] = true
+		docIDs = append(docIDs, int64(docID))
+		docOrders = append(docOrders, int64(i))
+	}
+	if len(docIDs) > 0 {
 		if _, err := tx.Exec(`
 			INSERT INTO public.spa_pilot_kit_doctrines (pilot_id, doctrine_id, slot_order)
-			VALUES ($1, $2, $3)
-		`, pilotID, docID, i); err != nil {
-			return 0, fmt.Errorf("bind doctrine %d to pilot %s: %w", docID, p.Slug, err)
+			SELECT $1, doc_id, ord
+			  FROM UNNEST($2::int[], $3::int[]) AS t(doc_id, ord)
+		`, pilotID, pq.Array(docIDs), pq.Array(docOrders)); err != nil {
+			return 0, fmt.Errorf("bind doctrines to pilot %s: %w", p.Slug, err)
 		}
 	}
 
+	skillIDs := make([]int64, 0, len(p.SkillIDs))
+	skillOrders := make([]int64, 0, len(p.SkillIDs))
 	seenSkill := make(map[int]bool, len(p.SkillIDs))
 	for i, skID := range p.SkillIDs {
 		if skID <= 0 || seenSkill[skID] {
 			continue
 		}
 		seenSkill[skID] = true
+		skillIDs = append(skillIDs, int64(skID))
+		skillOrders = append(skillOrders, int64(i))
+	}
+	if len(skillIDs) > 0 {
 		if _, err := tx.Exec(`
 			INSERT INTO public.spa_pilot_kit_skills (pilot_id, skill_id, slot_order)
-			VALUES ($1, $2, $3)
-		`, pilotID, skID, i); err != nil {
-			return 0, fmt.Errorf("bind skill %d to pilot %s: %w", skID, p.Slug, err)
+			SELECT $1, sk_id, ord
+			  FROM UNNEST($2::int[], $3::int[]) AS t(sk_id, ord)
+		`, pilotID, pq.Array(skillIDs), pq.Array(skillOrders)); err != nil {
+			return 0, fmt.Errorf("bind skills to pilot %s: %w", p.Slug, err)
 		}
 	}
 
+	perkIDs := make([]int64, 0, len(p.PerkIDs))
+	perkOrders := make([]int64, 0, len(p.PerkIDs))
 	seenPerk := make(map[int]bool, len(p.PerkIDs))
 	for i, pkID := range p.PerkIDs {
 		if pkID <= 0 || seenPerk[pkID] {
 			continue
 		}
 		seenPerk[pkID] = true
+		perkIDs = append(perkIDs, int64(pkID))
+		perkOrders = append(perkOrders, int64(i))
+	}
+	if len(perkIDs) > 0 {
 		if _, err := tx.Exec(`
 			INSERT INTO public.spa_pilot_kit_perks (pilot_id, perk_id, slot_order)
-			VALUES ($1, $2, $3)
-		`, pilotID, pkID, i); err != nil {
-			return 0, fmt.Errorf("bind perk %d to pilot %s: %w", pkID, p.Slug, err)
+			SELECT $1, pk_id, ord
+			  FROM UNNEST($2::int[], $3::int[]) AS t(pk_id, ord)
+		`, pilotID, pq.Array(perkIDs), pq.Array(perkOrders)); err != nil {
+			return 0, fmt.Errorf("bind perks to pilot %s: %w", p.Slug, err)
 		}
 	}
 
@@ -375,8 +451,36 @@ func UpsertPilotWithKitAndCosmetic(p *models.PilotProfile, inlineKit *models.SPA
 		}
 		var persisted models.SPACosmeticKit
 		if targetKitID > 0 {
-			kitPayload.IsActive = true
-			persisted, err = UpdateSPACosmeticKitTx(tx, targetKitID, kitPayload)
+			if !p.IsPublished {
+				var existingSlug string
+				var existingPublished bool
+				if err := tx.QueryRow(`
+					SELECT slug, is_published
+					  FROM public.sp_cosmetic_kits
+					 WHERE id = $1
+				`, targetKitID).Scan(&existingSlug, &existingPublished); err != nil {
+					return 0, nil, fmt.Errorf("lookup pilot cosmetic kit %d: %w", targetKitID, err)
+				}
+				if existingPublished {
+					forked := buildDraftCosmeticKitFork(
+						kitPayload,
+						targetKitID,
+						existingSlug,
+						p.AuthorID,
+						p.IsSandboxActive,
+						p.PilotID,
+						time.Now().UnixNano(),
+					)
+					persisted, err = CreateSPACosmeticKitTx(tx, forked)
+				} else {
+					kitPayload.IsActive = true
+					kitPayload.IsSandboxActive = p.IsSandboxActive
+					persisted, err = UpdateSPACosmeticKitTx(tx, targetKitID, kitPayload)
+				}
+			} else {
+				kitPayload.IsActive = true
+				persisted, err = UpdateSPACosmeticKitTx(tx, targetKitID, kitPayload)
+			}
 		} else {
 			kitPayload.AuthorID = p.AuthorID
 			kitPayload.IsPublished = p.IsPublished
@@ -388,6 +492,8 @@ func UpsertPilotWithKitAndCosmetic(p *models.PilotProfile, inlineKit *models.SPA
 		}
 		p.CosmeticKitID = persisted.ID
 		p.CosmeticKitWireID = persisted.WireID
+		inlineKit.ID = persisted.ID
+		inlineKit.WireID = persisted.WireID
 		savedKit = &persisted
 	}
 
@@ -417,7 +523,13 @@ func DeletePilot(pilotID int) error {
 	if _, err := Conn.Exec(`DELETE FROM public.spa_pilots WHERE pilot_id = $1`, pilotID); err != nil {
 		return fmt.Errorf("delete spa_pilots: %w", err)
 	}
-	return ReloadPilotCatalogCache()
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return err
+	}
+	if err := LoadCampaignCache(); err != nil {
+		return fmt.Errorf("deleted pilot %d, but campaign cache reload failed: %w", pilotID, err)
+	}
+	return nil
 }
 
 func upsertPilotEvoEdgeInTx(tx *sql.Tx, e *models.PilotEvoEdge) (int, error) {
@@ -889,7 +1001,7 @@ func ClonePilotToDraft(sourcePilotID int, authorID int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	draftSlug := fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	draftSlug := buildDraftSlug(src.Slug, authorID, time.Now().Unix()%100000, 64)
 	baseRef := sourcePilotID
 	authorRef := authorID
 	cp := *src
@@ -924,10 +1036,6 @@ func PublishPilot(pilotID int) (int, error) {
 	if Conn == nil {
 		return 0, fmt.Errorf("database connection not initialized")
 	}
-	draft, err := GetPilotByIDFromDB(pilotID)
-	if err != nil {
-		return 0, err
-	}
 
 	tx, err := Conn.Begin()
 	if err != nil {
@@ -935,11 +1043,64 @@ func PublishPilot(pilotID int) (int, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	draft, err := getPilotByIDWithQuery(tx, pilotID)
+	if err != nil {
+		return 0, err
+	}
+
+	// Handle any unpublished cosmetic kit attached to this draft pilot inside the same transaction.
+	kitPublished := false
+	publishedKitID := draft.CosmeticKitID
+	draftKitIDToDelete := 0
+	if draft.CosmeticKitID > 0 {
+		draftKit, err := getSPACosmeticKitByIDWithQuery(tx, draft.CosmeticKitID)
+		if err != nil {
+			return 0, fmt.Errorf("load draft pilot cosmetic kit %d: %w", draft.CosmeticKitID, err)
+		}
+		if !draftKit.IsPublished {
+			if draftKit.BaseID != nil && *draftKit.BaseID > 0 {
+				liveKitID := *draftKit.BaseID
+				liveKit, err := getSPACosmeticKitByIDWithQuery(tx, liveKitID)
+				if err != nil {
+					return 0, fmt.Errorf("base cosmetic kit %d not found: %w", liveKitID, err)
+				}
+				mergedKit := mergeDraftCosmeticKitIntoLive(draftKit, liveKit)
+				if _, err := UpdateSPACosmeticKitTx(tx, liveKitID, mergedKit); err != nil {
+					return 0, fmt.Errorf("merge draft cosmetic kit %d -> %d: %w", draftKit.ID, liveKitID, err)
+				}
+				if _, err := tx.Exec(`
+					UPDATE public.sp_cosmetic_kits
+					   SET is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+					 WHERE id = $1
+				`, liveKitID); err != nil {
+					return 0, fmt.Errorf("publish merged cosmetic kit %d: %w", liveKitID, err)
+				}
+				publishedKitID = liveKitID
+				draftKitIDToDelete = draftKit.ID
+				kitPublished = true
+			} else {
+				cleanKitName := strings.TrimSpace(strings.TrimSuffix(draftKit.DisplayName, " (Draft)"))
+				if cleanKitName == "" {
+					cleanKitName = draftKit.DisplayName
+				}
+				if _, err := tx.Exec(`
+					UPDATE public.sp_cosmetic_kits
+					   SET display_name = $1, is_active = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+					 WHERE id = $2
+				`, cleanKitName, draftKit.ID); err != nil {
+					return 0, fmt.Errorf("promote draft cosmetic kit %d: %w", draftKit.ID, err)
+				}
+				publishedKitID = draftKit.ID
+				kitPublished = true
+			}
+		}
+	}
+
 	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
 	targetID := pilotID
 	if draft.BaseID != nil && *draft.BaseID > 0 {
 		targetID = *draft.BaseID
-		live, err := GetPilotByIDFromDB(targetID)
+		live, err := getPilotByIDWithQuery(tx, targetID)
 		if err != nil {
 			return 0, fmt.Errorf("base pilot %d not found: %w", targetID, err)
 		}
@@ -951,6 +1112,7 @@ func PublishPilot(pilotID int) (int, error) {
 		merged.IsPublished = true
 		merged.IsSandboxActive = false
 		merged.BaseID = nil
+		merged.CosmeticKitID = publishedKitID
 
 		if _, err := upsertPilotWithKitInTx(tx, &merged); err != nil {
 			return 0, err
@@ -958,26 +1120,51 @@ func PublishPilot(pilotID int) (int, error) {
 		if _, err := tx.Exec(`UPDATE public.spa_pilots SET is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW() WHERE pilot_id = $1`, targetID); err != nil {
 			return 0, err
 		}
-		_, _ = tx.Exec(`UPDATE public.campaign_missions SET enemy_commander_id = $1 WHERE enemy_commander_id = $2`, targetID, pilotID)
-		_, _ = tx.Exec(`UPDATE public.telemetry_barks SET commander_id = $1 WHERE commander_id = $2`, targetID, pilotID)
+		if _, err := tx.Exec(`UPDATE public.campaign_missions SET enemy_commander_id = $1 WHERE enemy_commander_id = $2`, targetID, pilotID); err != nil {
+			return 0, fmt.Errorf("remap campaign_missions enemy_commander_id %d -> %d: %w", pilotID, targetID, err)
+		}
+		if _, err := tx.Exec(`UPDATE public.telemetry_barks SET commander_id = $1 WHERE commander_id = $2`, targetID, pilotID); err != nil {
+			return 0, fmt.Errorf("remap telemetry_barks commander_id %d -> %d: %w", pilotID, targetID, err)
+		}
 		if _, err := tx.Exec(`DELETE FROM public.spa_pilots WHERE pilot_id = $1`, pilotID); err != nil {
 			return 0, err
 		}
 	} else {
+		var kitRef sql.NullInt64
+		if publishedKitID > 0 {
+			kitRef = sql.NullInt64{Int64: int64(publishedKitID), Valid: true}
+		}
 		if _, err := tx.Exec(`
 			UPDATE public.spa_pilots
-			   SET name = $1, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
-			 WHERE pilot_id = $2
-		`, cleanName, pilotID); err != nil {
+			   SET name = $1, cosmetic_kit_id = $2, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			 WHERE pilot_id = $3
+		`, cleanName, kitRef, pilotID); err != nil {
 			return 0, err
+		}
+	}
+
+	if draftKitIDToDelete > 0 {
+		if _, err := tx.Exec(`UPDATE public.spa_pilots SET cosmetic_kit_id = $1 WHERE cosmetic_kit_id = $2`, publishedKitID, draftKitIDToDelete); err != nil {
+			return 0, fmt.Errorf("remap spa_pilots cosmetic_kit_id %d -> %d: %w", draftKitIDToDelete, publishedKitID, err)
+		}
+		if _, err := tx.Exec(`DELETE FROM public.sp_cosmetic_kits WHERE id = $1`, draftKitIDToDelete); err != nil {
+			return 0, fmt.Errorf("delete merged draft cosmetic kit %d: %w", draftKitIDToDelete, err)
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
+	if kitPublished {
+		if err := ReloadSPACosmeticKitsCache(); err != nil {
+			return targetID, fmt.Errorf("published pilot %d, but cosmetic kits cache reload failed: %w", targetID, err)
+		}
+	}
 	if err := ReloadPilotCatalogCache(); err != nil {
 		return targetID, err
+	}
+	if err := LoadCampaignCache(); err != nil {
+		return targetID, fmt.Errorf("published pilot %d, but campaign cache reload failed: %w", targetID, err)
 	}
 	return targetID, nil
 }

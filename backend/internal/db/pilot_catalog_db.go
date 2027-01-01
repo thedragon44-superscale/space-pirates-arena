@@ -217,7 +217,7 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		       COALESCE(k.wire_id, 0)
 		  FROM public.spa_pilots p
 		  LEFT JOIN public.players u ON u.id = p.author_id
-		  LEFT JOIN public.sp_cosmetic_kits k ON k.id = p.cosmetic_kit_id AND k.is_active = TRUE
+		  LEFT JOIN public.sp_cosmetic_kits k ON k.id = p.cosmetic_kit_id AND k.is_active = TRUE AND k.is_published = TRUE
 		 WHERE p.is_published = TRUE
 		 ORDER BY p.pilot_id ASC
 	`)
@@ -359,11 +359,13 @@ func queryPilotCatalogSnapshot() (models.PilotCatalogSnapshot, error) {
 		return snap, fmt.Errorf("iterate spa_pilot_kit_perks: %w", err)
 	}
 
-	// 7. Evolution Trees
+	// 7. Evolution Trees (published source & target pilots only)
 	evoRows, err := Conn.Query(`
-		SELECT evo_id, source_pilot_id, target_pilot_id, dupe_cost, resource_costs, updated_at
-		  FROM public.spa_pilot_evo_trees
-		 ORDER BY evo_id ASC
+		SELECT e.evo_id, e.source_pilot_id, e.target_pilot_id, e.dupe_cost, e.resource_costs, e.updated_at
+		  FROM public.spa_pilot_evo_trees e
+		  JOIN public.spa_pilots ps ON ps.pilot_id = e.source_pilot_id AND ps.is_published = TRUE
+		  JOIN public.spa_pilots pt ON pt.pilot_id = e.target_pilot_id AND pt.is_published = TRUE
+		 ORDER BY e.evo_id ASC
 	`)
 	if err != nil {
 		return snap, fmt.Errorf("query spa_pilot_evo_trees: %w", err)
@@ -848,12 +850,28 @@ func DeleteCatalogPerk(id int) error {
 	return ReloadPilotCatalogCache()
 }
 
+type sqlQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
 func hydratePilotKitsByID(byID map[int]*models.PilotProfile) error {
-	if len(byID) == 0 {
+	return hydratePilotKitsByIDWithQuery(Conn, byID)
+}
+
+func hydratePilotKitsByIDWithQuery(q sqlQueryer, byID map[int]*models.PilotProfile) error {
+	if q == nil || len(byID) == 0 {
 		return nil
 	}
+	pilotIDs := make([]int64, 0, len(byID))
+	for pid := range byID {
+		pilotIDs = append(pilotIDs, int64(pid))
+	}
 	load := func(table, col string, apply func(p *models.PilotProfile, id int)) error {
-		rows, err := Conn.Query(`SELECT pilot_id, ` + col + ` FROM public.` + table + ` ORDER BY pilot_id ASC, slot_order ASC, ` + col + ` ASC`)
+		rows, err := q.Query(
+			`SELECT pilot_id, `+col+` FROM public.`+table+` WHERE pilot_id = ANY($1) ORDER BY pilot_id ASC, slot_order ASC, `+col+` ASC`,
+			pq.Array(pilotIDs),
+		)
 		if err != nil {
 			return err
 		}
@@ -956,19 +974,23 @@ func scanPilotFullRow(scan func(dest ...interface{}) error) (models.PilotProfile
 	return p, nil
 }
 
-// GetPilotByIDFromDB fetches any pilot (live or draft) with kit bindings directly from PostgreSQL.
-func GetPilotByIDFromDB(pilotID int) (*models.PilotProfile, error) {
-	if Conn == nil || pilotID <= 0 {
+func getPilotByIDWithQuery(q sqlQueryer, pilotID int) (*models.PilotProfile, error) {
+	if q == nil || pilotID <= 0 {
 		return nil, sql.ErrNoRows
 	}
-	p, err := scanPilotFullRow(Conn.QueryRow(selectPilotFullCols+` WHERE p.pilot_id = $1`, pilotID).Scan)
+	p, err := scanPilotFullRow(q.QueryRow(selectPilotFullCols+` WHERE p.pilot_id = $1`, pilotID).Scan)
 	if err != nil {
 		return nil, err
 	}
-	if err := hydratePilotKitsByID(map[int]*models.PilotProfile{p.PilotID: &p}); err != nil {
+	if err := hydratePilotKitsByIDWithQuery(q, map[int]*models.PilotProfile{p.PilotID: &p}); err != nil {
 		return nil, err
 	}
 	return &p, nil
+}
+
+// GetPilotByIDFromDB fetches any pilot (live or draft) with kit bindings directly from PostgreSQL.
+func GetPilotByIDFromDB(pilotID int) (*models.PilotProfile, error) {
+	return getPilotByIDWithQuery(Conn, pilotID)
 }
 
 // ListPilotsScoped queries public.spa_pilots filtered by ContentScopeFilter (live, drafts, or nested sandbox picker).

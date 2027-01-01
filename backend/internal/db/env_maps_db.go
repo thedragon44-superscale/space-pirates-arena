@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -14,6 +15,349 @@ import (
 	"github.com/lib/pq"
 	"space-pirates-arena-server/internal/models"
 )
+
+type dbQueryer interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// loadEnvBlueprintByID reads an env_blueprints row authoritatively from PostgreSQL (optionally locking it FOR UPDATE).
+func loadEnvBlueprintByID(q dbQueryer, blueprintID int, forUpdate bool) (models.EnvBlueprint, error) {
+	query := `SELECT eb.blueprint_id, eb.name, eb.object_type, COALESCE(eb.visual_preset, ''),
+	                 eb.components, eb.orbiting_children, eb.physics_profile, eb.motion_profile,
+	                 eb.bounding_radius, eb.is_enabled, eb.owner_player_id,
+	                 eb.is_universal, eb.author_id, eb.is_published, eb.is_sandbox_active, eb.base_id
+	          FROM env_blueprints eb
+	          WHERE eb.blueprint_id = $1`
+	if forUpdate {
+		query += ` FOR UPDATE`
+	}
+	var bp models.EnvBlueprint
+	var compRaw, childRaw, physRaw, motRaw []byte
+	var ownerID, authorID, baseID sql.NullInt64
+	if err := q.QueryRow(query, blueprintID).Scan(
+		&bp.BlueprintID, &bp.Name, &bp.ObjectType, &bp.VisualPreset,
+		&compRaw, &childRaw, &physRaw, &motRaw,
+		&bp.BoundingRadius, &bp.IsEnabled, &ownerID,
+		&bp.IsUniversal, &authorID, &bp.IsPublished, &bp.IsSandboxActive, &baseID,
+	); err != nil {
+		return models.EnvBlueprint{}, err
+	}
+	if ownerID.Valid {
+		v := int(ownerID.Int64)
+		bp.OwnerPlayerID = &v
+	}
+	if authorID.Valid {
+		v := int(authorID.Int64)
+		bp.AuthorID = &v
+	}
+	if baseID.Valid {
+		v := int(baseID.Int64)
+		bp.BaseID = &v
+	}
+	bp.Components = make([]models.EnvComponentSpec, 0)
+	bp.OrbitingChildren = make([]models.OrbitingChildSpec, 0)
+	_ = json.Unmarshal(compRaw, &bp.Components)
+	_ = json.Unmarshal(childRaw, &bp.OrbitingChildren)
+	_ = json.Unmarshal(physRaw, &bp.PhysicsProfile)
+	_ = json.Unmarshal(motRaw, &bp.MotionProfile)
+	if bp.PhysicsProfile.ImmuneUnitClasses == nil {
+		bp.PhysicsProfile.ImmuneUnitClasses = make([]string, 0)
+	}
+	if bp.PhysicsProfile.VisualRangeMult <= 0 {
+		bp.PhysicsProfile.VisualRangeMult = 1.0
+	}
+	if bp.PhysicsProfile.ProjectileBehavior == "" {
+		bp.PhysicsProfile.ProjectileBehavior = "block"
+	}
+	if bp.MotionProfile.Mode == "" {
+		bp.MotionProfile.Mode = "drift_wrap"
+	}
+	return bp, nil
+}
+
+// loadBlueprintRadiiMap loads authoritative bounding_radius values for child blueprints from PostgreSQL.
+func loadBlueprintRadiiMap(q dbQueryer, children []models.OrbitingChildSpec) (map[int]models.EnvBlueprint, error) {
+	if len(children) == 0 {
+		return map[int]models.EnvBlueprint{}, nil
+	}
+	ids := make([]int64, 0, len(children))
+	seen := make(map[int]bool, len(children))
+	for _, ch := range children {
+		if ch.ChildBlueprintID > 0 && !seen[ch.ChildBlueprintID] {
+			seen[ch.ChildBlueprintID] = true
+			ids = append(ids, int64(ch.ChildBlueprintID))
+		}
+	}
+	if len(ids) == 0 {
+		return map[int]models.EnvBlueprint{}, nil
+	}
+	rows, err := q.Query(
+		`SELECT blueprint_id, bounding_radius FROM env_blueprints WHERE blueprint_id = ANY($1)`,
+		pq.Array(ids),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[int]models.EnvBlueprint, len(ids))
+	for rows.Next() {
+		var id int
+		var radius float64
+		if err := rows.Scan(&id, &radius); err != nil {
+			return nil, err
+		}
+		out[id] = models.EnvBlueprint{BlueprintID: id, BoundingRadius: radius}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// replaceMapPlacementsTx replaces all map_env_placements for mapID in two passes (resolving ParentIndex links).
+func replaceMapPlacementsTx(tx *sql.Tx, mapID int, placements []models.MapEnvPlacement) ([]models.MapEnvPlacement, error) {
+	if _, err := tx.Exec(`DELETE FROM map_env_placements WHERE map_id = $1`, mapID); err != nil {
+		return nil, err
+	}
+
+	insertedIDs := make([]int, len(placements))
+	for i := range placements {
+		p := &placements[i]
+		scale := p.Scale
+		if scale <= 0 {
+			scale = 1.0
+		}
+		ov := []byte("{}")
+		if len(p.Overrides) > 0 {
+			ov = p.Overrides
+		}
+		var newID int
+		err := tx.QueryRow(
+			`INSERT INTO map_env_placements (
+				map_id, blueprint_id, pos_x, pos_y, scale, angle,
+				vel_x, vel_y, parent_placement_id, orbit_radius, orbit_speed, overrides
+			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11)
+			RETURNING placement_id`,
+			mapID, p.BlueprintID, p.PosX, p.PosY, scale, p.Angle,
+			p.VelX, p.VelY, p.OrbitRadius, p.OrbitSpeed, ov,
+		).Scan(&newID)
+		if err != nil {
+			return nil, err
+		}
+		insertedIDs[i] = newID
+		p.PlacementID = newID
+		p.MapID = mapID
+		p.Scale = scale
+		p.ParentPlacementID = nil
+	}
+
+	for i := range placements {
+		p := &placements[i]
+		if p.ParentIndex != nil {
+			idx := *p.ParentIndex
+			if idx >= 0 && idx < len(insertedIDs) && idx != i {
+				parentID := insertedIDs[idx]
+				if _, err := tx.Exec(
+					`UPDATE map_env_placements SET parent_placement_id = $1 WHERE placement_id = $2`,
+					parentID, p.PlacementID,
+				); err != nil {
+					return nil, err
+				}
+				p.ParentPlacementID = &parentID
+			}
+		}
+	}
+	return placements, nil
+}
+
+// syncMapSeatAnchorsTx derives command_base seat anchors from placements using authoritative DB blueprint metadata
+// (falling back to explicitAnchors if provided) and atomically replaces map_seat_anchors for mapID.
+func syncMapSeatAnchorsTx(tx *sql.Tx, mapID int, placements []models.MapEnvPlacement, explicitAnchors []models.MapSeatAnchor) error {
+	bpMeta := make(map[int]struct {
+		objectType   string
+		visualPreset string
+	})
+	if len(placements) > 0 {
+		bpIDs := make([]int64, 0, len(placements))
+		seen := make(map[int]bool, len(placements))
+		for _, p := range placements {
+			if p.BlueprintID > 0 && !seen[p.BlueprintID] {
+				seen[p.BlueprintID] = true
+				bpIDs = append(bpIDs, int64(p.BlueprintID))
+			}
+		}
+		if len(bpIDs) > 0 {
+			rows, err := tx.Query(
+				`SELECT blueprint_id, object_type, COALESCE(visual_preset, '')
+				 FROM env_blueprints
+				 WHERE blueprint_id = ANY($1)`,
+				pq.Array(bpIDs),
+			)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var id int
+				var objType, preset string
+				if err := rows.Scan(&id, &objType, &preset); err != nil {
+					_ = rows.Close()
+					return err
+				}
+				bpMeta[id] = struct {
+					objectType   string
+					visualPreset string
+				}{objectType: objType, visualPreset: preset}
+			}
+			if err := rows.Err(); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if err := rows.Close(); err != nil {
+				return err
+			}
+		}
+	}
+
+	derivedAnchors := make([]models.MapSeatAnchor, 0, 4)
+	usedSeats := make(map[int]bool, 4)
+	for i := range placements {
+		p := &placements[i]
+		meta, ok := bpMeta[p.BlueprintID]
+		if !ok || meta.objectType != "command_base" {
+			continue
+		}
+		seatIdx, hasSeat := extractSeatIndexFromOverrides(p.Overrides)
+		if !hasSeat || usedSeats[seatIdx] {
+			seatIdx = -1
+			for cand := 0; cand < 4; cand++ {
+				if !usedSeats[cand] {
+					seatIdx = cand
+					break
+				}
+			}
+			if seatIdx < 0 {
+				continue
+			}
+		}
+		usedSeats[seatIdx] = true
+		bpID := p.BlueprintID
+		derivedAnchors = append(derivedAnchors, models.MapSeatAnchor{
+			MapID:            mapID,
+			SeatIndex:        seatIdx,
+			PosX:             p.PosX,
+			PosY:             p.PosY,
+			RotationDeg:      p.Angle * 180.0 / math.Pi,
+			BaseVisualPreset: meta.visualPreset,
+			BlueprintID:      &bpID,
+		})
+	}
+
+	var anchorsToSave []models.MapSeatAnchor
+	if len(derivedAnchors) > 0 {
+		anchorsToSave = derivedAnchors
+	} else if explicitAnchors != nil {
+		anchorsToSave = explicitAnchors
+	}
+
+	if _, err := tx.Exec(`DELETE FROM map_seat_anchors WHERE map_id = $1`, mapID); err != nil {
+		return err
+	}
+	for _, a := range anchorsToSave {
+		if a.SeatIndex < 0 || a.SeatIndex >= 4 {
+			continue
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO map_seat_anchors (
+				map_id, seat_index, pos_x, pos_y, rotation_deg, base_visual_preset, blueprint_id
+			) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			 ON CONFLICT (map_id, seat_index) DO UPDATE
+			 SET pos_x = EXCLUDED.pos_x,
+			     pos_y = EXCLUDED.pos_y,
+			     rotation_deg = EXCLUDED.rotation_deg,
+			     base_visual_preset = EXCLUDED.base_visual_preset,
+			     blueprint_id = EXCLUDED.blueprint_id`,
+			mapID, a.SeatIndex, a.PosX, a.PosY, a.RotationDeg, a.BaseVisualPreset, a.BlueprintID,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// promoteMapBlueprintsTx promotes all blueprints referenced by mapID's placements and spawn pool
+// (plus their transitive orbiting_children read directly from PostgreSQL) to published/universal.
+func promoteMapBlueprintsTx(tx *sql.Tx, mapID int) error {
+	bpRows, err := tx.Query(
+		`SELECT DISTINCT blueprint_id FROM map_env_placements WHERE map_id = $1
+		 UNION
+		 SELECT DISTINCT blueprint_id FROM map_env_spawn_pool WHERE map_id = $1`,
+		mapID,
+	)
+	if err != nil {
+		return err
+	}
+	queue := make([]int, 0)
+	visited := make(map[int]bool)
+	for bpRows.Next() {
+		var id int
+		if err := bpRows.Scan(&id); err != nil {
+			_ = bpRows.Close()
+			return err
+		}
+		if id > 0 && !visited[id] {
+			visited[id] = true
+			queue = append(queue, id)
+		}
+	}
+	if err := bpRows.Err(); err != nil {
+		_ = bpRows.Close()
+		return err
+	}
+	if err := bpRows.Close(); err != nil {
+		return err
+	}
+
+	for head := 0; head < len(queue); head++ {
+		var childRaw []byte
+		err := tx.QueryRow(
+			`SELECT orbiting_children FROM env_blueprints WHERE blueprint_id = $1`,
+			queue[head],
+		).Scan(&childRaw)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var children []models.OrbitingChildSpec
+		if len(childRaw) > 0 && json.Unmarshal(childRaw, &children) == nil {
+			for _, ch := range children {
+				if ch.ChildBlueprintID > 0 && !visited[ch.ChildBlueprintID] {
+					visited[ch.ChildBlueprintID] = true
+					queue = append(queue, ch.ChildBlueprintID)
+				}
+			}
+		}
+	}
+
+	if len(queue) == 0 {
+		return nil
+	}
+	ids := make([]int64, len(queue))
+	for i, id := range queue {
+		ids[i] = int64(id)
+	}
+	_, err = tx.Exec(
+		`UPDATE env_blueprints
+		 SET is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+		 WHERE blueprint_id = ANY($1)
+		   AND (is_universal = FALSE OR is_published = FALSE OR is_sandbox_active = TRUE)`,
+		pq.Array(ids),
+	)
+	return err
+}
 
 // --- UNIFIED MAPS & HYDRATED PLACEMENTS CRUD ---
 
@@ -433,12 +777,19 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 	var mapID int
 	if req.ID != nil && *req.ID > 0 {
 		mapID = *req.ID
+		var isPublished bool
+		if err := tx.QueryRow(`SELECT is_published FROM maps WHERE map_id = $1 FOR UPDATE`, mapID).Scan(&isPublished); err != nil {
+			return nil, err
+		}
+		if isPublished && req.IsSandboxActive {
+			return nil, fmt.Errorf("cannot enable sandbox on a published map")
+		}
 		_, err = tx.Exec(
 			`UPDATE maps
 			 SET map_name = $1, description = $2, map_type = $3, width = $4, height = $5,
 			     max_floating_objects = COALESCE($6, max_floating_objects),
 			     float_spawn_interval_sec = COALESCE($7, float_spawn_interval_sec),
-			     is_sandbox_active = $8,
+			     is_sandbox_active = CASE WHEN is_published = FALSE THEN $8 ELSE FALSE END,
 			     updated_at = NOW()
 			 WHERE map_id = $9`,
 			req.Name, req.Description, mapType, req.Width, req.Height,
@@ -447,10 +798,10 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(`DELETE FROM map_env_placements WHERE map_id = $1`, mapID); err != nil {
-			return nil, err
-		}
 	} else {
+		if req.IsPublished && req.IsSandboxActive {
+			return nil, fmt.Errorf("cannot enable sandbox on a published map")
+		}
 		maxFloat := 6
 		if req.MaxFloatingObjects != nil && *req.MaxFloatingObjects >= 0 {
 			maxFloat = *req.MaxFloatingObjects
@@ -466,6 +817,7 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 		} else if req.OwnerPlayerID != nil && *req.OwnerPlayerID > 0 {
 			ownerArg = *req.OwnerPlayerID
 		}
+		sandboxActive := req.IsSandboxActive && !req.IsPublished
 		err = tx.QueryRow(
 			`INSERT INTO maps (
 				map_key, map_name, description, map_type, width, height,
@@ -476,131 +828,18 @@ func SaveUniversalMap(req models.SaveUniversalMapRequest) (*models.UniversalMapD
 			 RETURNING map_id`,
 			mapKey, req.Name, req.Description, mapType, req.Width, req.Height,
 			maxFloat, floatInt, ownerArg, req.IsPublished,
-			req.AuthorID, req.IsPublished, req.IsSandboxActive, req.BaseID,
+			req.AuthorID, req.IsPublished, sandboxActive, req.BaseID,
 		).Scan(&mapID)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	insertedIDs := make([]int, len(req.Placements))
-	for i := range req.Placements {
-		p := &req.Placements[i]
-		scale := p.Scale
-		if scale <= 0 {
-			scale = 1.0
-		}
-		ov := []byte("{}")
-		if len(p.Overrides) > 0 {
-			ov = p.Overrides
-		}
-		var newID int
-		err := tx.QueryRow(
-			`INSERT INTO map_env_placements (
-				map_id, blueprint_id, pos_x, pos_y, scale, angle,
-				vel_x, vel_y, parent_placement_id, orbit_radius, orbit_speed, overrides
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11)
-			RETURNING placement_id`,
-			mapID, p.BlueprintID, p.PosX, p.PosY, scale, p.Angle,
-			p.VelX, p.VelY, p.OrbitRadius, p.OrbitSpeed, ov,
-		).Scan(&newID)
-		if err != nil {
-			return nil, err
-		}
-		insertedIDs[i] = newID
+	if _, err := replaceMapPlacementsTx(tx, mapID, req.Placements); err != nil {
+		return nil, err
 	}
-
-	for i := range req.Placements {
-		p := &req.Placements[i]
-		if p.ParentIndex != nil {
-			idx := *p.ParentIndex
-			if idx >= 0 && idx < len(insertedIDs) && idx != i {
-				if _, err := tx.Exec(
-					`UPDATE map_env_placements SET parent_placement_id = $1 WHERE placement_id = $2`,
-					insertedIDs[idx], insertedIDs[i],
-				); err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-
-	// Derive seat anchors from placed command_base blueprints (or explicit req.SeatAnchors)
-	EnvCache.Mu.RLock()
-	bpSnap := EnvCache.Blueprints
-	EnvCache.Mu.RUnlock()
-
-	derivedAnchors := make([]models.MapSeatAnchor, 0, 4)
-	usedSeats := make(map[int]bool, 4)
-	for i := range req.Placements {
-		p := &req.Placements[i]
-		bp, ok := bpSnap[p.BlueprintID]
-		if !ok || bp.ObjectType != "command_base" {
-			continue
-		}
-		seatIdx, hasSeat := extractSeatIndexFromOverrides(p.Overrides)
-		if !hasSeat || usedSeats[seatIdx] {
-			seatIdx = -1
-			for cand := 0; cand < 4; cand++ {
-				if !usedSeats[cand] {
-					seatIdx = cand
-					break
-				}
-			}
-			if seatIdx < 0 {
-				continue
-			}
-		}
-		usedSeats[seatIdx] = true
-		bpID := bp.BlueprintID
-		derivedAnchors = append(derivedAnchors, models.MapSeatAnchor{
-			MapID:            mapID,
-			SeatIndex:        seatIdx,
-			PosX:             p.PosX,
-			PosY:             p.PosY,
-			RotationDeg:      p.Angle * 180.0 / math.Pi,
-			BaseVisualPreset: bp.VisualPreset,
-			BlueprintID:      &bpID,
-		})
-	}
-
-	var anchorsToSave []models.MapSeatAnchor
-	syncAnchors := false
-	if len(derivedAnchors) > 0 {
-		anchorsToSave = derivedAnchors
-		syncAnchors = true
-	} else if req.SeatAnchors != nil {
-		anchorsToSave = req.SeatAnchors
-		syncAnchors = true
-	} else {
-		// Saving placements with zero command_base objects clears stale command_base anchors
-		syncAnchors = true
-		anchorsToSave = nil
-	}
-
-	if syncAnchors {
-		if _, err := tx.Exec(`DELETE FROM map_seat_anchors WHERE map_id = $1`, mapID); err != nil {
-			return nil, err
-		}
-		for _, a := range anchorsToSave {
-			if a.SeatIndex < 0 || a.SeatIndex >= 4 {
-				continue
-			}
-			if _, err := tx.Exec(
-				`INSERT INTO map_seat_anchors (
-					map_id, seat_index, pos_x, pos_y, rotation_deg, base_visual_preset, blueprint_id
-				) VALUES ($1, $2, $3, $4, $5, $6, $7)
-				 ON CONFLICT (map_id, seat_index) DO UPDATE
-				 SET pos_x = EXCLUDED.pos_x,
-				     pos_y = EXCLUDED.pos_y,
-				     rotation_deg = EXCLUDED.rotation_deg,
-				     base_visual_preset = EXCLUDED.base_visual_preset,
-				     blueprint_id = EXCLUDED.blueprint_id`,
-				mapID, a.SeatIndex, a.PosX, a.PosY, a.RotationDeg, a.BaseVisualPreset, a.BlueprintID,
-			); err != nil {
-				return nil, err
-			}
-		}
+	if err := syncMapSeatAnchorsTx(tx, mapID, req.Placements, req.SeatAnchors); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -614,8 +853,7 @@ func DeleteUniversalMap(mapID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadEnvCache()
-	return nil
+	return LoadEnvCache()
 }
 
 // GetMapOwnership returns the author/owner ID (nil if house/live) and is_published flag for a map.
@@ -684,7 +922,8 @@ func CanPlayerAccessMap(playerID int, mapID int) bool {
 	return VerifyHouseAdmin(playerID) == nil
 }
 
-// CanPlayerUseBlueprints ensures non-admin players do not reference another player's private blueprints.
+// CanPlayerUseBlueprints ensures non-admin authors only reference published blueprints or their own drafts
+// (Migration 064 draft-pipeline contract).
 func CanPlayerUseBlueprints(playerID int, isAdmin bool, blueprintIDs []int) error {
 	if isAdmin || len(blueprintIDs) == 0 {
 		return nil
@@ -705,29 +944,29 @@ func CanPlayerUseBlueprints(playerID int, isAdmin bool, blueprintIDs []int) erro
 		`SELECT blueprint_id
 		 FROM env_blueprints
 		 WHERE blueprint_id = ANY($1)
-		   AND is_universal = FALSE
-		   AND (owner_player_id IS NULL OR owner_player_id <> $2)
+		   AND is_published = FALSE
+		   AND COALESCE(author_id, owner_player_id) IS DISTINCT FROM $2
 		 LIMIT 1`,
 		pq.Array(uniq), playerID,
 	).Scan(&blockedID)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("cannot reference another player's private blueprint (#%d)", blockedID)
+	return fmt.Errorf("cannot reference another author's unpublished blueprint (#%d)", blockedID)
 }
 
 // SetMapUniversal promotes a map to (or removes it from) the main universal roster.
-// Promoting to universal also promotes any private blueprints referenced by the map's placements
-// (and their orbiting children) so all players can render it cleanly.
+// Promoting to universal also promotes any draft blueprints referenced by the map's placements
+// or spawn pool (and their orbiting children) so all players can render it cleanly.
 func SetMapUniversal(mapID int, isUniversal bool) error {
 	tx, err := Conn.Begin()
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	res, err := tx.Exec(
 		`UPDATE maps SET is_universal = $1, is_published = $1, is_sandbox_active = CASE WHEN $1 THEN FALSE ELSE is_sandbox_active END, updated_at = NOW() WHERE map_id = $2`,
@@ -736,55 +975,17 @@ func SetMapUniversal(mapID int, isUniversal bool) error {
 	if err != nil {
 		return err
 	}
-	if rows, _ := res.RowsAffected(); rows == 0 {
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
 		return sql.ErrNoRows
 	}
 
 	if isUniversal {
-		bpRows, err := tx.Query(
-			`SELECT DISTINCT blueprint_id FROM map_env_placements WHERE map_id = $1`,
-			mapID,
-		)
-		if err != nil {
+		if err := promoteMapBlueprintsTx(tx, mapID); err != nil {
 			return err
-		}
-		queue := make([]int, 0)
-		visited := make(map[int]bool)
-		for bpRows.Next() {
-			var id int
-			if scanErr := bpRows.Scan(&id); scanErr == nil && id > 0 && !visited[id] {
-				visited[id] = true
-				queue = append(queue, id)
-			}
-		}
-		bpRows.Close()
-
-		EnvCache.Mu.RLock()
-		for head := 0; head < len(queue); head++ {
-			if bp, ok := EnvCache.Blueprints[queue[head]]; ok {
-				for _, ch := range bp.OrbitingChildren {
-					if ch.ChildBlueprintID > 0 && !visited[ch.ChildBlueprintID] {
-						visited[ch.ChildBlueprintID] = true
-						queue = append(queue, ch.ChildBlueprintID)
-					}
-				}
-			}
-		}
-		EnvCache.Mu.RUnlock()
-
-		if len(queue) > 0 {
-			ids := make([]int64, len(queue))
-			for i, id := range queue {
-				ids[i] = int64(id)
-			}
-			if _, err := tx.Exec(
-				`UPDATE env_blueprints
-				 SET is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
-				 WHERE blueprint_id = ANY($1) AND (is_universal = FALSE OR is_published = FALSE)`,
-				pq.Array(ids),
-			); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -792,159 +993,382 @@ func SetMapUniversal(mapID int, isUniversal bool) error {
 		return err
 	}
 	if isUniversal {
-		_ = LoadEnvCache()
+		return LoadEnvCache()
 	}
 	return nil
 }
 
 // SetBlueprintUniversal promotes a blueprint to (or removes it from) the main universal roster.
 func SetBlueprintUniversal(blueprintID int, isUniversal bool) error {
-	_, _, objType, err := GetBlueprintOwnership(blueprintID)
+	tx, err := Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var objType string
+	err = tx.QueryRow(`SELECT object_type FROM env_blueprints WHERE blueprint_id = $1 FOR UPDATE`, blueprintID).Scan(&objType)
 	if err != nil {
 		return err
 	}
 	if objType == "command_base" && !isUniversal {
 		return fmt.Errorf("command_base presets must remain universal")
 	}
-	res, err := Conn.Exec(
+	res, err := tx.Exec(
 		`UPDATE env_blueprints SET is_universal = $1, is_published = $1, is_sandbox_active = CASE WHEN $1 THEN FALSE ELSE is_sandbox_active END, updated_at = NOW() WHERE blueprint_id = $2`,
 		isUniversal, blueprintID,
 	)
 	if err != nil {
 		return err
 	}
-	if rows, _ := res.RowsAffected(); rows == 0 {
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
 		return sql.ErrNoRows
 	}
-	_ = LoadEnvCache()
-	return nil
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return LoadEnvCache()
 }
 
-// CloneEnvMapToDraft clones a map, its placements (preserving parent_placement_id hierarchy), and seat anchors into a draft.
+// CloneEnvMapToDraft atomically clones a map, its placements (preserving parent_placement_id hierarchy),
+// seat anchors, and map_env_spawn_pool entries into a draft owned by authorID.
 func CloneEnvMapToDraft(sourceMapID int, authorID int) (*models.UniversalMapDetail, error) {
-	src, err := GetUniversalMapDetail(sourceMapID)
+	tx, err := Conn.Begin()
 	if err != nil {
 		return nil, err
 	}
-	placements := make([]models.MapEnvPlacement, len(src.Placements))
-	idToIdx := make(map[int]int, len(src.Placements))
-	for i, hp := range src.Placements {
-		idToIdx[hp.PlacementID] = i
-		placements[i] = hp.MapEnvPlacement
+	defer func() { _ = tx.Rollback() }()
+
+	var srcName, srcDesc, srcMapType string
+	var srcW, srcH, srcFloatInt float64
+	var srcMaxFloat int
+	err = tx.QueryRow(
+		`SELECT map_name, COALESCE(description, ''), COALESCE(map_type, 'arena'),
+		        width, height, COALESCE(max_floating_objects, 6), COALESCE(float_spawn_interval_sec, 4.0)
+		 FROM maps WHERE map_id = $1`,
+		sourceMapID,
+	).Scan(&srcName, &srcDesc, &srcMapType, &srcW, &srcH, &srcMaxFloat, &srcFloatInt)
+	if err != nil {
+		return nil, err
+	}
+
+	rawPlacements, err := loadMapPlacementsTx(tx, sourceMapID)
+	if err != nil {
+		return nil, err
+	}
+	rawAnchors, err := loadMapSeatAnchorsTx(tx, sourceMapID)
+	if err != nil {
+		return nil, err
+	}
+
+	placements := make([]models.MapEnvPlacement, len(rawPlacements))
+	idToIdx := make(map[int]int, len(rawPlacements))
+	for i, p := range rawPlacements {
+		idToIdx[p.PlacementID] = i
+		placements[i] = p
 		placements[i].PlacementID = 0
 		placements[i].MapID = 0
 		placements[i].ParentPlacementID = nil
 	}
-	for i, hp := range src.Placements {
-		if hp.ParentPlacementID != nil {
-			if pIdx, ok := idToIdx[*hp.ParentPlacementID]; ok {
+	for i, p := range rawPlacements {
+		if p.ParentPlacementID != nil {
+			if pIdx, ok := idToIdx[*p.ParentPlacementID]; ok {
 				idx := pIdx
 				placements[i].ParentIndex = &idx
 			}
 		}
 	}
-	maxF := src.MaxFloatingObjects
-	floatInt := src.FloatSpawnIntervalSec
-	baseRef := sourceMapID
-	authorRef := authorID
-	req := models.SaveUniversalMapRequest{
-		Name:                  strings.TrimSpace(src.Name) + " (Draft)",
-		Description:           src.Description,
-		MapType:               src.MapType,
-		Width:                 src.Width,
-		Height:                src.Height,
-		MaxFloatingObjects:    &maxF,
-		FloatSpawnIntervalSec: &floatInt,
-		Placements:            placements,
-		SeatAnchors:           src.SeatAnchors,
-		OwnerPlayerID:         &authorRef,
-		AuthorID:              &authorRef,
-		IsUniversal:           false,
-		IsPublished:           false,
-		IsSandboxActive:       false,
-		BaseID:                &baseRef,
+
+	mapKey := "umap_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	draftName := strings.TrimSpace(srcName) + " (Draft)"
+	var newMapID int
+	err = tx.QueryRow(
+		`INSERT INTO maps (
+			map_key, map_name, description, map_type, width, height,
+			max_floating_objects, float_spawn_interval_sec,
+			owner_player_id, is_universal,
+			author_id, is_published, is_sandbox_active, base_id, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, FALSE, $9, FALSE, FALSE, $10, NOW())
+		 RETURNING map_id`,
+		mapKey, draftName, srcDesc, srcMapType, srcW, srcH,
+		srcMaxFloat, srcFloatInt, authorID, sourceMapID,
+	).Scan(&newMapID)
+	if err != nil {
+		return nil, err
 	}
-	return SaveUniversalMap(req)
+
+	if _, err := replaceMapPlacementsTx(tx, newMapID, placements); err != nil {
+		return nil, err
+	}
+	if err := syncMapSeatAnchorsTx(tx, newMapID, placements, rawAnchors); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO map_env_spawn_pool (
+			map_id, blueprint_id, spawn_weight, max_concurrent,
+			scale_override, speed_min, speed_max, min_wraps, max_wraps, is_enabled
+		)
+		SELECT $1, blueprint_id, spawn_weight, max_concurrent,
+		       scale_override, speed_min, speed_max, min_wraps, max_wraps, is_enabled
+		FROM map_env_spawn_pool
+		WHERE map_id = $2
+		ORDER BY pool_id ASC`,
+		newMapID, sourceMapID,
+	); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if err := LoadEnvCache(); err != nil {
+		return nil, err
+	}
+	return GetUniversalMapDetail(newMapID)
+}
+
+func loadMapPlacementsTx(tx *sql.Tx, mapID int) ([]models.MapEnvPlacement, error) {
+	rows, err := tx.Query(
+		`SELECT placement_id, map_id, blueprint_id, pos_x, pos_y, scale, angle,
+		        vel_x, vel_y, parent_placement_id, orbit_radius, orbit_speed, overrides
+		 FROM map_env_placements
+		 WHERE map_id = $1
+		 ORDER BY placement_id ASC`,
+		mapID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	list := make([]models.MapEnvPlacement, 0)
+	for rows.Next() {
+		var p models.MapEnvPlacement
+		var ov []byte
+		if err := rows.Scan(
+			&p.PlacementID, &p.MapID, &p.BlueprintID, &p.PosX, &p.PosY, &p.Scale, &p.Angle,
+			&p.VelX, &p.VelY, &p.ParentPlacementID, &p.OrbitRadius, &p.OrbitSpeed, &ov,
+		); err != nil {
+			return nil, err
+		}
+		if len(ov) > 0 {
+			p.Overrides = json.RawMessage(ov)
+		}
+		list = append(list, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+func loadMapSeatAnchorsTx(tx *sql.Tx, mapID int) ([]models.MapSeatAnchor, error) {
+	rows, err := tx.Query(
+		`SELECT anchor_id, map_id, seat_index, pos_x, pos_y, rotation_deg,
+		        COALESCE(base_visual_preset, ''), blueprint_id
+		 FROM map_seat_anchors
+		 WHERE map_id = $1
+		 ORDER BY seat_index ASC`,
+		mapID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	anchors := make([]models.MapSeatAnchor, 0, 4)
+	for rows.Next() {
+		var a models.MapSeatAnchor
+		var bpID sql.NullInt64
+		if err := rows.Scan(
+			&a.AnchorID, &a.MapID, &a.SeatIndex, &a.PosX, &a.PosY, &a.RotationDeg,
+			&a.BaseVisualPreset, &bpID,
+		); err != nil {
+			return nil, err
+		}
+		if bpID.Valid {
+			v := int(bpID.Int64)
+			a.BlueprintID = &v
+		}
+		anchors = append(anchors, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return anchors, nil
 }
 
 func SetEnvMapSandboxActive(mapID int, active bool) error {
-	_, err := Conn.Exec(`UPDATE maps SET is_sandbox_active = $1, updated_at = NOW() WHERE map_id = $2 AND is_published = FALSE`, active, mapID)
-	return err
+	res, err := Conn.Exec(
+		`UPDATE maps SET is_sandbox_active = $1, updated_at = NOW() WHERE map_id = $2 AND is_published = FALSE`,
+		active, mapID,
+	)
+	if err != nil {
+		return err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		var isPublished bool
+		err := Conn.QueryRow(`SELECT is_published FROM maps WHERE map_id = $1`, mapID).Scan(&isPublished)
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
+		if err != nil {
+			return err
+		}
+		if isPublished {
+			return fmt.Errorf("cannot change sandbox state on a published map")
+		}
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
-// PublishEnvMap publishes a draft map (admin only), merging into base_id if cloned.
+// PublishEnvMap atomically publishes a draft map (admin only), merging into base_id if cloned.
 func PublishEnvMap(mapID int) (int, error) {
-	src, err := GetUniversalMapDetail(mapID)
+	tx, err := Conn.Begin()
 	if err != nil {
 		return 0, err
 	}
-	if src.BaseID != nil && *src.BaseID > 0 {
-		targetID := *src.BaseID
-		placements := make([]models.MapEnvPlacement, len(src.Placements))
-		idToIdx := make(map[int]int, len(src.Placements))
-		for i, hp := range src.Placements {
-			idToIdx[hp.PlacementID] = i
-			placements[i] = hp.MapEnvPlacement
+	defer func() { _ = tx.Rollback() }()
+
+	var srcName, srcDesc, srcMapType string
+	var srcW, srcH, srcFloatInt float64
+	var srcMaxFloat int
+	var baseID sql.NullInt64
+	err = tx.QueryRow(
+		`SELECT map_name, COALESCE(description, ''), COALESCE(map_type, 'arena'),
+		        width, height, COALESCE(max_floating_objects, 6), COALESCE(float_spawn_interval_sec, 4.0),
+		        base_id
+		 FROM maps WHERE map_id = $1 FOR UPDATE`,
+		mapID,
+	).Scan(&srcName, &srcDesc, &srcMapType, &srcW, &srcH, &srcMaxFloat, &srcFloatInt, &baseID)
+	if err != nil {
+		return 0, err
+	}
+
+	cleanName := strings.TrimSuffix(srcName, " (Draft)")
+	targetID := mapID
+
+	if baseID.Valid && baseID.Int64 > 0 {
+		targetID = int(baseID.Int64)
+		var lockedTarget int
+		if err := tx.QueryRow(`SELECT map_id FROM maps WHERE map_id = $1 FOR UPDATE`, targetID).Scan(&lockedTarget); err != nil {
+			return 0, err
+		}
+
+		rawPlacements, err := loadMapPlacementsTx(tx, mapID)
+		if err != nil {
+			return 0, err
+		}
+		rawAnchors, err := loadMapSeatAnchorsTx(tx, mapID)
+		if err != nil {
+			return 0, err
+		}
+
+		placements := make([]models.MapEnvPlacement, len(rawPlacements))
+		idToIdx := make(map[int]int, len(rawPlacements))
+		for i, p := range rawPlacements {
+			idToIdx[p.PlacementID] = i
+			placements[i] = p
 			placements[i].PlacementID = 0
 			placements[i].MapID = targetID
 			placements[i].ParentPlacementID = nil
 		}
-		for i, hp := range src.Placements {
-			if hp.ParentPlacementID != nil {
-				if pIdx, ok := idToIdx[*hp.ParentPlacementID]; ok {
+		for i, p := range rawPlacements {
+			if p.ParentPlacementID != nil {
+				if pIdx, ok := idToIdx[*p.ParentPlacementID]; ok {
 					idx := pIdx
 					placements[i].ParentIndex = &idx
 				}
 			}
 		}
-		maxF := src.MaxFloatingObjects
-		floatInt := src.FloatSpawnIntervalSec
-		cleanName := strings.TrimSuffix(src.Name, " (Draft)")
-		saveReq := models.SaveUniversalMapRequest{
-			ID:                    &targetID,
-			Name:                  cleanName,
-			Description:           src.Description,
-			MapType:               src.MapType,
-			Width:                 src.Width,
-			Height:                src.Height,
-			MaxFloatingObjects:    &maxF,
-			FloatSpawnIntervalSec: &floatInt,
-			Placements:            placements,
-			SeatAnchors:           src.SeatAnchors,
-			IsUniversal:           true,
-			IsPublished:           true,
-			IsSandboxActive:       false,
-		}
-		if _, err := SaveUniversalMap(saveReq); err != nil {
+
+		if _, err := tx.Exec(
+			`UPDATE maps
+			 SET map_name = $1, description = $2, map_type = $3, width = $4, height = $5,
+			     max_floating_objects = $6, float_spawn_interval_sec = $7,
+			     is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE,
+			     updated_at = NOW()
+			 WHERE map_id = $8`,
+			cleanName, srcDesc, srcMapType, srcW, srcH, srcMaxFloat, srcFloatInt, targetID,
+		); err != nil {
 			return 0, err
 		}
-		if err := SetMapUniversal(targetID, true); err != nil {
+
+		if _, err := replaceMapPlacementsTx(tx, targetID, placements); err != nil {
 			return 0, err
 		}
-		_, _ = Conn.Exec(`UPDATE campaign_missions SET map_id = $1 WHERE map_id = $2`, targetID, mapID)
-		_ = DeleteUniversalMap(mapID)
-		return targetID, nil
+		if err := syncMapSeatAnchorsTx(tx, targetID, placements, rawAnchors); err != nil {
+			return 0, err
+		}
+
+		if _, err := tx.Exec(`DELETE FROM map_env_spawn_pool WHERE map_id = $1`, targetID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(
+			`INSERT INTO map_env_spawn_pool (
+				map_id, blueprint_id, spawn_weight, max_concurrent,
+				scale_override, speed_min, speed_max, min_wraps, max_wraps, is_enabled
+			)
+			SELECT $1, blueprint_id, spawn_weight, max_concurrent,
+			       scale_override, speed_min, speed_max, min_wraps, max_wraps, is_enabled
+			FROM map_env_spawn_pool
+			WHERE map_id = $2
+			ORDER BY pool_id ASC`,
+			targetID, mapID,
+		); err != nil {
+			return 0, err
+		}
+
+		if err := promoteMapBlueprintsTx(tx, targetID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE campaign_missions SET map_id = $1 WHERE map_id = $2`, targetID, mapID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`DELETE FROM maps WHERE map_id = $1`, mapID); err != nil {
+			return 0, err
+		}
+	} else {
+		if _, err := tx.Exec(
+			`UPDATE maps
+			 SET map_name = $1, is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			 WHERE map_id = $2`,
+			cleanName, mapID,
+		); err != nil {
+			return 0, err
+		}
+		if err := promoteMapBlueprintsTx(tx, mapID); err != nil {
+			return 0, err
+		}
 	}
 
-	cleanName := strings.TrimSuffix(src.Name, " (Draft)")
-	_, _ = Conn.Exec(`UPDATE maps SET map_name = $1 WHERE map_id = $2`, cleanName, mapID)
-	if err := SetMapUniversal(mapID, true); err != nil {
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return mapID, nil
+	if err := LoadEnvCache(); err != nil {
+		return targetID, err
+	}
+	return targetID, nil
 }
 
 func DeactivateEnvMap(mapID int) error {
 	return SetMapUniversal(mapID, false)
 }
 
-// CloneEnvBlueprintToDraft clones an env_blueprints row into a new draft owned by authorID.
+// CloneEnvBlueprintToDraft clones an env_blueprints row directly from PostgreSQL into a new draft owned by authorID.
 func CloneEnvBlueprintToDraft(sourceBPID int, authorID int) (int, error) {
-	EnvCache.Mu.RLock()
-	src, ok := EnvCache.Blueprints[sourceBPID]
-	EnvCache.Mu.RUnlock()
-	if !ok {
-		return 0, sql.ErrNoRows
+	src, err := loadEnvBlueprintByID(Conn, sourceBPID, false)
+	if err != nil {
+		return 0, err
 	}
 	if src.ObjectType == "command_base" {
 		return 0, fmt.Errorf("command_base presets are locked and cannot be cloned")
@@ -964,46 +1388,199 @@ func CloneEnvBlueprintToDraft(sourceBPID int, authorID int) (int, error) {
 }
 
 func SetEnvBlueprintSandboxActive(blueprintID int, active bool) error {
-	_, err := Conn.Exec(`UPDATE env_blueprints SET is_sandbox_active = $1, updated_at = NOW() WHERE blueprint_id = $2 AND is_published = FALSE`, active, blueprintID)
-	if err == nil {
-		_ = LoadEnvCache()
+	res, err := Conn.Exec(
+		`UPDATE env_blueprints SET is_sandbox_active = $1, updated_at = NOW() WHERE blueprint_id = $2 AND is_published = FALSE`,
+		active, blueprintID,
+	)
+	if err != nil {
+		return err
 	}
-	return err
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if aff == 0 {
+		var isPublished bool
+		err := Conn.QueryRow(`SELECT is_published FROM env_blueprints WHERE blueprint_id = $1`, blueprintID).Scan(&isPublished)
+		if errors.Is(err, sql.ErrNoRows) {
+			return sql.ErrNoRows
+		}
+		if err != nil {
+			return err
+		}
+		if isPublished {
+			return fmt.Errorf("cannot change sandbox state on a published blueprint")
+		}
+		return sql.ErrNoRows
+	}
+	return LoadEnvCache()
 }
 
-// PublishEnvBlueprint publishes a draft blueprint (admin only), merging into base_id if cloned.
+// PublishEnvBlueprint atomically publishes a draft blueprint (admin only), merging into base_id if cloned.
 func PublishEnvBlueprint(blueprintID int) (int, error) {
-	EnvCache.Mu.RLock()
-	draft, ok := EnvCache.Blueprints[blueprintID]
-	EnvCache.Mu.RUnlock()
-	if !ok {
-		return 0, sql.ErrNoRows
-	}
-	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
-	if draft.BaseID != nil && *draft.BaseID > 0 {
-		targetID := *draft.BaseID
-		merged := draft
-		merged.BlueprintID = targetID
-		merged.Name = cleanName
-		merged.IsUniversal = true
-		merged.IsPublished = true
-		merged.IsSandboxActive = false
-		if _, err := UpsertEnvBlueprint(&merged); err != nil {
-			return 0, err
-		}
-		if err := SetBlueprintUniversal(targetID, true); err != nil {
-			return 0, err
-		}
-		_, _ = Conn.Exec(`UPDATE map_env_placements SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID)
-		_, _ = Conn.Exec(`UPDATE map_env_spawn_pool SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID)
-		_ = DeleteEnvBlueprint(blueprintID)
-		return targetID, nil
-	}
-	_, _ = Conn.Exec(`UPDATE env_blueprints SET name = $1 WHERE blueprint_id = $2`, cleanName, blueprintID)
-	if err := SetBlueprintUniversal(blueprintID, true); err != nil {
+	tx, err := Conn.Begin()
+	if err != nil {
 		return 0, err
 	}
-	return blueprintID, nil
+	defer func() { _ = tx.Rollback() }()
+
+	draft, err := loadEnvBlueprintByID(tx, blueprintID, true)
+	if err != nil {
+		return 0, err
+	}
+	cleanName := strings.TrimSuffix(draft.Name, " (Draft)")
+	targetID := blueprintID
+
+	if draft.BaseID != nil && *draft.BaseID > 0 {
+		targetID = *draft.BaseID
+		var targetObjType string
+		if err := tx.QueryRow(
+			`SELECT object_type FROM env_blueprints WHERE blueprint_id = $1 FOR UPDATE`,
+			targetID,
+		).Scan(&targetObjType); err != nil {
+			return 0, err
+		}
+		if targetObjType == "command_base" || draft.ObjectType == "command_base" {
+			return 0, fmt.Errorf("command_base presets are locked and non-customizable")
+		}
+
+		// Remap any self-references in draft.OrbitingChildren before computing bounding radius / persisting.
+		for i := range draft.OrbitingChildren {
+			if draft.OrbitingChildren[i].ChildBlueprintID == blueprintID {
+				draft.OrbitingChildren[i].ChildBlueprintID = targetID
+			}
+		}
+		childRadii, err := loadBlueprintRadiiMap(tx, draft.OrbitingChildren)
+		if err != nil {
+			return 0, err
+		}
+		draft.BoundingRadius = ComputeEnvBoundingRadius(&draft, childRadii)
+
+		compBytes, err := json.Marshal(draft.Components)
+		if err != nil {
+			return 0, err
+		}
+		childBytes, err := json.Marshal(draft.OrbitingChildren)
+		if err != nil {
+			return 0, err
+		}
+		physBytes, err := json.Marshal(draft.PhysicsProfile)
+		if err != nil {
+			return 0, err
+		}
+		motBytes, err := json.Marshal(draft.MotionProfile)
+		if err != nil {
+			return 0, err
+		}
+
+		if _, err := tx.Exec(
+			`UPDATE env_blueprints
+			 SET name = $1, object_type = $2, components = $3, orbiting_children = $4,
+			     physics_profile = $5, motion_profile = $6, bounding_radius = $7,
+			     is_enabled = $8, is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE,
+			     updated_at = NOW()
+			 WHERE blueprint_id = $9`,
+			cleanName, draft.ObjectType, compBytes, childBytes,
+			physBytes, motBytes, draft.BoundingRadius, draft.IsEnabled, targetID,
+		); err != nil {
+			return 0, err
+		}
+
+		if _, err := tx.Exec(`UPDATE map_env_placements SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE map_env_spawn_pool SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE map_seat_anchors SET blueprint_id = $1 WHERE blueprint_id = $2`, targetID, blueprintID); err != nil {
+			return 0, err
+		}
+
+		// Remap any env_blueprints.orbiting_children JSONB entries referencing draft blueprintID -> targetID.
+		type orbitUpdate struct {
+			bpID     int
+			children []models.OrbitingChildSpec
+		}
+		orbitRows, err := tx.Query(
+			`SELECT blueprint_id, orbiting_children
+			 FROM env_blueprints
+			 WHERE blueprint_id <> $1
+			   AND EXISTS (
+			       SELECT 1
+			       FROM jsonb_array_elements(COALESCE(orbiting_children, '[]'::jsonb)) elem
+			       WHERE elem->>'child_blueprint_id' = $2
+			   )
+			 FOR UPDATE`,
+			blueprintID, strconv.Itoa(blueprintID),
+		)
+		if err != nil {
+			return 0, err
+		}
+		updates := make([]orbitUpdate, 0)
+		for orbitRows.Next() {
+			var parentID int
+			var raw []byte
+			if err := orbitRows.Scan(&parentID, &raw); err != nil {
+				_ = orbitRows.Close()
+				return 0, err
+			}
+			var children []models.OrbitingChildSpec
+			if err := json.Unmarshal(raw, &children); err != nil {
+				_ = orbitRows.Close()
+				return 0, fmt.Errorf("unmarshal orbiting_children for blueprint %d: %w", parentID, err)
+			}
+			changed := false
+			for i := range children {
+				if children[i].ChildBlueprintID == blueprintID {
+					children[i].ChildBlueprintID = targetID
+					changed = true
+				}
+			}
+			if changed {
+				updates = append(updates, orbitUpdate{bpID: parentID, children: children})
+			}
+		}
+		if err := orbitRows.Err(); err != nil {
+			_ = orbitRows.Close()
+			return 0, err
+		}
+		if err := orbitRows.Close(); err != nil {
+			return 0, err
+		}
+		for _, u := range updates {
+			raw, err := json.Marshal(u.children)
+			if err != nil {
+				return 0, err
+			}
+			if _, err := tx.Exec(
+				`UPDATE env_blueprints SET orbiting_children = $1, updated_at = NOW() WHERE blueprint_id = $2`,
+				raw, u.bpID,
+			); err != nil {
+				return 0, err
+			}
+		}
+
+		if _, err := tx.Exec(`DELETE FROM env_blueprints WHERE blueprint_id = $1`, blueprintID); err != nil {
+			return 0, err
+		}
+	} else {
+		if _, err := tx.Exec(
+			`UPDATE env_blueprints
+			 SET name = $1, is_universal = TRUE, is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW()
+			 WHERE blueprint_id = $2`,
+			cleanName, blueprintID,
+		); err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if err := LoadEnvCache(); err != nil {
+		return targetID, err
+	}
+	return targetID, nil
 }
 
 func DeactivateEnvBlueprint(blueprintID int) error {

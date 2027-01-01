@@ -446,3 +446,81 @@ func TestHumanPilotedUnitNeverNudgedByAvoidance(t *testing.T) {
 		t.Fatalf("human-piloted unit must never be nudged by soft avoidance: pos=%+v vel=%+v", player.Pos, player.Vel)
 	}
 }
+
+func BenchmarkStepAIWithScratch(b *testing.B) {
+	world := newTestWorld()
+	var seats [MaxSeats]Seat
+	for s := 0; s < MaxSeats; s++ {
+		seats[s].Occupied = true
+		seats[s].Kind = SpacePiratesArena.SeatKindAI
+		seats[s].TeamID = uint8(s + 1)
+	}
+
+	units := make(map[string]*Unit, 40)
+	seq := uint32(1)
+	for s := int8(0); s < MaxSeats; s++ {
+		anchor := world.SeatAnchor(s, 220)
+		base := newTestUnit("base_"+string(rune('0'+s)), seq, s, anchor, Vec2{}, 0)
+		base.IsBase = true
+		base.UnitType = "corner_base"
+		base.HullBase = 1000
+		base.Hull.Front, base.Hull.Rear, base.Hull.Port, base.Hull.Starboard = 1000, 1000, 1000, 1000
+		base.ProjectileRange = 420
+		units[base.ID] = base
+		seats[s].BaseUnitID = base.ID
+		seq++
+
+		// 2 harvesters per seat (one seeking, one returning with cargo to exercise nav + avoidance)
+		for h := 0; h < 2; h++ {
+			id := "harv_" + string(rune('0'+s)) + "_" + string(rune('0'+h))
+			harv := newTestUnit(id, seq, s, Vec2{X: 1100 + float64(s)*200, Y: 700 + float64(h)*180}, Vec2{X: 1.5, Y: 0.5}, 2.4)
+			harv.IsHarvester = true
+			harv.UnitType = "mining_barge"
+			harv.CanFire = false
+			harv.ChassisBase.CanFire = false
+			harv.CargoCapacity = 100
+			if h == 1 {
+				harv.AIState = "RETURN"
+				harv.CargoHeld = 100
+			}
+			units[id] = harv
+			seq++
+		}
+
+		// 1 combat squad of 4 ships per seat
+		for m := 0; m < 4; m++ {
+			id := "ship_" + string(rune('0'+s)) + "_" + string(rune('0'+m))
+			ship := newTestUnit(id, seq, s, Vec2{X: 1300 + float64(s)*160 + float64(m)*35, Y: 850 + float64(m)*30}, Vec2{X: 2.0, Y: 0}, 3.2)
+			ship.SquadID = int32(s*10 + 1)
+			ship.IsSquadLeader = m == 0
+			ship.SlotOffset = m
+			ship.Formation = "wedge"
+			ship.ProjectileRange = 360
+			ship.OptimalRange = 260
+			ship.HullBase = 120
+			ship.Hull.Front, ship.Hull.Rear, ship.Hull.Port, ship.Hull.Starboard = 120, 120, 120, 120
+			units[id] = ship
+			seq++
+		}
+	}
+
+	ruleset := models.SPARuleset{
+		ArenaWidth:      3200,
+		ArenaHeight:     1800,
+		BaseOffloadRadius: 140,
+		Tuning:          models.NormalizeSPATuningConfig(models.SPATuningConfig{}),
+	}
+	modeRules := models.SPAGameModeRules{SharedAlliedHealing: true}
+	scratch := newAITickScratch()
+
+	// Warm up persistent scratch & harvester nav grid buffers.
+	for warmup := uint64(1); warmup <= 5; warmup++ {
+		stepAIWithMode(units, &seats, world, nil, ruleset, modeRules, nil, warmup, nil, scratch)
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		stepAIWithMode(units, &seats, world, nil, ruleset, modeRules, nil, uint64(i+10), nil, scratch)
+	}
+}

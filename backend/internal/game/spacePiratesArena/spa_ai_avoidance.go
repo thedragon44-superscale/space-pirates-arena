@@ -168,7 +168,25 @@ func applyCorridorYieldStep(u *Unit, radA, yx, yy, yieldSpd, blend, posStep floa
 //  4. Same-squad members suppress wide peer repulsion while cruising in formation so tight
 //     formations (column, line, wedge, echelon, phalanx, diamond) hold cleanly without jitter,
 //     while yielding tangentially whenever converging or when a leader turns into a wingman.
+func ensureFloat64Slice(s []float64, n int) []float64 {
+	if cap(s) < n {
+		return make([]float64, n)
+	}
+	return s[:n]
+}
+
+func ensureUint8Slice(s []uint8, n int) []uint8 {
+	if cap(s) < n {
+		return make([]uint8, n)
+	}
+	return s[:n]
+}
+
 func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [MaxSeats]Vec2, seats *[MaxSeats]Seat, world *WorldState) {
+	applyLocalUnitAvoidanceWithScratch(allUnits, bases, spawns, seats, world, nil)
+}
+
+func applyLocalUnitAvoidanceWithScratch(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [MaxSeats]Vec2, seats *[MaxSeats]Seat, world *WorldState, scratch *aiTickScratch) {
 	n := len(allUnits)
 	if n < 2 {
 		return
@@ -183,14 +201,35 @@ func applyLocalUnitAvoidance(allUnits []*Unit, bases [MaxSeats]*Unit, spawns [Ma
 		squadClosingThresh   = 0.18
 		leaderClosingThresh  = 0.20
 	)
-	radii := make([]float64, n)
-	speeds := make([]float64, n)
-	dirXs := make([]float64, n)
-	dirYs := make([]float64, n)
-	tiers := make([]uint8, n)
-	retDirXs := make([]float64, n)
-	retDirYs := make([]float64, n)
-	retDistHomes := make([]float64, n)
+	var radii, speeds, dirXs, dirYs, retDirXs, retDirYs, retDistHomes []float64
+	var tiers []uint8
+	if scratch != nil {
+		scratch.avoidRadii = ensureFloat64Slice(scratch.avoidRadii, n)
+		scratch.avoidSpeeds = ensureFloat64Slice(scratch.avoidSpeeds, n)
+		scratch.avoidDirXs = ensureFloat64Slice(scratch.avoidDirXs, n)
+		scratch.avoidDirYs = ensureFloat64Slice(scratch.avoidDirYs, n)
+		scratch.avoidTiers = ensureUint8Slice(scratch.avoidTiers, n)
+		scratch.avoidRetDirXs = ensureFloat64Slice(scratch.avoidRetDirXs, n)
+		scratch.avoidRetDirYs = ensureFloat64Slice(scratch.avoidRetDirYs, n)
+		scratch.avoidRetDistHomes = ensureFloat64Slice(scratch.avoidRetDistHomes, n)
+		radii = scratch.avoidRadii
+		speeds = scratch.avoidSpeeds
+		dirXs = scratch.avoidDirXs
+		dirYs = scratch.avoidDirYs
+		tiers = scratch.avoidTiers
+		retDirXs = scratch.avoidRetDirXs
+		retDirYs = scratch.avoidRetDirYs
+		retDistHomes = scratch.avoidRetDistHomes
+	} else {
+		radii = make([]float64, n)
+		speeds = make([]float64, n)
+		dirXs = make([]float64, n)
+		dirYs = make([]float64, n)
+		tiers = make([]uint8, n)
+		retDirXs = make([]float64, n)
+		retDirYs = make([]float64, n)
+		retDistHomes = make([]float64, n)
+	}
 
 	for i, u := range allUnits {
 		r := UnitHitboxRadius(u)

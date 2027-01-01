@@ -1120,7 +1120,8 @@ func TestHumanFlagshipManualControl(t *testing.T) {
 		t.Fatal("expected deadman timeout to stop firing")
 	}
 
-	// 6. Legacy IsStationaryAfterDeployment extended stat must not freeze a piloted flagship
+	// 6. Legacy IsStationaryAfterDeployment extended stat on chassis must not freeze a piloted flagship
+	flag0.ChassisBase.ExtendedStats.IsStationaryAfterDeployment = true
 	flag0.ExtendedStats.IsStationaryAfterDeployment = true
 	flag0.Angle = 0
 	flag0.Vel = Vec2{}

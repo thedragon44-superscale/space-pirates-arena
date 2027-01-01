@@ -45,6 +45,9 @@ func LoadDotEnv(candidatePaths ...string) {
 				_ = os.Setenv(key, val)
 			}
 		}
+		if err := scanner.Err(); err != nil {
+			log.Printf("⚠️ Failed reading environment file %s: %v", path, err)
+		}
 		_ = f.Close()
 		absPath, err := filepath.Abs(path)
 		if err != nil {

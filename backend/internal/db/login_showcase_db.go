@@ -31,17 +31,45 @@ type NarrativeAssetMediaPaths struct {
 
 var (
 	loginShowcaseMu          sync.RWMutex
+	loginShowcaseReloadMu    sync.Mutex
+	loginShowcaseGen         uint64
 	loginShowcaseLoaded      bool
 	loginShowcaseCached      models.LoginShowcaseConfig
-	loginShowcaseAssetCached map[int]NarrativeAssetMediaPaths
+	loginShowcaseAssetCached = map[int]NarrativeAssetMediaPaths{}
 )
 
-// InvalidateLoginShowcaseCache forces the next read to reload from PostgreSQL.
+func cloneLoginShowcaseAssetMap(src map[int]NarrativeAssetMediaPaths) map[int]NarrativeAssetMediaPaths {
+	out := make(map[int]NarrativeAssetMediaPaths, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
+	return out
+}
+
+// InvalidateLoginShowcaseCache advances the cache generation and marks the cache stale
+// without nil-ing the map so concurrent readers never observe a nil map or race a mid-flight reload.
 func InvalidateLoginShowcaseCache() {
 	loginShowcaseMu.Lock()
+	loginShowcaseGen++
 	loginShowcaseLoaded = false
-	loginShowcaseAssetCached = nil
 	loginShowcaseMu.Unlock()
+}
+
+// commitLoginShowcaseCacheIfCurrent commits a reloaded snapshot only if no invalidation or upsert
+// occurred since gen was captured.
+func commitLoginShowcaseCacheIfCurrent(gen uint64, cfg models.LoginShowcaseConfig, assets map[int]NarrativeAssetMediaPaths) bool {
+	if assets == nil {
+		assets = map[int]NarrativeAssetMediaPaths{}
+	}
+	loginShowcaseMu.Lock()
+	defer loginShowcaseMu.Unlock()
+	if loginShowcaseGen != gen {
+		return false
+	}
+	loginShowcaseCached = cfg
+	loginShowcaseAssetCached = cloneLoginShowcaseAssetMap(assets)
+	loginShowcaseLoaded = true
+	return true
 }
 
 func validationErr(format string, args ...any) error {
@@ -353,6 +381,7 @@ func fetchNarrativeAssetPathsByIDs(ids []int) (map[int]NarrativeAssetMediaPaths,
 		SELECT id, category, file_path, COALESCE(thumbnail_path, '')
 		FROM narrative_assets
 		WHERE id = ANY($1)
+		  AND is_published = TRUE
 	`, pq.Array(ids))
 	if err != nil {
 		return nil, err
@@ -393,18 +422,9 @@ func VerifyLoginShowcaseAssetsExist(ids []int) (map[int]NarrativeAssetMediaPaths
 	return found, nil
 }
 
-// LoadLoginShowcaseCache reads the singleton login_showcase_config row and resolves its
-// referenced narrative_assets URLs into the thread-safe in-memory cache.
-// Gracefully falls back to compiled defaults if migration 048 has not been applied yet.
-func LoadLoginShowcaseCache() error {
+func loadLoginShowcaseFromDB() (models.LoginShowcaseConfig, map[int]NarrativeAssetMediaPaths, error) {
 	if Conn == nil {
-		def := models.DefaultLoginShowcaseConfig()
-		loginShowcaseMu.Lock()
-		loginShowcaseCached = def
-		loginShowcaseAssetCached = map[int]NarrativeAssetMediaPaths{}
-		loginShowcaseLoaded = true
-		loginShowcaseMu.Unlock()
-		return nil
+		return models.DefaultLoginShowcaseConfig(), map[int]NarrativeAssetMediaPaths{}, nil
 	}
 
 	var version int
@@ -419,20 +439,14 @@ func LoadLoginShowcaseCache() error {
 
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) || isUndefinedTableErr(err) {
-			def := models.DefaultLoginShowcaseConfig()
-			loginShowcaseMu.Lock()
-			loginShowcaseCached = def
-			loginShowcaseAssetCached = map[int]NarrativeAssetMediaPaths{}
-			loginShowcaseLoaded = true
-			loginShowcaseMu.Unlock()
-			return nil
+			return models.DefaultLoginShowcaseConfig(), map[int]NarrativeAssetMediaPaths{}, nil
 		}
-		return err
+		return models.LoginShowcaseConfig{}, map[int]NarrativeAssetMediaPaths{}, err
 	}
 
 	var cfg models.LoginShowcaseConfig
 	if err := json.Unmarshal(rawJSON, &cfg); err != nil {
-		return fmt.Errorf("failed to decode login_showcase_config json: %w", err)
+		return models.LoginShowcaseConfig{}, map[int]NarrativeAssetMediaPaths{}, fmt.Errorf("failed to decode login_showcase_config json: %w", err)
 	}
 	cfg.Version = version
 	cfg.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
@@ -440,14 +454,31 @@ func LoadLoginShowcaseCache() error {
 	ids := collectReferencedAssetIDs(cfg)
 	assetMap, err := fetchNarrativeAssetPathsByIDs(ids)
 	if err != nil {
+		return models.LoginShowcaseConfig{}, map[int]NarrativeAssetMediaPaths{}, err
+	}
+	if assetMap == nil {
 		assetMap = map[int]NarrativeAssetMediaPaths{}
 	}
+	return cfg, assetMap, nil
+}
 
-	loginShowcaseMu.Lock()
-	loginShowcaseCached = cfg
-	loginShowcaseAssetCached = assetMap
-	loginShowcaseLoaded = true
-	loginShowcaseMu.Unlock()
+// LoadLoginShowcaseCache reads the singleton login_showcase_config row and resolves its
+// referenced published narrative_assets URLs into the thread-safe in-memory cache.
+// Gracefully falls back to compiled defaults if migration 048 has not been applied yet.
+func LoadLoginShowcaseCache() error {
+	loginShowcaseReloadMu.Lock()
+	defer loginShowcaseReloadMu.Unlock()
+
+	loginShowcaseMu.RLock()
+	gen := loginShowcaseGen
+	loginShowcaseMu.RUnlock()
+
+	cfg, assetMap, err := loadLoginShowcaseFromDB()
+	if err != nil {
+		return err
+	}
+
+	commitLoginShowcaseCacheIfCurrent(gen, cfg, assetMap)
 	return nil
 }
 
@@ -463,21 +494,35 @@ func ensureLoginShowcaseCacheLoaded() (models.LoginShowcaseConfig, map[int]Narra
 	loginShowcaseMu.RLock()
 	if loginShowcaseLoaded {
 		cfg := loginShowcaseCached
-		assets := loginShowcaseAssetCached
+		assets := cloneLoginShowcaseAssetMap(loginShowcaseAssetCached)
 		loginShowcaseMu.RUnlock()
 		return cfg, assets, nil
 	}
 	loginShowcaseMu.RUnlock()
 
-	if err := LoadLoginShowcaseCache(); err != nil {
-		return models.DefaultLoginShowcaseConfig(), map[int]NarrativeAssetMediaPaths{}, err
-	}
+	loginShowcaseReloadMu.Lock()
+	defer loginShowcaseReloadMu.Unlock()
 
 	loginShowcaseMu.RLock()
-	cfg := loginShowcaseCached
-	assets := loginShowcaseAssetCached
+	if loginShowcaseLoaded {
+		cfg := loginShowcaseCached
+		assets := cloneLoginShowcaseAssetMap(loginShowcaseAssetCached)
+		loginShowcaseMu.RUnlock()
+		return cfg, assets, nil
+	}
+	gen := loginShowcaseGen
 	loginShowcaseMu.RUnlock()
-	return cfg, assets, nil
+
+	cfg, assetMap, err := loadLoginShowcaseFromDB()
+	if err != nil {
+		return models.DefaultLoginShowcaseConfig(), map[int]NarrativeAssetMediaPaths{}, err
+	}
+	if assetMap == nil {
+		assetMap = map[int]NarrativeAssetMediaPaths{}
+	}
+
+	commitLoginShowcaseCacheIfCurrent(gen, cfg, assetMap)
+	return cfg, cloneLoginShowcaseAssetMap(assetMap), nil
 }
 
 // GetLoginShowcasePublic returns the enabled, sorted, URL-resolved public showcase payload.
@@ -547,8 +592,9 @@ func UpsertLoginShowcaseConfig(cfg models.LoginShowcaseConfig) (models.LoginShow
 	toStore.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
 
 	loginShowcaseMu.Lock()
+	loginShowcaseGen++
 	loginShowcaseCached = toStore
-	loginShowcaseAssetCached = assetMap
+	loginShowcaseAssetCached = cloneLoginShowcaseAssetMap(assetMap)
 	loginShowcaseLoaded = true
 	loginShowcaseMu.Unlock()
 

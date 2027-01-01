@@ -138,14 +138,28 @@ func AggregateCartInputs(raw []models.StoreCartItemInput) ([]models.StoreCartIte
 	return out, nil
 }
 
-// syncPilotPackStoreListingBestEffort keeps store_listings synchronized when an admin edits a pack in SPAPilotPacksEditor.
-func syncPilotPackStoreListingBestEffort(cfg models.PilotPackConfig) {
-	if Conn == nil || strings.TrimSpace(cfg.PackSlug) == "" {
-		return
+// safeAddInt64 adds two int64 cent amounts while rejecting signed overflow/underflow.
+func safeAddInt64(a, b int64) (int64, error) {
+	if b > 0 && a > math.MaxInt64-b {
+		return 0, fmt.Errorf("int64 overflow: balance credit exceeds maximum")
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return 0, fmt.Errorf("int64 underflow")
+	}
+	return a + b, nil
+}
+
+// syncPilotPackStoreListingTx keeps store_listings synchronized atomically inside a pack upsert transaction.
+func syncPilotPackStoreListingTx(tx *sql.Tx, cfg models.PilotPackConfig) error {
+	if tx == nil {
+		return errors.New("database transaction is nil")
+	}
+	if strings.TrimSpace(cfg.PackSlug) == "" {
+		return errors.New("packSlug is required to sync store listing")
 	}
 	sku := "pack:" + cfg.PackSlug
 	active := cfg.IsShopListed && cfg.IsEnabled
-	_, _ = Conn.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO public.store_listings (
 			sku, item_type, pack_slug, title, description, category, price_cents, is_active, updated_at
 		) VALUES ($1, 'pilot_pack', $2, $3, $4, 'packs', $5, $6, NOW())
@@ -156,6 +170,10 @@ func syncPilotPackStoreListingBestEffort(cfg models.PilotPackConfig) {
 			is_active   = EXCLUDED.is_active,
 			updated_at  = NOW()
 	`, sku, cfg.PackSlug, cfg.DisplayName, cfg.Description, cfg.PriceCents, active)
+	if err != nil {
+		return fmt.Errorf("sync store_listings (%s): %w", cfg.PackSlug, err)
+	}
+	return nil
 }
 
 // ============================================================================
@@ -213,6 +231,9 @@ func GetPlayerWalletSummary(playerID int, limit int) (*models.WalletSummary, err
 		}
 		ledger = append(ledger, e)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return &models.WalletSummary{
 		PlayerID:     playerID,
 		BalanceCents: balance,
@@ -245,9 +266,7 @@ func SuperAdminAdjustSpaceBucksTx(
 			reason = "super_admin_debit"
 		}
 	}
-	if len(reason) > 64 {
-		reason = reason[:64]
-	}
+	reason = truncateUTF8(reason, 64)
 	note = strings.TrimSpace(note)
 
 	tx, err := Conn.Begin()
@@ -267,10 +286,10 @@ func SuperAdminAdjustSpaceBucksTx(
 		return 0, nil, err
 	}
 
-	if deltaCents > 0 && currentBalance > math.MaxInt64-deltaCents {
-		return 0, nil, errors.New("Space Bucks balance overflow")
+	nextBalance, err := safeAddInt64(currentBalance, deltaCents)
+	if err != nil {
+		return 0, nil, err
 	}
-	nextBalance := currentBalance + deltaCents
 	if nextBalance < 0 {
 		return 0, nil, fmt.Errorf("debit of %d cents exceeds current balance (%d cents)", -deltaCents, currentBalance)
 	}
@@ -347,6 +366,9 @@ func ListSpaceBucksBundles(includeInactive bool) ([]models.SpaceBucksBundle, err
 		}
 		out = append(out, b)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -400,6 +422,9 @@ func UpsertSpaceBucksBundle(b models.SpaceBucksBundle) (*models.SpaceBucksBundle
 	}
 	if b.BonusCents < 0 {
 		return nil, errors.New("bonusCents cannot be negative")
+	}
+	if _, err := safeAddInt64(b.SpaceBucksCents, b.BonusCents); err != nil {
+		return nil, err
 	}
 
 	var saved models.SpaceBucksBundle
@@ -462,11 +487,17 @@ func CreatePendingSpaceBucksTopupTx(
 	if paymentIntentID == "" {
 		return nil, errors.New("stripe payment intent ID required")
 	}
-	totalSB := bundle.SpaceBucksCents + bundle.BonusCents
+	if bundle.SpaceBucksCents < 0 || bundle.BonusCents < 0 {
+		return nil, errors.New("bundle Space Bucks amounts cannot be negative")
+	}
+	totalSB, err := safeAddInt64(bundle.SpaceBucksCents, bundle.BonusCents)
+	if err != nil {
+		return nil, err
+	}
 
 	var ord models.SpaceBucksTopupOrder
 	var bID sql.NullInt64
-	err := Conn.QueryRow(`
+	err = Conn.QueryRow(`
 		INSERT INTO public.space_bucks_topup_orders (
 			player_id, bundle_id, bundle_slug_snapshot, bundle_name_snapshot,
 			usd_cents, space_bucks_cents, stripe_payment_intent_id, status
@@ -533,6 +564,9 @@ func FinalizeSpaceBucksTopupWebhookTx(eventID, eventType, paymentIntentID string
 	}
 
 	if status == "pending_payment" {
+		if sbCents < 0 {
+			return false, false, fmt.Errorf("invalid negative Space Bucks top-up amount: %d", sbCents)
+		}
 		var curBal int64
 		if err := tx.QueryRow(
 			`SELECT COALESCE(balance_cents, 0) FROM public.players WHERE id = $1 FOR UPDATE`,
@@ -540,7 +574,10 @@ func FinalizeSpaceBucksTopupWebhookTx(eventID, eventType, paymentIntentID string
 		).Scan(&curBal); err != nil {
 			return false, false, err
 		}
-		nextBal := curBal + sbCents
+		nextBal, err := safeAddInt64(curBal, sbCents)
+		if err != nil {
+			return false, false, err
+		}
 
 		if _, err := tx.Exec(
 			`UPDATE public.players SET balance_cents = $1 WHERE id = $2`,
@@ -679,6 +716,9 @@ func scanTopupOrderRows(rows *sql.Rows) ([]models.SpaceBucksTopupOrder, error) {
 			o.MintedAt = &t
 		}
 		out = append(out, o)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

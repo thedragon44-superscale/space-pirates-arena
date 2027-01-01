@@ -89,11 +89,11 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 
 	shieldPct := 100.0
 	if flagship.ShieldBase > 0 {
-		shieldPct = (flagship.UnifiedShield / flagship.ShieldBase) * 100.0
+		shieldPct = averageShieldRatio(flagship) * 100.0
 	}
 	hullPct := 100.0
 	if flagship.HullBase > 0 {
-		hullPct = (flagship.UnifiedHull / flagship.HullBase) * 100.0
+		hullPct = math.Min(averageHullRatio(flagship), minHullRatio(flagship)) * 100.0
 	}
 
 	// Low-hull hysteresis: flagships have no hull regen, so once hull <= EvadeHullPct we require
@@ -185,7 +185,7 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 				nearbyFriendlyEscorts++
 			}
 		} else {
-			if u.IsStealthed {
+			if !canAcquireStealthed(flagship, u) {
 				continue
 			}
 			dx := u.Pos.X - flagship.Pos.X
@@ -198,7 +198,7 @@ func (r *ArenaRoom) stepAIFlagshipNavLocked(seatIdx int8, seat *Seat) {
 				if isMobileFlagship(u) {
 					hasEnemyFlagship = true
 					if u.HullBase > 0 {
-						eh := (u.UnifiedHull / u.HullBase) * 100.0
+						eh := math.Min(averageHullRatio(u), minHullRatio(u)) * 100.0
 						if eh < minEnemyFlagshipHullPct {
 							minEnemyFlagshipHullPct = eh
 						}
@@ -322,13 +322,26 @@ func (r *ArenaRoom) findSeatSquadByID(seat *Seat, squadID int) (models.SPASquadC
 	return models.SPASquadComp{}, false
 }
 
+func isRepairUnitConfig(cfg models.SPAUnitConfig) bool {
+	if !cfg.IsEnabled || cfg.IsBase || cfg.IsHarvester || cfg.IsCommandShip {
+		return false
+	}
+	if cfg.HealRatePerSec > 0 {
+		return true
+	}
+	return cfg.CanFire && (cfg.CompiledPayload.TargetTeam == models.TargetAllied ||
+		cfg.CompiledPayload.HealMode == models.HealProjectile ||
+		cfg.CompiledPayload.HealMode == models.HealBeam ||
+		cfg.CompiledPayload.HealMode == models.HealField)
+}
+
 func (r *ArenaRoom) squadIsPureRepair(sq models.SPASquadComp) bool {
 	if len(sq.Units) == 0 {
 		return false
 	}
 	for _, cls := range sq.Units {
 		cfg, ok := r.config.Units[cls]
-		if !ok || !cfg.IsEnabled || cfg.IsBase || cfg.IsHarvester || cfg.IsCommandShip || cfg.HealRatePerSec <= 0 {
+		if !ok || !isRepairUnitConfig(cfg) {
 			return false
 		}
 	}
@@ -441,7 +454,7 @@ func (r *ArenaRoom) isSquadValidForAIDeploy(seatIdx int8, sq models.SPASquadComp
 			return r.hasStationaryBaseLocked(seatIdx)
 		}
 		for i := int8(0); i < MaxSeats; i++ {
-			if i != seatIdx && r.hasStationaryBaseLocked(i) {
+			if !AreSeatsAllied(&r.seats, seatIdx, i) && r.hasStationaryBaseLocked(i) {
 				return true
 			}
 		}
@@ -587,7 +600,11 @@ func (r *ArenaRoom) resolveSquadPilotRoles(sq models.SPASquadComp) map[string]bo
 			mo = macroDoc.MacroObjective
 		}
 		if hasTarg {
-			if !hasMacro || models.IsTargetPriorityCompatibleWithMacro(mo, targDoc.TargetPriority) {
+			compat := true
+			if hasMacro {
+				compat, _ = isDoctrineMacroCompatible(targDoc, mo, models.IsTargetPriorityCompatibleWithMacro, targDoc.TargetPriority)
+			}
+			if compat {
 				tp = targDoc.TargetPriority
 			}
 		}

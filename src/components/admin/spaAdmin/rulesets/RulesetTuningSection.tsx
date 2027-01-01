@@ -1,6 +1,6 @@
 // src/components/admin/spaAdmin/rulesets/RulesetTuningSection.tsx
 // Section 3: Simulation, Support, Cryo & AI Scaling Tuning (Sub-decks 3A–3G).
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -55,6 +55,7 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
 }) => {
   const [aiDeckOpen, setAiDeckOpen] = useState(false);
   const [activeAiTab, setActiveAiTab] = useState<AITuningGroupKey>('aiTargeting');
+  const aiDeckRef = useRef<HTMLDivElement | null>(null);
 
   const defaults = useMemo(() => defaultSPATuningConfig(), []);
 
@@ -102,7 +103,14 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
     return n;
   };
 
-  const totalAiDirty = AI_TUNING_TABS.reduce((acc, tab) => acc + countGroupDirty(tab.key), 0);
+  const aiDirtyCount = AI_TUNING_TABS.reduce((acc, tab) => acc + countGroupDirty(tab.key), 0);
+
+  const handleJumpToAiDeck = () => {
+    setAiDeckOpen(true);
+    requestAnimationFrame(() => {
+      aiDeckRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  };
 
   const aiT = getAiGroup(rulesetDraft, 'aiTargeting');
   const savedAiT = getAiGroup(savedRuleset, 'aiTargeting');
@@ -223,13 +231,27 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
         <h3 className="font-display text-sm font-bold uppercase tracking-[0.1em] text-[var(--spa-emerald)]">
           3. Simulation, Support, Cryo &amp; AI Scaling Tuning
         </h3>
-        <InlineConfirmArm
-          iconOnly={false}
-          label="Reset Tuning"
-          confirmPrompt="RESET ALL TUNING?"
-          ariaLabel="Reset all tuning parameters to defaults"
-          onConfirm={() => onPatchTuning(defaultSPATuningConfig())}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleJumpToAiDeck}
+            className="h-7 px-2.5 rounded-none border-2 border-[var(--spa-amber-hot)]/50 bg-[var(--spa-amber-dim)] hover:border-[var(--spa-amber-hot)] text-[var(--spa-amber-hot)] font-mono text-[10px] font-bold uppercase tracking-[0.08em] inline-flex items-center gap-1.5 cursor-pointer spa-snap"
+          >
+            <span>AI Tuning (47)</span>
+            {aiDirtyCount > 0 && (
+              <span className="px-1 py-0.5 bg-amber-500 text-slate-950 text-[9px] font-extrabold leading-none">
+                · {aiDirtyCount} edited
+              </span>
+            )}
+          </button>
+          <InlineConfirmArm
+            iconOnly={false}
+            label="Reset Tuning"
+            confirmPrompt="RESET ALL TUNING?"
+            ariaLabel="Reset all tuning parameters to defaults"
+            onConfirm={() => onPatchTuning(defaultSPATuningConfig())}
+          />
+        </div>
       </div>
 
       <div className="font-mono text-[10px] text-[var(--spa-emerald)] bg-[var(--spa-emerald-dim)] border-2 border-[var(--spa-emerald)]/40 px-3 py-2">
@@ -810,7 +832,10 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
         </div>
 
         {/* Sub-deck 3G: Data-Driven AI Behavior Tuning (Full Width, Collapsible) */}
-        <div className="lg:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3">
+        <div
+          ref={aiDeckRef}
+          className="lg:col-span-2 rounded-none border-2 border-[var(--spa-border-dim)] bg-[var(--spa-surface-well)] p-3 flex flex-col gap-3"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--spa-border-dim)] pb-1.5">
             <button
               type="button"
@@ -826,9 +851,9 @@ export const RulesetTuningSection: React.FC<RulesetTuningSectionProps> = ({
               <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--spa-amber-hot)] group-hover:underline">
                 [3G // DATA-DRIVEN AI BEHAVIOR TUNING]
               </span>
-              {totalAiDirty > 0 && (
+              {aiDirtyCount > 0 && (
                 <Badge size="xs" variant="amber">
-                  {totalAiDirty} Modified
+                  {aiDirtyCount} MODIFIED
                 </Badge>
               )}
             </button>

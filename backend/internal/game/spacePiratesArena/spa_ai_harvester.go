@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	cargoPickupRadius  = 52.0
 	harvestOrbitOffset = 34.0
 )
 
@@ -30,16 +29,54 @@ type harvesterFieldContext struct {
 }
 
 func buildHarvesterFieldContext(unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, currentTick uint64) harvesterFieldContext {
+	return buildHarvesterFieldContextWithScratch(unitsBySeat, seats, currentTick, nil)
+}
+
+func buildHarvesterFieldContextWithScratch(unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, currentTick uint64, scratch *aiTickScratch) harvesterFieldContext {
 	ctx := harvesterFieldContext{
 		unitsBySeat: unitsBySeat,
 		seats:       seats,
 		currentTick: currentTick,
-		nodeAllHarv: make(map[uint32]int, 16),
+	}
+	if scratch != nil {
+		if scratch.harvNodeAll == nil {
+			scratch.harvNodeAll = make(map[uint32]int, 16)
+		}
+		clear(scratch.harvNodeAll)
+		ctx.nodeAllHarv = scratch.harvNodeAll
+		if scratch.harvNav == nil {
+			scratch.harvNav = &harvesterNavCache{}
+		}
+		scratch.harvNav.tickPrepared = false
+		ctx.nav = scratch.harvNav
+	} else {
+		ctx.nodeAllHarv = make(map[uint32]int, 16)
 	}
 	for s := 0; s < MaxSeats; s++ {
-		ctx.nodeHarvBySeat[s] = make(map[uint32]int, 8)
-		ctx.clusterHarvBySeat[s] = make(map[uint32]int, 8)
-		ctx.dropClaimedBySeat[s] = make(map[uint32]int, 4)
+		if scratch != nil {
+			if scratch.harvNodeBySeat[s] == nil {
+				scratch.harvNodeBySeat[s] = make(map[uint32]int, 8)
+			} else {
+				clear(scratch.harvNodeBySeat[s])
+			}
+			if scratch.harvClusterBySeat[s] == nil {
+				scratch.harvClusterBySeat[s] = make(map[uint32]int, 8)
+			} else {
+				clear(scratch.harvClusterBySeat[s])
+			}
+			if scratch.harvDropClaimed[s] == nil {
+				scratch.harvDropClaimed[s] = make(map[uint32]int, 4)
+			} else {
+				clear(scratch.harvDropClaimed[s])
+			}
+			ctx.nodeHarvBySeat[s] = scratch.harvNodeBySeat[s]
+			ctx.clusterHarvBySeat[s] = scratch.harvClusterBySeat[s]
+			ctx.dropClaimedBySeat[s] = scratch.harvDropClaimed[s]
+		} else {
+			ctx.nodeHarvBySeat[s] = make(map[uint32]int, 8)
+			ctx.clusterHarvBySeat[s] = make(map[uint32]int, 8)
+			ctx.dropClaimedBySeat[s] = make(map[uint32]int, 4)
+		}
 		for _, u := range unitsBySeat[s] {
 			if u == nil || u.IsDestroyed || !u.IsHarvester {
 				continue

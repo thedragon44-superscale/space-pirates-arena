@@ -32,6 +32,7 @@ type astarNode struct {
 type harvesterNavCache struct {
 	world       *WorldState
 	unitsBySeat *[MaxSeats][]*Unit
+	seats       *[MaxSeats]Seat
 
 	builtBase   bool
 	cellSize    float64
@@ -48,12 +49,27 @@ type harvesterNavCache struct {
 	seatCong   [MaxSeats][]float32
 
 	// Reusable A* scratch slices (generation-stamped)
-	gen      uint32
-	gScore   []float32
-	cameFrom []int32
-	seenGen  []uint32
-	closed   []uint32
-	heap     []astarNode
+	tickPrepared bool
+	gen          uint32
+	gScore       []float32
+	cameFrom     []int32
+	seenGen      []uint32
+	closed       []uint32
+	heap         []astarNode
+	revScratch   []Vec2
+}
+
+// beginTick binds the current tick's world/unit snapshots and invalidates lazy grid/seat flags
+// while preserving all allocated backing slices for zero-alloc steady-state replanning.
+func (g *harvesterNavCache) beginTick(world *WorldState, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat) {
+	g.world = world
+	g.unitsBySeat = unitsBySeat
+	g.seats = seats
+	g.builtBase = false
+	for i := 0; i < MaxSeats; i++ {
+		g.seatBuilt[i] = false
+	}
+	g.tickPrepared = true
 }
 
 func (g *harvesterNavCache) ensureBase() {
@@ -80,15 +96,28 @@ func (g *harvesterNavCache) ensureBase() {
 		g.rows = 1
 	}
 	n := g.cols * g.rows
-	g.baseBlocked = make([]bool, n)
-	g.riftBlocked = make([]bool, n)
-	g.baseCost = make([]float32, n)
-	g.gasDeepCost = make([]float32, n)
-	g.gScore = make([]float32, n)
-	g.cameFrom = make([]int32, n)
-	g.seenGen = make([]uint32, n)
-	g.closed = make([]uint32, n)
-	g.heap = make([]astarNode, 0, 128)
+	if len(g.baseBlocked) != n {
+		g.baseBlocked = make([]bool, n)
+		g.riftBlocked = make([]bool, n)
+		g.baseCost = make([]float32, n)
+		g.gasDeepCost = make([]float32, n)
+		g.gScore = make([]float32, n)
+		g.cameFrom = make([]int32, n)
+		g.seenGen = make([]uint32, n)
+		g.closed = make([]uint32, n)
+		g.gen = 0
+		if cap(g.heap) < 128 {
+			g.heap = make([]astarNode, 0, 128)
+		}
+		if cap(g.revScratch) < 64 {
+			g.revScratch = make([]Vec2, 0, 64)
+		}
+	} else {
+		clear(g.baseBlocked)
+		clear(g.riftBlocked)
+		clear(g.baseCost)
+		clear(g.gasDeepCost)
+	}
 
 	if g.world.Env == nil || len(g.world.Env.Objects) == 0 {
 		return
@@ -177,10 +206,18 @@ func (g *harvesterNavCache) ensureSeat(seatIdx int8) {
 	g.ensureBase()
 	g.seatBuilt[seatIdx] = true
 	n := g.cols * g.rows
-	threat := make([]float32, n)
-	cong := make([]float32, n)
-	g.seatThreat[seatIdx] = threat
-	g.seatCong[seatIdx] = cong
+	var threat, cong []float32
+	if len(g.seatThreat[seatIdx]) != n {
+		threat = make([]float32, n)
+		cong = make([]float32, n)
+		g.seatThreat[seatIdx] = threat
+		g.seatCong[seatIdx] = cong
+	} else {
+		threat = g.seatThreat[seatIdx]
+		cong = g.seatCong[seatIdx]
+		clear(threat)
+		clear(cong)
+	}
 
 	addRadial := func(layer []float32, cx, cy, radius float64, peak, edge float32) {
 		c0 := clampInt(int(math.Floor((cx-radius)*g.invCell)), 0, g.cols-1)
@@ -212,7 +249,7 @@ func (g *harvesterNavCache) ensureSeat(seatIdx int8) {
 				if u == nil || u.IsDestroyed {
 					continue
 				}
-				if s == seatIdx {
+				if AreSeatsAllied(g.seats, seatIdx, s) {
 					if u.IsBase {
 						continue
 					}
@@ -245,7 +282,7 @@ func (g *harvesterNavCache) ensureSeat(seatIdx int8) {
 	// Active enemy tactical fields (Cryo, Graviton, PlasmaBurn, EmpStatic, ProximityMine) threaten harvesters
 	if g.world != nil {
 		for _, f := range g.world.Fields {
-			if f == nil || f.SeatIndex == seatIdx || f.Radius <= 0 || f.Kind == SpacePiratesArena.FieldKindNaniteCloud {
+			if f == nil || AreSeatsAllied(g.seats, seatIdx, f.SeatIndex) || f.Radius <= 0 || f.Kind == SpacePiratesArena.FieldKindNaniteCloud {
 				continue
 			}
 			addRadial(threat, f.Pos.X, f.Pos.Y, f.Radius+45.0, 4.5, 1.5)
@@ -313,16 +350,20 @@ func (g *harvesterNavCache) nearestPassableCell(c, r int, ignoreRift bool) (int,
 }
 
 func (g *harvesterNavCache) findPath(u *Unit, dest Vec2) []Vec2 {
-	return g.findPathWithOpts(u, dest, true)
+	return g.findPathInto(u, dest, true, nil)
 }
 
 func (g *harvesterNavCache) findPathWithOpts(u *Unit, dest Vec2, includeCongestion bool) []Vec2 {
+	return g.findPathInto(u, dest, includeCongestion, nil)
+}
+
+func (g *harvesterNavCache) findPathInto(u *Unit, dest Vec2, includeCongestion bool, dst []Vec2) []Vec2 {
 	if u == nil || g.world == nil {
-		return nil
+		return dst[:0]
 	}
 	g.ensureBase()
 	if g.cols == 0 || g.rows == 0 {
-		return nil
+		return dst[:0]
 	}
 	g.ensureSeat(u.SeatIndex)
 
@@ -336,7 +377,7 @@ func (g *harvesterNavCache) findPathWithOpts(u *Unit, dest Vec2, includeCongesti
 	startIdx := int32(sr*g.cols + sc)
 	goalIdx := int32(gr*g.cols + gc)
 	if startIdx == goalIdx {
-		return []Vec2{dest}
+		return append(dst[:0], dest)
 	}
 
 	g.gen++
@@ -411,18 +452,19 @@ func (g *harvesterNavCache) findPathWithOpts(u *Unit, dest Vec2, includeCongesti
 	}
 
 	if !found {
-		return nil
+		return dst[:0]
 	}
 
-	// Reconstruct cell-center path from start -> goal
-	rev := make([]Vec2, 0, 24)
+	// Reconstruct cell-center path from start -> goal using reusable scratch slice
+	rev := g.revScratch[:0]
 	for cur := goalIdx; cur != -1 && cur != startIdx; cur = g.cameFrom[cur] {
 		c := int(cur) % g.cols
 		r := int(cur) / g.cols
 		rev = append(rev, g.cellCenter(c, r))
 	}
+	g.revScratch = rev
 	if len(rev) == 0 {
-		return []Vec2{dest}
+		return append(dst[:0], dest)
 	}
 	// Reverse in place
 	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
@@ -430,7 +472,10 @@ func (g *harvesterNavCache) findPathWithOpts(u *Unit, dest Vec2, includeCongesti
 	}
 
 	// Greedy 1-pass string-pulling across unobstructed, low-cost segments to eliminate grid zig-zag
-	smoothed := make([]Vec2, 0, 8)
+	smoothed := dst[:0]
+	if cap(smoothed) < 8 {
+		smoothed = make([]Vec2, 0, 8)
+	}
 	anchor := u.Pos
 	cur := 0
 	for cur < len(rev) {
@@ -579,22 +624,16 @@ func resolveHarvesterWaypoint(
 
 	if needReplan {
 		if ctx.nav == nil {
-			ctx.nav = &harvesterNavCache{
-				world:       world,
-				unitsBySeat: ctx.unitsBySeat,
-			}
+			ctx.nav = &harvesterNavCache{}
+		}
+		if !ctx.nav.tickPrepared || ctx.nav.world != world {
+			ctx.nav.beginTick(world, ctx.unitsBySeat, ctx.seats)
 		}
 		// Returning harvesters receive active friendly corridor yielding, so on RETURN avoid
 		// obstacles & enemy threat without detouring wide around own-faction escort clusters.
 		includeCong := goalKind == harvNavGoalApproach
-		path := ctx.nav.findPathWithOpts(u, dest, includeCong)
-		if len(path) > 0 {
-			u.NavPath = path
-			u.NavGoalKind = goalKind
-		} else {
-			u.NavPath = u.NavPath[:0]
-			u.NavGoalKind = goalKind
-		}
+		u.NavPath = ctx.nav.findPathInto(u, dest, includeCong, u.NavPath[:0])
+		u.NavGoalKind = goalKind
 		u.NextPathEvalTick = ctx.currentTick + 36 + uint64(u.SeqID%19)
 	}
 

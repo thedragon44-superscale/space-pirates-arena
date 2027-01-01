@@ -15,7 +15,7 @@
 | `3` | `commander` | Commander | `squad` | Yes (max 4) | `self` / `squad` (`class_affinity`, `personal_passive`, `squad_aura`) |
 | `4` | `captain` | Captain | `battalion` | Yes (max 4) | Above + `battalion` scope & `chain_of_command` category |
 | `5` | `admiral` | Admiral | `fleet` | Yes (max 4; can use `command_auxiliaries` if Command Ship eligible) | Above + `fleet` scope, `fleet_perk`, `chain_of_command`, `command_auxiliaries` |
-| `6` | `grand_admiral` | Grand Admiral | `flagship` | **No** (player-controlled Flagship cannot equip AI skills) | **`self` scope only** (max **3** Flagship-only passive perks; never AI auras) |
+| `6` | `grand_admiral` | Grand Admiral / Fleet Commander | `flagship` | **No** (Flagship cannot equip AI skills) | **No perks (0)** — Fleet Commanders apply sparse `FleetCommanderConfig.FlagshipOverrides` (Thrust/Velocity + Weapons only; zero vitals/armor/HP overrides) |
 
 ### Non-Negotiable Runtime Laws
 1. **Preferred Hull Gate (Skills & Perks):**
@@ -25,7 +25,7 @@
 3. **Full Chain of Command (`requiresFullChain`):** True fleet-wide only when the seat has a **living AI Admiral** AND **at least 1 living Battalion Captain** deployed (Grand Admiral / player Flagship does **not** count).
 4. **Fleet Perk Link:** Admiral `fleet` / `fleet_perk` bonuses propagate only to deployed friendly squads that have a **living Commander** (plus the Admiral's own squad).
 5. **Battalion Perk Exclusion:** Captain `battalion` perks apply to piloted units in the Captain's battalion, **excluding** the Admiral's detached flagship squad and unpiloted drones.
-6. **Loadout Caps:** Max **4** skills per AI pilot; max **3** perks on a `grand_admiral` (Flagship-only).
+6. **Loadout Caps:** Max **4** skills per AI pilot; Fleet Commanders (`grand_admiral` / `isFleetCommander`) equip **0** perks and instead customize their Flagship via sparse `FleetCommanderConfig.FlagshipOverrides` (Thrust/Velocity + Weapons only).
 7. **Simulation Rate:** The arena runs at **60 Hz** (`60 ticks = 1 second`).
 
 ---
@@ -49,7 +49,7 @@ Skills are **trigger-dependent active abilities** (`effectType` is always normal
 | `radius` | Effect Radius (px) | `number` | `>= 0` (UI step `10`) | Shown in UI only when `scopeType` is `radius_allies`, `radius_enemies`, or `battalion` (also optionally caps `single_target` if `> 0`). Set `0` otherwise. |
 | `thresholdPct` | Trigger Threshold (0..1) | `number` | `0.0..1.0` (UI step `0.05`) | Shown in UI only for `on_low_shield`, `on_low_hull`, `on_ally_low_hp` (default `0.35`). Set `0` for all other triggers. |
 | `isEnabled` | Enabled In Game | `boolean` | Default `true` | Must be `true` to appear in pilot pickers and simulate |
-| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **57** skill-eligible variables (cannot use `perkOnly` keys) |
+| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **53** skill-eligible variables (cannot use `perkOnly` keys) |
 
 ### All 19 Server-Authoritative Skill Triggers (`triggerType`)
 
@@ -107,19 +107,19 @@ Perks are **always-on passive bonuses** baked onto units at spawn and recomputed
 | `displayName` | Display Name | `string` | Required | Shown on pilot cards & UI |
 | `description` | Description | `string` | Recommended | Short passive summary for pilot cards |
 | `perkCategory` | Category | `enum` | Required — one of **5** exact values below | Governs UI grouping & rank eligibility |
-| `minRankOrder` | Min Rank Order | `integer` | `1..6` | Minimum pilot rank to equip (`6` = Grand Admiral Flagship-only) |
+| `minRankOrder` | Min Rank Order | `integer` | `1..5` (backend accepts `1..6`; Fleet Commanders use `FlagshipOverrides` instead of perks) | Minimum pilot rank to equip |
 | `scopeType` | Scope Type | `enum` | Required — one of **5** exact values below | Who receives the passive modifiers |
 | `requiresPreferredClass` | Preferred Hull Gate | `boolean` | **Always `true`** (locked in UI) | Emitting/owning pilot must fly `preferredUnitClass` |
 | `requiresFullChain` | Requires Fleet Chain of Command | `boolean` | Default `false` | When `true`, perk activates only while seat has living AI Admiral + `>= 1` living Captain |
 | `isEnabled` | Enabled In Game | `boolean` | Default `true` | Must be `true` to appear in pickers and simulate |
-| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **58** perk-eligible variables (cannot use `skillOnly` keys) |
+| `modifiers` | Unit Tuning Variable Modifiers | `UnitStatModifier[]` | **1..16** items, unique `varKey` | Any of the **55** perk-eligible variables (cannot use `skillOnly` keys) |
 
 ### All 5 Perk Categories (`perkCategory`)
 
 | `perkCategory` | Intended Use | Rank Eligibility (`isPerkEligibleForRank`) |
 |---|---|---|
-| `class_affinity` | Hull-specialist passive for a pilot's preferred ship class. | All ranks `>= minRankOrder` (Grand Admiral only if `scopeType: "self"`). |
-| `personal_passive` | General individual passive buff (including Grand Admiral Flagship passives). | All ranks `>= minRankOrder` (Grand Admiral only if `scopeType: "self"`). |
+| `class_affinity` | Hull-specialist passive for a pilot's preferred ship class. | All AI ranks `>= minRankOrder` (Fleet Commanders use `FlagshipOverrides`, 0 perks). |
+| `personal_passive` | General individual passive buff. | All AI ranks `>= minRankOrder` (Fleet Commanders use `FlagshipOverrides`, 0 perks). |
 | `squad_aura` | Passive aura radiating to piloted squadmates. | AI ranks `>= minRankOrder` (never Grand Admiral if `scopeType != "self"`). |
 | `chain_of_command` | Synergy bonus rewarding intact command hierarchy (typically paired with `requiresFullChain: true`). | **Captain (`battalion`) or Admiral (`fleet`) ranks only** (never Ensign/LT/Commander/Grand Admiral). |
 | `fleet_perk` | Fleet-wide Admiral passive projected to all Commander-led squads. | **AI Admiral (`fleet`) rank only**. |
@@ -128,7 +128,7 @@ Perks are **always-on passive bonuses** baked onto units at spawn and recomputed
 
 | `scopeType` | Targets Affected | Rank Eligibility |
 |---|---|---|
-| `self` | Only the owning pilot (and Grand Admiral Flagship-only perks, max 3). | Any rank `>= minRankOrder` (only scope Grand Admiral can equip). |
+| `self` | Only the owning pilot. | Any AI rank `>= minRankOrder` (Fleet Commanders use `FlagshipOverrides`, 0 perks). |
 | `squad` | All piloted living members of the emitter's squad (drones immune). | AI ranks `>= minRankOrder`. |
 | `battalion` | All piloted living units in the Captain's battalion (excludes Admiral's own squad & drones). | **Captain (`battalion`) rank only**. |
 | `fleet` | All deployed friendly squads with a living Commander + Admiral's own squad (drones immune). | **AI Admiral (`fleet`) rank only**. |
@@ -164,11 +164,11 @@ Both Skills and Perks express their gameplay effects as an array of **1 to 16** 
 
 ---
 
-## 5. Complete Registry of All 61 Live Tunable Variables
+## 5. Complete Registry of All 58 Live Tunable Variables
 
-Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | **58 eligible for Perks** (all except 3 `skillOnly`).
+Summary: **58 total** = **53 eligible for Skills** (all except 5 `perkOnly`) | **55 eligible for Perks** (all except 3 `skillOnly`).
 
-### 5.1 Vitals & Armor (`vitals` — 10 variables)
+### 5.1 Vitals & Armor (`vitals` — 9 variables)
 
 | `varKey` | Label | Type | Default Op | Unit / Clamp | Polarity | Availability | Class Scope & Gameplay Impact |
 |---|---|---|---|---|---|---|---|
@@ -181,13 +181,12 @@ Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | *
 | `ext.armorMitigation` | Armor Mitigation | `number` | `flat` | `0..0.95` | Higher = Buff | Both | Fractional hull damage reduction (e.g. `+0.15` reduces incoming hull damage by 15 percentage points; max `0.95`). |
 | `ext.armorHardnessRating` | Armor Hardness Rating | `number` | `flat` | `pts` (`>= 0`) | Higher = Buff | Both | Structural hardness resisting low-penetration kinetic fire. |
 | `ext.ablativePlatingDurability` | Ablative Plating Durability | `number` | `flat` | `HP` (`>= 0`) | Higher = Buff | **Perk Only** | Sacrificial outer armor pool absorbed before core hull takes damage (initialized at spawn). |
-| `ext.rearHullBoostScalingEnabled` | Rear Hull Boost Scaling | `boolean` | `bool` | `true/false` | Neutral | Both | Scales engine boost output proportionally with remaining rear hull integrity. |
 
-### 5.2 Weapons & Thermal (`weapons` — 17 variables)
+### 5.2 Weapons & Thermal (`weapons` — 16 variables)
 
 | `varKey` | Label | Type | Default Op | Unit / Clamp | Polarity | Availability | Class Scope & Gameplay Impact |
 |---|---|---|---|---|---|---|---|
-| `projType` | Projectile Type | `enum` | `enum` | `laser \| rotary \| ion \| railgun \| torpedo \| cryo \| none` | Neutral | Both | **Armed ships:** Overrides weapon projectile archetype. |
+| `projType` | Projectile Type | `enum` | `enum` | `laser \| rotary \| ion \| railgun \| torpedo \| cryo \| plasma \| flak \| vortex_mine \| phase_dart \| nanite_pod \| none` | Neutral | **Perk Only** | **Armed ships:** Overrides weapon projectile archetype (all 12 canonical projectile types; recompiles `CompiledPayload` at passive hydration so 60Hz skills never recompile mid-tick). |
 | `damagePerShot` | Damage Per Shot | `number` | `percent` | `dmg` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Base damage per projectile hit. |
 | `maxCooldown` | Weapon Cooldown (Ticks) | `number` | `percent` | `ticks` (`>= 1`) | **Lower = Buff** | Both | **Armed ships:** Reload ticks between shots (60 ticks = 1s). Negative percent increases fire rate (e.g. `-0.20` = 25% faster RoF). |
 | `projectileSpeed` | Projectile Speed | `number` | `percent` | `px/t` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Projectile travel velocity (harder to dodge). |
@@ -203,9 +202,8 @@ Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | *
 | `ext.projectileTrackingCapability` | Projectile Tracking | `number` | `flat` | `pts` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Homing/guidance authority of projectiles against agile targets. |
 | `ext.sustainedFireLimitSeconds` | Sustained Fire Limit | `number` | `percent` | `sec` (`>= 0`) | Higher = Buff | Both | **Armed ships:** Continuous firing time before barrels overheat. |
 | `ext.barrelCoolingDurationSeconds` | Barrel Cooling Duration | `number` | `percent` | `sec` (`>= 0`) | **Lower = Buff** | Both | **Armed ships:** Forced overheat recovery time. Negative value cools faster. |
-| `ext.frontQuadrantWeaponInterlock` | Front Quadrant Weapon Interlock | `boolean` | `bool` | `true/false` | Neutral | Both | **Armed ships:** When `true`, locks main weapons offline if front hull quadrant is compromised (`false` removes penalty). |
 
-### 5.3 Flight & Handling (`flight` — 10 variables)
+### 5.3 Flight & Handling (`flight` — 9 variables)
 
 | `varKey` | Label | Type | Default Op | Unit / Clamp | Polarity | Availability | Class Scope & Gameplay Impact |
 |---|---|---|---|---|---|---|---|
@@ -218,7 +216,6 @@ Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | *
 | `ext.brakingThrustPower` | Braking Thrust Power | `number` | `percent` | `mult` (`>= 0`) | Higher = Buff | Both | Deceleration thruster power for halting or holding station. |
 | `ext.driftCoefficient` | Drift Coefficient | `number` | `flat` | `0..1` | Neutral* | Both | Momentum preservation during turns (`0` = tight grip, higher = heavier slide/drift). |
 | `ext.inertialDamping` | Inertial Damping | `number` | `percent` | `mult` (`>= 0`) | Higher = Buff | Both | Counteracts unpowered drift and environmental knockback. |
-| `ext.aftQuadrantPropulsionPenalty` | Aft Quadrant Propulsion Penalty | `boolean` | `bool` | `true/false` | Neutral | Both | When `true`, damaged rear hull penalizes thrust (`false` grants immunity to rear-engine degradation). |
 
 ### 5.4 Sensors & Stealth (`sensors` — 12 variables)
 
@@ -276,15 +273,14 @@ Summary: **61 total** = **57 eligible for Skills** (all except 4 `perkOnly`) | *
    - Only use `healRatePerSec` / `maxHealSupply` for Repair or Command Ship pilots.
    - Only use `cryoRadius` / `cryoDurationSeconds` / `cryoSlowFactor` for Cryo-armed hulls.
    - Only use `special.deployAuxiliary`, `special.auxCapAdd`, `special.auxHpMult` for Admiral Command Ship pilots (`minRankOrder: 5`).
-4. **Grand Admiral (`rankOrder: 6`) Perks:**
-   - Must have `scopeType: "self"`, `perkCategory: "personal_passive"` or `"class_affinity"`, and `requiresFullChain: false`.
-   - Do **not** assign skills with `minRankOrder: 6` (Grand Admiral cannot equip skills).
-5. **No Duplicate `varKey`:** Never put the same `varKey` twice in one skill or perk's `modifiers` array.
+4. **Grand Admiral / Fleet Commander (`rankOrder: 6`):**
+   - Fleet Commanders equip **0 perks** and **0 AI skills**.
+   - Instead, Fleet Commanders customize their Flagship strictly through sparse `FleetCommanderConfig.FlagshipOverrides` (Thrust/Velocity + Weapons only — zero Shield, Hull, Armor, or Regen overrides).
+5. **No Duplicate `varKey`:** Never put the same `varKey` twice in one skill or perk's `modifiers` array (server validation rejects duplicates across all 58 variables).
 6. **Balanced Tuning Ranges (Guidelines):**
    - Rank 1–2 Perks: `~5%–12%` single-stat or small trade-off (`+15%` / `-10%`).
    - Rank 3–4 Squad/Battalion Perks: `~6%–15%` across squad/battalion.
    - Rank 5 Admiral Fleet Perks: `~8%–18%` (higher if `requiresFullChain: true`).
-   - Rank 6 Grand Admiral Flagship Perks: `~12%–25%` personal Flagship impact.
    - Active Skills: `15%–50%` burst for `3–8s` on `12–45s` cooldowns; reactive telemetry triggers can be punchier with longer cooldowns (`20–60s`).
 
 ---

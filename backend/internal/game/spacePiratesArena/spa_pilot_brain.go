@@ -39,6 +39,7 @@ type UnitChassisBase struct {
 	CryoDuration        int
 	CryoSlow            float64
 	ExtendedStats       models.SPAUnitExtendedStats
+	CompiledPayload     models.CompiledPayloadSpec
 }
 
 // ActivePilotSkill is a flat, allocation-free runtime entry for one pilot skill in the 60Hz loop.
@@ -206,6 +207,7 @@ func snapshotUnitStats(u *Unit) UnitChassisBase {
 		CryoDuration:        u.CryoDuration,
 		CryoSlow:            u.CryoSlow,
 		ExtendedStats:       u.ExtendedStats,
+		CompiledPayload:     u.CompiledPayload,
 	}
 }
 
@@ -239,6 +241,7 @@ func restoreUnitFromSnapshot(u *Unit, b *UnitChassisBase) {
 	u.CryoDuration = b.CryoDuration
 	u.CryoSlow = b.CryoSlow
 	u.ExtendedStats = b.ExtendedStats
+	u.CompiledPayload = b.CompiledPayload
 }
 
 // CaptureChassisBase snapshots the immutable chassis stats of a newly spawned Unit.

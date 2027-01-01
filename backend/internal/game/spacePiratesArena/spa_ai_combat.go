@@ -7,7 +7,6 @@ import (
 )
 
 const (
-	squadLeashRadius       = 210.0
 	selfDefenseWindowTicks = 4 * TickRateHz
 )
 
@@ -30,12 +29,39 @@ type combatFieldContext struct {
 }
 
 func buildCombatFieldContext(unitsBySeat *[MaxSeats][]*Unit) combatFieldContext {
-	ctx := combatFieldContext{
-		squadEscortVIP: make(map[squadKey]*Unit, 8),
+	return buildCombatFieldContextWithScratch(unitsBySeat, nil)
+}
+
+func buildCombatFieldContextWithScratch(unitsBySeat *[MaxSeats][]*Unit, scratch *aiTickScratch) combatFieldContext {
+	var ctx combatFieldContext
+	if scratch != nil {
+		if scratch.combatSquadEscortVIP == nil {
+			scratch.combatSquadEscortVIP = make(map[squadKey]*Unit, 8)
+		} else {
+			clear(scratch.combatSquadEscortVIP)
+		}
+		ctx.squadEscortVIP = scratch.combatSquadEscortVIP
+	} else {
+		ctx.squadEscortVIP = make(map[squadKey]*Unit, 8)
 	}
 	for s := 0; s < MaxSeats; s++ {
-		ctx.targetLoadBySeat[s] = make(map[string]int, 16)
-		ctx.harvEscortsBySeat[s] = make(map[string]int, 8)
+		if scratch != nil {
+			if scratch.combatTargetLoad[s] == nil {
+				scratch.combatTargetLoad[s] = make(map[string]int, 16)
+			} else {
+				clear(scratch.combatTargetLoad[s])
+			}
+			if scratch.combatHarvEscorts[s] == nil {
+				scratch.combatHarvEscorts[s] = make(map[string]int, 8)
+			} else {
+				clear(scratch.combatHarvEscorts[s])
+			}
+			ctx.targetLoadBySeat[s] = scratch.combatTargetLoad[s]
+			ctx.harvEscortsBySeat[s] = scratch.combatHarvEscorts[s]
+		} else {
+			ctx.targetLoadBySeat[s] = make(map[string]int, 16)
+			ctx.harvEscortsBySeat[s] = make(map[string]int, 8)
+		}
 		for _, u := range unitsBySeat[s] {
 			if u == nil || u.IsDestroyed || u.IsBase || u.IsHarvester || isRepairUnit(u) {
 				continue

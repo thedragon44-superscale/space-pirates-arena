@@ -213,6 +213,7 @@ func ensureStarterPilotsOwnedWithExec(exec sqlExecer, playerID int) error {
 			   AND sp.owned_count > 0
 			   AND ep.is_fleet_commander = TRUE
 			   AND ep.is_enabled = TRUE
+			   AND ep.is_published = TRUE
 		 )
 		ON CONFLICT (player_id, pilot_id) DO UPDATE SET
 			owned_count = GREATEST(public.spa_player_pilots.owned_count, 1),
@@ -520,13 +521,20 @@ func queryPackConfigsAndYields(includeDisabled bool) ([]models.PilotPackConfig, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("query spa_pilot_pack_configs: %w", err)
 	}
-	defer pRows.Close()
 	for pRows.Next() {
 		pc, err := scanPilotPackConfigRow(pRows)
 		if err != nil {
+			_ = pRows.Close()
 			return nil, nil, err
 		}
 		packs = append(packs, pc)
+	}
+	if err := pRows.Err(); err != nil {
+		_ = pRows.Close()
+		return nil, nil, err
+	}
+	if err := pRows.Close(); err != nil {
+		return nil, nil, err
 	}
 
 	yields := make(map[string]models.PilotDismantleYield)
@@ -544,6 +552,9 @@ func queryPackConfigsAndYields(includeDisabled bool) ([]models.PilotPackConfig, 
 			return nil, nil, err
 		}
 		yields[y.RankSlug] = y
+	}
+	if err := yRows.Err(); err != nil {
+		return nil, nil, err
 	}
 	return packs, yields, nil
 }
@@ -585,27 +596,43 @@ func GetPlayerPilotInventory(playerID int) (models.PlayerPilotInventory, error) 
 	if err != nil {
 		return inv, fmt.Errorf("query spa_player_pilots: %w", err)
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var pid, cnt int
 		if err := rows.Scan(&pid, &cnt); err != nil {
+			_ = rows.Close()
 			return inv, err
 		}
 		inv.OwnedCounts[pid] = cnt
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return inv, err
+	}
+	if err := rows.Close(); err != nil {
+		return inv, err
 	}
 
 	// Currently slotted fleet pilot IDs
 	sRows, err := Conn.Query(`
 		SELECT pilot_id FROM public.spa_player_fleet_pilots WHERE player_id = $1
 	`, playerID)
-	if err == nil {
-		defer sRows.Close()
-		for sRows.Next() {
-			var pid int
-			if sRows.Scan(&pid) == nil {
-				inv.SlottedPilotIDs = append(inv.SlottedPilotIDs, pid)
-			}
+	if err != nil {
+		return inv, fmt.Errorf("query spa_player_fleet_pilots: %w", err)
+	}
+	for sRows.Next() {
+		var pid int
+		if err := sRows.Scan(&pid); err != nil {
+			_ = sRows.Close()
+			return inv, err
 		}
+		inv.SlottedPilotIDs = append(inv.SlottedPilotIDs, pid)
+	}
+	if err := sRows.Err(); err != nil {
+		_ = sRows.Close()
+		return inv, err
+	}
+	if err := sRows.Close(); err != nil {
+		return inv, err
 	}
 
 	// Crafting resources & packs
@@ -833,12 +860,14 @@ func EvolvePilotTx(playerID int, sourcePilotID int) (models.PilotEvolutionResult
 	}
 
 	var isSlotted bool
-	_ = tx.QueryRow(`
+	if err := tx.QueryRow(`
 		SELECT EXISTS (
 			SELECT 1 FROM public.spa_player_fleet_pilots
 			 WHERE player_id = $1 AND pilot_id = $2
 		)
-	`, playerID, sourcePilotID).Scan(&isSlotted)
+	`, playerID, sourcePilotID).Scan(&isSlotted); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return res, fmt.Errorf("check slotted status for pilot %d: %w", sourcePilotID, err)
+	}
 
 	curRes, _, err := ensurePlayerCraftingRowTx(tx, playerID)
 	if err != nil {

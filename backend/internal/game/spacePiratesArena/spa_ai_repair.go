@@ -10,20 +10,6 @@ import (
 // 3. AEGIS REPAIR AI (SEEK DAMAGED ALLY -> HEAL -> RETURN TO BASE -> RESUPPLY)
 // ============================================================================
 
-func stepRepairUnitAI(
-	u *Unit,
-	homeBase *Unit,
-	homeSpawn Vec2,
-	squadLeader *Unit,
-	units map[string]*Unit,
-	unitsBySeat *[MaxSeats][]*Unit,
-	world *WorldState,
-	ruleset models.SPARuleset,
-	tuning models.SPATuningConfig,
-) {
-	stepRepairUnitAIWithCtx(u, homeBase, homeSpawn, squadLeader, units, unitsBySeat, world, ruleset, tuning, nil)
-}
-
 func stepRepairUnitAIWithCtx(
 	u *Unit,
 	homeBase *Unit,
@@ -45,7 +31,8 @@ func stepRepairUnitAIWithCtx(
 	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
 
 	isUnlimited := u.RepairSupplyMax < 0
-	usesWeaponHeal := u.CanFire && (u.CompiledPayload.HealMode == models.HealProjectile ||
+	usesWeaponHeal := u.CanFire && (u.CompiledPayload.TargetTeam == models.TargetAllied ||
+		u.CompiledPayload.HealMode == models.HealProjectile ||
 		u.CompiledPayload.HealMode == models.HealBeam ||
 		u.CompiledPayload.HealMode == models.HealField)
 	canFireAtHostiles := u.CanFire && u.CompiledPayload.TargetTeam != models.TargetAllied
@@ -120,7 +107,7 @@ func stepRepairUnitAIWithCtx(
 			hullHealth := math.Min(averageHullRatio(u), minHullRatio(u))
 			distHome := math.Hypot(homePos.X-u.Pos.X, homePos.Y-u.Pos.Y)
 			if !u.Retreating {
-				if hullHealth <= disengage && (u.ShieldBase <= 0 || averageShieldRatio(u) < 0.70) {
+				if hullHealth <= disengage && (u.ShieldBase <= 0 || averageShieldRatio(u) < aiM.DisengageShieldRecoveryPct) {
 					u.Retreating = true
 				}
 			} else if hullHealth > math.Min(0.95, disengage+aiM.DisengageHullHysteresis) || (distHome <= 220.0 && (u.ShieldBase <= 0 || averageShieldRatio(u) >= aiM.DisengageShieldRecoveryPct)) {

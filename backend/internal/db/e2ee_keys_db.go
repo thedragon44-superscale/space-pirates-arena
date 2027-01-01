@@ -309,6 +309,9 @@ func GetMyKeyBundles(playerID int) (*models.E2EEMyKeysResponse, error) {
 			resp.HistoricalKeys = append(resp.HistoricalKeys, b)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return resp, nil
 }
 
@@ -356,6 +359,9 @@ func GetPeerPublicKeys(peerPlayerID int) (*models.E2EEPeerKeysResponse, error) {
 		}
 		resp.PublicKeys = append(resp.PublicKeys, k)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return resp, nil
 }
 
@@ -392,6 +398,9 @@ func GetPublicKeysBatch(playerIDs []int) (map[int][]models.E2EEPublicKeyView, er
 			return nil, err
 		}
 		out[k.PlayerID] = append(out[k.PlayerID], k)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

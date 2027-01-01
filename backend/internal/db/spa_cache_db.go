@@ -117,6 +117,96 @@ func scanSPARulesetRow(scan func(dest ...interface{}) error) (models.SPARuleset,
 	return rs, nil
 }
 
+// hydrateSPAGameModeRules unmarshals raw game-mode rules JSONB into rules and hydrates
+// omitted legacy/default keys from the currently cached active ruleset (or safe defaults).
+func hydrateSPAGameModeRules(rawJSON []byte, rules *models.SPAGameModeRules) {
+	var rs models.SPARuleset
+	SPACache.Mu.RLock()
+	if SPACache.Loaded {
+		rs = SPACache.Ruleset
+	}
+	SPACache.Mu.RUnlock()
+	hydrateSPAGameModeRulesWithRuleset(rawJSON, rules, rs)
+}
+
+func hydrateSPAGameModeRulesWithRuleset(rawJSON []byte, rules *models.SPAGameModeRules, rs models.SPARuleset) {
+	if rules == nil {
+		return
+	}
+	rules.MatchTimeLimitSec = -1
+	_ = json.Unmarshal(rawJSON, rules)
+
+	var rawKeys map[string]json.RawMessage
+	_ = json.Unmarshal(rawJSON, &rawKeys)
+
+	if rules.StartingResource <= 0 && rs.StartingResource > 0 {
+		rules.StartingResource = rs.StartingResource
+	}
+	if rules.MaxResourceMeter <= 0 && rs.MaxResourceMeter > 0 {
+		rules.MaxResourceMeter = rs.MaxResourceMeter
+	}
+	if _, ok := rawKeys["passiveCapitalPerSec"]; !ok {
+		rules.PassiveCapitalPerSec = rs.PassiveCapitalPerSec
+	}
+	if rules.MaxActiveUnitsPerSeat <= 0 && rs.MaxActiveUnitsPerSeat > 0 {
+		rules.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
+	}
+	if _, ok := rawKeys["matchTimeLimitSec"]; !ok || rules.MatchTimeLimitSec < 0 {
+		rules.MatchTimeLimitSec = rs.MatchTimeLimitSec
+	}
+	if _, ok := rawKeys["tiebreakerMode"]; !ok || strings.TrimSpace(rules.TiebreakerMode) == "" {
+		rules.TiebreakerMode = rs.TiebreakerMode
+	}
+	if _, ok := rawKeys["basePointDefenseEnabled"]; !ok {
+		rules.BasePointDefenseEnabled = rules.SpawnBase && rs.BasePointDefenseEnabled
+	}
+	if _, ok := rawKeys["baseSafeZoneRadius"]; !ok && rules.SpawnBase {
+		rules.BaseSafeZoneRadius = rs.BaseSafeZoneRadius
+	}
+	if rules.BaseHealthIsResource && rules.BaseRaidDamagePerDrop <= 0 {
+		rules.BaseRaidDamagePerDrop = rs.Tuning.BaseRaidDamagePerDrop
+	}
+	if rules.BaseHealthIsResource && rules.BaseRaidCargoValue <= 0 {
+		rules.BaseRaidCargoValue = rs.Tuning.BaseRaidCargoValue
+	}
+	if _, ok := rawKeys["cargoBoxColorHex"]; !ok || strings.TrimSpace(rules.CargoBoxColorHex) == "" {
+		rules.CargoBoxColorHex = rs.Tuning.CargoBoxColorHex
+	}
+	// Hydrate Migration 059 defaults when loading pre-059 JSONB rows so booleans & sentinels never zero out.
+	if _, ok := rawKeys["keepDerelictBaseOnElim"]; !ok {
+		rules.KeepDerelictBaseOnElim = rules.SpawnBase && rules.BaseHealthIsResource
+	}
+	if _, ok := rawKeys["allowTeams"]; !ok {
+		rules.AllowTeams = true
+	}
+	if _, ok := rawKeys["sharedAlliedHealing"]; !ok {
+		rules.SharedAlliedHealing = true
+	}
+	if _, ok := rawKeys["enableHarvesters"]; !ok {
+		rules.EnableHarvesters = true
+	}
+	if _, ok := rawKeys["deployCooldownMult"]; !ok {
+		rules.DeployCooldownMult = 1.0
+	}
+	if _, ok := rawKeys["cargoDropPctOverride"]; !ok {
+		rules.CargoDropPctOverride = -1
+	}
+	// Hydrate Mode Builder Upgrade defaults for pre-existing JSONB rows.
+	if _, ok := rawKeys["allowPlayerPilots"]; !ok {
+		rules.AllowPlayerPilots = true
+	}
+	if _, ok := rawKeys["respawnPreservesPilots"]; !ok {
+		rules.RespawnPreservesPilots = true
+	}
+	if _, ok := rawKeys["duelMaxSquadSize"]; !ok || rules.DuelMaxSquadSize <= 0 {
+		if rules.MatchFormat == "solo_duel" {
+			rules.DuelMaxSquadSize = 1
+		} else {
+			rules.DuelMaxSquadSize = 5
+		}
+	}
+}
+
 // LoadSPAConfigCache loads spa_rulesets, spa_resources, spa_unit_configs, and spa_ai_presets into SPACache.
 func LoadSPAConfigCache() error {
 	if Conn == nil {
@@ -160,6 +250,9 @@ func LoadSPAConfigCache() error {
 		}
 		allRulesets = append(allRulesets, item)
 	}
+	if err := rsRows.Err(); err != nil {
+		return fmt.Errorf("iterate spa_rulesets: %w", err)
+	}
 	if len(allRulesets) == 0 {
 		return errors.New("no spa_rulesets rows found (run migration 014)")
 	}
@@ -201,6 +294,9 @@ func LoadSPAConfigCache() error {
 		r.AllowedObjectTypes = make([]string, 0)
 		_ = json.Unmarshal(allowedRaw, &r.AllowedObjectTypes)
 		resources[r.ResourceKey] = r
+	}
+	if err := resRows.Err(); err != nil {
+		return fmt.Errorf("iterate spa_resources: %w", err)
 	}
 
 	// 3. Unit configs (LIVE PUBLISHED ONLY in SPACache; drafts stay isolated per-author)
@@ -287,6 +383,9 @@ func LoadSPAConfigCache() error {
 			units[u.UnitClass] = u
 		}
 	}
+	if err := unitRows.Err(); err != nil {
+		return fmt.Errorf("iterate spa_unit_configs: %w", err)
+	}
 
 	// 4. AI & Starter presets (load all; enabled subset in AIPresets, full set in AllAIPresets)
 	presetRows, err := Conn.Query(`
@@ -326,6 +425,9 @@ func LoadSPAConfigCache() error {
 			presets = append(presets, p)
 		}
 	}
+	if err := presetRows.Err(); err != nil {
+		return fmt.Errorf("iterate spa_ai_presets: %w", err)
+	}
 
 	// 5. Data-driven Game Modes (LIVE PUBLISHED ONLY in SPACache)
 	gameModes := make([]models.SPAGameMode, 0)
@@ -343,129 +445,54 @@ func LoadSPAConfigCache() error {
 		WHERE gm.is_published = TRUE
 		ORDER BY gm.display_order ASC, gm.mode_key ASC
 	`)
-	if modeErr == nil {
-		defer modeRows.Close()
-		for modeRows.Next() {
-			var m models.SPAGameMode
-			var mapsRaw, rulesRaw, winRaw, showRaw []byte
-			var authorID sql.NullInt64
-			var baseID sql.NullString
-			if err := modeRows.Scan(
-				&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
-				&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
-				&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
-				&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
-				&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
-			); err != nil {
-				return fmt.Errorf("scan spa_game_modes: %w", err)
-			}
-			if authorID.Valid {
-				v := int(authorID.Int64)
-				m.AuthorID = &v
-			}
-			if baseID.Valid {
-				v := baseID.String
-				m.BaseID = &v
-			}
-			m.Rules.MatchTimeLimitSec = -1
-			_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
-			_ = json.Unmarshal(rulesRaw, &m.Rules)
-			_ = json.Unmarshal(winRaw, &m.WinConditions)
-			_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
-			// Hydrate legacy/pre-migration-024 rows missing explicit mode keys from active ruleset.
-			var rawKeys map[string]json.RawMessage
-			_ = json.Unmarshal(rulesRaw, &rawKeys)
-			if m.Rules.StartingResource <= 0 {
-				m.Rules.StartingResource = rs.StartingResource
-			}
-			if m.Rules.MaxResourceMeter <= 0 {
-				m.Rules.MaxResourceMeter = rs.MaxResourceMeter
-			}
-			if _, ok := rawKeys["passiveCapitalPerSec"]; !ok {
-				m.Rules.PassiveCapitalPerSec = rs.PassiveCapitalPerSec
-			}
-			if m.Rules.MaxActiveUnitsPerSeat <= 0 {
-				m.Rules.MaxActiveUnitsPerSeat = rs.MaxActiveUnitsPerSeat
-			}
-			if _, ok := rawKeys["matchTimeLimitSec"]; !ok || m.Rules.MatchTimeLimitSec < 0 {
-				m.Rules.MatchTimeLimitSec = rs.MatchTimeLimitSec
-			}
-			if _, ok := rawKeys["tiebreakerMode"]; !ok || strings.TrimSpace(m.Rules.TiebreakerMode) == "" {
-				m.Rules.TiebreakerMode = rs.TiebreakerMode
-			}
-			if _, ok := rawKeys["basePointDefenseEnabled"]; !ok {
-				m.Rules.BasePointDefenseEnabled = m.Rules.SpawnBase && rs.BasePointDefenseEnabled
-			}
-			if _, ok := rawKeys["baseSafeZoneRadius"]; !ok && m.Rules.SpawnBase {
-				m.Rules.BaseSafeZoneRadius = rs.BaseSafeZoneRadius
-			}
-			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidDamagePerDrop <= 0 {
-				m.Rules.BaseRaidDamagePerDrop = rs.Tuning.BaseRaidDamagePerDrop
-			}
-			if m.Rules.BaseHealthIsResource && m.Rules.BaseRaidCargoValue <= 0 {
-				m.Rules.BaseRaidCargoValue = rs.Tuning.BaseRaidCargoValue
-			}
-			if _, ok := rawKeys["cargoBoxColorHex"]; !ok || strings.TrimSpace(m.Rules.CargoBoxColorHex) == "" {
-				m.Rules.CargoBoxColorHex = rs.Tuning.CargoBoxColorHex
-			}
-			// Hydrate Migration 059 defaults when loading pre-059 JSONB rows so booleans & sentinels never zero out.
-			if _, ok := rawKeys["keepDerelictBaseOnElim"]; !ok {
-				m.Rules.KeepDerelictBaseOnElim = m.Rules.SpawnBase && m.Rules.BaseHealthIsResource
-			}
-			if _, ok := rawKeys["allowTeams"]; !ok {
-				m.Rules.AllowTeams = true
-			}
-			if _, ok := rawKeys["sharedAlliedHealing"]; !ok {
-				m.Rules.SharedAlliedHealing = true
-			}
-			if _, ok := rawKeys["enableHarvesters"]; !ok {
-				m.Rules.EnableHarvesters = true
-			}
-			if _, ok := rawKeys["deployCooldownMult"]; !ok {
-				m.Rules.DeployCooldownMult = 1.0
-			}
-			if _, ok := rawKeys["cargoDropPctOverride"]; !ok {
-				m.Rules.CargoDropPctOverride = -1
-			}
-			// Hydrate Mode Builder Upgrade defaults for pre-existing JSONB rows
-			if _, ok := rawKeys["allowPlayerPilots"]; !ok {
-				m.Rules.AllowPlayerPilots = true
-			}
-			if _, ok := rawKeys["respawnPreservesPilots"]; !ok {
-				m.Rules.RespawnPreservesPilots = true
-			}
-			if _, ok := rawKeys["duelMaxSquadSize"]; !ok || m.Rules.DuelMaxSquadSize <= 0 {
-				if m.Rules.MatchFormat == "solo_duel" {
-					m.Rules.DuelMaxSquadSize = 1
-				} else {
-					m.Rules.DuelMaxSquadSize = 5
-				}
-			}
-			m = models.NormalizeSPAGameMode(m)
-			allGameModes = append(allGameModes, m)
-			if m.IsEnabled {
-				gameModes = append(gameModes, m)
-			}
+	if modeErr != nil {
+		return fmt.Errorf("load spa_game_modes: %w", modeErr)
+	}
+	defer modeRows.Close()
+	for modeRows.Next() {
+		var m models.SPAGameMode
+		var mapsRaw, rulesRaw, winRaw, showRaw []byte
+		var authorID sql.NullInt64
+		var baseID sql.NullString
+		if err := modeRows.Scan(
+			&m.ModeKey, &m.DisplayName, &m.Description, &m.AccentColor,
+			&m.IsBuiltin, &m.IsEnabled, &m.DisplayOrder,
+			&m.RequiresBaseAnchors, &mapsRaw, &m.MinSeats, &m.MaxSeats,
+			&rulesRaw, &winRaw, &m.ShowcaseScene, &showRaw, &m.UpdatedAt,
+			&authorID, &m.AuthorUsername, &m.IsPublished, &m.IsSandboxActive, &baseID,
+		); err != nil {
+			return fmt.Errorf("scan spa_game_modes: %w", err)
 		}
-	} else {
-		allGameModes = models.DefaultSPAGameModes()
-		gameModes = models.DefaultSPAGameModes()
+		if authorID.Valid {
+			v := int(authorID.Int64)
+			m.AuthorID = &v
+		}
+		if baseID.Valid {
+			v := baseID.String
+			m.BaseID = &v
+		}
+		_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
+		hydrateSPAGameModeRulesWithRuleset(rulesRaw, &m.Rules, rs)
+		_ = json.Unmarshal(winRaw, &m.WinConditions)
+		_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
+		m = models.NormalizeSPAGameMode(m)
+		allGameModes = append(allGameModes, m)
+		if m.IsEnabled {
+			gameModes = append(gameModes, m)
+		}
+	}
+	if err := modeRows.Err(); err != nil {
+		return fmt.Errorf("iterate spa_game_modes: %w", err)
 	}
 
 	cosmetics, cosByWire, cosBySlug, cosErr := querySPACosmeticsCatalog()
 	if cosErr != nil {
-		log.Printf("⚠️ Cosmetics catalog skipped during SPACache load (run migration 027 if missing): %v", cosErr)
-		cosmetics = make([]models.SPACosmeticItem, 0)
-		cosByWire = make(map[uint16]models.SPACosmeticItem)
-		cosBySlug = make(map[string]models.SPACosmeticItem)
+		return fmt.Errorf("load sp_cosmetic_items into SPACache (run migration 027 if missing): %w", cosErr)
 	}
 
 	cosmeticKits, kitsByWire, kitsByID, kitsErr := querySPACosmeticKitsCatalog()
 	if kitsErr != nil {
-		log.Printf("⚠️ Cosmetic kits catalog skipped during SPACache load (run migration 044 if missing): %v", kitsErr)
-		cosmeticKits = make([]models.SPACosmeticKit, 0)
-		kitsByWire = make(map[uint16]models.SPACosmeticKit)
-		kitsByID = make(map[int]models.SPACosmeticKit)
+		return fmt.Errorf("load sp_cosmetic_kits into SPACache (run migration 044 if missing): %w", kitsErr)
 	}
 
 	pilotCatalog, pilotErr := queryPilotCatalogSnapshot()

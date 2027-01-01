@@ -179,7 +179,7 @@ func LoadLoreAICache() error {
 		JOIN lore_navies nv ON nv.navy_id = c.navy_id
 		JOIN lore_nations n ON n.nation_id = nv.nation_id
 		JOIN lore_planets p ON p.planet_id = n.planet_id
-		LEFT JOIN public.sp_cosmetic_kits k ON k.id = c.cosmetic_kit_id AND k.is_active = TRUE
+		LEFT JOIN public.sp_cosmetic_kits k ON k.id = c.cosmetic_kit_id AND k.is_active = TRUE AND k.is_published = TRUE
 		ORDER BY p.planet_id ASC, nv.navy_id ASC, r.rank_order DESC, c.commander_id ASC
 	`)
 	if err != nil {
@@ -389,8 +389,7 @@ func DeleteLorePlanet(planetID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadLoreAICache()
-	return nil
+	return LoadLoreAICache()
 }
 
 func UpsertLoreNation(n *models.LoreNation) (int, error) {
@@ -446,8 +445,7 @@ func DeleteLoreNation(nationID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadLoreAICache()
-	return nil
+	return LoadLoreAICache()
 }
 
 func UpsertLoreNavy(nv *models.LoreNavy) (int, error) {
@@ -503,8 +501,7 @@ func DeleteLoreNavy(navyID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadLoreAICache()
-	return nil
+	return LoadLoreAICache()
 }
 
 func UpsertLoreNavalRank(r *models.LoreNavalRank) (int, error) {
@@ -553,8 +550,7 @@ func DeleteLoreNavalRank(rankID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadLoreAICache()
-	return nil
+	return LoadLoreAICache()
 }
 
 // --- AI NAVAL COMMANDERS CRUD ---
@@ -566,12 +562,9 @@ func validateAndNormalizeAICommander(c *models.SPAAICommander) error {
 	if c.RankID <= 0 {
 		return errors.New("rankId is required")
 	}
-	c.Name = strings.TrimSpace(c.Name)
+	c.Name = truncateUTF8(strings.TrimSpace(c.Name), 80)
 	if c.Name == "" {
 		return errors.New("commander name is required")
-	}
-	if len(c.Name) > 80 {
-		c.Name = c.Name[:80]
 	}
 	c.Callsign = strings.TrimSpace(c.Callsign)
 	c.Bio = strings.TrimSpace(c.Bio)
@@ -767,6 +760,5 @@ func DeleteSPAAICommander(commanderID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadLoreAICache()
-	return nil
+	return LoadLoreAICache()
 }

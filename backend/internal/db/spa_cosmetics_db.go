@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -69,20 +70,6 @@ func querySPACosmeticsCatalog() (
 	return list, byWire, bySlug, rows.Err()
 }
 
-// ReloadSPACosmeticsCache refreshes active cosmetic catalog definitions in SPACache.
-func ReloadSPACosmeticsCache() error {
-	list, byWire, bySlug, err := querySPACosmeticsCatalog()
-	if err != nil {
-		return err
-	}
-	SPACache.Mu.Lock()
-	SPACache.Cosmetics = list
-	SPACache.CosmeticsByWireID = byWire
-	SPACache.CosmeticsBySlug = bySlug
-	SPACache.Mu.Unlock()
-	return nil
-}
-
 // GetSPACosmeticsCatalog returns a copy of all active cosmetics from SPACache (zero SQL).
 func GetSPACosmeticsCatalog() []models.SPACosmeticItem {
 	SPACache.Mu.RLock()
@@ -113,11 +100,43 @@ func InvalidatePlayerCosmetics(playerID int) {
 	SPACache.Mu.Unlock()
 }
 
-// InvalidateAllPlayerCosmetics clears all cached per-player cosmetic snapshots.
-func InvalidateAllPlayerCosmetics() {
-	SPACache.Mu.Lock()
-	SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
-	SPACache.Mu.Unlock()
+func clonePlayerCosmeticsSnapshot(src *models.SPAPlayerCosmeticsSnapshot) *models.SPAPlayerCosmeticsSnapshot {
+	if src == nil {
+		return nil
+	}
+	cp := &models.SPAPlayerCosmeticsSnapshot{
+		PlayerID:       src.PlayerID,
+		OwnedWireIDs:   make(map[uint16]bool, len(src.OwnedWireIDs)),
+		LoadoutsByUnit: make(map[string]models.SPACosmeticLoadout, len(src.LoadoutsByUnit)),
+		LoadedAt:       src.LoadedAt,
+	}
+	for k, v := range src.OwnedWireIDs {
+		cp.OwnedWireIDs[k] = v
+	}
+	for k, v := range src.LoadoutsByUnit {
+		cp.LoadoutsByUnit[k] = v
+	}
+	return cp
+}
+
+func cloneSPACosmeticKit(k models.SPACosmeticKit) models.SPACosmeticKit {
+	cp := k
+	cp.DraftMeta = cloneDraftMeta(k.DraftMeta)
+	return cp
+}
+
+// GetPlayerCosmeticsCached returns a deep-cloned copy of a player's cached cosmetics snapshot, if warmed.
+func GetPlayerCosmeticsCached(playerID int) (*models.SPAPlayerCosmeticsSnapshot, bool) {
+	if playerID <= 0 {
+		return nil, false
+	}
+	SPACache.Mu.RLock()
+	defer SPACache.Mu.RUnlock()
+	snap := SPACache.PlayerCosmetics[playerID]
+	if snap == nil {
+		return nil, false
+	}
+	return clonePlayerCosmeticsSnapshot(snap), true
 }
 
 // WarmPlayerCosmeticsCache loads a player's cosmetic entitlements & equipped loadouts from PostgreSQL
@@ -199,26 +218,10 @@ func WarmPlayerCosmeticsCache(playerID int) (*models.SPAPlayerCosmeticsSnapshot,
 		SPACache.PlayerCosmetics = make(map[int]*models.SPAPlayerCosmeticsSnapshot)
 	}
 	SPACache.PlayerCosmetics[playerID] = snap
+	out := clonePlayerCosmeticsSnapshot(snap)
 	SPACache.Mu.Unlock()
 
-	return snap, nil
-}
-
-// PlayerHasCosmeticWireID performs an O(1) in-memory entitlement check against SPACache.
-func PlayerHasCosmeticWireID(playerID int, wireID uint16) bool {
-	if wireID == 0 {
-		return true
-	}
-	if playerID <= 0 {
-		return false
-	}
-	SPACache.Mu.RLock()
-	defer SPACache.Mu.RUnlock()
-	snap := SPACache.PlayerCosmetics[playerID]
-	if snap == nil {
-		return false
-	}
-	return snap.OwnedWireIDs[wireID]
+	return out, nil
 }
 
 // ResolvePlayerCosmeticLoadout resolves a player's equipped uint16 loadout for a specific unitType
@@ -504,12 +507,14 @@ func ReloadSPACosmeticKitsCache() error {
 	return nil
 }
 
-// GetSPACosmeticKitsCatalog returns a copy of all active cosmetic kits and the monotonic catalog version (zero SQL).
+// GetSPACosmeticKitsCatalog returns a deep copy of all active cosmetic kits and the monotonic catalog version (zero SQL).
 func GetSPACosmeticKitsCatalog() ([]models.SPACosmeticKit, int64) {
 	SPACache.Mu.RLock()
 	defer SPACache.Mu.RUnlock()
 	out := make([]models.SPACosmeticKit, len(SPACache.CosmeticKits))
-	copy(out, SPACache.CosmeticKits)
+	for i, k := range SPACache.CosmeticKits {
+		out[i] = cloneSPACosmeticKit(k)
+	}
 	return out, SPACache.CosmeticCatalogVersion
 }
 
@@ -521,16 +526,10 @@ func GetSPACosmeticKitByWireID(wireID uint16) (models.SPACosmeticKit, bool) {
 	SPACache.Mu.RLock()
 	defer SPACache.Mu.RUnlock()
 	kit, ok := SPACache.CosmeticKitsByWireID[wireID]
-	return kit, ok
-}
-
-// ResolveUnitCosmeticKitWireID resolves the uint16 cosmetic kit wire ID for a 60Hz arena unit
-// strictly from in-memory caches (zero SQL, deadlock-free lock order):
-//  1. Slotted pilot's signature kit (pilotID > 0)
-//  2. Fallback to seat AI commander's signature kit (aiCommanderID > 0)
-//  3. 0 (default hull / FX)
-func ResolveUnitCosmeticKitWireID(pilotID int, aiCommanderID int) uint16 {
-	return ResolveFleetUnitCosmeticKitWireID(0, pilotID, aiCommanderID)
+	if !ok {
+		return models.SPACosmeticKit{}, false
+	}
+	return cloneSPACosmeticKit(kit), true
 }
 
 func resolvePilotCosmeticKitWireIDLocked(pilotID int, requireFleetCommander bool) uint16 {
@@ -642,12 +641,19 @@ func CreateSPACosmeticKitTx(tx *sql.Tx, k models.SPACosmeticKit) (models.SPACosm
 	if k.DisplayName == "" {
 		k.DisplayName = k.Slug
 	}
+	if k.WireID > math.MaxInt16 {
+		return models.SPACosmeticKit{}, fmt.Errorf("cosmetic kit wire_id %d exceeds SMALLINT maximum (%d)", k.WireID, math.MaxInt16)
+	}
 	if k.WireID == 0 {
-		var nextWire int16
+		// Serialize next wire_id allocation across concurrent transactions (auto-released on commit/rollback).
+		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext('sp_cosmetic_kits_wire_id'))`); err != nil {
+			return models.SPACosmeticKit{}, fmt.Errorf("lock cosmetic kit wire_id allocator: %w", err)
+		}
+		var nextWire int64
 		if err := tx.QueryRow(`SELECT COALESCE(MAX(wire_id), 0) + 1 FROM public.sp_cosmetic_kits`).Scan(&nextWire); err != nil {
 			return models.SPACosmeticKit{}, fmt.Errorf("allocate next cosmetic kit wire_id: %w", err)
 		}
-		if nextWire <= 0 {
+		if nextWire <= 0 || nextWire > math.MaxInt16 {
 			return models.SPACosmeticKit{}, errors.New("cosmetic kit wire_id space exhausted")
 		}
 		k.WireID = uint16(nextWire)
@@ -786,17 +792,86 @@ func DeleteSPACosmeticKit(id int, hardDelete bool) error {
 	return ReloadSPACosmeticKitsCache()
 }
 
-// GetSPACosmeticKitByID fetches any cosmetic kit (live or draft) directly from PostgreSQL.
-func GetSPACosmeticKitByID(id int) (models.SPACosmeticKit, error) {
-	if Conn == nil || id <= 0 {
+func getSPACosmeticKitByIDWithQuery(q sqlQueryer, id int) (models.SPACosmeticKit, error) {
+	if q == nil || id <= 0 {
 		return models.SPACosmeticKit{}, sql.ErrNoRows
 	}
-	return scanSPACosmeticKitRow(Conn.QueryRow(`
+	return scanSPACosmeticKitRow(q.QueryRow(`
 		SELECT `+spCosmeticKitSelectCols+`
 		FROM public.sp_cosmetic_kits k
 		LEFT JOIN public.players u ON u.id = k.author_id
 		WHERE k.id = $1
 	`, id).Scan)
+}
+
+// GetSPACosmeticKitByID fetches any cosmetic kit (live or draft) directly from PostgreSQL.
+func GetSPACosmeticKitByID(id int) (models.SPACosmeticKit, error) {
+	return getSPACosmeticKitByIDWithQuery(Conn, id)
+}
+
+const maxDraftCosmeticKitSlugLen = 96
+
+func buildDraftCosmeticKitFork(
+	kitPayload models.SPACosmeticKit,
+	liveKitID int,
+	liveSlug string,
+	authorID *int,
+	isSandboxActive bool,
+	pilotID int,
+	ts int64,
+) models.SPACosmeticKit {
+	forked := kitPayload
+	forked.ID = 0
+	forked.WireID = 0
+	baseSlug := strings.TrimSpace(strings.ToLower(liveSlug))
+	if baseSlug == "" {
+		baseSlug = strings.TrimSpace(strings.ToLower(kitPayload.Slug))
+	}
+	if baseSlug == "" {
+		baseSlug = fmt.Sprintf("kit_%d", liveKitID)
+	}
+	var suffix string
+	if pilotID > 0 {
+		suffix = fmt.Sprintf("__draft_p%d_%d", pilotID, ts%1000000)
+	} else {
+		suffix = fmt.Sprintf("__draft_%d", ts%100000000)
+	}
+	maxBase := maxDraftCosmeticKitSlugLen - len(suffix)
+	if maxBase < 1 {
+		maxBase = 1
+	}
+	if len(baseSlug) > maxBase {
+		baseSlug = strings.TrimRight(truncateUTF8(baseSlug, maxBase), "_-")
+		if baseSlug == "" {
+			baseSlug = "kit"
+		}
+	}
+	forked.Slug = baseSlug + suffix
+	forked.IsActive = true
+	forked.IsPublished = false
+	forked.IsSandboxActive = isSandboxActive
+	forked.AuthorID = authorID
+	baseRef := liveKitID
+	forked.BaseID = &baseRef
+	return forked
+}
+
+func mergeDraftCosmeticKitIntoLive(draft models.SPACosmeticKit, live models.SPACosmeticKit) models.SPACosmeticKit {
+	cleanName := strings.TrimSpace(strings.TrimSuffix(draft.DisplayName, " (Draft)"))
+	if cleanName == "" {
+		cleanName = live.DisplayName
+	}
+	merged := draft
+	merged.ID = live.ID
+	merged.WireID = live.WireID
+	merged.Slug = live.Slug
+	merged.DisplayName = cleanName
+	merged.AuthorID = live.AuthorID
+	merged.IsActive = true
+	merged.IsPublished = true
+	merged.IsSandboxActive = false
+	merged.BaseID = nil
+	return merged
 }
 
 // ListSPACosmeticKitsScoped queries public.sp_cosmetic_kits filtered by ContentScopeFilter.
@@ -860,6 +935,9 @@ func ListSPACosmeticKitsScoped(filter models.ContentScopeFilter) ([]models.SPACo
 }
 
 func CloneSPACosmeticKitToDraft(sourceID int, authorID int) (models.SPACosmeticKit, error) {
+	if Conn == nil {
+		return models.SPACosmeticKit{}, errors.New("database connection is nil")
+	}
 	src, err := GetSPACosmeticKitByID(sourceID)
 	if err != nil {
 		return models.SPACosmeticKit{}, err
@@ -869,7 +947,7 @@ func CloneSPACosmeticKitToDraft(sourceID int, authorID int) (models.SPACosmeticK
 	cp := src
 	cp.ID = 0
 	cp.WireID = 0 // auto-allocate fresh wire_id
-	cp.Slug = fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	cp.Slug = buildDraftSlug(src.Slug, authorID, time.Now().Unix()%100000, maxDraftCosmeticKitSlugLen)
 	cp.DisplayName = strings.TrimSpace(src.DisplayName) + " (Draft)"
 	cp.AuthorID = &authorRef
 	cp.IsPublished = false
@@ -879,16 +957,17 @@ func CloneSPACosmeticKitToDraft(sourceID int, authorID int) (models.SPACosmeticK
 }
 
 func SetSPACosmeticKitSandboxActive(id int, active bool) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	_, err := Conn.Exec(`UPDATE public.sp_cosmetic_kits SET is_sandbox_active = $1, updated_at = NOW() WHERE id = $2 AND is_published = FALSE`, active, id)
 	return err
 }
 
 func PublishSPACosmeticKit(id int) (models.SPACosmeticKit, error) {
-	draft, err := GetSPACosmeticKitByID(id)
-	if err != nil {
-		return models.SPACosmeticKit{}, err
+	if Conn == nil {
+		return models.SPACosmeticKit{}, errors.New("database connection is nil")
 	}
-	cleanName := strings.TrimSuffix(draft.DisplayName, " (Draft)")
 
 	tx, err := Conn.Begin()
 	if err != nil {
@@ -896,21 +975,20 @@ func PublishSPACosmeticKit(id int) (models.SPACosmeticKit, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	draft, err := getSPACosmeticKitByIDWithQuery(tx, id)
+	if err != nil {
+		return models.SPACosmeticKit{}, err
+	}
+	cleanName := strings.TrimSuffix(draft.DisplayName, " (Draft)")
+
 	var result models.SPACosmeticKit
 	if draft.BaseID != nil && *draft.BaseID > 0 {
 		targetID := *draft.BaseID
-		live, err := GetSPACosmeticKitByID(targetID)
+		live, err := getSPACosmeticKitByIDWithQuery(tx, targetID)
 		if err != nil {
 			return models.SPACosmeticKit{}, fmt.Errorf("base cosmetic kit %d not found: %w", targetID, err)
 		}
-		merged := draft
-		merged.ID = targetID
-		merged.WireID = live.WireID
-		merged.Slug = live.Slug
-		merged.DisplayName = cleanName
-		merged.IsActive = true
-		merged.IsPublished = true
-		merged.IsSandboxActive = false
+		merged := mergeDraftCosmeticKitIntoLive(draft, live)
 		result, err = UpdateSPACosmeticKitTx(tx, targetID, merged)
 		if err != nil {
 			return models.SPACosmeticKit{}, err
@@ -918,7 +996,9 @@ func PublishSPACosmeticKit(id int) (models.SPACosmeticKit, error) {
 		if _, err := tx.Exec(`UPDATE public.sp_cosmetic_kits SET is_published = TRUE, is_sandbox_active = FALSE, updated_at = NOW() WHERE id = $1`, targetID); err != nil {
 			return models.SPACosmeticKit{}, err
 		}
-		_, _ = tx.Exec(`UPDATE public.spa_pilots SET cosmetic_kit_id = $1 WHERE cosmetic_kit_id = $2`, targetID, id)
+		if _, err := tx.Exec(`UPDATE public.spa_pilots SET cosmetic_kit_id = $1 WHERE cosmetic_kit_id = $2`, targetID, id); err != nil {
+			return models.SPACosmeticKit{}, fmt.Errorf("remap spa_pilots cosmetic_kit_id %d -> %d: %w", id, targetID, err)
+		}
 		if _, err := tx.Exec(`DELETE FROM public.sp_cosmetic_kits WHERE id = $1`, id); err != nil {
 			return models.SPACosmeticKit{}, err
 		}
@@ -939,11 +1019,19 @@ func PublishSPACosmeticKit(id int) (models.SPACosmeticKit, error) {
 	if err := tx.Commit(); err != nil {
 		return models.SPACosmeticKit{}, err
 	}
-	_ = ReloadSPACosmeticKitsCache()
+	if err := ReloadSPACosmeticKitsCache(); err != nil {
+		return result, fmt.Errorf("published cosmetic kit %d, but cosmetic kits cache reload failed: %w", result.ID, err)
+	}
+	if err := ReloadPilotCatalogCache(); err != nil {
+		return result, fmt.Errorf("published cosmetic kit %d, but pilot catalog cache reload failed: %w", result.ID, err)
+	}
 	return result, nil
 }
 
 func DeactivateSPACosmeticKit(id int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	if _, err := Conn.Exec(`UPDATE public.sp_cosmetic_kits SET is_published = FALSE, updated_at = NOW() WHERE id = $1`, id); err != nil {
 		return err
 	}

@@ -29,25 +29,64 @@ type aiTickScratch struct {
 	followers        []*Unit
 	hasLeader        map[squadKey]bool
 	leaderGroups     map[squadKey][]*Unit
+
+	// Reusable harvesterFieldContext buffers + persistent nav cache
+	harvNav           *harvesterNavCache
+	harvNodeBySeat    [MaxSeats]map[uint32]int
+	harvClusterBySeat [MaxSeats]map[uint32]int
+	harvNodeAll       map[uint32]int
+	harvDropClaimed   [MaxSeats]map[uint32]int
+
+	// Reusable combatFieldContext maps
+	combatTargetLoad     [MaxSeats]map[string]int
+	combatHarvEscorts    [MaxSeats]map[string]int
+	combatSquadEscortVIP map[squadKey]*Unit
+
+	// Reusable applyLocalUnitAvoidance scratch slices
+	avoidRadii        []float64
+	avoidSpeeds       []float64
+	avoidDirXs        []float64
+	avoidDirYs        []float64
+	avoidTiers        []uint8
+	avoidRetDirXs     []float64
+	avoidRetDirYs     []float64
+	avoidRetDistHomes []float64
+
 	isPracticeMode   bool
 	practiceAIFrozen bool
 }
 
 func newAITickScratch() *aiTickScratch {
 	s := &aiTickScratch{
-		allUnits:         make([]*Unit, 0, 128),
-		squadLeaders:     make(map[squadKey]*Unit, 16),
-		squadHarvesters:  make(map[squadKey]*Unit, 8),
-		battalionAnchors: make(map[squadKey]*Unit, 8),
-		rallySources:     make([]*Unit, 0, 12),
-		squadCruiseCap:   make(map[squadKey]float64, 16),
-		followers:        make([]*Unit, 0, 128),
-		hasLeader:        make(map[squadKey]bool, 16),
-		leaderGroups:     make(map[squadKey][]*Unit, 16),
+		allUnits:             make([]*Unit, 0, 128),
+		squadLeaders:         make(map[squadKey]*Unit, 16),
+		squadHarvesters:      make(map[squadKey]*Unit, 8),
+		battalionAnchors:     make(map[squadKey]*Unit, 8),
+		rallySources:         make([]*Unit, 0, 12),
+		squadCruiseCap:       make(map[squadKey]float64, 16),
+		followers:            make([]*Unit, 0, 128),
+		hasLeader:            make(map[squadKey]bool, 16),
+		leaderGroups:         make(map[squadKey][]*Unit, 16),
+		harvNav:              &harvesterNavCache{},
+		harvNodeAll:          make(map[uint32]int, 16),
+		combatSquadEscortVIP: make(map[squadKey]*Unit, 8),
+		avoidRadii:           make([]float64, 0, 128),
+		avoidSpeeds:          make([]float64, 0, 128),
+		avoidDirXs:           make([]float64, 0, 128),
+		avoidDirYs:           make([]float64, 0, 128),
+		avoidTiers:           make([]uint8, 0, 128),
+		avoidRetDirXs:        make([]float64, 0, 128),
+		avoidRetDirYs:        make([]float64, 0, 128),
+		avoidRetDistHomes:    make([]float64, 0, 128),
 	}
 	for i := 0; i < MaxSeats; i++ {
 		s.unitsBySeat[i] = make([]*Unit, 0, 32)
 		s.dockSquadLeader[i] = make(map[int]*Unit, 8)
+		s.harvNodeBySeat[i] = make(map[uint32]int, 8)
+		s.harvClusterBySeat[i] = make(map[uint32]int, 8)
+		s.harvDropClaimed[i] = make(map[uint32]int, 4)
+		s.combatTargetLoad[i] = make(map[string]int, 16)
+		s.combatHarvEscorts[i] = make(map[string]int, 8)
 	}
 	return s
 }
@@ -57,6 +96,11 @@ func (s *aiTickScratch) reset() {
 	for i := 0; i < MaxSeats; i++ {
 		s.unitsBySeat[i] = s.unitsBySeat[i][:0]
 		clear(s.dockSquadLeader[i])
+		clear(s.harvNodeBySeat[i])
+		clear(s.harvClusterBySeat[i])
+		clear(s.harvDropClaimed[i])
+		clear(s.combatTargetLoad[i])
+		clear(s.combatHarvEscorts[i])
 	}
 	clear(s.squadLeaders)
 	clear(s.squadHarvesters)
@@ -68,6 +112,19 @@ func (s *aiTickScratch) reset() {
 	for k, v := range s.leaderGroups {
 		s.leaderGroups[k] = v[:0]
 	}
+	clear(s.harvNodeAll)
+	clear(s.combatSquadEscortVIP)
+	if s.harvNav != nil {
+		s.harvNav.tickPrepared = false
+	}
+	s.avoidRadii = s.avoidRadii[:0]
+	s.avoidSpeeds = s.avoidSpeeds[:0]
+	s.avoidDirXs = s.avoidDirXs[:0]
+	s.avoidDirYs = s.avoidDirYs[:0]
+	s.avoidTiers = s.avoidTiers[:0]
+	s.avoidRetDirXs = s.avoidRetDirXs[:0]
+	s.avoidRetDirYs = s.avoidRetDirYs[:0]
+	s.avoidRetDistHomes = s.avoidRetDistHomes[:0]
 }
 
 // promoteOrphanedSquadLeaders ensures every squad with living members has exactly one
@@ -411,8 +468,8 @@ func stepAIWithMode(
 
 	// Pre-index active harvester node/cluster/drop reservations and combat target/escort spread
 	// once per tick so harvesters, raiders, and escorts distribute naturally across the map.
-	harvCtx := buildHarvesterFieldContext(&scratch.unitsBySeat, seats, currentTick)
-	combatCtx := buildCombatFieldContext(&scratch.unitsBySeat)
+	harvCtx := buildHarvesterFieldContextWithScratch(&scratch.unitsBySeat, seats, currentTick, scratch)
+	combatCtx := buildCombatFieldContextWithScratch(&scratch.unitsBySeat, scratch)
 	combatCtx.squadLeaders = squadLeaders
 	combatCtx.dockSquadLeader = scratch.dockSquadLeader
 	combatCtx.resources = resources
@@ -491,7 +548,7 @@ func stepAIWithMode(
 
 	// Soft local neighbor avoidance & allied right-of-way corridor parting (player-controlled units,
 	// mobile flagships, returning harvesters, squad leaders, and squad formation members).
-	applyLocalUnitAvoidance(allUnits, deliveryAnchors, spawns, seats, world)
+	applyLocalUnitAvoidanceWithScratch(allUnits, deliveryAnchors, spawns, seats, world, scratch)
 }
 
 // findSeatStationaryBase returns the living stationary Command Base (non-flagship IsBase)

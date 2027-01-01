@@ -169,7 +169,13 @@ func UpsertPilotPackConfig(cfg *models.PilotPackConfig) error {
 		gRank = cfg.GuaranteedRankSlug
 	}
 
-	_, err = Conn.Exec(`
+	tx, err := Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("begin upsert spa_pilot_pack_configs (%s): %w", cfg.PackSlug, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	_, err = tx.Exec(`
 		INSERT INTO public.spa_pilot_pack_configs (
 			pack_slug, display_name, description, pack_mode,
 			cards_per_pack, rank_weights_json, guaranteed_pilot_ids,
@@ -209,12 +215,15 @@ func UpsertPilotPackConfig(cfg *models.PilotPackConfig) error {
 		return fmt.Errorf("upsert spa_pilot_pack_configs (%s): %w", cfg.PackSlug, err)
 	}
 
-	// Maintain two-way parity with storefront listings when migration 037 is active.
-	syncPilotPackStoreListingBestEffort(*cfg)
-	return nil
+	// Atomically maintain two-way parity with storefront listings.
+	if err := syncPilotPackStoreListingTx(tx, *cfg); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
-// DeletePilotPackConfig removes a pack configuration by pack_slug.
+// DeletePilotPackConfig deactivates any linked storefront listing and removes a pack configuration
+// atomically by pack_slug, then refreshes CampaignCache.
 func DeletePilotPackConfig(packSlug string) error {
 	if Conn == nil {
 		return fmt.Errorf("database connection not initialized")
@@ -223,12 +232,38 @@ func DeletePilotPackConfig(packSlug string) error {
 	if slug == "" {
 		return fmt.Errorf("packSlug is required")
 	}
-	res, err := Conn.Exec(`DELETE FROM public.spa_pilot_pack_configs WHERE pack_slug = $1`, slug)
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return fmt.Errorf("begin delete spa_pilot_pack_configs (%s): %w", slug, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.Exec(`
+		UPDATE public.store_listings
+		   SET is_active = FALSE, updated_at = NOW()
+		 WHERE pack_slug = $1
+	`, slug); err != nil {
+		return fmt.Errorf("deactivate store_listings for pack (%s): %w", slug, err)
+	}
+
+	res, err := tx.Exec(`DELETE FROM public.spa_pilot_pack_configs WHERE pack_slug = $1`, slug)
 	if err != nil {
 		return fmt.Errorf("delete spa_pilot_pack_configs (%s): %w", slug, err)
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return fmt.Errorf("pack %q not found", slug)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if err := LoadCampaignCache(); err != nil {
+		return fmt.Errorf("deleted pack %q, but failed to refresh CampaignCache: %w", slug, err)
 	}
 	return nil
 }
@@ -319,7 +354,7 @@ func AdminGrantPlayerPilotInventoryTx(req models.AdminPilotInventoryGrantRequest
 			INSERT INTO public.spa_player_pilots (player_id, pilot_id, owned_count, updated_at)
 			SELECT $1, p.pilot_id, 1, NOW()
 			  FROM public.spa_pilots p
-			 WHERE p.is_enabled = TRUE
+			 WHERE p.is_enabled = TRUE AND p.is_published = TRUE
 			ON CONFLICT (player_id, pilot_id) DO UPDATE SET
 				owned_count = GREATEST(public.spa_player_pilots.owned_count, 1),
 				updated_at  = NOW()

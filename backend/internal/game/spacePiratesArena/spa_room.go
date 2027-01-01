@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"log"
 	"math"
+	"math/rand"
 	"net/http"
 	"sort"
 	"strings"
@@ -616,6 +617,7 @@ type ArenaRoom struct {
 	sepMovedScratch      []bool
 	unitsBySeatScratch   [MaxSeats][]*Unit
 	aiScratch            *aiTickScratch
+	rng                  *rand.Rand
 	skillEmittersScratch []*Unit
 	envPresentScratch    map[uint32]bool
 	stateDirty           bool
@@ -705,6 +707,7 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 		activeBeams:          make([]ActiveBeam, 0, MaxBroadcastBeams),
 		fxEvents:             make([]CombatFxEvent, 0, MaxBroadcastFxEvents),
 		aiScratch:            newAITickScratch(),
+		rng:                  newRoomPRNG(roomID),
 		skillEmittersScratch: make([]*Unit, 0, 16),
 		envPresentScratch:    make(map[uint32]bool, 24),
 		staticVersion:        1,
@@ -719,6 +722,30 @@ func NewArenaRoom(roomID, matchMode string, cfg models.SPAConfigSnapshot) *Arena
 	r.resetSeatsLocked()
 	r.enforceMapSeatMaskLocked()
 	return r
+}
+
+func newRoomPRNG(roomID string) *rand.Rand {
+	var seed int64
+	var b [8]byte
+	if _, err := crand.Read(b[:]); err == nil {
+		seed = int64(binary.LittleEndian.Uint64(b[:]))
+	} else {
+		seed = time.Now().UnixNano()
+		for i := 0; i < len(roomID); i++ {
+			seed = seed*31 + int64(roomID[i])
+		}
+	}
+	return rand.New(rand.NewSource(seed))
+}
+
+func (r *ArenaRoom) rngIntnLocked(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	if r.rng == nil {
+		r.rng = rand.New(rand.NewSource(int64(r.tick+1)*6364136223846793005 + 1))
+	}
+	return r.rng.Intn(n)
 }
 
 func (r *ArenaRoom) Run() {

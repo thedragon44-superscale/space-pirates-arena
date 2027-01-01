@@ -12,6 +12,14 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
+const maxNarrativeAssetSlugLen = 160
+
+// buildNarrativeDraftSlug generates a draft slug guaranteed to fit within VARCHAR(160)
+// (both bytes and runes, valid UTF-8) while preserving the unique draft suffix intact.
+func buildNarrativeDraftSlug(baseSlug string, authorID int, suffixNum int64) string {
+	return buildDraftSlug(baseSlug, authorID, suffixNum, maxNarrativeAssetSlugLen)
+}
+
 // InsertNarrativeAsset persists a newly uploaded narrative media asset row.
 func InsertNarrativeAsset(a *models.NarrativeAsset) (int, error) {
 	if Conn == nil {
@@ -136,6 +144,9 @@ func ListNarrativeAssetsScoped(category, query string, filter models.ContentScop
 		_ = json.Unmarshal(tagsRaw, &a.Tags)
 		out = append(out, a)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		switch filter.SortBy {
 		case "name_asc":
@@ -240,7 +251,7 @@ func CloneNarrativeAssetToDraft(sourceID int, authorID int) (*models.NarrativeAs
 	authorRef := authorID
 	cp := *src
 	cp.ID = 0
-	cp.Slug = fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	cp.Slug = buildNarrativeDraftSlug(src.Slug, authorID, time.Now().Unix()%100000)
 	cp.Label = strings.TrimSpace(src.Label) + " (Draft)"
 	cp.AuthorID = &authorRef
 	cp.IsPublished = false
@@ -258,49 +269,116 @@ func SetNarrativeAssetSandboxActive(id int, active bool) error {
 }
 
 func PublishNarrativeAsset(id int) (int, error) {
-	draft, err := GetNarrativeAssetByID(id)
+	if Conn == nil {
+		return 0, errors.New("database connection is nil")
+	}
+
+	tx, err := Conn.Begin()
 	if err != nil {
 		return 0, err
 	}
+	defer func() { _ = tx.Rollback() }()
+
+	var draft models.NarrativeAsset
+	var dur, baseID sql.NullInt64
+	var tagsRaw []byte
+	if err := tx.QueryRow(`
+		SELECT id, label, file_path, COALESCE(thumbnail_path, ''), mime_type,
+		       file_size_bytes, duration_ms, COALESCE(tags_json, '[]'::jsonb), base_id
+		FROM narrative_assets
+		WHERE id = $1
+		FOR UPDATE
+	`, id).Scan(
+		&draft.ID, &draft.Label, &draft.FilePath, &draft.ThumbnailPath, &draft.MimeType,
+		&draft.FileSizeBytes, &dur, &tagsRaw, &baseID,
+	); err != nil {
+		return 0, err
+	}
+	if dur.Valid {
+		v := int(dur.Int64)
+		draft.DurationMs = &v
+	}
+
 	cleanLabel := strings.TrimSuffix(draft.Label, " (Draft)")
-	if draft.BaseID != nil && *draft.BaseID > 0 {
-		targetID := *draft.BaseID
-		tagsJSON, _ := json.Marshal(draft.Tags)
-		tx, err := Conn.Begin()
-		if err != nil {
-			return 0, err
+	targetID := id
+
+	if baseID.Valid && baseID.Int64 > 0 {
+		targetID = int(baseID.Int64)
+		if len(tagsRaw) == 0 {
+			tagsRaw = []byte("[]")
 		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.Exec(`
+		res, err := tx.Exec(`
 			UPDATE narrative_assets
 			   SET label = $1, file_path = $2, thumbnail_path = $3, mime_type = $4,
 			       file_size_bytes = $5, duration_ms = $6, tags_json = $7::jsonb,
 			       is_published = TRUE, is_sandbox_active = FALSE
 			 WHERE id = $8
 		`, cleanLabel, draft.FilePath, draft.ThumbnailPath, draft.MimeType,
-			draft.FileSizeBytes, draft.DurationMs, string(tagsJSON), targetID); err != nil {
+			draft.FileSizeBytes, draft.DurationMs, string(tagsRaw), targetID)
+		if err != nil {
+			return 0, err
+		}
+		aff, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if aff == 0 {
+			return 0, sql.ErrNoRows
+		}
+
+		// Remap FK-referencing tables before deleting the draft row so ON DELETE CASCADE
+		// cannot wipe live SFX bindings or orphan child drafts.
+		if _, err := tx.Exec(`
+			UPDATE spa_sfx_bindings
+			   SET asset_id = $1, file_path = $2, updated_at = NOW()
+			 WHERE asset_id = $3 OR asset_id = $1
+		`, targetID, draft.FilePath, id); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`
+			UPDATE narrative_assets
+			   SET base_id = $1
+			 WHERE base_id = $2
+		`, targetID, id); err != nil {
 			return 0, err
 		}
 		if _, err := tx.Exec(`DELETE FROM narrative_assets WHERE id = $1`, id); err != nil {
 			return 0, err
 		}
-		if err := tx.Commit(); err != nil {
+	} else {
+		res, err := tx.Exec(`
+			UPDATE narrative_assets
+			   SET label = $1, is_published = TRUE, is_sandbox_active = FALSE
+			 WHERE id = $2
+		`, cleanLabel, id)
+		if err != nil {
 			return 0, err
 		}
-		return targetID, nil
+		aff, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		if aff == 0 {
+			return 0, sql.ErrNoRows
+		}
 	}
-	if _, err := Conn.Exec(`UPDATE narrative_assets SET label = $1, is_published = TRUE, is_sandbox_active = FALSE WHERE id = $2`, cleanLabel, id); err != nil {
+
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	return id, nil
+	InvalidateLoginShowcaseCache()
+	return targetID, nil
 }
 
 func DeactivateNarrativeAsset(id int) error {
-	_, err := Conn.Exec(`UPDATE narrative_assets SET is_published = FALSE WHERE id = $1`, id)
-	return err
+	if _, err := Conn.Exec(`UPDATE narrative_assets SET is_published = FALSE WHERE id = $1`, id); err != nil {
+		return err
+	}
+	InvalidateLoginShowcaseCache()
+	return nil
 }
 
-// FindNarrativeAssetReferences checks whether filePath is referenced by expressions, cutscenes, beats, barks, or missions.
+// FindNarrativeAssetReferences checks whether filePath is referenced by any narrative, lore, campaign, store, or showcase table.
 func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetReference, error) {
 	if Conn == nil {
 		return nil, errors.New("database connection is nil")
@@ -310,170 +388,153 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 		return refs, nil
 	}
 
+	appendRefs := func(table, query string, args ...any) error {
+		rows, err := Conn.Query(query, args...)
+		if err != nil {
+			return fmt.Errorf("check narrative asset references in %s: %w", table, err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int
+			var lbl string
+			if err := rows.Scan(&id, &lbl); err != nil {
+				return fmt.Errorf("scan narrative asset reference in %s: %w", table, err)
+			}
+			refs = append(refs, models.NarrativeAssetReference{Table: table, ID: id, Label: lbl})
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate narrative asset references in %s: %w", table, err)
+		}
+		return nil
+	}
+
 	// 1. narrative_expressions
-	if rows, err := Conn.Query(`
+	if err := appendRefs("narrative_expressions", `
 		SELECT e.id, COALESCE(c.name, 'Character') || ' (' || e.expression_tag || ')'
 		FROM narrative_expressions e
 		LEFT JOIN narrative_characters c ON c.id = e.character_id
 		WHERE e.sprite_path = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "narrative_expressions", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 2. cutscenes (backdrop or music)
-	if rows, err := Conn.Query(`
+	// 2. narrative_characters (portrait_base_path)
+	if err := appendRefs("narrative_characters", `
+		SELECT id, name
+		FROM narrative_characters
+		WHERE portrait_base_path = $1
+	`, filePath); err != nil {
+		return nil, err
+	}
+
+	// 3. cutscenes (backdrop or music)
+	if err := appendRefs("cutscenes", `
 		SELECT id, title
 		FROM cutscenes
 		WHERE default_backdrop_path = $1 OR music_track = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "cutscenes", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 3. cutscene_beats (audio or per-beat backdropOverride)
-	if rows, err := Conn.Query(`
+	// 4. cutscene_beats (audio, per-beat backdropOverride, or freeform stage layer asset_url)
+	if err := appendRefs("cutscene_beats", `
 		SELECT b.id, COALESCE(cs.title, 'Cutscene') || ' · Beat #' || b.beat_order
 		FROM cutscene_beats b
 		LEFT JOIN cutscenes cs ON cs.id = b.cutscene_id
-		WHERE b.audio_path = $1 OR COALESCE(b.stage_cue_json->>'backdropOverride', '') = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "cutscene_beats", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+		WHERE b.audio_path = $1
+		   OR COALESCE(b.stage_cue_json->>'backdropOverride', '') = $1
+		   OR EXISTS (
+		       SELECT 1
+		       FROM jsonb_array_elements(COALESCE(b.stage_cue_json->'layers', '[]'::jsonb)) elem
+		       WHERE COALESCE(elem->>'asset_url', '') = $1
+		   )
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 4. telemetry_barks
-	if rows, err := Conn.Query(`
+	// 5. telemetry_barks
+	if err := appendRefs("telemetry_barks", `
 		SELECT id, trigger_key || ': ' || LEFT(line_text, 40)
 		FROM telemetry_barks
 		WHERE audio_path = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "telemetry_barks", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 5. campaign_missions (battleMusicTrack override)
-	if rows, err := Conn.Query(`
+	// 6. campaign_missions (battleMusicTrack override)
+	if err := appendRefs("campaign_missions", `
 		SELECT id, 'Mission ' || mission_order || ': ' || title
 		FROM campaign_missions
 		WHERE COALESCE(mission_overrides_json->>'battleMusicTrack', '') = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "campaign_missions", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 6. spa_ai_commanders (direct Lore commander portrait_path)
-	if rows, err := Conn.Query(`
+	// 7. spa_ai_commanders (direct Lore commander portrait_path)
+	if err := appendRefs("spa_ai_commanders", `
 		SELECT commander_id, name
 		FROM spa_ai_commanders
 		WHERE portrait_path = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "spa_ai_commanders", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 7. spa_sfx_bindings (global SFX cue bindings)
-	if rows, err := Conn.Query(`
+	// 8. spa_sfx_bindings (global SFX cue bindings)
+	if err := appendRefs("spa_sfx_bindings", `
 		SELECT asset_id, cue_key
 		FROM spa_sfx_bindings
 		WHERE file_path = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "spa_sfx_bindings", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 8. spa_pilots (portrait_asset_key or background_asset_key)
-	if rows, err := Conn.Query(`
+	// 9. spa_pilots (portrait_asset_key or background_asset_key)
+	if err := appendRefs("spa_pilots", `
 		SELECT pilot_id, name
 		FROM spa_pilots
 		WHERE portrait_asset_key = $1 OR background_asset_key = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "spa_pilots", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 9. lore_nations (faction symbol_asset_key)
-	if rows, err := Conn.Query(`
+	// 10. lore_nations (faction symbol_asset_key)
+	if err := appendRefs("lore_nations", `
 		SELECT nation_id, name
 		FROM lore_nations
 		WHERE symbol_asset_key = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "lore_nations", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 10. spa_resources (resource icon image_asset_key)
-	if rows, err := Conn.Query(`
+	// 11. lore_naval_ranks (rank symbol_key)
+	if err := appendRefs("lore_naval_ranks", `
+		SELECT rank_id, title
+		FROM lore_naval_ranks
+		WHERE symbol_key = $1
+	`, filePath); err != nil {
+		return nil, err
+	}
+
+	// 12. spa_resources (resource icon image_asset_key)
+	if err := appendRefs("spa_resources", `
 		SELECT enum_code, display_name
 		FROM spa_resources
 		WHERE image_asset_key = $1
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "spa_resources", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
-	// 11. login_showcase_config (hero slides & wild card crests)
-	if rows, err := Conn.Query(`
+	// 13. store_listings (image_url or thumbnail_url)
+	if err := appendRefs("store_listings", `
+		SELECT id, title
+		FROM store_listings
+		WHERE image_url = $1 OR thumbnail_url = $1
+	`, filePath); err != nil {
+		return nil, err
+	}
+
+	// 14. login_showcase_config (hero slides & wild card crests)
+	if err := appendRefs("login_showcase_config", `
 		SELECT na.id, 'Login Spread'
 		FROM narrative_assets na
 		JOIN login_showcase_config lsc ON lsc.id = 1
@@ -491,15 +552,8 @@ func FindNarrativeAssetReferences(filePath string) ([]models.NarrativeAssetRefer
 			)
 			OR COALESCE(lsc.config_json->'wildCard'->>'fallbackAssetId', '') = na.id::text
 		  )
-	`, filePath); err == nil {
-		for rows.Next() {
-			var id int
-			var lbl string
-			if rows.Scan(&id, &lbl) == nil {
-				refs = append(refs, models.NarrativeAssetReference{Table: "login_showcase_config", ID: id, Label: lbl})
-			}
-		}
-		rows.Close()
+	`, filePath); err != nil {
+		return nil, err
 	}
 
 	return refs, nil
@@ -527,6 +581,9 @@ func ListSfxBindings() ([]models.SfxCueBinding, error) {
 			return nil, err
 		}
 		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -586,9 +643,13 @@ func DeleteNarrativeAsset(id int) error {
 	if err != nil {
 		return err
 	}
-	affected, _ := res.RowsAffected()
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
 	if affected == 0 {
 		return sql.ErrNoRows
 	}
+	InvalidateLoginShowcaseCache()
 	return nil
 }

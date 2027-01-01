@@ -398,9 +398,6 @@ type TacticalField struct {
 	Flags           uint8 // bit0: armed (ProximityMine)
 }
 
-// CryoCloud is kept as a deprecated alias for backward compatibility with older unit tests.
-type CryoCloud = TacticalField
-
 type CargoDrop struct {
 	ID                uint32
 	Pos               Vec2

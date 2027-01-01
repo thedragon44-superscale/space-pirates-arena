@@ -181,7 +181,8 @@ func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.Co
 
 	// Add invited non-blocked active friends directly, or create pending invite for non-friends
 	seen := map[int]bool{ownerID: true}
-	invitedIDs := make([]int, 0)
+	friendMemberIDs := make([]int64, 0, len(memberIDs))
+	nonFriendInviteIDs := make([]int64, 0, len(memberIDs))
 	added := 1
 	for _, mid := range memberIDs {
 		if mid <= 0 || seen[mid] || added >= DefaultGroupMaxMembers {
@@ -189,33 +190,72 @@ func CreateGroupChannelTx(ownerID int, name string, memberIDs []int) (*models.Co
 		}
 		seen[mid] = true
 		var active bool
-		if err := tx.QueryRow(`SELECT is_active FROM public.players WHERE id = $1`, mid).Scan(&active); err != nil || !active {
+		err := tx.QueryRow(`SELECT is_active FROM public.players WHERE id = $1`, mid).Scan(&active)
+		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
-		blocked, _ := isBlockedBetweenTx(tx, ownerID, mid)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !active {
+			continue
+		}
+		blocked, err := isBlockedBetweenTx(tx, ownerID, mid)
+		if err != nil {
+			return nil, nil, err
+		}
 		if blocked {
 			continue
 		}
-		friends, _ := areFriendsTx(tx, ownerID, mid)
+		friends, err := areFriendsTx(tx, ownerID, mid)
+		if err != nil {
+			return nil, nil, err
+		}
 		if friends {
-			if _, err := tx.Exec(`
-				INSERT INTO public.comms_channel_members (channel_id, player_id, role)
-				VALUES ($1, $2, 'member')
-				ON CONFLICT (channel_id, player_id) DO NOTHING
-			`, chID, mid); err == nil {
-				added++
-			}
+			friendMemberIDs = append(friendMemberIDs, int64(mid))
+			added++
 		} else {
-			res, err := tx.Exec(`
-				INSERT INTO public.comms_channel_invites (channel_id, inviter_id, invitee_id, status)
-				VALUES ($1, $2, $3, 'pending')
-				ON CONFLICT DO NOTHING
-			`, chID, ownerID, mid)
-			if err == nil {
-				if aff, _ := res.RowsAffected(); aff > 0 {
-					invitedIDs = append(invitedIDs, mid)
-				}
+			nonFriendInviteIDs = append(nonFriendInviteIDs, int64(mid))
+		}
+	}
+
+	if len(friendMemberIDs) > 0 {
+		if _, err := tx.Exec(`
+			INSERT INTO public.comms_channel_members (channel_id, player_id, role)
+			SELECT $1, uid, 'member'
+			  FROM UNNEST($2::int[]) AS t(uid)
+			ON CONFLICT (channel_id, player_id) DO NOTHING
+		`, chID, pq.Array(friendMemberIDs)); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	invitedIDs := make([]int, 0, len(nonFriendInviteIDs))
+	if len(nonFriendInviteIDs) > 0 {
+		invRows, err := tx.Query(`
+			INSERT INTO public.comms_channel_invites (channel_id, inviter_id, invitee_id, status)
+			SELECT $1, $2, uid, 'pending'
+			  FROM UNNEST($3::int[]) AS t(uid)
+			ON CONFLICT DO NOTHING
+			RETURNING invitee_id
+		`, chID, ownerID, pq.Array(nonFriendInviteIDs))
+		if err != nil {
+			return nil, nil, err
+		}
+		for invRows.Next() {
+			var id int
+			if err := invRows.Scan(&id); err != nil {
+				_ = invRows.Close()
+				return nil, nil, err
 			}
+			invitedIDs = append(invitedIDs, id)
+		}
+		if err := invRows.Err(); err != nil {
+			_ = invRows.Close()
+			return nil, nil, err
+		}
+		if err := invRows.Close(); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -373,8 +413,12 @@ func ListMyChannels(playerID int, kind string) ([]models.CommsChannelSummary, er
 		}
 		out = append(out, ch)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
 
-	// Hydrate DM peer profile + read receipt in one batch query
+	// Hydrate DM peer profile + read receipt in one batch query after releasing the first connection
 	if len(dmPeerIDs) > 0 {
 		pRows, err := Conn.Query(`
 			SELECT p.id, p.username, COALESCE(r.title, ''),
@@ -389,32 +433,37 @@ func ListMyChannels(playerID int, kind string) ([]models.CommsChannelSummary, er
 			  LEFT JOIN public.e2ee_user_key_bundles k ON k.player_id = p.id AND k.is_active = TRUE
 			 WHERE p.id = ANY($1)
 		`, pq.Array(dmPeerIDs))
-		if err == nil {
-			defer pRows.Close()
-			type peerInfo struct {
-				username, rank, pres, act, custom string
-				hasKey, optIn                     bool
+		if err != nil {
+			return nil, err
+		}
+		defer pRows.Close()
+		type peerInfo struct {
+			username, rank, pres, act, custom string
+			hasKey, optIn                     bool
+		}
+		infoMap := make(map[int]peerInfo)
+		for pRows.Next() {
+			var id int
+			var pi peerInfo
+			if err := pRows.Scan(&id, &pi.username, &pi.rank, &pi.pres, &pi.act, &pi.custom, &pi.hasKey, &pi.optIn); err != nil {
+				return nil, err
 			}
-			infoMap := make(map[int]peerInfo)
-			for pRows.Next() {
-				var id int
-				var pi peerInfo
-				if err := pRows.Scan(&id, &pi.username, &pi.rank, &pi.pres, &pi.act, &pi.custom, &pi.hasKey, &pi.optIn); err == nil {
-					infoMap[id] = pi
-				}
-			}
-			for _, idx := range dmIdxByChannel {
-				if pi, ok := infoMap[out[idx].PeerPlayerID]; ok {
-					out[idx].PeerUsername = pi.username
-					out[idx].PeerRankTitle = pi.rank
-					out[idx].PeerPresence = pi.pres
-					out[idx].PeerActivity = pi.act
-					out[idx].PeerCustomStatus = pi.custom
-					out[idx].PeerHasE2EEKey = pi.hasKey
-					out[idx].PeerE2EEOptIn = pi.optIn
-					if out[idx].Name == "" {
-						out[idx].Name = pi.username
-					}
+			infoMap[id] = pi
+		}
+		if err := pRows.Err(); err != nil {
+			return nil, err
+		}
+		for _, idx := range dmIdxByChannel {
+			if pi, ok := infoMap[out[idx].PeerPlayerID]; ok {
+				out[idx].PeerUsername = pi.username
+				out[idx].PeerRankTitle = pi.rank
+				out[idx].PeerPresence = pi.pres
+				out[idx].PeerActivity = pi.act
+				out[idx].PeerCustomStatus = pi.custom
+				out[idx].PeerHasE2EEKey = pi.hasKey
+				out[idx].PeerE2EEOptIn = pi.optIn
+				if out[idx].Name == "" {
+					out[idx].Name = pi.username
 				}
 			}
 		}
@@ -431,19 +480,18 @@ func GetChannelDetail(playerID int, channelID int64) (*models.CommsChannelSummar
 	var ch models.CommsChannelSummary
 	var ownerID sql.NullInt64
 	var lastAt sql.NullTime
-	var dmA, dmB sql.NullInt64
 
 	err := Conn.QueryRow(`
 		SELECT c.id, c.kind, c.name, c.owner_id, c.max_members, c.linked_room_id, c.is_active,
 		       my.role, my.is_ready, my.is_muted, my.last_read_message_id,
-		       c.last_message_at, c.created_at, c.dm_user_a_id, c.dm_user_b_id
+		       c.last_message_at, c.created_at
 		  FROM public.comms_channels c
 		  JOIN public.comms_channel_members my ON my.channel_id = c.id AND my.player_id = $2
 		 WHERE c.id = $1 AND c.is_active = TRUE
 	`, channelID, playerID).Scan(
 		&ch.ID, &ch.Kind, &ch.Name, &ownerID, &ch.MaxMembers, &ch.LinkedRoomID, &ch.IsActive,
 		&ch.MyRole, &ch.MyIsReady, &ch.MyIsMuted, &ch.MyLastReadID,
-		&lastAt, &ch.CreatedAt, &dmA, &dmB,
+		&lastAt, &ch.CreatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotChannelMember
@@ -516,6 +564,9 @@ func GetChannelDetail(playerID int, channelID int64) (*models.CommsChannelSummar
 		}
 		ch.Members = append(ch.Members, m)
 	}
+	if err := mRows.Err(); err != nil {
+		return nil, err
+	}
 	ch.MemberCount = len(ch.Members)
 	return &ch, nil
 }
@@ -536,6 +587,9 @@ func GetChannelMemberIDs(channelID int64) ([]int, error) {
 			return nil, err
 		}
 		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return ids, nil
 }
@@ -585,7 +639,14 @@ func InviteToChannelTx(inviterID int, channelID int64, inviteeID int) (*models.C
 
 	var inviteeUsername string
 	var inviteeActive bool
-	if err := tx.QueryRow(`SELECT username, is_active FROM public.players WHERE id = $1`, inviteeID).Scan(&inviteeUsername, &inviteeActive); err != nil || !inviteeActive {
+	err = tx.QueryRow(`SELECT username, is_active FROM public.players WHERE id = $1`, inviteeID).Scan(&inviteeUsername, &inviteeActive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrRecipientNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !inviteeActive {
 		return nil, ErrRecipientNotFound
 	}
 	blocked, err := isBlockedBetweenTx(tx, inviterID, inviteeID)
@@ -597,27 +658,33 @@ func InviteToChannelTx(inviterID int, channelID int64, inviteeID int) (*models.C
 	}
 
 	var alreadyMember bool
-	_ = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, channelID, inviteeID).Scan(&alreadyMember)
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, channelID, inviteeID).Scan(&alreadyMember); err != nil {
+		return nil, err
+	}
 	if alreadyMember {
 		return nil, errors.New("commander is already in this channel")
 	}
 
 	if kind == models.ChannelKindParty {
 		var inOtherParty bool
-		_ = tx.QueryRow(`
+		if err := tx.QueryRow(`
 			SELECT EXISTS(
 				SELECT 1 FROM public.comms_channels c
 				JOIN public.comms_channel_members m ON m.channel_id = c.id
 				WHERE c.kind = 'party' AND c.is_active = TRUE AND m.player_id = $1
 			)
-		`, inviteeID).Scan(&inOtherParty)
+		`, inviteeID).Scan(&inOtherParty); err != nil {
+			return nil, err
+		}
 		if inOtherParty {
 			return nil, ErrTargetAlreadyInParty
 		}
 	}
 
 	var inviterUsername string
-	_ = tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, inviterID).Scan(&inviterUsername)
+	if err := tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, inviterID).Scan(&inviterUsername); err != nil {
+		return nil, err
+	}
 
 	var inv models.CommsChannelInvite
 	var exp sql.NullTime
@@ -625,7 +692,9 @@ func InviteToChannelTx(inviterID int, channelID int64, inviteeID int) (*models.C
 		INSERT INTO public.comms_channel_invites (channel_id, inviter_id, invitee_id, status, expires_at)
 		VALUES ($1, $2, $3, 'pending', CASE WHEN $4 = 'party' THEN NOW() + INTERVAL '30 minutes' ELSE NULL END)
 		ON CONFLICT (channel_id, invitee_id) WHERE status = 'pending' DO UPDATE
-		   SET inviter_id = EXCLUDED.inviter_id, updated_at = NOW()
+		   SET inviter_id = EXCLUDED.inviter_id,
+		       expires_at = EXCLUDED.expires_at,
+		       updated_at = NOW()
 		RETURNING id, channel_id, inviter_id, invitee_id, status, expires_at, created_at
 	`, channelID, inviterID, inviteeID, kind).Scan(
 		&inv.ID, &inv.ChannelID, &inv.InviterID, &inv.InviteeID, &inv.Status, &exp, &inv.CreatedAt,
@@ -689,6 +758,9 @@ func ListMyPendingChannelInvites(playerID int) ([]models.CommsChannelInvite, err
 		}
 		out = append(out, inv)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -702,6 +774,18 @@ func RespondToChannelInviteTx(playerID int, inviteID int64, accept bool) (*model
 		return nil, 0, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	var username string
+	if accept {
+		// Lock accepting player row first (matching CreatePartyTx lock ordering) so
+		// concurrent invite accepts / party creates cannot place a player into two parties.
+		if err := tx.QueryRow(`SELECT username FROM public.players WHERE id = $1 FOR UPDATE`, playerID).Scan(&username); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, 0, "", ErrPlayerNotFound
+			}
+			return nil, 0, "", err
+		}
+	}
 
 	var chID int64
 	var kind string
@@ -722,8 +806,12 @@ func RespondToChannelInviteTx(playerID int, inviteID int64, accept bool) (*model
 		return nil, 0, "", err
 	}
 	if !isActive || (exp.Valid && time.Now().After(exp.Time)) {
-		_, _ = tx.Exec(`UPDATE public.comms_channel_invites SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, inviteID)
-		_ = tx.Commit()
+		if _, err := tx.Exec(`UPDATE public.comms_channel_invites SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, inviteID); err != nil {
+			return nil, 0, "", err
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, 0, "", err
+		}
 		return nil, chID, "cancelled", ErrInviteNotFound
 	}
 
@@ -739,13 +827,15 @@ func RespondToChannelInviteTx(playerID int, inviteID int64, accept bool) (*model
 
 	if kind == models.ChannelKindParty {
 		var inParty bool
-		_ = tx.QueryRow(`
+		if err := tx.QueryRow(`
 			SELECT EXISTS(
 				SELECT 1 FROM public.comms_channels c
 				JOIN public.comms_channel_members m ON m.channel_id = c.id
 				WHERE c.kind = 'party' AND c.is_active = TRUE AND m.player_id = $1
 			)
-		`, playerID).Scan(&inParty)
+		`, playerID).Scan(&inParty); err != nil {
+			return nil, 0, "", err
+		}
 		if inParty {
 			return nil, 0, "", ErrAlreadyInParty
 		}
@@ -770,10 +860,10 @@ func RespondToChannelInviteTx(playerID int, inviteID int64, accept bool) (*model
 		return nil, 0, "", err
 	}
 
-	var username string
-	_ = tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, playerID).Scan(&username)
 	if username != "" {
-		_ = insertSystemChannelMsgTx(tx, chID, fmt.Sprintf("%s joined.", username))
+		if err := insertSystemChannelMsgTx(tx, chID, fmt.Sprintf("%s joined.", username)); err != nil {
+			return nil, 0, "", err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -814,7 +904,9 @@ func LeaveChannelTx(playerID int, channelID int64) (remainingMemberIDs []int, di
 	}
 
 	var username string
-	_ = tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, playerID).Scan(&username)
+	if err := tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, playerID).Scan(&username); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, err
+	}
 
 	if _, err := tx.Exec(`DELETE FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2`, channelID, playerID); err != nil {
 		return nil, false, err
@@ -826,28 +918,42 @@ func LeaveChannelTx(playerID int, channelID int64) (remainingMemberIDs []int, di
 	}
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err == nil {
-			remainingMemberIDs = append(remainingMemberIDs, id)
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, false, err
 		}
+		remainingMemberIDs = append(remainingMemberIDs, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, false, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, false, err
+	}
 
 	if len(remainingMemberIDs) == 0 {
 		disbanded = true
 		if _, err := tx.Exec(`UPDATE public.comms_channels SET is_active = FALSE, updated_at = NOW() WHERE id = $1`, channelID); err != nil {
 			return nil, false, err
 		}
-		_, _ = tx.Exec(`UPDATE public.comms_channel_invites SET status = 'cancelled', updated_at = NOW() WHERE channel_id = $1 AND status = 'pending'`, channelID)
+		if _, err := tx.Exec(`UPDATE public.comms_channel_invites SET status = 'cancelled', updated_at = NOW() WHERE channel_id = $1 AND status = 'pending'`, channelID); err != nil {
+			return nil, false, err
+		}
 	} else {
 		if myRole == "leader" {
 			nextLeader := remainingMemberIDs[0]
 			if _, err := tx.Exec(`UPDATE public.comms_channel_members SET role = 'leader' WHERE channel_id = $1 AND player_id = $2`, channelID, nextLeader); err != nil {
 				return nil, false, err
 			}
-			_, _ = tx.Exec(`UPDATE public.comms_channels SET owner_id = $1, updated_at = NOW() WHERE id = $2`, nextLeader, channelID)
+			if _, err := tx.Exec(`UPDATE public.comms_channels SET owner_id = $1, updated_at = NOW() WHERE id = $2`, nextLeader, channelID); err != nil {
+				return nil, false, err
+			}
 		}
 		if username != "" {
-			_ = insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s left.", username))
+			if err := insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s left.", username)); err != nil {
+				return nil, false, err
+			}
 		}
 	}
 
@@ -892,15 +998,22 @@ func KickChannelMemberTx(leaderID int, channelID int64, targetID int) ([]int, er
 	if err != nil {
 		return nil, err
 	}
-	aff, _ := res.RowsAffected()
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
 	if aff == 0 {
 		return nil, ErrNotChannelMember
 	}
 
 	var targetName string
-	_ = tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, targetID).Scan(&targetName)
+	if err := tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, targetID).Scan(&targetName); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
 	if targetName != "" {
-		_ = insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s was removed from the channel.", targetName))
+		if err := insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s was removed from the channel.", targetName)); err != nil {
+			return nil, err
+		}
 	}
 
 	rows, err := tx.Query(`SELECT player_id FROM public.comms_channel_members WHERE channel_id = $1`, channelID)
@@ -910,11 +1023,19 @@ func KickChannelMemberTx(leaderID int, channelID int64, targetID int) ([]int, er
 	var remaining []int
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err == nil {
-			remaining = append(remaining, id)
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
 		}
+		remaining = append(remaining, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -936,21 +1057,27 @@ func PromoteChannelLeaderTx(leaderID int, channelID int64, targetID int) error {
 	defer func() { _ = tx.Rollback() }()
 
 	var role string
-	if err := tx.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT m.role
 		  FROM public.comms_channels c
 		  JOIN public.comms_channel_members m ON m.channel_id = c.id AND m.player_id = $2
 		 WHERE c.id = $1 AND c.is_active = TRUE AND c.kind <> 'dm'
 		 FOR UPDATE OF c
-	`, channelID, leaderID).Scan(&role); err != nil {
+	`, channelID, leaderID).Scan(&role)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotChannelMember
+	}
+	if err != nil {
+		return err
 	}
 	if role != "leader" {
 		return ErrNotChannelLeader
 	}
 
 	var targetExists bool
-	_ = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, channelID, targetID).Scan(&targetExists)
+	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, channelID, targetID).Scan(&targetExists); err != nil {
+		return err
+	}
 	if !targetExists {
 		return ErrNotChannelMember
 	}
@@ -965,9 +1092,13 @@ func PromoteChannelLeaderTx(leaderID int, channelID int64, targetID int) error {
 		return err
 	}
 	var targetName string
-	_ = tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, targetID).Scan(&targetName)
+	if err := tx.QueryRow(`SELECT username FROM public.players WHERE id = $1`, targetID).Scan(&targetName); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
 	if targetName != "" {
-		_ = insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s is now leader.", targetName))
+		if err := insertSystemChannelMsgTx(tx, channelID, fmt.Sprintf("%s is now leader.", targetName)); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -1019,12 +1150,29 @@ func UpdateChannelMetaTx(playerID int, channelID int64, name *string, linkedRoom
 	if Conn == nil {
 		return errors.New("database connection not initialized")
 	}
+
+	var cleanName string
+	if name != nil {
+		var err error
+		cleanName, err = ValidateChannelName(*name, true)
+		if err != nil {
+			return err
+		}
+	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var kind, role string
-	err := Conn.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT c.kind, m.role
 		  FROM public.comms_channels c
 		  JOIN public.comms_channel_members m ON m.channel_id = c.id AND m.player_id = $2
 		 WHERE c.id = $1 AND c.is_active = TRUE
+		 FOR UPDATE OF c
 	`, channelID, playerID).Scan(&kind, &role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotChannelMember
@@ -1037,23 +1185,16 @@ func UpdateChannelMetaTx(playerID int, channelID int64, name *string, linkedRoom
 	}
 
 	if name != nil {
-		cleanName, err := ValidateChannelName(*name, true)
-		if err != nil {
-			return err
-		}
-		if _, err := Conn.Exec(`UPDATE public.comms_channels SET name = $1, updated_at = NOW() WHERE id = $2`, cleanName, channelID); err != nil {
+		if _, err := tx.Exec(`UPDATE public.comms_channels SET name = $1, updated_at = NOW() WHERE id = $2`, cleanName, channelID); err != nil {
 			return err
 		}
 	}
 	if linkedRoomID != nil {
-		rid := strings.TrimSpace(*linkedRoomID)
-		if len(rid) > 64 {
-			rid = rid[:64]
-		}
-		if _, err := Conn.Exec(`UPDATE public.comms_channels SET linked_room_id = $1, updated_at = NOW() WHERE id = $2`, rid, channelID); err != nil {
+		rid := truncateUTF8(strings.TrimSpace(*linkedRoomID), 64)
+		if _, err := tx.Exec(`UPDATE public.comms_channels SET linked_room_id = $1, updated_at = NOW() WHERE id = $2`, rid, channelID); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 

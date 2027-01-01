@@ -17,18 +17,6 @@ func selectHostileTarget(
 	return selectHostileTargetWithCtxAndTuning(u, behavior, "", bases, unitsBySeat, seats, world, models.DefaultSPATuningConfig(), nil)
 }
 
-func selectHostileTargetWithLeader(
-	u *Unit,
-	behavior string,
-	leaderTargetID string,
-	bases [MaxSeats]*Unit,
-	unitsBySeat *[MaxSeats][]*Unit,
-	seats *[MaxSeats]Seat,
-	world *WorldState,
-) *Unit {
-	return selectHostileTargetWithCtxAndTuning(u, behavior, leaderTargetID, bases, unitsBySeat, seats, world, models.DefaultSPATuningConfig(), nil)
-}
-
 func selectHostileTargetWithCtx(
 	u *Unit,
 	behavior string,
@@ -627,10 +615,6 @@ func findMapControlObjectiveWithTier(u *Unit, homeSpawn Vec2, world *WorldState,
 		}
 	}
 	return pick(false)
-}
-
-func findMostValuableFriendlyHarvester(u *Unit, allies []*Unit) *Unit {
-	return findBestFriendlyHarvesterToEscort(u, allies, nil)
 }
 
 // findBestFriendlyHarvesterToEscort spreads escort squads and idle repair units across ALL friendly

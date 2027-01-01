@@ -620,22 +620,57 @@ export function isTacticalManeuverCompatibleWithMacro(
   );
 }
 
+export function normalizeMacroObjective(raw?: string): string {
+  switch ((raw ?? '').trim().toLowerCase()) {
+    case 'defend_ally_base':
+    case 'home_defense':
+      return 'defend_ally_base';
+    case 'defend_ally_flagship':
+      return 'defend_ally_flagship';
+    case 'defend_ally_harvesters':
+    case 'escort_convoy':
+    case 'economic_harvest':
+      return 'defend_ally_harvesters';
+    case 'attack_enemy_base':
+    case 'base_siege':
+      return 'attack_enemy_base';
+    case 'attack_enemy_flagship':
+    case 'flagship_spearhead':
+      return 'attack_enemy_flagship';
+    case 'attack_enemy_harvesters':
+    case 'cargo_raid':
+      return 'attack_enemy_harvesters';
+    case 'gatekeep_resource_node':
+    case 'map_control':
+      return 'gatekeep_resource_node';
+    case 'combat_skirmish':
+    case 'balanced_skirmish':
+      return 'combat_skirmish';
+    default:
+      return 'combat_skirmish';
+  }
+}
+
 export function isDoctrineCompatibleWithMacro(
-  doctrine: Pick<CatalogDoctrine, 'brainLayer' | 'targetPriority' | 'tacticalManeuver'>,
+  doctrine: Pick<
+    CatalogDoctrine,
+    'brainLayer' | 'targetPriority' | 'tacticalManeuver' | 'compatibleMacros'
+  >,
   selectedMacro?: Pick<CatalogDoctrine, 'macroObjective'> | null
 ): boolean {
   if (!selectedMacro) return true;
+  const normMacro = normalizeMacroObjective(selectedMacro.macroObjective);
+  if (
+    (doctrine.brainLayer === 'targeting' || doctrine.brainLayer === 'tactical') &&
+    (doctrine.compatibleMacros?.length ?? 0) > 0
+  ) {
+    return doctrine.compatibleMacros!.map(normalizeMacroObjective).includes(normMacro);
+  }
   if (doctrine.brainLayer === 'targeting') {
-    return isTargetPriorityCompatibleWithMacro(
-      selectedMacro.macroObjective,
-      doctrine.targetPriority
-    );
+    return isTargetPriorityCompatibleWithMacro(normMacro, doctrine.targetPriority);
   }
   if (doctrine.brainLayer === 'tactical') {
-    return isTacticalManeuverCompatibleWithMacro(
-      selectedMacro.macroObjective,
-      doctrine.tacticalManeuver
-    );
+    return isTacticalManeuverCompatibleWithMacro(normMacro, doctrine.tacticalManeuver);
   }
   return true;
 }
@@ -747,6 +782,35 @@ export function isRankDraftDirty(draft: PilotRank | null, ranks: PilotRank[]): b
   );
 }
 
+const OPTIONAL_ZERO_EXTRA_PARAM_KEYS = new Set([
+  'kiteFrac',
+  'escortPeelRange',
+  'escortOrbitRadius',
+]);
+
+function normalizeMacroList(list?: string[] | null): string[] {
+  if (!list || list.length === 0) return [];
+  const unique = new Set<string>();
+  for (const raw of list) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) continue;
+    unique.add(normalizeMacroObjective(trimmed));
+  }
+  return Array.from(unique).sort();
+}
+
+function canonicalExtraParams(params?: Record<string, unknown> | null): string {
+  if (!params) return '[]';
+  const entries = Object.entries(params)
+    .filter(([key, val]) => {
+      if (val === undefined || val === null) return false;
+      if (OPTIONAL_ZERO_EXTRA_PARAM_KEYS.has(key) && val === 0) return false;
+      return true;
+    })
+    .sort(([a], [b]) => a.localeCompare(b));
+  return JSON.stringify(entries);
+}
+
 export function isDoctrineDraftDirty(
   draft: CatalogDoctrine,
   doctrines: CatalogDoctrine[]
@@ -756,6 +820,15 @@ export function isDoctrineDraftDirty(
       ? doctrines.find((d) => d.doctrineId === draft.doctrineId) ?? null
       : emptyDoctrine(draft.brainLayer);
   if (!baseline) return false;
+  const draftMacros = normalizeMacroList(draft.compatibleMacros);
+  const baselineMacros = normalizeMacroList(baseline.compatibleMacros);
+  const macrosDiffer =
+    draftMacros.length !== baselineMacros.length ||
+    draftMacros.some((macro, idx) => macro !== baselineMacros[idx]);
+  if (macrosDiffer) return true;
+  if (canonicalExtraParams(draft.extraParams) !== canonicalExtraParams(baseline.extraParams)) {
+    return true;
+  }
   return (
     draft.slug !== baseline.slug ||
     draft.displayName !== baseline.displayName ||

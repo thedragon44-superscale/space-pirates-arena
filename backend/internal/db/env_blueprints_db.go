@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -13,17 +14,18 @@ import (
 	"space-pirates-arena-server/internal/models"
 )
 
+// envCacheReloadMu serializes LoadEnvCache calls so concurrent reloads cannot interleave DB snapshots.
+var envCacheReloadMu sync.Mutex
+
 // EnvConfigCache holds thread-safe in-memory environment blueprints and per-map floating spawn pools for 60Hz rooms.
 type EnvConfigCache struct {
 	Mu            sync.RWMutex
 	Blueprints    map[int]models.EnvBlueprint
-	BlueprintList []models.EnvBlueprint
 	MapSpawnPools map[int][]models.MapEnvSpawnPoolEntry // key: map_id (per-map floating spawn pools)
 }
 
 var EnvCache = &EnvConfigCache{
 	Blueprints:    make(map[int]models.EnvBlueprint),
-	BlueprintList: make([]models.EnvBlueprint, 0),
 	MapSpawnPools: make(map[int][]models.MapEnvSpawnPoolEntry),
 }
 
@@ -57,7 +59,15 @@ func ComputeEnvBoundingRadius(bp *models.EnvBlueprint, bpByID map[int]models.Env
 }
 
 // LoadEnvCache loads all env_blueprints and map_env_spawn_pool entries from PostgreSQL into db.EnvCache.
+// Reloads are serialized and fail closed so partial/failed DB reads never overwrite the live cache.
 func LoadEnvCache() error {
+	envCacheReloadMu.Lock()
+	defer envCacheReloadMu.Unlock()
+
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
+
 	blueprints, err := GetAllEnvBlueprints(true)
 	if err != nil {
 		return fmt.Errorf("load env_blueprints: %w", err)
@@ -87,19 +97,22 @@ func LoadEnvCache() error {
 		if scanErr := mpRows.Scan(
 			&e.PoolID, &e.MapID, &e.BlueprintID, &e.SpawnWeight, &e.MaxConcurrent,
 			&e.ScaleOverride, &e.SpeedMin, &e.SpeedMax, &e.MinWraps, &e.MaxWraps, &e.IsEnabled,
-		); scanErr == nil {
-			if bp, ok := bpMap[e.BlueprintID]; ok {
-				bpCopy := bp
-				e.Blueprint = &bpCopy
-			}
-			mapSpawnPools[e.MapID] = append(mapSpawnPools[e.MapID], e)
-			mapPoolCount++
+		); scanErr != nil {
+			return fmt.Errorf("scan map_env_spawn_pool: %w", scanErr)
 		}
+		if bp, ok := bpMap[e.BlueprintID]; ok {
+			bpCopy := bp
+			e.Blueprint = &bpCopy
+		}
+		mapSpawnPools[e.MapID] = append(mapSpawnPools[e.MapID], e)
+		mapPoolCount++
+	}
+	if err := mpRows.Err(); err != nil {
+		return fmt.Errorf("iterate map_env_spawn_pool: %w", err)
 	}
 
 	EnvCache.Mu.Lock()
 	EnvCache.Blueprints = bpMap
-	EnvCache.BlueprintList = blueprints
 	EnvCache.MapSpawnPools = mapSpawnPools
 	EnvCache.Mu.Unlock()
 
@@ -219,6 +232,9 @@ func queryEnvBlueprints(includeDisabled bool, viewerPlayerID int, includeAllPriv
 		}
 		list = append(list, bp)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	if scopeFilter != nil {
 		sort.SliceStable(list, func(i, j int) bool {
 			switch scopeFilter.SortBy {
@@ -242,14 +258,6 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 	if bp.ObjectType == "command_base" {
 		return 0, fmt.Errorf("command_base presets are locked and non-customizable")
 	}
-	if bp.BlueprintID > 0 {
-		EnvCache.Mu.RLock()
-		existing, ok := EnvCache.Blueprints[bp.BlueprintID]
-		EnvCache.Mu.RUnlock()
-		if ok && existing.ObjectType == "command_base" {
-			return 0, fmt.Errorf("command_base presets are locked and non-customizable")
-		}
-	}
 	if bp.Components == nil {
 		bp.Components = make([]models.EnvComponentSpec, 0)
 	}
@@ -269,9 +277,37 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 		bp.MotionProfile.Mode = "drift_wrap"
 	}
 
-	EnvCache.Mu.RLock()
-	bp.BoundingRadius = ComputeEnvBoundingRadius(bp, EnvCache.Blueprints)
-	EnvCache.Mu.RUnlock()
+	tx, err := Conn.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if bp.BlueprintID > 0 {
+		var existingObjType string
+		var existingPublished bool
+		err := tx.QueryRow(
+			`SELECT object_type, is_published FROM env_blueprints WHERE blueprint_id = $1 FOR UPDATE`,
+			bp.BlueprintID,
+		).Scan(&existingObjType, &existingPublished)
+		if err != nil {
+			return 0, err
+		}
+		if existingObjType == "command_base" {
+			return 0, fmt.Errorf("command_base presets are locked and non-customizable")
+		}
+		if existingPublished && bp.IsSandboxActive {
+			return 0, fmt.Errorf("cannot enable sandbox on a published blueprint")
+		}
+	} else if bp.IsPublished && bp.IsSandboxActive {
+		return 0, fmt.Errorf("cannot enable sandbox on a published blueprint")
+	}
+
+	childRadii, err := loadBlueprintRadiiMap(tx, bp.OrbitingChildren)
+	if err != nil {
+		return 0, err
+	}
+	bp.BoundingRadius = ComputeEnvBoundingRadius(bp, childRadii)
 
 	compBytes, err := json.Marshal(bp.Components)
 	if err != nil {
@@ -292,11 +328,13 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 
 	var id int
 	if bp.BlueprintID > 0 {
-		err = Conn.QueryRow(
+		err = tx.QueryRow(
 			`UPDATE env_blueprints
 			 SET name = $1, object_type = $2, components = $3, orbiting_children = $4,
 			     physics_profile = $5, motion_profile = $6, bounding_radius = $7,
-			     is_enabled = $8, is_sandbox_active = $9, updated_at = NOW()
+			     is_enabled = $8,
+			     is_sandbox_active = CASE WHEN is_published = FALSE THEN $9 ELSE FALSE END,
+			     updated_at = NOW()
 			 WHERE blueprint_id = $10
 			 RETURNING blueprint_id`,
 			bp.Name, bp.ObjectType, compBytes, childBytes,
@@ -309,7 +347,8 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 		} else if bp.OwnerPlayerID != nil && *bp.OwnerPlayerID > 0 {
 			ownerArg = *bp.OwnerPlayerID
 		}
-		err = Conn.QueryRow(
+		sandboxActive := bp.IsSandboxActive && !bp.IsPublished
+		err = tx.QueryRow(
 			`INSERT INTO env_blueprints (
 				name, object_type, components, orbiting_children,
 				physics_profile, motion_profile, bounding_radius, is_enabled,
@@ -320,31 +359,45 @@ func UpsertEnvBlueprint(bp *models.EnvBlueprint) (int, error) {
 			bp.Name, bp.ObjectType, compBytes, childBytes,
 			physBytes, motBytes, bp.BoundingRadius, bp.IsEnabled,
 			ownerArg, bp.IsPublished,
-			bp.AuthorID, bp.IsPublished, bp.IsSandboxActive, bp.BaseID,
+			bp.AuthorID, bp.IsPublished, sandboxActive, bp.BaseID,
 		).Scan(&id)
 	}
 	if err != nil {
 		return 0, err
 	}
 
-	_ = LoadEnvCache()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if err := LoadEnvCache(); err != nil {
+		return id, err
+	}
 	return id, nil
 }
 
 // DeleteEnvBlueprint removes a blueprint by ID and refreshes EnvCache.
 func DeleteEnvBlueprint(blueprintID int) error {
-	EnvCache.Mu.RLock()
-	existing, ok := EnvCache.Blueprints[blueprintID]
-	EnvCache.Mu.RUnlock()
-	if ok && existing.ObjectType == "command_base" {
-		return fmt.Errorf("command_base presets are locked and cannot be deleted")
-	}
-	_, err := Conn.Exec(`DELETE FROM env_blueprints WHERE blueprint_id = $1`, blueprintID)
+	tx, err := Conn.Begin()
 	if err != nil {
 		return err
 	}
-	_ = LoadEnvCache()
-	return nil
+	defer func() { _ = tx.Rollback() }()
+
+	var objType string
+	err = tx.QueryRow(`SELECT object_type FROM env_blueprints WHERE blueprint_id = $1 FOR UPDATE`, blueprintID).Scan(&objType)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if err == nil && objType == "command_base" {
+		return fmt.Errorf("command_base presets are locked and cannot be deleted")
+	}
+	if _, err := tx.Exec(`DELETE FROM env_blueprints WHERE blueprint_id = $1`, blueprintID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return LoadEnvCache()
 }
 
 // GetMapEnvPlacements returns all environment placements for a map_id.
@@ -377,73 +430,34 @@ func GetMapEnvPlacements(mapID int) ([]models.MapEnvPlacement, error) {
 		}
 		list = append(list, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return list, nil
 }
 
 // ReplaceMapEnvPlacements atomically replaces all map_env_placements for mapID,
-// resolving parentIndex links for newly created orbital moons in two passes.
+// resolving parentIndex links for newly created orbital moons in two passes
+// and keeping map_seat_anchors synchronized inside the same transaction.
 func ReplaceMapEnvPlacements(mapID int, placements []models.MapEnvPlacement) ([]models.MapEnvPlacement, error) {
 	tx, err := Conn.Begin()
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.Exec(`DELETE FROM map_env_placements WHERE map_id = $1`, mapID); err != nil {
+	saved, err := replaceMapPlacementsTx(tx, mapID, placements)
+	if err != nil {
 		return nil, err
 	}
-
-	insertedIDs := make([]int, len(placements))
-	for i := range placements {
-		p := &placements[i]
-		scale := p.Scale
-		if scale <= 0 {
-			scale = 1.0
-		}
-		ov := []byte("{}")
-		if len(p.Overrides) > 0 {
-			ov = p.Overrides
-		}
-		var newID int
-		err := tx.QueryRow(
-			`INSERT INTO map_env_placements (
-				map_id, blueprint_id, pos_x, pos_y, scale, angle,
-				vel_x, vel_y, parent_placement_id, orbit_radius, orbit_speed, overrides
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10,$11)
-			RETURNING placement_id`,
-			mapID, p.BlueprintID, p.PosX, p.PosY, scale, p.Angle,
-			p.VelX, p.VelY, p.OrbitRadius, p.OrbitSpeed, ov,
-		).Scan(&newID)
-		if err != nil {
-			return nil, err
-		}
-		insertedIDs[i] = newID
-		p.PlacementID = newID
-		p.MapID = mapID
-		p.Scale = scale
-	}
-
-	for i := range placements {
-		p := &placements[i]
-		if p.ParentIndex != nil {
-			idx := *p.ParentIndex
-			if idx >= 0 && idx < len(insertedIDs) && idx != i {
-				parentID := insertedIDs[idx]
-				if _, err := tx.Exec(
-					`UPDATE map_env_placements SET parent_placement_id = $1 WHERE placement_id = $2`,
-					parentID, p.PlacementID,
-				); err != nil {
-					return nil, err
-				}
-				p.ParentPlacementID = &parentID
-			}
-		}
+	if err := syncMapSeatAnchorsTx(tx, mapID, saved, nil); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return placements, nil
+	return saved, nil
 }
 
 // --- PER-MAP FLOATING SPAWN POOL (map_env_spawn_pool) ---
@@ -481,6 +495,9 @@ func GetMapEnvSpawnPool(mapID int) ([]models.MapEnvSpawnPoolEntry, error) {
 			e.Blueprint = &bpCopy
 		}
 		list = append(list, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return list, nil
 }
@@ -529,7 +546,9 @@ func UpsertMapEnvSpawnPoolEntry(e *models.MapEnvSpawnPoolEntry) (int, error) {
 		return 0, err
 	}
 
-	_ = LoadEnvCache()
+	if err := LoadEnvCache(); err != nil {
+		return id, err
+	}
 	return id, nil
 }
 
@@ -539,8 +558,7 @@ func DeleteMapEnvSpawnPoolEntry(poolID int) error {
 	if err != nil {
 		return err
 	}
-	_ = LoadEnvCache()
-	return nil
+	return LoadEnvCache()
 }
 
 // UpdateMapFloatingSettings updates the per-map floating object cap and spawn interval.

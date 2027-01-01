@@ -90,7 +90,10 @@ func SendChannelMessageTx(
 		if err != nil {
 			return nil, nil, err
 		}
-		mids, _ := GetChannelMemberIDs(channelID)
+		mids, err := GetChannelMemberIDs(channelID)
+		if err != nil {
+			return nil, nil, err
+		}
 		return msg, mids, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -101,7 +104,9 @@ func SendChannelMessageTx(
 	var replyArg any
 	if replyToID != nil && *replyToID > 0 {
 		var exists bool
-		_ = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_messages WHERE id = $1 AND channel_id = $2)`, *replyToID, channelID).Scan(&exists)
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_messages WHERE id = $1 AND channel_id = $2)`, *replyToID, channelID).Scan(&exists); err != nil {
+			return nil, nil, err
+		}
 		if exists {
 			replyArg = *replyToID
 		}
@@ -140,11 +145,19 @@ func SendChannelMessageTx(
 	var memberIDs []int
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err == nil {
-			memberIDs = append(memberIDs, id)
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, nil, err
 		}
+		memberIDs = append(memberIDs, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, nil, err
@@ -334,12 +347,17 @@ func ListChannelMessages(playerID int, channelID int64, beforeID, afterID int64,
 		msgs = append(msgs, m)
 		msgIDs = append(msgIDs, m.ID)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
 
 	hasMore := false
 	if afterID <= 0 {
 		if len(msgs) > limit {
 			hasMore = true
 			msgs = msgs[:limit]
+			msgIDs = msgIDs[:limit]
 		}
 		for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
 			msgs[i], msgs[j] = msgs[j], msgs[i]
@@ -380,12 +398,19 @@ func EditChannelMessageTx(playerID int, channelID, messageID int64, newBody stri
 		return nil, nil, err
 	}
 
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var senderID sql.NullInt64
 	var deletedAt sql.NullTime
-	err = Conn.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT sender_id, deleted_at
 		  FROM public.comms_channel_messages
 		 WHERE id = $1 AND channel_id = $2
+		 FOR UPDATE
 	`, messageID, channelID).Scan(&senderID, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrMessageNotFound
@@ -400,18 +425,50 @@ func EditChannelMessageTx(playerID int, channelID, messageID int64, newBody stri
 		return nil, nil, ErrCannotEditDeletedMsg
 	}
 
-	if _, err := Conn.Exec(`
+	res, err := tx.Exec(`
 		UPDATE public.comms_channel_messages
 		   SET body = $1, edited_at = NOW()
-		 WHERE id = $2
-	`, cleanBody, messageID); err != nil {
+		 WHERE id = $2 AND channel_id = $3 AND deleted_at IS NULL
+	`, cleanBody, messageID, channelID)
+	if err != nil {
+		return nil, nil, err
+	}
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return nil, nil, err
+	}
+	if aff == 0 {
+		return nil, nil, ErrCannotEditDeletedMsg
+	}
+
+	rows, err := tx.Query(`SELECT player_id FROM public.comms_channel_members WHERE channel_id = $1`, channelID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var mids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		mids = append(mids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
 	msg, err := getSingleChannelMessage(playerID, messageID)
 	if err != nil {
 		return nil, nil, err
 	}
-	mids, _ := GetChannelMemberIDs(channelID)
 	return msg, mids, nil
 }
 
@@ -419,11 +476,19 @@ func DeleteChannelMessageTx(playerID int, channelID, messageID int64) (*models.C
 	if Conn == nil {
 		return nil, nil, errors.New("database connection not initialized")
 	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var senderID sql.NullInt64
-	err := Conn.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT sender_id
 		  FROM public.comms_channel_messages
 		 WHERE id = $1 AND channel_id = $2
+		 FOR UPDATE
 	`, messageID, channelID).Scan(&senderID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrMessageNotFound
@@ -435,18 +500,42 @@ func DeleteChannelMessageTx(playerID int, channelID, messageID int64) (*models.C
 		return nil, nil, ErrNotMessageOwner
 	}
 
-	if _, err := Conn.Exec(`
+	if _, err := tx.Exec(`
 		UPDATE public.comms_channel_messages
 		   SET body = '', metadata_json = NULL, deleted_at = NOW()
-		 WHERE id = $1
-	`, messageID); err != nil {
+		 WHERE id = $1 AND channel_id = $2
+	`, messageID, channelID); err != nil {
+		return nil, nil, err
+	}
+
+	rows, err := tx.Query(`SELECT player_id FROM public.comms_channel_members WHERE channel_id = $1`, channelID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var mids []int
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		mids = append(mids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
 		return nil, nil, err
 	}
 	msg, err := getSingleChannelMessage(playerID, messageID)
 	if err != nil {
 		return nil, nil, err
 	}
-	mids, _ := GetChannelMemberIDs(channelID)
 	return msg, mids, nil
 }
 
@@ -454,19 +543,32 @@ func MarkChannelRead(playerID int, channelID, upToMessageID int64) (int64, error
 	if Conn == nil {
 		return 0, errors.New("database connection not initialized")
 	}
-	target := upToMessageID
-	if target <= 0 {
-		var lastID sql.NullInt64
-		_ = Conn.QueryRow(`SELECT last_message_id FROM public.comms_channels WHERE id = $1`, channelID).Scan(&lastID)
-		if lastID.Valid {
-			target = lastID.Int64
-		}
-	}
-	if target <= 0 {
-		return 0, nil
-	}
-	var updated int64
+
+	var lastMsgID sql.NullInt64
+	var curReadID int64
 	err := Conn.QueryRow(`
+		SELECT c.last_message_id, m.last_read_message_id
+		  FROM public.comms_channels c
+		  JOIN public.comms_channel_members m ON m.channel_id = c.id AND m.player_id = $2
+		 WHERE c.id = $1 AND c.is_active = TRUE
+	`, channelID, playerID).Scan(&lastMsgID, &curReadID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, ErrNotChannelMember
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	target := upToMessageID
+	if target <= 0 && lastMsgID.Valid {
+		target = lastMsgID.Int64
+	}
+	if target <= 0 {
+		return curReadID, nil
+	}
+
+	var updated int64
+	err = Conn.QueryRow(`
 		UPDATE public.comms_channel_members
 		   SET last_read_message_id = GREATEST(last_read_message_id, $1)
 		 WHERE channel_id = $2 AND player_id = $3
@@ -496,27 +598,58 @@ func ToggleMessageReactionTx(playerID int, scope string, messageID int64, emoji 
 		return nil, nil, 0, err
 	}
 
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	switch scope {
 	case models.ReactionScopeChannel:
 		var chID int64
-		if err := Conn.QueryRow(`SELECT channel_id FROM public.comms_channel_messages WHERE id = $1`, messageID).Scan(&chID); err != nil {
+		var deletedAt sql.NullTime
+		if err := tx.QueryRow(`SELECT channel_id, deleted_at FROM public.comms_channel_messages WHERE id = $1 FOR UPDATE`, messageID).Scan(&chID, &deletedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, nil, 0, ErrMessageNotFound
 			}
 			return nil, nil, 0, err
 		}
+		if deletedAt.Valid {
+			return nil, nil, 0, ErrCannotEditDeletedMsg
+		}
 		var isMember bool
-		_ = Conn.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, chID, playerID).Scan(&isMember)
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.comms_channel_members WHERE channel_id = $1 AND player_id = $2)`, chID, playerID).Scan(&isMember); err != nil {
+			return nil, nil, 0, err
+		}
 		if !isMember {
 			return nil, nil, 0, ErrNotChannelMember
 		}
 		channelOrConvID = chID
-		notifyPlayerIDs, _ = GetChannelMemberIDs(chID)
+		rows, err := tx.Query(`SELECT player_id FROM public.comms_channel_members WHERE channel_id = $1`, chID)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, nil, 0, err
+			}
+			notifyPlayerIDs = append(notifyPlayerIDs, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, nil, 0, err
+		}
+		if err := rows.Close(); err != nil {
+			return nil, nil, 0, err
+		}
 
 	case models.ReactionScopeE2EEDM:
 		var convID int64
 		var senderID, receiverID int
-		if err := Conn.QueryRow(`SELECT conversation_id, sender_id, receiver_id FROM public.e2ee_messages WHERE id = $1`, messageID).Scan(&convID, &senderID, &receiverID); err != nil {
+		var deletedAt sql.NullTime
+		if err := tx.QueryRow(`SELECT conversation_id, sender_id, receiver_id, deleted_at FROM public.e2ee_messages WHERE id = $1 FOR UPDATE`, messageID).Scan(&convID, &senderID, &receiverID, &deletedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil, nil, 0, ErrMessageNotFound
 			}
@@ -524,6 +657,9 @@ func ToggleMessageReactionTx(playerID int, scope string, messageID int64, emoji 
 		}
 		if playerID != senderID && playerID != receiverID {
 			return nil, nil, 0, ErrNotChannelMember
+		}
+		if deletedAt.Valid {
+			return nil, nil, 0, ErrCannotEditDeletedMsg
 		}
 		channelOrConvID = convID
 		notifyPlayerIDs = []int{senderID, receiverID}
@@ -533,22 +669,29 @@ func ToggleMessageReactionTx(playerID int, scope string, messageID int64, emoji 
 	}
 
 	// Toggle: delete if exists, else insert
-	res, err := Conn.Exec(`
+	res, err := tx.Exec(`
 		DELETE FROM public.comms_message_reactions
 		 WHERE scope = $1 AND message_id = $2 AND player_id = $3 AND emoji = $4
 	`, scope, messageID, playerID, cleanEmoji)
 	if err != nil {
 		return nil, nil, 0, err
 	}
-	aff, _ := res.RowsAffected()
+	aff, err := res.RowsAffected()
+	if err != nil {
+		return nil, nil, 0, err
+	}
 	if aff == 0 {
-		if _, err := Conn.Exec(`
+		if _, err := tx.Exec(`
 			INSERT INTO public.comms_message_reactions (scope, message_id, player_id, emoji)
 			VALUES ($1, $2, $3, $4)
 			ON CONFLICT (scope, message_id, player_id, emoji) DO NOTHING
 		`, scope, messageID, playerID, cleanEmoji); err != nil {
 			return nil, nil, 0, err
 		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, 0, err
 	}
 
 	rxMap, err := LoadReactionsBatch(scope, []int64{messageID}, playerID)
@@ -605,6 +748,9 @@ func LoadReactionsBatch(scope string, messageIDs []int64, viewerID int) (map[int
 			acc.meReacted = true
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	for msgID, list := range byMsg {
 		summaries := make([]models.MessageReactionSummary, 0, len(list))
@@ -653,7 +799,6 @@ func GetCommsBadgeSummary(playerID int) (*models.CommsBadgeSummary, error) {
 		 GROUP BY c.kind
 	`, playerID)
 	if err == nil {
-		defer rows.Close()
 		for rows.Next() {
 			var kind string
 			var cnt int
@@ -668,6 +813,11 @@ func GetCommsBadgeSummary(playerID int) (*models.CommsBadgeSummary, error) {
 				}
 			}
 		}
+		if rErr := rows.Err(); rErr != nil {
+			_ = rows.Close()
+			return nil, rErr
+		}
+		_ = rows.Close()
 	}
 
 	// 3. Pending incoming friend requests

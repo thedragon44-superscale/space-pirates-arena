@@ -40,11 +40,15 @@ func applyPassiveModifiersToUnit(u *Unit, mods []models.UnitStatModifier, isInit
 	u.Brain.AuxHPMult = 0
 	u.Brain.ActiveSkillModDirty = false
 
+	projTypeModified := false
 	// Deterministic 3-pass application: percent -> flat -> set/bool
 	applyPass := func(wantOp models.UnitStatModifierOp) {
 		for _, m := range mods {
 			if m.Op != wantOp {
 				continue
+			}
+			if m.VarKey == "projType" {
+				projTypeModified = true
 			}
 			switch m.VarKey {
 			case "special.hullRegenAdd":
@@ -69,6 +73,18 @@ func applyPassiveModifiersToUnit(u *Unit, mods []models.UnitStatModifier, isInit
 	applyPass(models.ModOpEnum)
 
 	clampUnitTuningBounds(u)
+	if projTypeModified || u.ProjType != u.ChassisBase.ProjType {
+		u.CompiledPayload = models.CompilePayloadSpec(models.SPAUnitConfig{
+			ProjType:            u.ProjType,
+			CanFire:             u.CanFire,
+			DamagePerShot:       u.DamagePerShot,
+			HealRatePerSec:      u.HealRatePerSec,
+			CryoRadius:          u.CryoRadius,
+			CryoDurationSeconds: float64(u.CryoDuration) / TickRateHz,
+			CryoSlowFactor:      u.CryoSlow,
+			ExtendedStats:       u.ExtendedStats,
+		})
+	}
 	clampAndSyncUnitVitals(u, isInitialSpawn)
 	if isInitialSpawn {
 		if u.MaxAmmo > 0 {
@@ -346,12 +362,8 @@ func clampUnitTuningBounds(u *Unit) {
 	if ext.AblativePlatingDurability < 0 {
 		ext.AblativePlatingDurability = 0
 	}
-	ext.DirectionalShieldArc = clampFloat(ext.DirectionalShieldArc, 0, 360)
 	if ext.StrafingSpeed < 0 {
 		ext.StrafingSpeed = 0
-	}
-	if ext.AngularVelocity < 0 {
-		ext.AngularVelocity = 0
 	}
 	if ext.LateralThrustPower < 0 {
 		ext.LateralThrustPower = 0
@@ -368,15 +380,6 @@ func clampUnitTuningBounds(u *Unit) {
 	}
 	if ext.InertialDamping < 0 {
 		ext.InertialDamping = 0
-	}
-	if ext.MaxRange < 0 {
-		ext.MaxRange = 0
-	}
-	if ext.EngagementRangeCap < 0 {
-		ext.EngagementRangeCap = 0
-	}
-	if ext.TurretTraverseSpeed < 0 {
-		ext.TurretTraverseSpeed = 0
 	}
 	if ext.WeaponDispersionBloom < 0 {
 		ext.WeaponDispersionBloom = 0
@@ -396,15 +399,6 @@ func clampUnitTuningBounds(u *Unit) {
 	}
 	if ext.BeamRaycastDuration < 0 {
 		ext.BeamRaycastDuration = 0
-	}
-	if ext.MaxThermalCapacity < 0 {
-		ext.MaxThermalCapacity = 0
-	}
-	if ext.ThermalDissipationRate < 0 {
-		ext.ThermalDissipationRate = 0
-	}
-	if ext.PowerGridAllocationWeight < 0 {
-		ext.PowerGridAllocationWeight = 0
 	}
 	if ext.VisionRange < 0 {
 		ext.VisionRange = 0
@@ -428,19 +422,9 @@ func clampUnitTuningBounds(u *Unit) {
 	if ext.SensorResolutionTier < 0 {
 		ext.SensorResolutionTier = 0
 	}
-	ext.JammingSusceptibility = clampFloat(ext.JammingSusceptibility, 0, 1.0)
-	if ext.TargetLockTime < 0 {
-		ext.TargetLockTime = 0
-	}
 	ext.ShieldGatedStealthThreshold = clampFloat(ext.ShieldGatedStealthThreshold, 0, 1.0)
 	if ext.StealthRecoveryDelaySeconds < 0 {
 		ext.StealthRecoveryDelaySeconds = 0
-	}
-	if ext.GravitonVortexDuration < 0 {
-		ext.GravitonVortexDuration = 0
-	}
-	if ext.WarpCanisterCapacity < 0 {
-		ext.WarpCanisterCapacity = 0
 	}
 }
 

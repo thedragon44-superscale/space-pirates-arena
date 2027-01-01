@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
-	"time"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -27,19 +26,6 @@ func getOrCreateConversationTx(tx *sql.Tx, a, b int) (int64, error) {
 		RETURNING id
 	`, pa, pb).Scan(&convID)
 	return convID, err
-}
-
-// SaveEncryptedMessageTx persists an opaque AES-GCM envelope idempotently by (sender_id, client_msg_id).
-func SaveEncryptedMessageTx(
-	senderID int,
-	receiverID int,
-	clientMsgID string,
-	ciphertext string,
-	iv string,
-	senderKeyVersion int,
-	receiverKeyVersion int,
-) (*models.E2EEEncryptedMessage, bool, error) {
-	return SaveEncryptedMessageWithReplyTx(senderID, receiverID, clientMsgID, ciphertext, iv, senderKeyVersion, receiverKeyVersion, nil)
 }
 
 // SaveEncryptedMessageWithReplyTx persists an opaque AES-GCM envelope with optional reply metadata
@@ -76,10 +62,17 @@ func SaveEncryptedMessageWithReplyTx(
 
 	// Verify recipient exists & is active.
 	var recActive bool
-	if err := tx.QueryRow(
+	err = tx.QueryRow(
 		`SELECT is_active FROM public.players WHERE id = $1`,
 		receiverID,
-	).Scan(&recActive); err != nil || !recActive {
+	).Scan(&recActive)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, ErrRecipientNotFound
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if !recActive {
 		return nil, false, ErrRecipientNotFound
 	}
 
@@ -117,7 +110,9 @@ func SaveEncryptedMessageWithReplyTx(
 			t := exDeleted.Time
 			existing.DeletedAt = &t
 		}
-		_ = tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return nil, false, err
+		}
 		return &existing, true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -132,7 +127,9 @@ func SaveEncryptedMessageWithReplyTx(
 	var replyArg any
 	if replyToID != nil && *replyToID > 0 {
 		var okReply bool
-		_ = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.e2ee_messages WHERE id = $1 AND conversation_id = $2)`, *replyToID, convID).Scan(&okReply)
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM public.e2ee_messages WHERE id = $1 AND conversation_id = $2)`, *replyToID, convID).Scan(&okReply); err != nil {
+			return nil, false, err
+		}
 		if okReply {
 			replyArg = *replyToID
 		}
@@ -199,13 +196,21 @@ func EditEncryptedMessageTx(
 	if Conn == nil {
 		return nil, errors.New("database connection not initialized")
 	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var existingClientMsgID string
 	var ownerID int
 	var deletedAt sql.NullTime
-	err := Conn.QueryRow(`
+	err = tx.QueryRow(`
 		SELECT client_msg_id, sender_id, deleted_at
 		  FROM public.e2ee_messages
 		 WHERE id = $1
+		 FOR UPDATE
 	`, messageID).Scan(&existingClientMsgID, &ownerID, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMessageNotFound
@@ -226,14 +231,14 @@ func EditEncryptedMessageTx(
 	var m models.E2EEEncryptedMessage
 	var replyTo sql.NullInt64
 	var editedAt, delAt sql.NullTime
-	err = Conn.QueryRow(`
+	err = tx.QueryRow(`
 		UPDATE public.e2ee_messages
 		   SET ciphertext           = $1,
 		       iv                   = $2,
 		       sender_key_version   = $3,
 		       receiver_key_version = $4,
 		       edited_at            = NOW()
-		 WHERE id = $5
+		 WHERE id = $5 AND deleted_at IS NULL
 		RETURNING id, client_msg_id, conversation_id, sender_id, receiver_id,
 		          ciphertext, iv, sender_key_version, receiver_key_version,
 		          reply_to_id, edited_at, deleted_at, created_at
@@ -242,7 +247,13 @@ func EditEncryptedMessageTx(
 		&m.Ciphertext, &m.IV, &m.SenderKeyVersion, &m.ReceiverKeyVersion,
 		&replyTo, &editedAt, &delAt, &m.CreatedAt,
 	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrCannotEditDeletedMsg
+	}
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	if replyTo.Valid {
@@ -265,8 +276,15 @@ func DeleteEncryptedMessageTx(senderID int, messageID int64) (*models.E2EEEncryp
 	if Conn == nil {
 		return nil, errors.New("database connection not initialized")
 	}
+
+	tx, err := Conn.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var ownerID int
-	err := Conn.QueryRow(`SELECT sender_id FROM public.e2ee_messages WHERE id = $1`, messageID).Scan(&ownerID)
+	err = tx.QueryRow(`SELECT sender_id FROM public.e2ee_messages WHERE id = $1 FOR UPDATE`, messageID).Scan(&ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrMessageNotFound
 	}
@@ -280,7 +298,7 @@ func DeleteEncryptedMessageTx(senderID int, messageID int64) (*models.E2EEEncryp
 	var m models.E2EEEncryptedMessage
 	var replyTo sql.NullInt64
 	var editedAt, delAt sql.NullTime
-	err = Conn.QueryRow(`
+	err = tx.QueryRow(`
 		UPDATE public.e2ee_messages
 		   SET ciphertext = '', deleted_at = NOW()
 		 WHERE id = $1
@@ -293,6 +311,9 @@ func DeleteEncryptedMessageTx(senderID int, messageID int64) (*models.E2EEEncryp
 		&replyTo, &editedAt, &delAt, &m.CreatedAt,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	if replyTo.Valid {
@@ -414,6 +435,9 @@ func ListInboxConversations(playerID int, limit int) ([]models.E2EEInboxConversa
 			}
 		}
 		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -538,12 +562,17 @@ func ListConversationMessages(
 		msgs = append(msgs, m)
 		msgIDs = append(msgIDs, m.ID)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
 
 	hasMore := false
 	if afterID <= 0 {
 		if len(msgs) > limit {
 			hasMore = true
 			msgs = msgs[:limit]
+			msgIDs = msgIDs[:limit]
 		}
 		// Reverse DESC results into ascending chronological order for chat display.
 		for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
@@ -696,6 +725,9 @@ func SearchCommsUsers(excludePlayerID int, query string, limit int) ([]models.E2
 		}
 		out = append(out, u)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -719,6 +751,3 @@ func GetTotalUnreadCommsCount(playerID int) (int, error) {
 	`, playerID).Scan(&total)
 	return total, err
 }
-
-// Unused import guard for time package if needed in future timestamp checks
-var _ = time.UTC

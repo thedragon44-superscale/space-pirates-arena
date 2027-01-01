@@ -3,7 +3,6 @@ package spacePiratesArena
 import (
 	"encoding/json"
 	"math"
-	"math/rand"
 
 	"space-pirates-arena-server/internal/models"
 )
@@ -309,7 +308,12 @@ func HydrateSquadBrainWithEchelon(members []*Unit, catalog *models.PilotCatalogS
 			}
 		}
 		if tacticalOwner == nil {
-			chosen := squadLieutenants[rand.Intn(len(squadLieutenants))]
+			chosen := squadLieutenants[0]
+			for _, lt := range squadLieutenants[1:] {
+				if lt.SeqID < chosen.SeqID {
+					chosen = lt
+				}
+			}
 			tacticalOwner = chosen
 			actingXOPilotID = chosen.Brain.PilotID
 		}
@@ -726,10 +730,6 @@ func resolveLayerDoctrineWithFallback(owner *Unit, layer string, catalog *models
 		return defDoc, 0, true
 	}
 	return models.CatalogDoctrine{BrainLayer: layer}, 0, true
-}
-
-func resolveLayerDoctrine(owner *Unit, layer string, catalog *models.PilotCatalogSnapshot) (models.CatalogDoctrine, int, bool) {
-	return resolveLayerDoctrineWithFallback(owner, layer, catalog, models.CatalogDoctrine{})
 }
 
 func projectBrainToDoctrineKey(u *Unit) string {

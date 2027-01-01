@@ -434,12 +434,14 @@ func ActivateSPARuleset(rulesetID int) error {
 	}
 	defer tx.Rollback()
 
-	var exists bool
-	if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM spa_rulesets WHERE ruleset_id = $1)`, rulesetID).Scan(&exists); err != nil {
+	var isPublished bool
+	if err := tx.QueryRow(`SELECT is_published FROM spa_rulesets WHERE ruleset_id = $1`, rulesetID).Scan(&isPublished); errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("ruleset %d not found", rulesetID)
+	} else if err != nil {
 		return err
 	}
-	if !exists {
-		return fmt.Errorf("ruleset %d not found", rulesetID)
+	if !isPublished {
+		return fmt.Errorf("cannot activate unpublished draft ruleset %d; publish it first", rulesetID)
 	}
 	if _, err := tx.Exec(`UPDATE spa_rulesets SET is_active = (ruleset_id = $1), updated_at = NOW()`, rulesetID); err != nil {
 		return err
@@ -564,12 +566,12 @@ func DeleteSPAAIPreset(presetKey string) error {
 	return LoadSPAConfigCache()
 }
 
-// ListArenaMapIDs returns sorted IDs of all saved 'arena' maps (used for rematch map rotation/randomization).
+// ListArenaMapIDs returns sorted IDs of all published 'arena' maps (used for rematch map rotation/randomization).
 func ListArenaMapIDs() []int {
 	if Conn == nil {
 		return nil
 	}
-	rows, err := Conn.Query(`SELECT map_id FROM maps WHERE map_type = 'arena' AND is_universal = TRUE ORDER BY map_id ASC`)
+	rows, err := Conn.Query(`SELECT map_id FROM maps WHERE map_type = 'arena' AND is_published = TRUE ORDER BY map_id ASC`)
 	if err != nil {
 		return nil
 	}
@@ -577,9 +579,15 @@ func ListArenaMapIDs() []int {
 	ids := make([]int, 0, 8)
 	for rows.Next() {
 		var id int
-		if err := rows.Scan(&id); err == nil && id > 0 {
+		if err := rows.Scan(&id); err != nil {
+			return nil
+		}
+		if id > 0 {
 			ids = append(ids, id)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil
 	}
 	return ids
 }
@@ -611,12 +619,9 @@ func UpsertSPAResource(res *models.SPAResource) error {
 	if !isValidSPAResourceKey(res.ResourceKey) {
 		return errors.New("resourceKey must be 1-32 lowercase alphanumeric/underscore characters")
 	}
-	res.DisplayName = strings.TrimSpace(res.DisplayName)
+	res.DisplayName = truncateUTF8(strings.TrimSpace(res.DisplayName), 64)
 	if res.DisplayName == "" {
 		res.DisplayName = res.ResourceKey
-	}
-	if len(res.DisplayName) > 64 {
-		res.DisplayName = res.DisplayName[:64]
 	}
 
 	res.Tier = strings.ToLower(strings.TrimSpace(res.Tier))
@@ -749,11 +754,19 @@ func UpsertSPAResource(res *models.SPAResource) error {
 		}
 		for rows.Next() {
 			var code int16
-			if scanErr := rows.Scan(&code); scanErr == nil {
-				usedCodes[code] = true
+			if scanErr := rows.Scan(&code); scanErr != nil {
+				_ = rows.Close()
+				return scanErr
 			}
+			usedCodes[code] = true
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 
 		var assigned int16
 		for candidate := int16(1); candidate <= 255; candidate++ {
@@ -801,11 +814,6 @@ func UpsertSPAResource(res *models.SPAResource) error {
 		return err
 	}
 	return LoadSPAConfigCache()
-}
-
-// UpdateSPAResource is kept as a backwards-compatible alias for UpsertSPAResource.
-func UpdateSPAResource(res *models.SPAResource) error {
-	return UpsertSPAResource(res)
 }
 
 // DeleteSPAResource removes an spa_resources row (guarding the last remaining resource) and refreshes SPACache.
@@ -1154,8 +1162,8 @@ func DeleteSPAGameMode(modeKey string) error {
 	if key == "" {
 		return errors.New("modeKey is required")
 	}
-	var isBuiltin bool
-	if err := Conn.QueryRow(`SELECT is_builtin FROM spa_game_modes WHERE mode_key = $1`, key).Scan(&isBuiltin); err == sql.ErrNoRows {
+	var isBuiltin, isPublished bool
+	if err := Conn.QueryRow(`SELECT is_builtin, is_published FROM spa_game_modes WHERE mode_key = $1`, key).Scan(&isBuiltin, &isPublished); err == sql.ErrNoRows {
 		return errors.New("game mode not found")
 	} else if err != nil {
 		return err
@@ -1163,12 +1171,14 @@ func DeleteSPAGameMode(modeKey string) error {
 	if isBuiltin {
 		return errors.New("cannot delete a built-in game mode")
 	}
-	var otherEnabled int
-	if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_enabled = TRUE AND mode_key <> $1`, key).Scan(&otherEnabled); err != nil {
-		return err
-	}
-	if otherEnabled == 0 {
-		return errors.New("cannot delete the last remaining enabled game mode")
+	if isPublished {
+		var otherEnabled int
+		if err := Conn.QueryRow(`SELECT COUNT(*) FROM spa_game_modes WHERE is_published = TRUE AND is_enabled = TRUE AND mode_key <> $1`, key).Scan(&otherEnabled); err != nil {
+			return err
+		}
+		if otherEnabled == 0 {
+			return errors.New("cannot delete the last remaining enabled published game mode")
+		}
 	}
 	if _, err := Conn.Exec(`DELETE FROM spa_game_modes WHERE mode_key = $1 AND is_builtin = FALSE`, key); err != nil {
 		return err
@@ -1277,15 +1287,15 @@ func ListSPAUnitsScoped(filter models.ContentScopeFilter) (map[string]models.SPA
 }
 
 func CloneSPAUnitToDraft(sourceUnitClass string, authorID int) (models.SPAUnitConfig, error) {
+	if Conn == nil {
+		return models.SPAUnitConfig{}, errors.New("database connection is nil")
+	}
 	src, err := GetSPAUnitConfigByClass(sourceUnitClass)
 	if err != nil {
 		return models.SPAUnitConfig{}, err
 	}
 	baseKey := src.UnitClass
-	draftKey := fmt.Sprintf("%s__d%d_%d", src.UnitClass, authorID, time.Now().Unix()%100000)
-	if len(draftKey) > 60 {
-		draftKey = draftKey[len(draftKey)-60:]
-	}
+	draftKey := buildDraftSlug(src.UnitClass, authorID, time.Now().Unix()%100000, 60)
 	authorRef := authorID
 	cp := src
 	cp.UnitClass = draftKey
@@ -1301,6 +1311,9 @@ func CloneSPAUnitToDraft(sourceUnitClass string, authorID int) (models.SPAUnitCo
 }
 
 func SetSPAUnitSandboxActive(unitClass string, active bool) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	_, err := Conn.Exec(`UPDATE spa_unit_configs SET is_sandbox_active = $1, updated_at = NOW() WHERE unit_class = $2 AND is_published = FALSE`, active, strings.TrimSpace(unitClass))
 	return err
 }
@@ -1391,6 +1404,9 @@ func PublishSPAUnitConfig(unitClass string) (models.SPAUnitConfig, error) {
 }
 
 func DeactivateSPAUnitConfig(unitClass string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	cls := strings.TrimSpace(unitClass)
 	if cls == "corner_base" || cls == "flagship" {
 		return errors.New("cannot deactivate core base/flagship unit")
@@ -1484,6 +1500,9 @@ func ListSPARulesetsScoped(filter models.ContentScopeFilter) ([]models.SPARulese
 }
 
 func CloneSPARulesetToDraft(sourceRulesetID int, authorID int) (models.SPARuleset, error) {
+	if Conn == nil {
+		return models.SPARuleset{}, errors.New("database connection is nil")
+	}
 	src, err := GetSPARulesetByIDFromDB(sourceRulesetID)
 	if err != nil {
 		return models.SPARuleset{}, err
@@ -1506,6 +1525,9 @@ func CloneSPARulesetToDraft(sourceRulesetID int, authorID int) (models.SPARulese
 }
 
 func SetSPARulesetSandboxActive(rulesetID int, active bool) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	_, err := Conn.Exec(`UPDATE spa_rulesets SET is_sandbox_active = $1, updated_at = NOW() WHERE ruleset_id = $2 AND is_published = FALSE`, active, rulesetID)
 	return err
 }
@@ -1569,6 +1591,9 @@ func PublishSPARuleset(rulesetID int) (models.SPARuleset, error) {
 		if n, _ := res.RowsAffected(); n == 0 {
 			return models.SPARuleset{}, fmt.Errorf("base ruleset %d not found", targetID)
 		}
+		if _, err := tx.Exec(`UPDATE campaign_missions SET ruleset_id = $1 WHERE ruleset_id = $2`, targetID, rulesetID); err != nil {
+			return models.SPARuleset{}, fmt.Errorf("remap campaign_missions ruleset_id %d -> %d: %w", rulesetID, targetID, err)
+		}
 		if _, err := tx.Exec(`DELETE FROM spa_rulesets WHERE ruleset_id = $1`, rulesetID); err != nil {
 			return models.SPARuleset{}, err
 		}
@@ -1592,6 +1617,9 @@ func PublishSPARuleset(rulesetID int) (models.SPARuleset, error) {
 }
 
 func DeactivateSPARuleset(rulesetID int) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	var isActive bool
 	if err := Conn.QueryRow(`SELECT is_active FROM spa_rulesets WHERE ruleset_id = $1`, rulesetID).Scan(&isActive); err != nil {
 		return err
@@ -1642,7 +1670,7 @@ func scanSPAGameModeFullRow(scan func(dest ...interface{}) error) (models.SPAGam
 		m.BaseID = &v
 	}
 	_ = json.Unmarshal(mapsRaw, &m.CompatibleMapIDs)
-	_ = json.Unmarshal(rulesRaw, &m.Rules)
+	hydrateSPAGameModeRules(rulesRaw, &m.Rules)
 	_ = json.Unmarshal(winRaw, &m.WinConditions)
 	_ = json.Unmarshal(showRaw, &m.ShowcaseUnits)
 	m = models.NormalizeSPAGameMode(m)
@@ -1708,15 +1736,15 @@ func ListSPAGameModesScoped(filter models.ContentScopeFilter) ([]models.SPAGameM
 }
 
 func CloneSPAGameModeToDraft(sourceModeKey string, authorID int) (models.SPAGameMode, error) {
+	if Conn == nil {
+		return models.SPAGameMode{}, errors.New("database connection is nil")
+	}
 	src, err := GetSPAGameModeByKey(sourceModeKey)
 	if err != nil {
 		return models.SPAGameMode{}, err
 	}
 	baseKey := src.ModeKey
-	draftKey := fmt.Sprintf("%s__d%d_%d", src.ModeKey, authorID, time.Now().Unix()%100000)
-	if len(draftKey) > 60 {
-		draftKey = draftKey[len(draftKey)-60:]
-	}
+	draftKey := buildDraftSlug(src.ModeKey, authorID, time.Now().Unix()%100000, 60)
 	authorRef := authorID
 	cp := models.CloneSPAGameMode(src)
 	cp.ModeKey = draftKey
@@ -1733,6 +1761,9 @@ func CloneSPAGameModeToDraft(sourceModeKey string, authorID int) (models.SPAGame
 }
 
 func SetSPAGameModeSandboxActive(modeKey string, active bool) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	_, err := Conn.Exec(`UPDATE spa_game_modes SET is_sandbox_active = $1, updated_at = NOW() WHERE mode_key = $2 AND is_published = FALSE`, active, strings.TrimSpace(modeKey))
 	return err
 }
@@ -1805,6 +1836,9 @@ func PublishSPAGameMode(modeKey string) (models.SPAGameMode, error) {
 }
 
 func DeactivateSPAGameMode(modeKey string) error {
+	if Conn == nil {
+		return errors.New("database connection is nil")
+	}
 	key := strings.TrimSpace(modeKey)
 	var isBuiltin bool
 	if err := Conn.QueryRow(`SELECT is_builtin FROM spa_game_modes WHERE mode_key = $1`, key).Scan(&isBuiltin); err != nil {
@@ -1850,30 +1884,48 @@ func LoadPracticeSandboxBundle(authorID int) (*PracticeSandboxBundle, error) {
 
 	// 1. Active draft units
 	unitRows, err := Conn.Query(selectSPAUnitFullCols+` WHERE uc.is_published = FALSE AND uc.is_sandbox_active = TRUE AND uc.author_id = $1 ORDER BY uc.updated_at DESC`, authorID)
-	if err == nil {
-		defer unitRows.Close()
-		for unitRows.Next() {
-			if u, scanErr := scanSPAUnitFullRow(unitRows.Scan); scanErr == nil {
-				bundle.Units = append(bundle.Units, u)
-			}
-		}
+	if err != nil {
+		return nil, err
 	}
+	for unitRows.Next() {
+		u, scanErr := scanSPAUnitFullRow(unitRows.Scan)
+		if scanErr != nil {
+			_ = unitRows.Close()
+			return nil, scanErr
+		}
+		bundle.Units = append(bundle.Units, u)
+	}
+	if err := unitRows.Err(); err != nil {
+		_ = unitRows.Close()
+		return nil, err
+	}
+	_ = unitRows.Close()
 
 	// 2. Most recently updated active draft ruleset
 	if rs, rsErr := scanSPARulesetRow(Conn.QueryRow(selectSPARulesetFullCols+` WHERE r.is_published = FALSE AND r.is_sandbox_active = TRUE AND r.author_id = $1 ORDER BY r.updated_at DESC LIMIT 1`, authorID).Scan); rsErr == nil {
 		bundle.Ruleset = &rs
+	} else if !errors.Is(rsErr, sql.ErrNoRows) {
+		return nil, rsErr
 	}
 
 	// 3. Active draft game modes
 	modeRows, mErr := Conn.Query(selectSPAGameModeFullCols+` WHERE gm.is_published = FALSE AND gm.is_sandbox_active = TRUE AND gm.author_id = $1 ORDER BY gm.updated_at DESC`, authorID)
-	if mErr == nil {
-		defer modeRows.Close()
-		for modeRows.Next() {
-			if m, scanErr := scanSPAGameModeFullRow(modeRows.Scan); scanErr == nil {
-				bundle.GameModes = append(bundle.GameModes, m)
-			}
-		}
+	if mErr != nil {
+		return nil, mErr
 	}
+	for modeRows.Next() {
+		m, scanErr := scanSPAGameModeFullRow(modeRows.Scan)
+		if scanErr != nil {
+			_ = modeRows.Close()
+			return nil, scanErr
+		}
+		bundle.GameModes = append(bundle.GameModes, m)
+	}
+	if err := modeRows.Err(); err != nil {
+		_ = modeRows.Close()
+		return nil, err
+	}
+	_ = modeRows.Close()
 
 	// 4. Active draft pilots (with kit joins)
 	if pilots, pErr := ListPilotsScoped(models.ContentScopeFilter{Scope: "drafts", AuthorID: authorID}); pErr == nil {

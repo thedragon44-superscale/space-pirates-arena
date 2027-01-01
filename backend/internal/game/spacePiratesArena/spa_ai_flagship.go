@@ -39,7 +39,7 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, 
 			continue
 		}
 		for _, other := range unitsBySeat[seatIdx] {
-			if other.IsBase || other.IsStealthed {
+			if other.IsBase || !canAcquireStealthed(u, other) {
 				continue
 			}
 			dx := other.Pos.X - u.Pos.X
@@ -69,6 +69,34 @@ func stepBaseAI(u *Unit, unitsBySeat *[MaxSeats][]*Unit, seats *[MaxSeats]Seat, 
 // 1b. MOBILE FLAGSHIP MANUAL CONTROL (HUMAN PLAYERS) & AI (HOLD / ADVANCE / SUPPORT / EVADE)
 // ============================================================================
 
+func isFlagshipImmobilized(u *Unit) bool {
+	return u != nil &&
+		u.ExtendedStats.IsStationaryAfterDeployment &&
+		!u.ChassisBase.ExtendedStats.IsStationaryAfterDeployment
+}
+
+func flagshipEnvSpeedScale(u *Unit, world *WorldState, tuning models.SPATuningConfig) float64 {
+	if u == nil || isFlagshipImmobilized(u) {
+		return 0
+	}
+	if u.ExtendedStats.IsStationaryAfterDeployment {
+		drag := u.EnvDragScale
+		if drag <= 0 {
+			drag = 1.0
+		}
+		cryo := 1.0
+		if world != nil {
+			cryo = world.CryoSpeedMultiplierWithFloor(u.Pos, u.SeatIndex, tuning.CryoMinSpeedFloor)
+		}
+		scale := drag * cryo
+		if scale < tuning.CryoMinSpeedFloor {
+			scale = tuning.CryoMinSpeedFloor
+		}
+		return scale
+	}
+	return unitEnvSpeedScale(u, world, tuning)
+}
+
 func stepFlagshipManual(
 	u *Unit,
 	seat *Seat,
@@ -79,17 +107,7 @@ func stepFlagshipManual(
 	u.AIState = "PILOT"
 	u.IsFiring = false
 
-	// Mobile flagships (u.Speed > 0) must remain pilotable even if legacy extended_stats
-	// marks IsStationaryAfterDeployment.
-	speedScale := 1.0
-	if u.ExtendedStats.IsStationaryAfterDeployment {
-		u.ExtendedStats.IsStationaryAfterDeployment = false
-		speedScale = unitEnvSpeedScale(u, world, tuning)
-		u.ExtendedStats.IsStationaryAfterDeployment = true
-	} else {
-		speedScale = unitEnvSpeedScale(u, world, tuning)
-	}
-	effSpeed := u.Speed * speedScale
+	effSpeed := u.Speed * flagshipEnvSpeedScale(u, world, tuning)
 	turnRate := u.TurnRate
 
 	// Rotate toward mouse world target using the data-driven TurnRate of the unit/flagship being flown
@@ -180,7 +198,7 @@ func stepFlagshipAI(
 	}
 	aiF := tuning.AIFlagship
 
-	effSpeed := u.Speed * unitEnvSpeedScale(u, world, tuning)
+	effSpeed := u.Speed * flagshipEnvSpeedScale(u, world, tuning)
 	turnRate := u.TurnRate
 	weaponRange := u.ProjectileRange
 	if weaponRange <= 0 {
@@ -207,7 +225,7 @@ func stepFlagshipAI(
 			continue
 		}
 		for _, other := range unitsBySeat[seatIdx] {
-			if other == nil || other.IsDestroyed || other.IsStealthed {
+			if other == nil || other.IsDestroyed || !canAcquireStealthed(u, other) {
 				continue
 			}
 			dx := other.Pos.X - u.Pos.X

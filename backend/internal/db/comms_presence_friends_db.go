@@ -168,10 +168,7 @@ func UpdatePlayerSocialSettings(playerID int, req models.UpdateSocialSettingsReq
 		cur.PresenceStatus = v
 	}
 	if req.ActivityStatus != nil {
-		v := strings.TrimSpace(*req.ActivityStatus)
-		if len(v) > 32 {
-			v = v[:32]
-		}
+		v := truncateUTF8(strings.TrimSpace(*req.ActivityStatus), 32)
 		cur.ActivityStatus = v
 	}
 	if req.CustomStatus != nil {
@@ -236,21 +233,6 @@ func TouchPlayerLastSeen(playerID int) {
 func isBlockedBetweenTx(tx *sql.Tx, a, b int) (bool, error) {
 	var exists bool
 	err := tx.QueryRow(`
-		SELECT EXISTS(
-			SELECT 1 FROM public.player_blocks
-			 WHERE (blocker_id = $1 AND blocked_id = $2)
-			    OR (blocker_id = $2 AND blocked_id = $1)
-		)
-	`, a, b).Scan(&exists)
-	return exists, err
-}
-
-func IsBlockedBetween(a, b int) (bool, error) {
-	if Conn == nil {
-		return false, nil
-	}
-	var exists bool
-	err := Conn.QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM public.player_blocks
 			 WHERE (blocker_id = $1 AND blocked_id = $2)
@@ -577,6 +559,10 @@ func ListFriendsAndRequests(playerID int) (*models.FriendsOverviewResponse, erro
 			resp.IncomingRequests = append(resp.IncomingRequests, f)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
 
 	bRows, err := Conn.Query(`
 		SELECT b.blocked_id, COALESCE(p.username, ''), COALESCE(r.title, ''), COALESCE(r.abbreviation, ''), b.created_at
@@ -598,34 +584,11 @@ func ListFriendsAndRequests(playerID int) (*models.FriendsOverviewResponse, erro
 		}
 		resp.Blocked = append(resp.Blocked, b)
 	}
-
-	return resp, nil
-}
-
-// GetFriendIDs returns all accepted friend player IDs for live presence fan-out.
-func GetFriendIDs(playerID int) ([]int, error) {
-	if Conn == nil {
-		return nil, nil
-	}
-	rows, err := Conn.Query(`
-		SELECT CASE WHEN user_low_id = $1 THEN user_high_id ELSE user_low_id END
-		  FROM public.player_relationships
-		 WHERE (user_low_id = $1 OR user_high_id = $1) AND status = 'accepted'
-	`, playerID)
-	if err != nil {
+	if err := bRows.Err(); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var ids []int
-	for rows.Next() {
-		var id int
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, nil
+	return resp, nil
 }
 
 // GetPresencePeerIDs returns all distinct peer player IDs (accepted friends + co-members of active channels)

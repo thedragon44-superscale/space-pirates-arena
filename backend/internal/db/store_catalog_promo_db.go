@@ -2,11 +2,13 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"space-pirates-arena-server/internal/models"
 )
 
@@ -48,44 +50,98 @@ func scanStoreListingRow(scanner interface{ Scan(...any) error }) (models.StoreL
 	return l, nil
 }
 
-// enrichStoreListingsBatch attaches PilotPackConfig, PilotProfile, and caller OwnedCount in O(1) queries.
+// enrichStoreListingsBatch attaches PilotPackConfig, PilotProfile, and caller OwnedCount in scoped O(1) batch queries.
 func enrichStoreListingsBatch(listings []models.StoreListing, playerID int) error {
 	if len(listings) == 0 || Conn == nil {
 		return nil
 	}
-	needPacks := false
-	needPilots := false
+	packSlugSet := make(map[string]bool)
+	packSlugs := make([]string, 0)
+	pilotIDSet := make(map[int]bool)
+	pilotIDs := make([]int64, 0)
 	for i := range listings {
 		if listings[i].ItemType == "pilot_pack" && listings[i].PackSlug != nil {
-			needPacks = true
+			slug := strings.TrimSpace(*listings[i].PackSlug)
+			if slug != "" && !packSlugSet[slug] {
+				packSlugSet[slug] = true
+				packSlugs = append(packSlugs, slug)
+			}
 		}
-		if listings[i].ItemType == "pilot" && listings[i].PilotID != nil {
-			needPilots = true
-		}
-	}
-
-	var packsBySlug map[string]models.PilotPackConfig
-	if needPacks {
-		allPacks, _, err := queryPackConfigsAndYields(true)
-		if err == nil {
-			packsBySlug = make(map[string]models.PilotPackConfig, len(allPacks))
-			for _, pc := range allPacks {
-				packsBySlug[pc.PackSlug] = pc
+		if listings[i].ItemType == "pilot" && listings[i].PilotID != nil && *listings[i].PilotID > 0 {
+			pid := *listings[i].PilotID
+			if !pilotIDSet[pid] {
+				pilotIDSet[pid] = true
+				pilotIDs = append(pilotIDs, int64(pid))
 			}
 		}
 	}
 
+	var packsBySlug map[string]models.PilotPackConfig
+	if len(packSlugs) > 0 {
+		pRows, err := Conn.Query(selectPilotPackConfigCols+` WHERE pack_slug = ANY($1)`, pq.Array(packSlugs))
+		if err != nil {
+			return err
+		}
+		packsBySlug = make(map[string]models.PilotPackConfig, len(packSlugs))
+		for pRows.Next() {
+			pc, scanErr := scanPilotPackConfigRow(pRows)
+			if scanErr != nil {
+				_ = pRows.Close()
+				return scanErr
+			}
+			packsBySlug[pc.PackSlug] = pc
+		}
+		if err := pRows.Err(); err != nil {
+			_ = pRows.Close()
+			return err
+		}
+		_ = pRows.Close()
+	}
+
 	var pilotsByID map[int]models.PilotProfile
-	if needPilots {
+	if len(pilotIDs) > 0 {
 		pilotsByID = SnapshotPilotCatalog().PilotsByID
 	}
 
 	var ownedPilots map[int]int
 	var ownedPacks map[string]int
 	if playerID > 0 {
-		if inv, err := GetPlayerPilotInventory(playerID); err == nil {
-			ownedPilots = inv.OwnedCounts
-			ownedPacks = inv.Packs
+		if len(pilotIDs) > 0 {
+			ownedPilots = make(map[int]int, len(pilotIDs))
+			oRows, err := Conn.Query(`
+				SELECT pilot_id, owned_count
+				  FROM public.spa_player_pilots
+				 WHERE player_id = $1 AND pilot_id = ANY($2) AND owned_count > 0
+			`, playerID, pq.Array(pilotIDs))
+			if err != nil {
+				return err
+			}
+			for oRows.Next() {
+				var pid, cnt int
+				if scanErr := oRows.Scan(&pid, &cnt); scanErr != nil {
+					_ = oRows.Close()
+					return scanErr
+				}
+				ownedPilots[pid] = cnt
+			}
+			if err := oRows.Err(); err != nil {
+				_ = oRows.Close()
+				return err
+			}
+			_ = oRows.Close()
+		}
+		if len(packSlugs) > 0 {
+			var packsRaw []byte
+			err := Conn.QueryRow(`
+				SELECT packs_json FROM public.spa_player_crafting_resources WHERE player_id = $1
+			`, playerID).Scan(&packsRaw)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if len(packsRaw) > 0 {
+				ownedPacks = make(map[string]int)
+				_ = json.Unmarshal(packsRaw, &ownedPacks)
+			}
 		}
 	}
 
@@ -195,6 +251,10 @@ func ListStoreCatalog(
 		}
 		items = append(items, l)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
 
 	hasMore := false
 	if len(items) > limit {
@@ -202,7 +262,9 @@ func ListStoreCatalog(
 		items = items[:limit]
 	}
 
-	_ = enrichStoreListingsBatch(items, playerID)
+	if err := enrichStoreListingsBatch(items, playerID); err != nil {
+		return nil, err
+	}
 
 	var nextCursor *int64
 	if hasMore && len(items) > 0 {
@@ -260,7 +322,14 @@ func ListAllStoreListingsAdmin() ([]models.StoreListing, error) {
 		}
 		out = append(out, l)
 	}
-	_ = enrichStoreListingsBatch(out, 0)
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+
+	if err := enrichStoreListingsBatch(out, 0); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -401,10 +470,14 @@ func UpsertStoreListing(req models.AdminStoreListingUpsertRequest) (*models.Stor
 		return nil, err
 	}
 	if saved.ItemType == "pilot_pack" {
-		_ = ReloadPilotCatalogCache()
+		if err := ReloadPilotCatalogCache(); err != nil {
+			return nil, fmt.Errorf("saved store listing %d, but failed to refresh PilotCatalogCache: %w", saved.ID, err)
+		}
 	}
 	arr := []models.StoreListing{saved}
-	_ = enrichStoreListingsBatch(arr, 0)
+	if err := enrichStoreListingsBatch(arr, 0); err != nil {
+		return nil, err
+	}
 	return &arr[0], nil
 }
 
@@ -556,6 +629,9 @@ func ListStorePromos() ([]models.StorePromoCode, error) {
 			p.CreatedByPlayerID = &v
 		}
 		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

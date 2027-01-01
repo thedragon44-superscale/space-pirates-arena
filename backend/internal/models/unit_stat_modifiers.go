@@ -57,7 +57,7 @@ var unitStatVarRegistry = []UnitStatVarMeta{
 	{VarKey: "ext.ablativePlatingDurability", Label: "Ablative Plating Durability", ShortLabel: "Ablative", Category: "vitals", CategoryLabel: "Vitals & Armor", ValueType: "number", DefaultOp: "flat", Unit: "HP", PerkOnly: true},
 
 	// --- Weapons & Thermal (Core) ---
-	{VarKey: "projType", Label: "Projectile Type", ShortLabel: "Projectile", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "enum", DefaultOp: "enum", EnumOptions: []string{"laser", "rotary", "ion", "railgun", "torpedo", "cryo", "none"}},
+	{VarKey: "projType", Label: "Projectile Type", ShortLabel: "Projectile", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "enum", DefaultOp: "enum", EnumOptions: []string{"laser", "rotary", "ion", "railgun", "torpedo", "cryo", "plasma", "flak", "vortex_mine", "phase_dart", "nanite_pod", "none"}, PerkOnly: true},
 	{VarKey: "damagePerShot", Label: "Damage Per Shot", ShortLabel: "Weapon Dmg", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "dmg"},
 	{VarKey: "maxCooldown", Label: "Weapon Cooldown (Ticks)", ShortLabel: "Cooldown", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "ticks", LowerIsBetter: true},
 	{VarKey: "projectileSpeed", Label: "Projectile Speed", ShortLabel: "Proj. Speed", Category: "weapons", CategoryLabel: "Weapons & Thermal", ValueType: "number", DefaultOp: "percent", Unit: "px/t"},
@@ -178,6 +178,9 @@ func ValidateAndNormalizeUnitModifiers(mods []UnitStatModifier, contextKind stri
 		meta, ok := unitStatVarByKey[key]
 		if !ok {
 			return nil, fmt.Errorf("modifier #%d: unknown unit variable %q", i+1, key)
+		}
+		if seenKeys[key] {
+			return nil, fmt.Errorf("modifier #%d: duplicate unit variable %q", i+1, key)
 		}
 		seenKeys[key] = true
 		if contextKind == "skill" && meta.PerkOnly {

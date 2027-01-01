@@ -62,7 +62,9 @@ func UpsertNarrativeCharacter(c *models.NarrativeCharacter) (int, error) {
 		}
 	}
 	c.ID = id
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return id, fmt.Errorf("saved character %d, but failed to refresh CampaignCache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -101,7 +103,9 @@ func UpsertNarrativeExpression(e *models.NarrativeExpression) (int, error) {
 		return 0, err
 	}
 	e.ID = id
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return id, fmt.Errorf("saved expression %d, but failed to refresh CampaignCache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -192,7 +196,9 @@ func UpsertCutsceneWithBeats(cs *models.Cutscene) (int, error) {
 		return 0, err
 	}
 	cs.ID = csID
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return csID, fmt.Errorf("saved cutscene %d, but failed to refresh CampaignCache: %w", csID, err)
+	}
 	return csID, nil
 }
 
@@ -299,7 +305,7 @@ func CloneCutsceneToDraft(sourceID int, authorID int) (int, error) {
 	if !found {
 		return 0, sql.ErrNoRows
 	}
-	draftSlug := fmt.Sprintf("%s__d%d_%d", src.Slug, authorID, time.Now().Unix()%100000)
+	draftSlug := buildDraftSlug(src.Slug, authorID, time.Now().Unix()%100000, 120)
 	baseRef := sourceID
 	authorRef := authorID
 	cp := src
@@ -371,8 +377,12 @@ func PublishCutscene(id int) (int, error) {
 			return 0, err
 		}
 		// Remap any campaign missions pointing at this draft cutscene to the merged live cutscene
-		_, _ = tx.Exec(`UPDATE campaign_missions SET pre_cutscene_id = $1 WHERE pre_cutscene_id = $2`, targetID, id)
-		_, _ = tx.Exec(`UPDATE campaign_missions SET post_cutscene_id = $1 WHERE post_cutscene_id = $2`, targetID, id)
+		if _, err := tx.Exec(`UPDATE campaign_missions SET pre_cutscene_id = $1 WHERE pre_cutscene_id = $2`, targetID, id); err != nil {
+			return 0, err
+		}
+		if _, err := tx.Exec(`UPDATE campaign_missions SET post_cutscene_id = $1 WHERE post_cutscene_id = $2`, targetID, id); err != nil {
+			return 0, err
+		}
 		if _, err := tx.Exec(`DELETE FROM cutscenes WHERE id = $1`, id); err != nil {
 			return 0, err
 		}
@@ -390,7 +400,9 @@ func PublishCutscene(id int) (int, error) {
 	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return targetID, fmt.Errorf("published cutscene %d, but failed to refresh CampaignCache: %w", targetID, err)
+	}
 	return targetID, nil
 }
 
@@ -472,7 +484,9 @@ func UpsertTelemetryBark(bk *models.TelemetryBark) (int, error) {
 		}
 	}
 	bk.ID = id
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return id, fmt.Errorf("saved telemetry bark %d, but failed to refresh CampaignCache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -522,7 +536,9 @@ func UpsertCampaign(c *models.Campaign) (int, error) {
 		}
 	}
 	c.ID = id
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return id, fmt.Errorf("saved campaign %d, but failed to refresh CampaignCache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -637,10 +653,12 @@ func UpsertCampaignMission(m *models.CampaignMission) (int, error) {
 			// Place displaced mission into previous order if same campaign, else append at end of target campaign
 			swapOrder := prevOrder
 			if prevCampID != m.CampaignID {
-				_ = tx.QueryRow(
+				if err := tx.QueryRow(
 					`SELECT COALESCE(MAX(mission_order), 0) + 1 FROM campaign_missions WHERE campaign_id = $1 AND mission_order > 0 AND is_published = TRUE`,
 					m.CampaignID,
-				).Scan(&swapOrder)
+				).Scan(&swapOrder); err != nil {
+					return 0, err
+				}
 			}
 			if _, err := tx.Exec(`UPDATE campaign_missions SET mission_order = $1, updated_at = NOW() WHERE id = $2`, swapOrder, conflictingID); err != nil {
 				return 0, err
@@ -719,7 +737,9 @@ func UpsertCampaignMission(m *models.CampaignMission) (int, error) {
 		return 0, err
 	}
 	m.ID = id
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return id, fmt.Errorf("saved campaign mission %d, but failed to refresh CampaignCache: %w", id, err)
+	}
 	return id, nil
 }
 
@@ -784,6 +804,18 @@ func CheckMissionUnpublishedDependencies(missionID int) ([]models.UnpublishedDep
 			deps = append(deps, models.UnpublishedDependency{Type: "map", ID: *m.MapID, Label: name, AuthorUsername: author})
 		}
 	}
+	if m.RulesetID != nil && *m.RulesetID > 0 {
+		var name, author string
+		var pub bool
+		err := Conn.QueryRow(`
+			SELECT r.name, COALESCE(u.username, ''), r.is_published
+			FROM spa_rulesets r LEFT JOIN players u ON u.id = r.author_id
+			WHERE r.ruleset_id = $1
+		`, *m.RulesetID).Scan(&name, &author, &pub)
+		if err == nil && !pub {
+			deps = append(deps, models.UnpublishedDependency{Type: "ruleset", ID: *m.RulesetID, Label: name, AuthorUsername: author})
+		}
+	}
 	if m.EnemyCommanderID != nil && *m.EnemyCommanderID > 0 {
 		var name, author string
 		var pub bool
@@ -843,6 +875,10 @@ func PublishCampaignMission(id int, cascade bool) (int, []models.UnpublishedDepe
 			case "pilot":
 				if _, err := PublishPilot(dep.ID); err != nil {
 					return 0, deps, fmt.Errorf("cascade publish pilot %d: %w", dep.ID, err)
+				}
+			case "ruleset":
+				if _, err := PublishSPARuleset(dep.ID); err != nil {
+					return 0, deps, fmt.Errorf("cascade publish ruleset %d: %w", dep.ID, err)
 				}
 			}
 		}
@@ -931,7 +967,9 @@ func PublishCampaignMission(id int, cascade bool) (int, []models.UnpublishedDepe
 	if err := tx.Commit(); err != nil {
 		return 0, nil, err
 	}
-	_ = LoadCampaignCache()
+	if err := LoadCampaignCache(); err != nil {
+		return targetID, nil, fmt.Errorf("published campaign mission %d, but campaign cache reload failed: %w", targetID, err)
+	}
 	return targetID, nil, nil
 }
 

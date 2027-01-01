@@ -66,6 +66,9 @@ func LoadCampaignCache() error {
 		charIdxByID[c.ID] = len(chars)
 		chars = append(chars, c)
 	}
+	if err := charRows.Err(); err != nil {
+		return fmt.Errorf("iterate narrative_characters: %w", err)
+	}
 
 	// 2. Expressions
 	exprRows, err := Conn.Query(`
@@ -91,6 +94,9 @@ func LoadCampaignCache() error {
 		if idx, ok := charIdxByID[e.CharacterID]; ok {
 			chars[idx].Expressions = append(chars[idx].Expressions, e)
 		}
+	}
+	if err := exprRows.Err(); err != nil {
+		return fmt.Errorf("iterate narrative_expressions: %w", err)
 	}
 
 	// 3. Cutscenes
@@ -130,6 +136,9 @@ func LoadCampaignCache() error {
 		cs.Beats = make([]models.CutsceneBeat, 0)
 		csIdxByID[cs.ID] = len(cutscenes)
 		cutscenes = append(cutscenes, cs)
+	}
+	if err := csRows.Err(); err != nil {
+		return fmt.Errorf("iterate cutscenes: %w", err)
 	}
 
 	// 4. Cutscene Beats
@@ -171,6 +180,9 @@ func LoadCampaignCache() error {
 			cutscenes[idx].Beats = append(cutscenes[idx].Beats, b)
 		}
 	}
+	if err := beatRows.Err(); err != nil {
+		return fmt.Errorf("iterate cutscene_beats: %w", err)
+	}
 
 	// 5. Telemetry Barks
 	barkRows, err := Conn.Query(`
@@ -204,6 +216,9 @@ func LoadCampaignCache() error {
 		}
 		barks = append(barks, bk)
 	}
+	if err := barkRows.Err(); err != nil {
+		return fmt.Errorf("iterate telemetry_barks: %w", err)
+	}
 
 	// 6. Campaigns
 	campRows, err := Conn.Query(`
@@ -228,6 +243,9 @@ func LoadCampaignCache() error {
 		cp.Missions = make([]models.CampaignMission, 0)
 		campIdxByID[cp.ID] = len(campaigns)
 		campaigns = append(campaigns, cp)
+	}
+	if err := campRows.Err(); err != nil {
+		return fmt.Errorf("iterate campaigns: %w", err)
 	}
 
 	// 7. Campaign Missions
@@ -308,6 +326,9 @@ func LoadCampaignCache() error {
 			campaigns[idx].Missions = append(campaigns[idx].Missions, m)
 		}
 	}
+	if err := mRows.Err(); err != nil {
+		return fmt.Errorf("iterate campaign_missions: %w", err)
+	}
 
 	CampaignCache.Mu.Lock()
 	CampaignCache.Loaded = true
@@ -330,6 +351,72 @@ func IsCampaignCacheLoaded() bool {
 	return loaded
 }
 
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneDraftMeta(d models.DraftMeta) models.DraftMeta {
+	d.AuthorID = cloneIntPtr(d.AuthorID)
+	d.BaseID = cloneIntPtr(d.BaseID)
+	return d
+}
+
+func cloneNarrativeCharacter(c models.NarrativeCharacter) models.NarrativeCharacter {
+	cp := c
+	cp.FactionID = cloneIntPtr(c.FactionID)
+	cp.Expressions = make([]models.NarrativeExpression, len(c.Expressions))
+	for i, e := range c.Expressions {
+		ec := e
+		if len(e.FramingJSON) > 0 {
+			ec.FramingJSON = append(json.RawMessage(nil), e.FramingJSON...)
+		}
+		cp.Expressions[i] = ec
+	}
+	return cp
+}
+
+func cloneCutscene(cs models.Cutscene) models.Cutscene {
+	cp := cs
+	cp.DraftMeta = cloneDraftMeta(cs.DraftMeta)
+	cp.Beats = cloneCutsceneBeats(cs.Beats)
+	return cp
+}
+
+func cloneTelemetryBark(bk models.TelemetryBark) models.TelemetryBark {
+	cp := bk
+	cp.CommanderID = cloneIntPtr(bk.CommanderID)
+	cp.FactionID = cloneIntPtr(bk.FactionID)
+	return cp
+}
+
+func cloneCampaignMission(m models.CampaignMission) models.CampaignMission {
+	mc := m
+	mc.MapID = cloneIntPtr(m.MapID)
+	mc.RulesetID = cloneIntPtr(m.RulesetID)
+	mc.EnemyCommanderID = cloneIntPtr(m.EnemyCommanderID)
+	mc.PreCutsceneID = cloneIntPtr(m.PreCutsceneID)
+	mc.PostCutsceneID = cloneIntPtr(m.PostCutsceneID)
+	mc.DraftMeta = cloneDraftMeta(m.DraftMeta)
+	mc.AllowedUnitClassIDs = make([]string, len(m.AllowedUnitClassIDs))
+	copy(mc.AllowedUnitClassIDs, m.AllowedUnitClassIDs)
+	mc.RewardUnitClassIDs = make([]string, len(m.RewardUnitClassIDs))
+	copy(mc.RewardUnitClassIDs, m.RewardUnitClassIDs)
+	if len(m.MissionOverridesJSON) > 0 {
+		mc.MissionOverridesJSON = append(json.RawMessage(nil), m.MissionOverridesJSON...)
+	}
+	return mc
+}
+
+func cloneSPARuleset(rs models.SPARuleset) models.SPARuleset {
+	cp := rs
+	cp.DraftMeta = cloneDraftMeta(rs.DraftMeta)
+	return cp
+}
+
 // SnapshotCampaignAdmin returns a deep-copied snapshot of all narrative & campaign authoring tables.
 func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 	CampaignCache.Mu.RLock()
@@ -337,30 +424,22 @@ func SnapshotCampaignAdmin() models.CampaignAdminSnapshot {
 
 	chars := make([]models.NarrativeCharacter, len(CampaignCache.Characters))
 	for i, c := range CampaignCache.Characters {
-		cp := c
-		cp.Expressions = make([]models.NarrativeExpression, len(c.Expressions))
-		copy(cp.Expressions, c.Expressions)
-		chars[i] = cp
+		chars[i] = cloneNarrativeCharacter(c)
 	}
 	cutscenes := make([]models.Cutscene, len(CampaignCache.Cutscenes))
 	for i, cs := range CampaignCache.Cutscenes {
-		cp := cs
-		cp.Beats = cloneCutsceneBeats(cs.Beats)
-		cutscenes[i] = cp
+		cutscenes[i] = cloneCutscene(cs)
 	}
 	barks := make([]models.TelemetryBark, len(CampaignCache.Barks))
-	copy(barks, CampaignCache.Barks)
+	for i, bk := range CampaignCache.Barks {
+		barks[i] = cloneTelemetryBark(bk)
+	}
 	campaigns := make([]models.Campaign, len(CampaignCache.Campaigns))
 	for i, camp := range CampaignCache.Campaigns {
 		cp := camp
 		cp.Missions = make([]models.CampaignMission, len(camp.Missions))
 		for j, m := range camp.Missions {
-			mc := m
-			mc.AllowedUnitClassIDs = make([]string, len(m.AllowedUnitClassIDs))
-			copy(mc.AllowedUnitClassIDs, m.AllowedUnitClassIDs)
-			mc.RewardUnitClassIDs = make([]string, len(m.RewardUnitClassIDs))
-			copy(mc.RewardUnitClassIDs, m.RewardUnitClassIDs)
-			cp.Missions[j] = mc
+			cp.Missions[j] = cloneCampaignMission(m)
 		}
 		campaigns[i] = cp
 	}
@@ -498,9 +577,7 @@ func GetCutsceneByID(cutsceneID int) (models.Cutscene, bool) {
 	defer CampaignCache.Mu.RUnlock()
 	for _, cs := range CampaignCache.Cutscenes {
 		if cs.ID == cutsceneID {
-			cp := cs
-			cp.Beats = cloneCutsceneBeats(cs.Beats)
-			return cp, true
+			return cloneCutscene(cs), true
 		}
 	}
 	return models.Cutscene{}, false
@@ -554,6 +631,8 @@ func cloneCutsceneBeats(src []models.CutsceneBeat) []models.CutsceneBeat {
 	out := make([]models.CutsceneBeat, len(src))
 	for i, b := range src {
 		cp := b
+		cp.LeftCharacterID = cloneIntPtr(b.LeftCharacterID)
+		cp.RightCharacterID = cloneIntPtr(b.RightCharacterID)
 		if len(b.StageCueJSON) > 0 {
 			cp.StageCueJSON = append(json.RawMessage(nil), b.StageCueJSON...)
 		}
@@ -592,12 +671,7 @@ func GetCampaignMissionByID(missionID int) (models.CampaignMission, bool) {
 	for _, camp := range CampaignCache.Campaigns {
 		for _, m := range camp.Missions {
 			if m.ID == missionID {
-				mc := m
-				mc.AllowedUnitClassIDs = make([]string, len(m.AllowedUnitClassIDs))
-				copy(mc.AllowedUnitClassIDs, m.AllowedUnitClassIDs)
-				mc.RewardUnitClassIDs = make([]string, len(m.RewardUnitClassIDs))
-				copy(mc.RewardUnitClassIDs, m.RewardUnitClassIDs)
-				return mc, true
+				return cloneCampaignMission(m), true
 			}
 		}
 	}
@@ -610,10 +684,10 @@ func GetSPARulesetByID(rulesetID int) (models.SPARuleset, bool) {
 	defer SPACache.Mu.RUnlock()
 	for _, rs := range SPACache.AllRulesets {
 		if rs.RulesetID == rulesetID {
-			return rs, true
+			return cloneSPARuleset(rs), true
 		}
 	}
-	return SPACache.Ruleset, false
+	return cloneSPARuleset(SPACache.Ruleset), false
 }
 
 // GetPlayerCampaignProgress returns completed missions and unlocked unit classes for playerID.
@@ -645,6 +719,9 @@ func GetPlayerCampaignProgress(playerID int) ([]models.PlayerMissionProgress, []
 		p.BestScoreJSON = json.RawMessage(append([]byte(nil), raw...))
 		progress = append(progress, p)
 	}
+	if err := progRows.Err(); err != nil {
+		return nil, nil, err
+	}
 
 	unlockRows, err := Conn.Query(`
 		SELECT player_id, unit_class_id, unlocked_at, source_mission_id
@@ -669,6 +746,9 @@ func GetPlayerCampaignProgress(playerID int) ([]models.PlayerMissionProgress, []
 			u.SourceMissionID = &v
 		}
 		unlocks = append(unlocks, u)
+	}
+	if err := unlockRows.Err(); err != nil {
+		return nil, nil, err
 	}
 	return progress, unlocks, nil
 }
@@ -855,6 +935,9 @@ func RecordMissionVictoryAndGrantUnlocks(
 		if err := rows.Scan(&cls); err == nil {
 			res.AllUnlockedClasses = append(res.AllUnlockedClasses, cls)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return res, err
 	}
 
 	if err := tx.Commit(); err != nil {

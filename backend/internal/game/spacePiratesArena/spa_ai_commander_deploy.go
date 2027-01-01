@@ -2,7 +2,6 @@ package spacePiratesArena
 
 import (
 	"math"
-	"math/rand"
 
 	"space-pirates-arena-server/internal/db"
 	"space-pirates-arena-server/internal/models"
@@ -147,7 +146,7 @@ func (r *ArenaRoom) tryDeployEconomySquad(
 		if !r.isSquadReadyForAI(seat, sq, activeShips, capLimit, spendable) {
 			continue
 		}
-		cost, _ := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+		cost, _ := db.ComputeSPASquadCost(sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
 		if preferRich {
 			if cost > bestCost {
 				bestCost = cost
@@ -166,6 +165,23 @@ func (r *ArenaRoom) tryDeployEconomySquad(
 		return false
 	}
 	return r.deployAISquadLocked(seatIdx, *chosen, profile)
+}
+
+func unitVitalsRatio(u *Unit) float64 {
+	if u == nil {
+		return 1.0
+	}
+	maxVitals := u.ShieldBase + u.HullBase
+	if maxVitals <= 0 {
+		return 1.0
+	}
+	curShield := u.UnifiedShield
+	curHull := u.UnifiedHull
+	if !u.UnifiedVitals {
+		curShield = averageShieldRatio(u) * u.ShieldBase
+		curHull = averageHullRatio(u) * u.HullBase
+	}
+	return (curShield + curHull) / maxVitals
 }
 
 func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile) {
@@ -207,12 +223,8 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 		if base.LastDamagedTick > 0 && r.tick <= base.LastDamagedTick+4*TickRateHz {
 			baseUnderAttack = true
 		} else if !isResourceHealthBase(base) && profile.BaseDefenseTriggerPct > 0 {
-			maxVitals := base.ShieldBase + base.HullBase
-			if maxVitals > 0 {
-				curPct := ((base.UnifiedShield + base.UnifiedHull) / maxVitals) * 100.0
-				if curPct < float64(profile.BaseDefenseTriggerPct) {
-					baseUnderAttack = true
-				}
+			if unitVitalsRatio(base)*100.0 < float64(profile.BaseDefenseTriggerPct) {
+				baseUnderAttack = true
 			}
 		}
 	}
@@ -221,8 +233,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 			if flag.LastDamagedTick > 0 && r.tick <= flag.LastDamagedTick+4*TickRateHz {
 				baseUnderAttack = true
 			} else if profile.BaseDefenseTriggerPct > 0 {
-				maxVitals := flag.ShieldBase + flag.HullBase
-				if maxVitals > 0 && ((flag.UnifiedShield+flag.UnifiedHull)/maxVitals)*100.0 < float64(profile.BaseDefenseTriggerPct) {
+				if unitVitalsRatio(flag)*100.0 < float64(profile.BaseDefenseTriggerPct) {
 					baseUnderAttack = true
 				}
 			}
@@ -236,7 +247,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 	if capVictory && profile.LeaderSuppressionPct > 0 {
 		thresh := float64(profile.LeaderSuppressionPct) / 100.0
 		for i := 0; i < MaxSeats; i++ {
-			if int8(i) == seatIdx {
+			if AreSeatsAllied(&r.seats, seatIdx, int8(i)) {
 				continue
 			}
 			other := &r.seats[i]
@@ -300,7 +311,7 @@ func (r *ArenaRoom) decideAIDeploy(seatIdx int8, profile models.AIDeployProfile)
 			// Prevent economy deadlock: if the scripted squad is unaffordable, has no harvesters,
 			// we have fewer than minHarv active harvesters, and passive income is 0, fall through
 			// to the Min Harvester Guardrail instead of stalling the whole opening window.
-			sqCost, costOK := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+			sqCost, costOK := db.ComputeSPASquadCost(sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
 			economyStalled := costOK && sqCost > seat.ResourceCurrent && !r.squadHasHarvester(sq) && activeHarvesters < minHarv && passiveIncome <= 0
 			if !economyStalled {
 				// Hold capital until this opening squad is ready/affordable
@@ -463,7 +474,7 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 				if w <= 0 {
 					w = 1
 				}
-				cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.config.Ruleset.SquadCostMultiplier)
+				cost, ok := db.ComputeSPASquadCost(sq, r.config.Units, r.effectiveSquadCostMultiplierLocked())
 				if !ok || cost <= 0 {
 					cost = 100
 				}
@@ -483,7 +494,7 @@ func (r *ArenaRoom) tryDeploySquadByProfile(
 			}
 			total += w
 		}
-		roll := rand.Intn(total)
+		roll := r.rngIntnLocked(total)
 		acc := 0
 		for _, sq := range list {
 			w := profile.SquadWeights[sq.ID-1]
