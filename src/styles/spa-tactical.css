@@ -2440,7 +2440,199 @@ select:autofill {
   animation: spa-battalion-popup-life 850ms linear forwards;
 }
 
+/* ---------------------------------------------------------
+   CUTSCENE SEQUENCER STUDIO — MOTION, TRANSITIONS & ATMOSPHERE
+   --------------------------------------------------------- */
+@keyframes cutscene-enter-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes cutscene-enter-slide-left {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cutscene-enter-slide-right {
+  0% {
+    opacity: 0;
+    transform: translate3d(18%, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes cutscene-enter-zoom-punch {
+  0% {
+    opacity: 0;
+    transform: scale(1.24);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes cutscene-idle-hover-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.2%, 0);
+  }
+}
+
+@keyframes cutscene-idle-hologram-flicker {
+  0%, 100% {
+    opacity: 0.96;
+  }
+  18% {
+    opacity: 0.88;
+  }
+  20% {
+    opacity: 0.52;
+  }
+  22% {
+    opacity: 0.96;
+  }
+  62% {
+    opacity: 0.92;
+  }
+  64% {
+    opacity: 0.64;
+  }
+  66% {
+    opacity: 0.98;
+  }
+}
+
+@keyframes cutscene-idle-pulse {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes cutscene-trans-fade-black {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cutscene-trans-flash-white {
+  0% {
+    opacity: 0.95;
+  }
+  30% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes cutscene-trans-scanline-wipe {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0.92;
+  }
+  75% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+}
+
+@keyframes cutscene-alert-pulse {
+  0%, 100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+.cutscene-enter-fade {
+  animation: cutscene-enter-fade 360ms ease-out both;
+}
+
+.cutscene-enter-slide-left {
+  animation: cutscene-enter-slide-left 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cutscene-enter-slide-right {
+  animation: cutscene-enter-slide-right 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.cutscene-enter-zoom-punch {
+  animation: cutscene-enter-zoom-punch 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cutscene-idle-hover-float {
+  animation: cutscene-idle-hover-float 3.4s ease-in-out infinite;
+}
+
+.cutscene-idle-hologram-flicker {
+  animation: cutscene-idle-hologram-flicker 2.8s linear infinite;
+}
+
+.cutscene-idle-pulse {
+  animation: cutscene-idle-pulse 2.2s ease-in-out infinite;
+}
+
+.cutscene-trans-fade-black {
+  animation: cutscene-trans-fade-black 480ms ease-out forwards;
+}
+
+.cutscene-trans-flash-white {
+  animation: cutscene-trans-flash-white 420ms ease-out forwards;
+}
+
+.cutscene-trans-scanline-wipe {
+  animation: cutscene-trans-scanline-wipe 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cutscene-alert-pulse {
+  animation: cutscene-alert-pulse 1.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .cutscene-enter-fade,
+  .cutscene-enter-slide-left,
+  .cutscene-enter-slide-right,
+  .cutscene-enter-zoom-punch,
+  .cutscene-idle-hover-float,
+  .cutscene-idle-hologram-flicker,
+  .cutscene-idle-pulse,
+  .cutscene-trans-fade-black,
+  .cutscene-trans-flash-white,
+  .cutscene-trans-scanline-wipe,
+  .cutscene-alert-pulse {
+    animation: none !important;
+  }
   .spa-snap,
   .spa-btn-deck,
   .spa-input-deck,

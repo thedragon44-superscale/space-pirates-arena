@@ -11,6 +11,7 @@ import {
   AlignStartVertical,
   ArrowDown,
   ArrowUp,
+  Camera,
   ChevronLeft,
   ChevronRight,
   ChevronsDown,
@@ -19,6 +20,8 @@ import {
   Crosshair,
   Eye,
   EyeOff,
+  FastForward,
+  FilePlus2,
   Film,
   FlipHorizontal2,
   GripVertical,
@@ -28,6 +31,7 @@ import {
   Lock,
   MessageSquare,
   MessageSquarePlus,
+  Music,
   Plus,
   Radio,
   RotateCcw,
@@ -37,6 +41,7 @@ import {
   Unlock,
   UserPlus,
   Volume2,
+  Wand2,
   X,
   Zap,
 } from 'lucide-react';
@@ -45,10 +50,14 @@ import {
   CutsceneBottomDeck,
   CutsceneBottomDeckMode,
   CutsceneBubbleStyle,
+  CutsceneCameraEasing,
   CutsceneLayerBlendMode,
+  CutsceneLayerEnterPreset,
+  CutsceneLayerIdlePreset,
   CutsceneSpeechBubble,
   CutsceneStageCue,
   CutsceneStageLayer,
+  CutsceneTransitionType,
   NarrativeCharacter,
 } from '../../../../services/campaignService';
 import { resolveNarrativeMediaUrl } from '../../../../utils/mediaUrl';
@@ -68,6 +77,9 @@ import {
   TacticalSliderField,
   ValidatedJsonDrawer,
 } from '../../ui';
+import {
+  DEFAULT_FREEFORM_DECK_RECT,
+} from '../../../campaign/CutsceneStageCanvas';
 import { LAYER_MAX_SCALE, LAYER_MIN_SCALE } from './CutsceneStageZone';
 import {
   AURA_MODE_OPTIONS,
@@ -113,6 +125,7 @@ export interface FloatingBeatStudioWindowProps {
   onSelectStageItem: (item: SelectedStageItem) => void;
   onSelectBeat: (idx: number) => void;
   onAddBeat: () => void;
+  onAddBlankBeat: () => void;
   onMoveBeat: (idx: number, dir: -1 | 1) => void;
   onDuplicateBeat: (idx: number) => void;
   onRemoveBeat: (idx: number) => void;
@@ -126,6 +139,7 @@ export interface FloatingBeatStudioWindowProps {
     layerId: string,
     patch: Partial<CutsceneStageLayer>
   ) => void;
+  onPropagateLayerTransformForward: (beatIdx: number, layerId: string) => void;
   onDuplicateLayer: (beatIdx: number, layerId: string) => void;
   onDeleteLayer: (beatIdx: number, layerId: string) => void;
   onMoveLayerZ: (beatIdx: number, layerId: string, delta: -1 | 1) => void;
@@ -147,6 +161,34 @@ export interface FloatingBeatStudioWindowProps {
 
 const SCALE_PRESETS = [0.25, 0.5, 1, 2, 4] as const;
 
+const LAYER_ENTER_OPTIONS: Array<{ value: CutsceneLayerEnterPreset; label: string }> = [
+  { value: 'none', label: 'None' },
+  { value: 'fade', label: 'Fade' },
+  { value: 'slide_left', label: 'Slide L' },
+  { value: 'slide_right', label: 'Slide R' },
+  { value: 'zoom_punch', label: 'Zoom Punch' },
+];
+
+const LAYER_IDLE_OPTIONS: Array<{ value: CutsceneLayerIdlePreset; label: string }> = [
+  { value: 'none', label: 'None' },
+  { value: 'hover_float', label: 'Hover Float' },
+  { value: 'hologram_flicker', label: 'Holo Flicker' },
+  { value: 'pulse', label: 'Pulse' },
+];
+
+const TRANSITION_OPTIONS: Array<{ value: CutsceneTransitionType; label: string }> = [
+  { value: 'cut', label: 'Cut' },
+  { value: 'fade_black', label: 'Fade Black' },
+  { value: 'flash_white', label: 'Flash White' },
+  { value: 'scanline_wipe', label: 'Scanline Wipe' },
+];
+
+const CAMERA_EASING_OPTIONS: Array<{ value: CutsceneCameraEasing; label: string }> = [
+  { value: 'ease-out', label: 'Ease Out' },
+  { value: 'ease-in-out', label: 'Ease In-Out' },
+  { value: 'linear', label: 'Linear' },
+];
+
 export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> = ({
   isOpen,
   onClose,
@@ -163,6 +205,7 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
   onSelectStageItem,
   onSelectBeat,
   onAddBeat,
+  onAddBlankBeat,
   onMoveBeat,
   onDuplicateBeat,
   onRemoveBeat,
@@ -172,6 +215,7 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
   onOpenMediaPickerForStage,
   onAddBubble,
   onUpdateLayer,
+  onPropagateLayerTransformForward,
   onDuplicateLayer,
   onDeleteLayer,
   onMoveLayerZ,
@@ -245,6 +289,18 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
     if (!selectedBeat?.layers || selectedStageItem?.kind !== 'layer') return null;
     return selectedBeat.layers.find((l) => l.id === selectedStageItem.id) ?? null;
   }, [selectedBeat?.layers, selectedStageItem]);
+
+  const downstreamTrackMatchCount = useMemo(() => {
+    if (!selectedLayer) return 0;
+    const tid = selectedLayer.track_id || selectedLayer.id;
+    let count = 0;
+    for (let i = selectedBeatIdx + 1; i < beats.length; i++) {
+      if (beats[i]?.layers?.some((l) => (l.track_id || l.id) === tid)) {
+        count++;
+      }
+    }
+    return count;
+  }, [selectedLayer, selectedBeatIdx, beats]);
 
   const selectedBubble = useMemo<CutsceneSpeechBubble | null>(() => {
     if (!selectedBeat?.bubbles || selectedStageItem?.kind !== 'bubble') return null;
@@ -418,9 +474,19 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
             <DeckButton
               type="button"
               size="sm"
+              variant="secondary"
+              onClick={onAddBlankBeat}
+              title="Insert a fresh Blank Cut beat after current"
+            >
+              <FilePlus2 className="size-3" />
+              <span>Blank</span>
+            </DeckButton>
+            <DeckButton
+              type="button"
+              size="sm"
               variant="emerald"
               onClick={onAddBeat}
-              title="Add blank beat after current (Ctrl+Enter)"
+              title="Continue Scene: carry layers & backdrop into next beat (Ctrl+Enter)"
             >
               <Plus className="size-3" />
               <span>Beat</span>
@@ -1180,6 +1246,33 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                       </button>
                     </div>
 
+                    {/* Propagate Pos/Scale/Flip Forward across shared track_id */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                      <DeckButton
+                        type="button"
+                        size="sm"
+                        variant={downstreamTrackMatchCount > 0 ? 'primary' : 'secondary'}
+                        disabled={downstreamTrackMatchCount === 0}
+                        onClick={() =>
+                          onPropagateLayerTransformForward(selectedBeatIdx, selectedLayer.id)
+                        }
+                        title={
+                          downstreamTrackMatchCount > 0
+                            ? `Apply X, Y, Scale & Flip X to ${downstreamTrackMatchCount} downstream beat(s) sharing this layer track`
+                            : 'No later beats share this layer track_id (use Continue Scene / + Beat to link layers across beats)'
+                        }
+                        className="w-full justify-center"
+                      >
+                        <FastForward className="size-3" />
+                        <span>
+                          Apply Pos/Scale to Next Beats
+                          {downstreamTrackMatchCount > 0
+                            ? ` (${downstreamTrackMatchCount})`
+                            : ''}
+                        </span>
+                      </DeckButton>
+                    </div>
+
                     {/* Position X/Y + Scale + Rotation Numeric Grid */}
                     <div className="grid grid-cols-2 gap-1.5">
                       <label className="flex items-center justify-between gap-1 px-2 py-1 bg-[#050810] border border-[var(--spa-border-dim)] font-mono text-[10px]">
@@ -1429,6 +1522,145 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                         />
                       )}
                     </div>
+
+                    {/* Motion (Enter / Idle) & Visual Filters */}
+                    <div className="flex flex-col gap-2 pt-2 border-t border-white/10">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                          <Wand2 className="size-3" />
+                          <span>Motion &amp; Filter</span>
+                        </span>
+                        {(selectedLayer.filter?.brightness !== undefined ||
+                          selectedLayer.filter?.blur ||
+                          selectedLayer.filter?.tint) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                                filter: undefined,
+                              })
+                            }
+                            className="font-mono text-[8px] uppercase text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            Reset Filter
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-mono text-[8px] uppercase text-[var(--spa-text-muted)]">
+                            Enter Preset
+                          </span>
+                          <TacticalSelect
+                            size="sm"
+                            accent="cyan"
+                            value={selectedLayer.enter || 'none'}
+                            options={LAYER_ENTER_OPTIONS}
+                            onValueChange={(val) =>
+                              onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                                enter: val === 'none' ? undefined : (val as CutsceneLayerEnterPreset),
+                              })
+                            }
+                            ariaLabel="Layer Enter Animation"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-mono text-[8px] uppercase text-[var(--spa-text-muted)]">
+                            Idle Motion
+                          </span>
+                          <TacticalSelect
+                            size="sm"
+                            accent="cyan"
+                            value={selectedLayer.idle || 'none'}
+                            options={LAYER_IDLE_OPTIONS}
+                            onValueChange={(val) =>
+                              onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                                idle: val === 'none' ? undefined : (val as CutsceneLayerIdlePreset),
+                              })
+                            }
+                            ariaLabel="Layer Idle Animation"
+                          />
+                        </div>
+                      </div>
+
+                      {selectedLayer.enter && selectedLayer.enter !== 'none' && (
+                        <TacticalSliderField
+                          label="Enter Delay"
+                          min={0}
+                          max={1500}
+                          step={50}
+                          integer
+                          unit="ms"
+                          accent="cyan"
+                          value={selectedLayer.enter_delay_ms ?? 0}
+                          onChange={(ms) =>
+                            onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                              enter_delay_ms: ms > 0 ? ms : undefined,
+                            })
+                          }
+                        />
+                      )}
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <TacticalSliderField
+                          label="Brightness"
+                          min={0}
+                          max={1.5}
+                          step={0.05}
+                          accent="amber"
+                          value={Number((selectedLayer.filter?.brightness ?? 1).toFixed(2))}
+                          onChange={(brightness) =>
+                            onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                              filter: {
+                                ...(selectedLayer.filter || {}),
+                                brightness: Math.abs(brightness - 1) < 0.01 ? undefined : brightness,
+                              },
+                            })
+                          }
+                        />
+                        <TacticalSliderField
+                          label="Blur"
+                          min={0}
+                          max={16}
+                          step={0.5}
+                          unit="px"
+                          accent="cyan"
+                          value={Number((selectedLayer.filter?.blur ?? 0).toFixed(1))}
+                          onChange={(blur) =>
+                            onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                              filter: {
+                                ...(selectedLayer.filter || {}),
+                                blur: blur > 0 ? blur : undefined,
+                              },
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[9px] uppercase text-[var(--spa-text-secondary)]">
+                          Filter Tint Glow
+                        </span>
+                        <ColorSwatchPicker
+                          value={selectedLayer.filter?.tint || '#22d3ee'}
+                          onChange={(hex) =>
+                            onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                              filter: { ...(selectedLayer.filter || {}), tint: hex },
+                            })
+                          }
+                          onReset={() =>
+                            onUpdateLayer(selectedBeatIdx, selectedLayer.id, {
+                              filter: selectedLayer.filter
+                                ? { ...selectedLayer.filter, tint: undefined }
+                                : undefined,
+                            })
+                          }
+                          resetLabel="None"
+                          title="Layer Filter Tint"
+                        />
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -1521,7 +1753,7 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                     <TacticalSliderField
                       label="Max Width"
                       min={12}
-                      max={65}
+                      max={80}
                       step={1}
                       integer
                       unit="%"
@@ -1531,6 +1763,65 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                         onUpdateBubble(selectedBeatIdx, selectedBubble.id, { max_width: v })
                       }
                     />
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <TacticalSliderField
+                        label="Font Scale"
+                        min={0.6}
+                        max={2.5}
+                        step={0.05}
+                        unit="×"
+                        accent="amber"
+                        value={Number((selectedBubble.font_scale ?? 1).toFixed(2))}
+                        onChange={(v) =>
+                          onUpdateBubble(selectedBeatIdx, selectedBubble.id, { font_scale: v })
+                        }
+                      />
+                      <TacticalSliderField
+                        label="Min Height"
+                        min={0}
+                        max={65}
+                        step={1}
+                        integer
+                        unit="%"
+                        accent="amber"
+                        value={Math.round(selectedBubble.min_height ?? 0)}
+                        onChange={(v) =>
+                          onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
+                            min_height: v > 0 ? v : undefined,
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <TacticalSliderField
+                        label="Rotation"
+                        min={-45}
+                        max={45}
+                        step={1}
+                        integer
+                        unit="°"
+                        accent="amber"
+                        value={Math.round(selectedBubble.rotation ?? 0)}
+                        onChange={(v) =>
+                          onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
+                            rotation: v !== 0 ? v : undefined,
+                          })
+                        }
+                      />
+                      <TacticalSliderField
+                        label="BG Opacity"
+                        min={0.1}
+                        max={1}
+                        step={0.05}
+                        accent="amber"
+                        value={Number((selectedBubble.bg_opacity ?? 0.95).toFixed(2))}
+                        onChange={(v) =>
+                          onUpdateBubble(selectedBeatIdx, selectedBubble.id, { bg_opacity: v })
+                        }
+                      />
+                    </div>
 
                     {selectedBubble.tail?.enabled &&
                       selectedBubble.style !== 'narration_tag' && (
@@ -1556,6 +1847,61 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                           </button>
                         </div>
                       )}
+
+                    {/* Speaker Layer Binding (auto-highlight speaking character & dim non-speakers) */}
+                    {sortedLayersDesc.some((l) => l.kind === 'character') && (
+                      <div className="flex flex-col gap-1 pt-1.5 border-t border-amber-400/20">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-mono text-[9px] font-bold uppercase text-amber-200/90">
+                            Speaker Layer (Auto-Highlight)
+                          </span>
+                          {selectedBubble.speaker_layer_id &&
+                            selectedBubble.style !== 'narration_tag' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = selectedBeat?.layers?.find(
+                                    (l) =>
+                                      l.id === selectedBubble.speaker_layer_id ||
+                                      l.track_id === selectedBubble.speaker_layer_id
+                                  );
+                                  if (!target) return;
+                                  onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
+                                    tail: {
+                                      enabled: true,
+                                      tip_x: target.x,
+                                      tip_y: Math.max(8, target.y - 14),
+                                    },
+                                  });
+                                }}
+                                className="px-1.5 py-0.5 border border-cyan-400/50 text-cyan-200 hover:border-cyan-300 font-mono text-[8px] uppercase cursor-pointer"
+                              >
+                                Snap Tail
+                              </button>
+                            )}
+                        </div>
+                        <TacticalSelect
+                          size="sm"
+                          accent="amber"
+                          value={selectedBubble.speaker_layer_id || ''}
+                          options={[
+                            { value: '', label: 'Unbound (No Auto-Dim)' },
+                            ...sortedLayersDesc
+                              .filter((l) => l.kind === 'character')
+                              .map((l) => ({
+                                value: l.id,
+                                label: getLayerLabel(l),
+                              })),
+                          ]}
+                          onValueChange={(val) =>
+                            onUpdateBubble(selectedBeatIdx, selectedBubble.id, {
+                              speaker_layer_id: val || undefined,
+                            })
+                          }
+                          ariaLabel="Bound Speaker Layer"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </>
@@ -1759,6 +2105,68 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
 
                   {currentDeck.mode !== 'hidden' && (
                     <div className="flex flex-col gap-1.5 mt-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <DeckButton
+                          type="button"
+                          size="sm"
+                          variant={currentDeck.freeform ? 'amber' : 'secondary'}
+                          onClick={() => {
+                            const nextFreeform = !currentDeck.freeform;
+                            onUpdateBottomDeck(selectedBeatIdx, {
+                              ...currentDeck,
+                              freeform: nextFreeform,
+                              rect: nextFreeform
+                                ? currentDeck.rect ?? { ...DEFAULT_FREEFORM_DECK_RECT }
+                                : currentDeck.rect,
+                            });
+                            if (nextFreeform) {
+                              onSelectStageItem({ kind: 'deck' });
+                            }
+                          }}
+                          title="Unlock bottom deck into a draggable, resizable freeform box"
+                        >
+                          {currentDeck.freeform ? (
+                            <Lock className="size-3" />
+                          ) : (
+                            <Unlock className="size-3" />
+                          )}
+                          <span>{currentDeck.freeform ? 'Dock Bottom' : 'Unlock / Freeform'}</span>
+                        </DeckButton>
+                        {currentDeck.freeform && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateBottomDeck(selectedBeatIdx, {
+                                ...currentDeck,
+                                rect: { ...DEFAULT_FREEFORM_DECK_RECT },
+                                font_scale: 1,
+                              })
+                            }
+                            title="Reset freeform deck position, size, and font scale"
+                            className="h-6 px-1.5 inline-flex items-center gap-1 border border-[var(--spa-border-dim)] hover:border-cyan-400 text-[9px] font-mono uppercase text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <RotateCcw className="size-2.5" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <TacticalSliderField
+                        label="Deck Font Scale"
+                        min={0.6}
+                        max={2.5}
+                        step={0.05}
+                        unit="×"
+                        accent={currentDeck.mode === 'datadoc' ? 'emerald' : 'cyan'}
+                        value={Number((currentDeck.font_scale ?? 1).toFixed(2))}
+                        onChange={(v) =>
+                          onUpdateBottomDeck(selectedBeatIdx, {
+                            ...currentDeck,
+                            font_scale: v,
+                          })
+                        }
+                      />
+
                       <input
                         type="text"
                         value={currentDeck.header || ''}
@@ -1797,9 +2205,9 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                   )}
                 </div>
 
-                {/* Stage Cues (Radio / Shake) */}
+                {/* Stage Cues (Radio / Shake / Transition / Letterbox) */}
                 <div className="flex flex-col gap-2 pb-3 border-b border-[var(--spa-border-dim)]">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <DeckButton
                       type="button"
                       size="sm"
@@ -1828,7 +2236,246 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                       <Zap className="size-3" />
                       <span>Shake</span>
                     </DeckButton>
+                    <DeckButton
+                      type="button"
+                      size="sm"
+                      variant={selectedCue.letterbox ? 'primary' : 'secondary'}
+                      onClick={() =>
+                        onPatchBeatStageCue(selectedBeatIdx, {
+                          letterbox: !selectedCue.letterbox,
+                        })
+                      }
+                      title="Toggle 2.35:1 cinematic letterbox bars"
+                    >
+                      <Film className="size-3" />
+                      <span>Letterbox</span>
+                    </DeckButton>
                     <ConfigHelpTrigger fieldKey="campaign.beat.stageCues" />
+                  </div>
+
+                  {/* Beat Entry Transition */}
+                  <div className="flex flex-col gap-1">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                      Entry Transition
+                    </span>
+                    <TacticalSelect
+                      size="sm"
+                      accent="amber"
+                      value={selectedCue.transition || 'cut'}
+                      options={TRANSITION_OPTIONS}
+                      onValueChange={(val) =>
+                        onPatchBeatStageCue(selectedBeatIdx, {
+                          transition: val === 'cut' ? undefined : (val as CutsceneTransitionType),
+                        })
+                      }
+                      ariaLabel="Beat Entry Transition"
+                    />
+                  </div>
+
+                  {/* Virtual Camera (World Plane only) */}
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-cyan)]">
+                        <Camera className="size-3" />
+                        <span>Virtual Camera (World Plane)</span>
+                      </span>
+                      {selectedCue.camera && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPatchBeatStageCue(selectedBeatIdx, { camera: undefined })
+                          }
+                          className="font-mono text-[8px] uppercase text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <TacticalSliderField
+                        label="Zoom"
+                        min={0.8}
+                        max={2.2}
+                        step={0.05}
+                        unit="×"
+                        accent="cyan"
+                        value={Number((selectedCue.camera?.zoom ?? 1).toFixed(2))}
+                        onChange={(zoom) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            camera: {
+                              zoom,
+                              panX: selectedCue.camera?.panX ?? 0,
+                              panY: selectedCue.camera?.panY ?? 0,
+                              durationMs: selectedCue.camera?.durationMs ?? 600,
+                              easing: selectedCue.camera?.easing ?? 'ease-out',
+                            },
+                          })
+                        }
+                      />
+                      <TacticalSliderField
+                        label="Pan X"
+                        min={-30}
+                        max={30}
+                        step={1}
+                        integer
+                        unit="%"
+                        accent="cyan"
+                        value={Math.round(selectedCue.camera?.panX ?? 0)}
+                        onChange={(panX) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            camera: {
+                              zoom: selectedCue.camera?.zoom ?? 1,
+                              panX,
+                              panY: selectedCue.camera?.panY ?? 0,
+                              durationMs: selectedCue.camera?.durationMs ?? 600,
+                              easing: selectedCue.camera?.easing ?? 'ease-out',
+                            },
+                          })
+                        }
+                      />
+                      <TacticalSliderField
+                        label="Pan Y"
+                        min={-30}
+                        max={30}
+                        step={1}
+                        integer
+                        unit="%"
+                        accent="cyan"
+                        value={Math.round(selectedCue.camera?.panY ?? 0)}
+                        onChange={(panY) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            camera: {
+                              zoom: selectedCue.camera?.zoom ?? 1,
+                              panX: selectedCue.camera?.panX ?? 0,
+                              panY,
+                              durationMs: selectedCue.camera?.durationMs ?? 600,
+                              easing: selectedCue.camera?.easing ?? 'ease-out',
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5 items-end">
+                      <TacticalSliderField
+                        label="Move Duration"
+                        min={0}
+                        max={2500}
+                        step={50}
+                        integer
+                        unit="ms"
+                        accent="cyan"
+                        value={selectedCue.camera?.durationMs ?? 600}
+                        onChange={(durationMs) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            camera: {
+                              zoom: selectedCue.camera?.zoom ?? 1,
+                              panX: selectedCue.camera?.panX ?? 0,
+                              panY: selectedCue.camera?.panY ?? 0,
+                              durationMs,
+                              easing: selectedCue.camera?.easing ?? 'ease-out',
+                            },
+                          })
+                        }
+                      />
+                      <TacticalSelect
+                        size="sm"
+                        accent="cyan"
+                        value={selectedCue.camera?.easing ?? 'ease-out'}
+                        options={CAMERA_EASING_OPTIONS}
+                        onValueChange={(val) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            camera: {
+                              zoom: selectedCue.camera?.zoom ?? 1,
+                              panX: selectedCue.camera?.panX ?? 0,
+                              panY: selectedCue.camera?.panY ?? 0,
+                              durationMs: selectedCue.camera?.durationMs ?? 600,
+                              easing: val as CutsceneCameraEasing,
+                            },
+                          })
+                        }
+                        ariaLabel="Camera Easing"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Atmosphere Overlays (World Plane) */}
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                    <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-emerald-300">
+                      Atmosphere
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(
+                        [
+                          { key: 'vignette', label: 'Vignette' },
+                          { key: 'scanlines', label: 'Scanlines' },
+                          { key: 'alertPulse', label: 'Alert Pulse' },
+                        ] as const
+                      ).map((flag) => {
+                        const on = Boolean(selectedCue.atmosphere?.[flag.key]);
+                        return (
+                          <button
+                            key={flag.key}
+                            type="button"
+                            onClick={() =>
+                              onPatchBeatStageCue(selectedBeatIdx, {
+                                atmosphere: {
+                                  ...(selectedCue.atmosphere || {}),
+                                  [flag.key]: !on,
+                                },
+                              })
+                            }
+                            className={cn(
+                              'h-6 px-2 border font-mono text-[9px] font-bold uppercase cursor-pointer',
+                              on
+                                ? flag.key === 'alertPulse'
+                                  ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                                  : 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                : 'bg-[#050811] border-[var(--spa-border-dim)] text-slate-300 hover:text-white'
+                            )}
+                          >
+                            {flag.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <TacticalSliderField
+                        label="Backdrop Dim"
+                        min={0}
+                        max={85}
+                        step={5}
+                        integer
+                        unit="%"
+                        accent="emerald"
+                        value={Math.round((selectedCue.atmosphere?.backdropDim ?? 0) * 100)}
+                        onChange={(pct) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            atmosphere: {
+                              ...(selectedCue.atmosphere || {}),
+                              backdropDim: pct > 0 ? Number((pct / 100).toFixed(2)) : undefined,
+                            },
+                          })
+                        }
+                      />
+                      <TacticalSliderField
+                        label="Backdrop Blur"
+                        min={0}
+                        max={16}
+                        step={1}
+                        integer
+                        unit="px"
+                        accent="emerald"
+                        value={Math.round(selectedCue.atmosphere?.backdropBlur ?? 0)}
+                        onChange={(px) =>
+                          onPatchBeatStageCue(selectedBeatIdx, {
+                            atmosphere: {
+                              ...(selectedCue.atmosphere || {}),
+                              backdropBlur: px > 0 ? px : undefined,
+                            },
+                          })
+                        }
+                      />
+                    </div>
                   </div>
 
                   {/* Voice Clip */}
@@ -1873,6 +2520,147 @@ export const FloatingBeatStudioWindow: React.FC<FloatingBeatStudioWindowProps> =
                         defaultRadioFilter={Boolean(selectedCue.radioFilter)}
                       />
                     )}
+                  </div>
+
+                  {/* Beat One-Shot SFX Picker + Preview Strip */}
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--spa-amber-hot)]">
+                        Beat Entry SFX
+                      </span>
+                      <div className="inline-flex items-center gap-1">
+                        <DeckButton
+                          type="button"
+                          size="sm"
+                          variant="amber"
+                          onClick={() =>
+                            useMediaLibraryStore.getState().open({
+                              category: 'sfx',
+                              lockCategory: false,
+                              mode: 'browse',
+                              title: `Beat #${selectedBeatIdx + 1} One-Shot SFX`,
+                              currentValue: selectedCue.sfxPath || '',
+                              autoSelectOnUpload: true,
+                              onSelect: (asset) => {
+                                onPatchBeatStageCue(selectedBeatIdx, {
+                                  sfxPath: asset.filePath,
+                                });
+                                onMediaRefresh?.();
+                              },
+                              onUploaded: () => onMediaRefresh?.(),
+                            })
+                          }
+                        >
+                          <Zap className="size-3" />
+                          <span>{selectedCue.sfxPath ? 'Swap SFX' : 'Pick SFX'}</span>
+                        </DeckButton>
+                        {selectedCue.sfxPath && (
+                          <DeckIconButton
+                            type="button"
+                            size="sm"
+                            variant="danger"
+                            ariaLabel="Clear beat SFX"
+                            title="Clear beat SFX"
+                            onClick={() =>
+                              onPatchBeatStageCue(selectedBeatIdx, { sfxPath: undefined })
+                            }
+                          >
+                            <X className="size-3" />
+                          </DeckIconButton>
+                        )}
+                      </div>
+                    </div>
+                    {selectedCue.sfxPath && (
+                      <TacticalAudioStrip
+                        src={selectedCue.sfxPath}
+                        compact
+                        showRadioToggle={false}
+                        showVolume={false}
+                      />
+                    )}
+                  </div>
+
+                  {/* Per-Beat BGM Override ('keep' | 'stop' | <track>) */}
+                  <div className="flex flex-col gap-1.5 pt-2 border-t border-white/10">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-purple-300">
+                        <Music className="size-3" />
+                        <span>BGM Override</span>
+                      </span>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPatchBeatStageCue(selectedBeatIdx, { musicOverride: undefined })
+                          }
+                          className={cn(
+                            'h-5 px-1.5 border font-mono text-[8px] font-bold uppercase cursor-pointer',
+                            !selectedCue.musicOverride || selectedCue.musicOverride === 'keep'
+                              ? 'bg-[var(--spa-cyan-dim)] border-[var(--spa-cyan)] text-[var(--spa-cyan)]'
+                              : 'bg-[#050811] border-[var(--spa-border-dim)] text-slate-300 hover:text-white'
+                          )}
+                        >
+                          Keep
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onPatchBeatStageCue(selectedBeatIdx, { musicOverride: 'stop' })
+                          }
+                          className={cn(
+                            'h-5 px-1.5 border font-mono text-[8px] font-bold uppercase cursor-pointer',
+                            selectedCue.musicOverride === 'stop'
+                              ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                              : 'bg-[#050811] border-[var(--spa-border-dim)] text-slate-300 hover:text-white'
+                          )}
+                        >
+                          Stop
+                        </button>
+                        <DeckButton
+                          type="button"
+                          size="sm"
+                          variant={
+                            selectedCue.musicOverride &&
+                            selectedCue.musicOverride !== 'keep' &&
+                            selectedCue.musicOverride !== 'stop'
+                              ? 'magenta'
+                              : 'secondary'
+                          }
+                          onClick={() =>
+                            useMediaLibraryStore.getState().open({
+                              category: 'music',
+                              lockCategory: false,
+                              mode: 'browse',
+                              title: `Beat #${selectedBeatIdx + 1} Music Override`,
+                              currentValue:
+                                selectedCue.musicOverride &&
+                                selectedCue.musicOverride !== 'keep' &&
+                                selectedCue.musicOverride !== 'stop'
+                                  ? selectedCue.musicOverride
+                                  : '',
+                              autoSelectOnUpload: true,
+                              onSelect: (asset) => {
+                                onPatchBeatStageCue(selectedBeatIdx, {
+                                  musicOverride: asset.filePath,
+                                });
+                                onMediaRefresh?.();
+                              },
+                              onUploaded: () => onMediaRefresh?.(),
+                            })
+                          }
+                        >
+                          <Music className="size-3" />
+                          <span>Track</span>
+                        </DeckButton>
+                      </div>
+                    </div>
+                    {selectedCue.musicOverride &&
+                      selectedCue.musicOverride !== 'keep' &&
+                      selectedCue.musicOverride !== 'stop' && (
+                        <span className="font-mono text-[9px] text-purple-200 truncate">
+                          Track: {selectedCue.musicOverride.split('/').pop()}
+                        </span>
+                      )}
                   </div>
 
                   {/* Backdrop Override */}

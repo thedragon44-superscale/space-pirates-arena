@@ -235,6 +235,37 @@ func serializeCutsceneBeatStageCueJSON(b models.CutsceneBeat) string {
 				} else if l.Opacity > 1 {
 					l.Opacity = 1
 				}
+				switch l.Enter {
+				case "", "none", "fade", "slide_left", "slide_right", "zoom_punch":
+				default:
+					l.Enter = "none"
+				}
+				if l.EnterDelayMs != nil && *l.EnterDelayMs < 0 {
+					v := 0
+					l.EnterDelayMs = &v
+				}
+				switch l.Idle {
+				case "", "none", "hover_float", "hologram_flicker", "pulse":
+				default:
+					l.Idle = "none"
+				}
+				if l.Filter != nil {
+					f := *l.Filter
+					if f.Brightness != nil {
+						v := *f.Brightness
+						if v < 0 {
+							v = 0
+						} else if v > 2.5 {
+							v = 2.5
+						}
+						f.Brightness = &v
+					}
+					if f.Blur != nil && *f.Blur < 0 {
+						v := 0.0
+						f.Blur = &v
+					}
+					l.Filter = &f
+				}
 				normLayers[i] = l
 			}
 			if encoded, err := json.Marshal(normLayers); err == nil {
@@ -257,6 +288,28 @@ func serializeCutsceneBeatStageCueJSON(b models.CutsceneBeat) string {
 				if bb.MaxWidth <= 0 {
 					bb.MaxWidth = 28
 				}
+				if bb.FontScale != nil {
+					v := *bb.FontScale
+					if v < 0.6 {
+						v = 0.6
+					} else if v > 2.5 {
+						v = 2.5
+					}
+					bb.FontScale = &v
+				}
+				if bb.BgOpacity != nil {
+					v := *bb.BgOpacity
+					if v < 0.1 {
+						v = 0.1
+					} else if v > 1.0 {
+						v = 1.0
+					}
+					bb.BgOpacity = &v
+				}
+				if bb.MinHeight != nil && *bb.MinHeight < 0 {
+					v := 0.0
+					bb.MinHeight = &v
+				}
 				normBubbles[i] = bb
 			}
 			if encoded, err := json.Marshal(normBubbles); err == nil {
@@ -271,6 +324,15 @@ func serializeCutsceneBeatStageCueJSON(b models.CutsceneBeat) string {
 		case "monologue", "datadoc", "hidden":
 		default:
 			deck.Mode = "monologue"
+		}
+		if deck.FontScale != nil {
+			v := *deck.FontScale
+			if v < 0.6 {
+				v = 0.6
+			} else if v > 2.5 {
+				v = 2.5
+			}
+			deck.FontScale = &v
 		}
 		if encoded, err := json.Marshal(deck); err == nil {
 			cueMap["bottom_deck"] = encoded

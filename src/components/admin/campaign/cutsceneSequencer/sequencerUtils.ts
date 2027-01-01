@@ -14,9 +14,13 @@ import {
 export const PREVIEW_TYPEWRITER_CHARS_PER_SEC = 58;
 export const CUTSCENE_ASSET_DND_MIME = 'application/x-spa-cutscene-asset';
 
-export type SelectedStageItem =
+export type StageSelectionEntry =
   | { kind: 'layer'; id: string }
-  | { kind: 'bubble'; id: string }
+  | { kind: 'bubble'; id: string };
+
+export type SelectedStageItem =
+  | StageSelectionEntry
+  | { kind: 'deck' }
   | null;
 
 export interface CutsceneAssetDragPayload {
@@ -146,21 +150,28 @@ export const AURA_CYCLE: SpriteAuraStyle['mode'][] = ['none', 'outline', 'aura',
 
 export function cloneBeatWithFreshIds(
   src: CutsceneBeat,
-  options?: { keepBubbles?: boolean }
+  options?: { keepBubbles?: boolean; hideDeck?: boolean; clearAudio?: boolean }
 ): CutsceneBeat {
   const keepBubbles = options?.keepBubbles !== false;
+  const hideDeck = options?.hideDeck === true;
+  const clearAudio = options?.clearAudio === true;
   const copy: CutsceneBeat = {
     ...src,
     id: 0,
     leftCharacterId: null,
     rightCharacterId: null,
     dialogueText: '',
+    audioPath: clearAudio ? '' : src.audioPath,
     stageCueJson: src.stageCueJson ? JSON.parse(JSON.stringify(src.stageCueJson)) : {},
     layers: Array.isArray(src.layers)
-      ? src.layers.map((l) => ({
-          ...JSON.parse(JSON.stringify(l)),
-          id: createStudioItemId('lyr'),
-        }))
+      ? src.layers.map((l) => {
+          const cloned = JSON.parse(JSON.stringify(l));
+          return {
+            ...cloned,
+            track_id: l.track_id || l.id,
+            id: createStudioItemId('lyr'),
+          };
+        })
       : [],
     bubbles:
       keepBubbles && Array.isArray(src.bubbles)
@@ -169,8 +180,10 @@ export function cloneBeatWithFreshIds(
             id: createStudioItemId('bbl'),
           }))
         : [],
-    bottom_deck: src.bottom_deck
-      ? { ...src.bottom_deck }
+    bottom_deck: hideDeck
+      ? { mode: 'hidden', header: '', body: '' }
+      : src.bottom_deck
+      ? JSON.parse(JSON.stringify(src.bottom_deck))
       : { mode: 'hidden', header: '', body: '' },
   };
   return copy;
@@ -218,12 +231,33 @@ export function matchCharacterBySpeakerToken(
   );
 }
 
+export function beatHasDialogueText(beat: CutsceneBeat | null | undefined): boolean {
+  if (!beat) return false;
+  if (beat.bottom_deck && beat.bottom_deck.mode !== 'hidden' && (beat.bottom_deck.body || '').trim()) {
+    return true;
+  }
+  if (Array.isArray(beat.bubbles) && beat.bubbles.some((b) => (b.text || '').trim().length > 0)) {
+    return true;
+  }
+  return false;
+}
+
+export interface ParsedScriptCues {
+  screenShake?: boolean;
+  radioFilter?: boolean;
+  flash?: boolean;
+  sfxName?: string;
+}
+
 export interface ParsedScriptLine {
   speakerRaw: string;
   matchedChar: NarrativeCharacter | null;
   expression: string;
   dialogueText: string;
+  cues: ParsedScriptCues;
 }
+
+const INLINE_CUE_RE = /\[(SHAKE|RADIO|FLASH|SFX\s*:\s*([^\]]+))\]/gi;
 
 export function parseQuickScript(
   rawScript: string,
@@ -239,13 +273,30 @@ export function parseQuickScript(
     if (!match) continue;
     const speakerRaw = match[1].trim();
     const expression = (match[2] || 'neutral').trim().toLowerCase() || 'neutral';
-    const dialogueText = match[3].trim();
+    const rawDialogue = match[3].trim();
+
+    const cues: ParsedScriptCues = {};
+    const dialogueText = rawDialogue
+      .replace(INLINE_CUE_RE, (_whole, token: string, sfxArg?: string) => {
+        const upper = token.trim().toUpperCase();
+        if (upper === 'SHAKE') cues.screenShake = true;
+        else if (upper === 'RADIO') cues.radioFilter = true;
+        else if (upper === 'FLASH') cues.flash = true;
+        else if (upper.startsWith('SFX') && sfxArg) {
+          cues.sfxName = sfxArg.trim();
+        }
+        return '';
+      })
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
     if (!dialogueText) continue;
     result.push({
       speakerRaw,
       matchedChar: matchCharacterBySpeakerToken(speakerRaw, characters),
       expression,
       dialogueText,
+      cues,
     });
   }
   return result;

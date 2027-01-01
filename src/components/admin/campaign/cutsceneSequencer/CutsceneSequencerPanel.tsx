@@ -40,6 +40,8 @@ import {
   DialogueWriterWindowState,
   FloatingDialogueWriter,
 } from '../FloatingDialogueWriter';
+import { DEFAULT_FREEFORM_DECK_RECT } from '../../../campaign/CutsceneStageCanvas';
+import { CutsceneFilmstripBar } from './CutsceneFilmstripBar';
 import { CutsceneMetadataHeader } from './CutsceneMetadataHeader';
 import { CutsceneRosterRail } from './CutsceneRosterRail';
 import { CutsceneStageZone } from './CutsceneStageZone';
@@ -53,6 +55,7 @@ import {
   CutsceneAssetDragPayload,
   ParsedScriptLine,
   SelectedStageItem,
+  StageSelectionEntry,
   cloneBeatWithFreshIds,
   cloneCutscene,
   createBlankBeat,
@@ -86,6 +89,7 @@ const isFormTarget = (target: EventTarget | null) =>
 
 export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   snapshot,
+  media,
   refreshNonce = 0,
   onSnapshotUpdated,
   onMediaRefresh,
@@ -112,6 +116,12 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
   const [selectedBeatIdx, setSelectedBeatIdx] = useState<number>(0);
   const [selectedStageItem, setSelectedStageItem] = useState<SelectedStageItem>(null);
+  const [multiSelectedItems, setMultiSelectedItems] = useState<StageSelectionEntry[]>([]);
+  const clipboardRef = useRef<{
+    sourceBeatIdx: number;
+    layers: CutsceneStageLayer[];
+    bubbles: CutsceneSpeechBubble[];
+  } | null>(null);
   const [invalidCueMap, setInvalidCueMap] = useState<Record<number, boolean>>({});
   const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false);
   const [pendingSelect, setPendingSelect] = useState<
@@ -143,6 +153,8 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
   const {
     isPlayingPreview,
+    autoPlay,
+    setAutoPlay,
     revealedCount,
     previewShaking,
     previewTypingDone,
@@ -178,7 +190,28 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
 
   useEffect(() => {
     setSelectedStageItem(null);
+    setMultiSelectedItems([]);
   }, [selectedId, selectedBeatIdx]);
+
+  const selectSingleStageItem = useCallback((item: SelectedStageItem) => {
+    setSelectedStageItem(item);
+    if (item && (item.kind === 'layer' || item.kind === 'bubble')) {
+      setMultiSelectedItems([item]);
+    } else {
+      setMultiSelectedItems([]);
+    }
+  }, []);
+
+  const toggleMultiSelectStageItem = useCallback((entry: StageSelectionEntry) => {
+    setMultiSelectedItems((prev) => {
+      const exists = prev.some((m) => m.kind === entry.kind && m.id === entry.id);
+      const next = exists
+        ? prev.filter((m) => !(m.kind === entry.kind && m.id === entry.id))
+        : [...prev, entry];
+      setSelectedStageItem(next.length > 0 ? next[next.length - 1] : null);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (!draft) return;
@@ -285,33 +318,75 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     [updateDraft]
   );
 
+  // Primary + Beat / Ctrl+Enter: Continue Scene (copies layers + backdrop + track_id, clears bubbles & hides deck)
   const addBeat = useCallback(() => {
     if (!draft) return;
     const insertAfter =
       draft.beats.length > 0 ? Math.min(selectedBeatIdx, draft.beats.length - 1) : -1;
     const refBeat = insertAfter >= 0 ? draft.beats[insertAfter] : null;
-    const refCue = (refBeat?.stageCueJson || {}) as CutsceneStageCue;
-
-    const newBeat = createBlankBeat(draft.id, insertAfter + 2, refCue.backdropOverride);
     const nextIdx = insertAfter + 1;
 
+    updateDraft((prev) => {
+      const next = [...prev.beats];
+      if (refBeat && next[insertAfter]) {
+        // Ensure source beat layers have stable track_ids so Magic Move & forward propagation link cleanly
+        const srcBeat = next[insertAfter];
+        const normalizedSrc: CutsceneBeat = {
+          ...srcBeat,
+          layers: Array.isArray(srcBeat.layers)
+            ? srcBeat.layers.map((l) => (l.track_id ? l : { ...l, track_id: l.id }))
+            : [],
+        };
+        next[insertAfter] = normalizedSrc;
+        const continued = cloneBeatWithFreshIds(normalizedSrc, {
+          keepBubbles: false,
+          hideDeck: true,
+          clearAudio: true,
+        });
+        next.splice(nextIdx, 0, continued);
+      } else {
+        next.splice(nextIdx, 0, createBlankBeat(prev.id, nextIdx + 1));
+      }
+      return { ...prev, beats: next.map((b, i) => ({ ...b, beatOrder: i + 1 })) };
+    });
+    setSelectedBeatIdx(nextIdx);
+    selectSingleStageItem(null);
+    setWriterFocusNonce((n) => n + 1);
+  }, [draft, selectedBeatIdx, updateDraft, selectSingleStageItem]);
+
+  // Secondary Blank Cut: fresh empty beat for a new location / framing
+  const addBlankBeat = useCallback(() => {
+    if (!draft) return;
+    const insertAfter =
+      draft.beats.length > 0 ? Math.min(selectedBeatIdx, draft.beats.length - 1) : -1;
+    const nextIdx = insertAfter + 1;
+    const newBeat = createBlankBeat(draft.id, nextIdx + 1);
     updateDraft((prev) => {
       const next = [...prev.beats];
       next.splice(nextIdx, 0, newBeat);
       return { ...prev, beats: next.map((b, i) => ({ ...b, beatOrder: i + 1 })) };
     });
     setSelectedBeatIdx(nextIdx);
-    setSelectedStageItem(null);
+    selectSingleStageItem(null);
     setWriterFocusNonce((n) => n + 1);
-  }, [draft, selectedBeatIdx, updateDraft]);
+  }, [draft, selectedBeatIdx, updateDraft, selectSingleStageItem]);
 
   const duplicateBeat = useCallback(
     (idx: number) => {
       if (!draft || !draft.beats[idx]) return;
-      const copy = cloneBeatWithFreshIds(draft.beats[idx], { keepBubbles: true });
       const nextIdx = idx + 1;
       updateDraft((prev) => {
         const next = [...prev.beats];
+        const srcBeat = next[idx];
+        if (!srcBeat) return prev;
+        const normalizedSrc: CutsceneBeat = {
+          ...srcBeat,
+          layers: Array.isArray(srcBeat.layers)
+            ? srcBeat.layers.map((l) => (l.track_id ? l : { ...l, track_id: l.id }))
+            : [],
+        };
+        next[idx] = normalizedSrc;
+        const copy = cloneBeatWithFreshIds(normalizedSrc, { keepBubbles: true });
         next.splice(nextIdx, 0, copy);
         return { ...prev, beats: next.map((b, i) => ({ ...b, beatOrder: i + 1 })) };
       });
@@ -327,8 +402,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       const beat = draft.beats[selectedBeatIdx];
       const existing = beat.layers || [];
       const maxZ = existing.reduce((m, l) => Math.max(m, l.z_index ?? 0), 0);
+      const id = createStudioItemId('lyr');
       const newLayer: CutsceneStageLayer = {
-        id: createStudioItemId('lyr'),
+        id,
+        track_id: id,
         kind: payload.kind,
         asset_url: payload.asset_url,
         ...(payload.pilot_id ? { pilot_id: payload.pilot_id } : {}),
@@ -343,9 +420,9 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
         blend_mode: payload.kind === 'vfx' ? 'screen' : 'normal',
       };
       updateBeat(selectedBeatIdx, { layers: [...existing, newLayer] });
-      setSelectedStageItem({ kind: 'layer', id: newLayer.id });
+      selectSingleStageItem({ kind: 'layer', id: newLayer.id });
     },
-    [draft, selectedBeatIdx, updateBeat]
+    [draft, selectedBeatIdx, updateBeat, selectSingleStageItem]
   );
 
   const spawnCharacterLayerCentered = useCallback(
@@ -415,19 +492,221 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       if (!beat || !src) return;
       const existing = beat.layers || [];
       const maxZ = existing.reduce((m, l) => Math.max(m, l.z_index ?? 0), 0);
+      const newId = createStudioItemId('lyr');
       const copy: CutsceneStageLayer = {
         ...JSON.parse(JSON.stringify(src)),
-        id: createStudioItemId('lyr'),
+        id: newId,
+        track_id: newId,
         x: Math.min(92, src.x + 4),
         y: Math.min(92, src.y + 4),
         z_index: maxZ + 1,
         locked: false,
       };
       updateBeat(beatIdx, { layers: [...existing, copy] });
-      setSelectedStageItem({ kind: 'layer', id: copy.id });
+      selectSingleStageItem({ kind: 'layer', id: copy.id });
     },
-    [draft?.beats, updateBeat]
+    [draft?.beats, updateBeat, selectSingleStageItem]
   );
+
+  // Propagate X, Y, Scale, Flip X forward across all downstream beats sharing track_id
+  const propagateLayerTransformForward = useCallback(
+    (beatIdx: number, layerId: string) => {
+      const srcBeat = draft?.beats[beatIdx];
+      const srcLayer = srcBeat?.layers?.find((l) => l.id === layerId);
+      if (!srcBeat || !srcLayer) return;
+      const trackId = srcLayer.track_id || srcLayer.id;
+      let updatedBeatsCount = 0;
+
+      updateDraft((prev) => ({
+        ...prev,
+        beats: prev.beats.map((b, i) => {
+          if (i < beatIdx) return b;
+          if (i === beatIdx) {
+            if (srcLayer.track_id) return b;
+            return {
+              ...b,
+              layers: (b.layers || []).map((l) =>
+                l.id === layerId ? { ...l, track_id: trackId } : l
+              ),
+            };
+          }
+          if (!b.layers?.some((l) => (l.track_id || l.id) === trackId)) return b;
+          updatedBeatsCount++;
+          return {
+            ...b,
+            layers: b.layers.map((l) =>
+              (l.track_id || l.id) === trackId
+                ? {
+                    ...l,
+                    track_id: trackId,
+                    x: srcLayer.x,
+                    y: srcLayer.y,
+                    scale: srcLayer.scale,
+                    flip_x: srcLayer.flip_x,
+                  }
+                : l
+            ),
+          };
+        }),
+      }));
+
+      setMsg(
+        updatedBeatsCount > 0
+          ? `Applied position/scale/flip to ${updatedBeatsCount} downstream beat${
+              updatedBeatsCount === 1 ? '' : 's'
+            }.`
+          : 'No downstream beats matched this layer track.'
+      );
+    },
+    [draft?.beats, updateDraft]
+  );
+
+  // Move multiple selected layers & bubbles simultaneously by (dxPct, dyPct)
+  const moveSelectedItems = useCallback(
+    (
+      beatIdx: number,
+      entries: StageSelectionEntry[],
+      dxPct: number,
+      dyPct: number,
+      pinTail = false
+    ) => {
+      if (entries.length === 0) return;
+      const layerIds = new Set(entries.filter((e) => e.kind === 'layer').map((e) => e.id));
+      const bubbleIds = new Set(entries.filter((e) => e.kind === 'bubble').map((e) => e.id));
+      updateDraft((prev) => ({
+        ...prev,
+        beats: prev.beats.map((b, i) => {
+          if (i !== beatIdx) return b;
+          return {
+            ...b,
+            layers: b.layers?.map((l) =>
+              layerIds.has(l.id) && !l.locked
+                ? {
+                    ...l,
+                    x: Number(Math.max(-50, Math.min(150, l.x + dxPct)).toFixed(2)),
+                    y: Number(Math.max(-50, Math.min(150, l.y + dyPct)).toFixed(2)),
+                  }
+                : l
+            ),
+            bubbles: b.bubbles?.map((bb) => {
+              if (!bubbleIds.has(bb.id)) return bb;
+              const nextX = Math.max(4, Math.min(96, Number((bb.x + dxPct).toFixed(2))));
+              const nextY = Math.max(4, Math.min(96, Number((bb.y + dyPct).toFixed(2))));
+              const adx = nextX - bb.x;
+              const ady = nextY - bb.y;
+              return {
+                ...bb,
+                x: nextX,
+                y: nextY,
+                tail: bb.tail
+                  ? {
+                      ...bb.tail,
+                      tip_x: pinTail
+                        ? bb.tail.tip_x
+                        : Math.max(2, Math.min(98, Number((bb.tail.tip_x + adx).toFixed(2)))),
+                      tip_y: pinTail
+                        ? bb.tail.tip_y
+                        : Math.max(2, Math.min(98, Number((bb.tail.tip_y + ady).toFixed(2)))),
+                    }
+                  : bb.tail,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+    [updateDraft]
+  );
+
+  // Copy selected layer(s)/bubble(s) to cross-beat clipboard
+  const copySelectedToClipboard = useCallback(() => {
+    const beat = draft?.beats[selectedBeatIdx];
+    if (!beat) return;
+    const activeEntries: StageSelectionEntry[] =
+      multiSelectedItems.length > 0
+        ? multiSelectedItems
+        : selectedStageItem &&
+          (selectedStageItem.kind === 'layer' || selectedStageItem.kind === 'bubble')
+        ? [selectedStageItem]
+        : [];
+    if (activeEntries.length === 0) return;
+
+    const layerIds = new Set(activeEntries.filter((e) => e.kind === 'layer').map((e) => e.id));
+    const bubbleIds = new Set(activeEntries.filter((e) => e.kind === 'bubble').map((e) => e.id));
+    const layers = (beat.layers || [])
+      .filter((l) => layerIds.has(l.id))
+      .map((l) => ({
+        ...(JSON.parse(JSON.stringify(l)) as CutsceneStageLayer),
+        track_id: l.track_id || l.id,
+      }));
+    const bubbles = (beat.bubbles || [])
+      .filter((b) => bubbleIds.has(b.id))
+      .map((b) => JSON.parse(JSON.stringify(b)) as CutsceneSpeechBubble);
+
+    if (layers.length === 0 && bubbles.length === 0) return;
+    clipboardRef.current = { sourceBeatIdx: selectedBeatIdx, layers, bubbles };
+    const total = layers.length + bubbles.length;
+    setMsg(`Copied ${total} stage item${total === 1 ? '' : 's'} to clipboard.`);
+  }, [draft?.beats, selectedBeatIdx, multiSelectedItems, selectedStageItem]);
+
+  // Paste clipboard layer(s)/bubble(s) into active beat
+  const pasteClipboardIntoBeat = useCallback(() => {
+    const clip = clipboardRef.current;
+    const beat = draft?.beats[selectedBeatIdx];
+    if (!clip || !beat) return;
+    const sameBeat = clip.sourceBeatIdx === selectedBeatIdx;
+    const offset = sameBeat ? 3 : 0;
+
+    const existingLayers = beat.layers || [];
+    const existingBubbles = beat.bubbles || [];
+    let nextLayerZ = existingLayers.reduce((m, l) => Math.max(m, l.z_index ?? 0), 0);
+    let nextBubbleZ = existingBubbles.reduce((m, b) => Math.max(m, b.z_index ?? 0), 0);
+
+    const newSelection: StageSelectionEntry[] = [];
+    const pastedLayers: CutsceneStageLayer[] = clip.layers.map((src) => {
+      const id = createStudioItemId('lyr');
+      nextLayerZ += 1;
+      newSelection.push({ kind: 'layer', id });
+      return {
+        ...(JSON.parse(JSON.stringify(src)) as CutsceneStageLayer),
+        id,
+        track_id: sameBeat ? id : src.track_id || src.id,
+        x: Math.min(96, src.x + offset),
+        y: Math.min(96, src.y + offset),
+        z_index: nextLayerZ,
+        locked: false,
+      };
+    });
+
+    const pastedBubbles: CutsceneSpeechBubble[] = clip.bubbles.map((src) => {
+      const id = createStudioItemId('bbl');
+      nextBubbleZ += 1;
+      newSelection.push({ kind: 'bubble', id });
+      return {
+        ...(JSON.parse(JSON.stringify(src)) as CutsceneSpeechBubble),
+        id,
+        x: Math.min(94, src.x + offset),
+        y: Math.min(94, src.y + offset),
+        z_index: nextBubbleZ,
+        tail: src.tail
+          ? {
+              ...src.tail,
+              tip_x: Math.min(98, src.tail.tip_x + offset),
+              tip_y: Math.min(98, src.tail.tip_y + offset),
+            }
+          : src.tail,
+      };
+    });
+
+    updateBeat(selectedBeatIdx, {
+      ...(pastedLayers.length > 0 ? { layers: [...existingLayers, ...pastedLayers] } : {}),
+      ...(pastedBubbles.length > 0 ? { bubbles: [...existingBubbles, ...pastedBubbles] } : {}),
+    });
+
+    setMultiSelectedItems(newSelection);
+    setSelectedStageItem(newSelection.length > 0 ? newSelection[newSelection.length - 1] : null);
+    setMsg(`Pasted ${newSelection.length} item${newSelection.length === 1 ? '' : 's'} into Beat #${selectedBeatIdx + 1}.`);
+  }, [draft?.beats, selectedBeatIdx, updateBeat]);
 
   const deleteLayer = useCallback(
     (beatIdx: number, layerId: string) => {
@@ -639,6 +918,29 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     [draft, updateDraft]
   );
 
+  const reorderBeat = useCallback(
+    (fromIdx: number, toIdx: number) => {
+      if (!draft || fromIdx === toIdx) return;
+      if (fromIdx < 0 || toIdx < 0 || fromIdx >= draft.beats.length || toIdx >= draft.beats.length) {
+        return;
+      }
+      updateDraft((prev) => {
+        const next = [...prev.beats];
+        const [moved] = next.splice(fromIdx, 1);
+        next.splice(toIdx, 0, moved);
+        return { ...prev, beats: next.map((b, i) => ({ ...b, beatOrder: i + 1 })) };
+      });
+      setSelectedBeatIdx((cur) => {
+        if (cur === fromIdx) return toIdx;
+        if (fromIdx < cur && cur <= toIdx) return cur - 1;
+        if (toIdx <= cur && cur < fromIdx) return cur + 1;
+        return cur;
+      });
+      setInvalidCueMap({});
+    },
+    [draft, updateDraft]
+  );
+
   const removeBeat = useCallback(
     (idx: number) => {
       updateDraft((prev) => ({
@@ -667,7 +969,12 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   const nudgeSelectedStageItem = useCallback(
     (dx: number, dy: number) => {
       const beat = draft?.beats[selectedBeatIdx];
-      if (!beat || !selectedStageItem) return;
+      if (!beat) return;
+      if (multiSelectedItems.length > 1) {
+        moveSelectedItems(selectedBeatIdx, multiSelectedItems, dx, dy, false);
+        return;
+      }
+      if (!selectedStageItem) return;
       if (selectedStageItem.kind === 'layer') {
         const lyr = beat.layers?.find((l) => l.id === selectedStageItem.id);
         if (!lyr || lyr.locked) return;
@@ -675,7 +982,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           x: Number((lyr.x + dx).toFixed(2)),
           y: Number((lyr.y + dy).toFixed(2)),
         });
-      } else {
+      } else if (selectedStageItem.kind === 'bubble') {
         const bbl = beat.bubbles?.find((b) => b.id === selectedStageItem.id);
         if (!bbl) return;
         const nextX = Math.max(4, Math.min(96, Number((bbl.x + dx).toFixed(2))));
@@ -693,9 +1000,30 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
               }
             : { enabled: false, tip_x: nextX, tip_y: nextY + 18 },
         });
+      } else if (selectedStageItem.kind === 'deck') {
+        const deck = beat.bottom_deck;
+        if (!deck || deck.mode === 'hidden' || !deck.freeform) return;
+        const rect = deck.rect ?? DEFAULT_FREEFORM_DECK_RECT;
+        updateBottomDeck(selectedBeatIdx, {
+          ...deck,
+          rect: {
+            ...rect,
+            x: Math.max(-10, Math.min(95, Number((rect.x + dx).toFixed(2)))),
+            y: Math.max(-10, Math.min(95, Number((rect.y + dy).toFixed(2)))),
+          },
+        });
       }
     },
-    [draft?.beats, selectedBeatIdx, selectedStageItem, updateLayer, updateBubble]
+    [
+      draft?.beats,
+      selectedBeatIdx,
+      selectedStageItem,
+      multiSelectedItems,
+      moveSelectedItems,
+      updateLayer,
+      updateBubble,
+      updateBottomDeck,
+    ]
   );
 
   // Hotkeys gated whenever any modal/dialog or inline preview is active
@@ -731,15 +1059,28 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       e.stopPropagation();
       if (isPlayingPreview) {
         stopInlinePreview();
-      } else if (selectedStageItem) {
-        setSelectedStageItem(null);
+      } else if (selectedStageItem || multiSelectedItems.length > 0) {
+        selectSingleStageItem(null);
       }
     },
     {
-      enabled: (isPlayingPreview || Boolean(selectedStageItem)) && !pasteDialogOpen && !deleteDialogOpen && pendingSelect === null,
+      enabled:
+        (isPlayingPreview || Boolean(selectedStageItem) || multiSelectedItems.length > 0) &&
+        !pasteDialogOpen &&
+        !deleteDialogOpen &&
+        pendingSelect === null,
       enableOnFormTags: isPlayingPreview,
     },
-    [stopInlinePreview, isPlayingPreview, selectedStageItem, pasteDialogOpen, deleteDialogOpen, pendingSelect]
+    [
+      stopInlinePreview,
+      isPlayingPreview,
+      selectedStageItem,
+      multiSelectedItems.length,
+      selectSingleStageItem,
+      pasteDialogOpen,
+      deleteDialogOpen,
+      pendingSelect,
+    ]
   );
 
   useHotkeys(
@@ -769,18 +1110,65 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
   );
 
   useHotkeys(
+    'mod+c',
+    (e) => {
+      if (isFormTarget(e.target)) return;
+      if (window.getSelection()?.toString()) return;
+      if (!selectedStageItem && multiSelectedItems.length === 0) return;
+      e.preventDefault();
+      copySelectedToClipboard();
+    },
+    { enabled: hotkeysEnabled },
+    [copySelectedToClipboard, selectedStageItem, multiSelectedItems, hotkeysEnabled]
+  );
+
+  useHotkeys(
+    'mod+v',
+    (e) => {
+      if (isFormTarget(e.target)) return;
+      if (!clipboardRef.current) return;
+      e.preventDefault();
+      pasteClipboardIntoBeat();
+    },
+    { enabled: hotkeysEnabled },
+    [pasteClipboardIntoBeat, hotkeysEnabled]
+  );
+
+  useHotkeys(
     'delete, backspace',
     (e) => {
-      if (!selectedStageItem || isFormTarget(e.target)) return;
+      if ((!selectedStageItem && multiSelectedItems.length === 0) || isFormTarget(e.target)) return;
       e.preventDefault();
-      if (selectedStageItem.kind === 'layer') {
+      if (multiSelectedItems.length > 1) {
+        const beat = draft?.beats[selectedBeatIdx];
+        if (!beat) return;
+        const lIds = new Set(multiSelectedItems.filter((m) => m.kind === 'layer').map((m) => m.id));
+        const bIds = new Set(multiSelectedItems.filter((m) => m.kind === 'bubble').map((m) => m.id));
+        updateBeat(selectedBeatIdx, {
+          layers: (beat.layers || []).filter((l) => !lIds.has(l.id)),
+          bubbles: (beat.bubbles || []).filter((b) => !bIds.has(b.id)),
+        });
+        selectSingleStageItem(null);
+        return;
+      }
+      if (selectedStageItem?.kind === 'layer') {
         deleteLayer(selectedBeatIdx, selectedStageItem.id);
-      } else {
+      } else if (selectedStageItem?.kind === 'bubble') {
         deleteBubble(selectedBeatIdx, selectedStageItem.id);
       }
     },
-    { enabled: hotkeysEnabled && Boolean(selectedStageItem) },
-    [deleteLayer, deleteBubble, selectedBeatIdx, selectedStageItem, hotkeysEnabled]
+    { enabled: hotkeysEnabled && (Boolean(selectedStageItem) || multiSelectedItems.length > 0) },
+    [
+      deleteLayer,
+      deleteBubble,
+      draft?.beats,
+      selectedBeatIdx,
+      selectedStageItem,
+      multiSelectedItems,
+      updateBeat,
+      selectSingleStageItem,
+      hotkeysEnabled,
+    ]
   );
 
   useHotkeys(
@@ -847,47 +1235,129 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
     setWriterFocusNonce((n) => n + 1);
   }, []);
 
-  // Generate modern layer + speech-bubble beats from pasted script lines
+  // Generate modern layer + speech-bubble beats with persistent 2-speaker framing & inline cue tags
   const applyPastedScript = (
     parsedScriptLines: ParsedScriptLine[],
     mode: 'append' | 'replace'
   ) => {
     if (!draft || parsedScriptLines.length === 0) return;
 
+    interface SlotOccupant {
+      char: NarrativeCharacter;
+      expression: string;
+      trackId: string;
+      lastSpokeIdx: number;
+    }
+
+    let leftSlot: SlotOccupant | null = null;
+    let rightSlot: SlotOccupant | null = null;
+
+    const resolveSfxPath = (token: string): string => {
+      const clean = token.trim().toLowerCase();
+      if (!clean) return '';
+      const exactOrSub = (media?.audioFiles || []).find((p) => {
+        const lower = p.toLowerCase();
+        const base = lower.split('/').pop() || lower;
+        return base === clean || base.replace(/\.[^.]+$/, '') === clean || lower.includes(clean);
+      });
+      return exactOrSub || token.trim();
+    };
+
+    const buildCharLayer = (
+      slot: SlotOccupant,
+      side: 'left' | 'right',
+      zIndex: number
+    ): CutsceneStageLayer => {
+      const ch = slot.char;
+      const matchedExpr = (ch.expressions || []).find(
+        (ex) => ex.expressionTag.toLowerCase() === slot.expression
+      );
+      const spriteUrl =
+        matchedExpr?.spritePath ||
+        ch.expressions?.[0]?.spritePath ||
+        ch.portraitBasePath ||
+        '';
+      return {
+        id: createStudioItemId('lyr'),
+        track_id: slot.trackId,
+        kind: 'character',
+        pilot_id: String(ch.id),
+        emote: matchedExpr?.expressionTag || slot.expression || 'neutral',
+        asset_url: spriteUrl,
+        x: side === 'right' ? 74 : 26,
+        y: 64,
+        scale: 1,
+        rotation: 0,
+        flip_x: side === 'right',
+        opacity: 1,
+        z_index: zIndex,
+        blend_mode: 'normal',
+      };
+    };
+
     const generated: CutsceneBeat[] = parsedScriptLines.map((line, i) => {
       const beat = createBlankBeat(draft.id, i + 1);
-      const isRightSide = i % 2 === 1;
-      const charX = isRightSide ? 72 : 28;
-      const bubbleX = isRightSide ? 54 : 46;
+      let activeSide: 'left' | 'right' = i % 2 === 1 ? 'right' : 'left';
 
       if (line.matchedChar) {
         const ch = line.matchedChar;
-        const matchedExpr = (ch.expressions || []).find(
-          (ex) => ex.expressionTag.toLowerCase() === line.expression
-        );
-        const spriteUrl =
-          matchedExpr?.spritePath ||
-          ch.expressions?.[0]?.spritePath ||
-          ch.portraitBasePath ||
-          '';
-        beat.layers = [
-          {
-            id: createStudioItemId('lyr'),
-            kind: 'character',
-            pilot_id: String(ch.id),
-            emote: matchedExpr?.expressionTag || line.expression || 'neutral',
-            asset_url: spriteUrl,
-            x: charX,
-            y: 64,
-            scale: 1,
-            rotation: 0,
-            flip_x: isRightSide,
-            opacity: 1,
-            z_index: 1,
-            blend_mode: 'normal',
-          },
-        ];
+        if (leftSlot && leftSlot.char.id === ch.id) {
+          leftSlot = { ...leftSlot, expression: line.expression, lastSpokeIdx: i };
+          activeSide = 'left';
+        } else if (rightSlot && rightSlot.char.id === ch.id) {
+          rightSlot = { ...rightSlot, expression: line.expression, lastSpokeIdx: i };
+          activeSide = 'right';
+        } else if (!leftSlot) {
+          leftSlot = {
+            char: ch,
+            expression: line.expression,
+            trackId: `script_char_${ch.id}`,
+            lastSpokeIdx: i,
+          };
+          activeSide = 'left';
+        } else if (!rightSlot) {
+          rightSlot = {
+            char: ch,
+            expression: line.expression,
+            trackId: `script_char_${ch.id}`,
+            lastSpokeIdx: i,
+          };
+          activeSide = 'right';
+        } else if (leftSlot.lastSpokeIdx <= rightSlot.lastSpokeIdx) {
+          leftSlot = {
+            char: ch,
+            expression: line.expression,
+            trackId: `script_char_${ch.id}`,
+            lastSpokeIdx: i,
+          };
+          activeSide = 'left';
+        } else {
+          rightSlot = {
+            char: ch,
+            expression: line.expression,
+            trackId: `script_char_${ch.id}`,
+            lastSpokeIdx: i,
+          };
+          activeSide = 'right';
+        }
       }
+
+      const layers: CutsceneStageLayer[] = [];
+      let activeLayerId: string | undefined;
+      if (leftSlot) {
+        const lyr = buildCharLayer(leftSlot, 'left', activeSide === 'left' ? 2 : 1);
+        layers.push(lyr);
+        if (activeSide === 'left' && line.matchedChar) activeLayerId = lyr.id;
+      }
+      if (rightSlot) {
+        const lyr = buildCharLayer(rightSlot, 'right', activeSide === 'right' ? 2 : 1);
+        layers.push(lyr);
+        if (activeSide === 'right' && line.matchedChar) activeLayerId = lyr.id;
+      }
+      beat.layers = layers;
+
+      const charX = activeSide === 'right' ? 74 : 26;
+      const bubbleX = activeSide === 'right' ? 56 : 44;
 
       beat.bubbles = [
         {
@@ -895,10 +1365,11 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           text: line.dialogueText,
           speaker_label: line.matchedChar?.name || line.speakerRaw,
           x: bubbleX,
-          y: 26,
+          y: 24,
           max_width: 34,
           z_index: 1,
-          style: 'standard',
+          style: line.cues.radioFilter ? 'comms' : 'standard',
+          speaker_layer_id: activeLayerId,
           tail: {
             enabled: Boolean(line.matchedChar),
             tip_x: charX,
@@ -906,6 +1377,15 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           },
         },
       ];
+
+      const cue: CutsceneStageCue = {};
+      if (line.cues.screenShake) cue.screenShake = true;
+      if (line.cues.radioFilter) cue.radioFilter = true;
+      if (line.cues.flash) cue.transition = 'flash_white';
+      if (line.cues.sfxName) cue.sfxPath = resolveSfxPath(line.cues.sfxName);
+      if (Object.keys(cue).length > 0) {
+        beat.stageCueJson = cue;
+      }
 
       return beat;
     });
@@ -919,7 +1399,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
       };
     });
     setSelectedBeatIdx(prevCount);
-    setSelectedStageItem(null);
+    selectSingleStageItem(null);
     setPasteDialogOpen(false);
     setMsg(
       `${mode === 'append' ? 'Appended' : 'Replaced with'} ${generated.length} beat${
@@ -1165,11 +1645,16 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                 selectedBeatIdx={selectedBeatIdx}
                 characters={snapshot.characters}
                 isPlayingPreview={isPlayingPreview}
+                autoPlay={autoPlay}
+                onToggleAutoPlay={() => setAutoPlay((v) => !v)}
                 revealedCount={revealedCount}
                 previewTypingDone={previewTypingDone}
                 previewShaking={previewShaking}
                 selectedStageItem={selectedStageItem}
-                onSelectStageItem={setSelectedStageItem}
+                multiSelectedItems={multiSelectedItems}
+                onSelectStageItem={selectSingleStageItem}
+                onToggleMultiSelect={toggleMultiSelectStageItem}
+                onMoveSelectedItems={moveSelectedItems}
                 onPreviewAdvance={handlePreviewAdvance}
                 onStopPreview={stopInlinePreview}
                 onOpenDialogueWriter={openDialogueWriterFocused}
@@ -1183,8 +1668,22 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
                 onMoveLayerZ={moveLayerZ}
                 onUpdateBubble={updateBubble}
                 onDeleteBubble={deleteBubble}
+                onUpdateBottomDeck={updateBottomDeck}
               />
             </div>
+
+            {/* Collapsible Bottom Filmstrip (Drag-to-Reorder + Voice Readiness Badge) */}
+            {!isPlayingPreview && (
+              <CutsceneFilmstripBar
+                beats={draft.beats}
+                selectedBeatIdx={selectedBeatIdx}
+                characters={snapshot.characters}
+                onSelectBeat={setSelectedBeatIdx}
+                onReorderBeat={reorderBeat}
+                onAddContinueBeat={addBeat}
+                onAddBlankBeat={addBlankBeat}
+              />
+            )}
 
             {/* Docked Commit Bar */}
             <WorkbenchCommitBar
@@ -1242,9 +1741,10 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           selectedBeatIdx={selectedBeatIdx}
           characters={snapshot.characters}
           selectedStageItem={selectedStageItem}
-          onSelectStageItem={setSelectedStageItem}
+          onSelectStageItem={selectSingleStageItem}
           onSelectBeat={setSelectedBeatIdx}
           onAddBeat={addBeat}
+          onAddBlankBeat={addBlankBeat}
           onMoveBeat={moveBeat}
           onDuplicateBeat={duplicateBeat}
           onRemoveBeat={removeBeat}
@@ -1254,6 +1754,7 @@ export const CutsceneSequencerPanel: React.FC<CutsceneSequencerPanelProps> = ({
           onOpenMediaPickerForStage={openMediaPickerForStage}
           onAddBubble={addBubble}
           onUpdateLayer={updateLayer}
+          onPropagateLayerTransformForward={propagateLayerTransformForward}
           onDuplicateLayer={duplicateLayer}
           onDeleteLayer={deleteLayer}
           onMoveLayerZ={moveLayerZ}

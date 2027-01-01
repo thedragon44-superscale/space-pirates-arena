@@ -13,6 +13,8 @@ export interface PlayVoiceOptions {
   dialogueText: string;
   fallbackDurationMs?: number;
   radioFilter?: boolean;
+  /** Target BGM gain multiplier while speaking (default 0.65 = ~35% duck). */
+  musicDuckDepth?: number;
   /** True for live in-match comms HUD dialogue suppressed when matchDialogueEnabled is false */
   isMatchDialogue?: boolean;
   onComplete?: () => void;
@@ -38,6 +40,8 @@ class NarrativeAudioController {
   private loadingBuffers = new Map<string, Promise<AudioBuffer | null>>();
   private activeSource: AudioBufferSourceNode | null = null;
   private activeTimerId: number | null = null;
+  private activeSfxSources = new Set<AudioBufferSourceNode>();
+  private sfxSeq = 0;
   private playbackSeq = 0;
 
   private clearActive(releaseDuck = true): void {
@@ -59,9 +63,78 @@ class NarrativeAudioController {
     }
   }
 
+  public stopOneShotSfx(): void {
+    this.sfxSeq++;
+    for (const src of this.activeSfxSources) {
+      try {
+        src.onended = null;
+        src.stop();
+      } catch {
+        // already stopped
+      }
+    }
+    this.activeSfxSources.clear();
+  }
+
+  /**
+   * Plays a one-shot narrative SFX clip alongside voice without cancelling active dialogue.
+   * Returns a cancel callback so rapid beat skips never overlap stale SFX.
+   */
+  public playOneShotSfx(audioPath?: string): () => void {
+    const { audioMuted, sfxVolume } = useSettingsStore.getState();
+    const resolvedUrl = resolveNarrativeMediaUrl(audioPath);
+    if (!resolvedUrl || audioMuted || (sfxVolume ?? 0.7) <= 0.01) {
+      return () => {};
+    }
+
+    spAudio.unlock();
+    const routing = spAudio.getAudioRouting();
+    if (!routing) return () => {};
+
+    const mySeq = ++this.sfxSeq;
+    let cancelled = false;
+    let startedSrc: AudioBufferSourceNode | null = null;
+
+    void (async () => {
+      const { ctx, masterGain } = routing;
+      const buf = await this.loadVoiceBuffer(ctx, resolvedUrl);
+      if (cancelled || this.sfxSeq !== mySeq || !buf || ctx.state !== 'running') return;
+
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const gain = ctx.createGain();
+      gain.gain.value = Math.max(0.05, Math.min(1.2, sfxVolume ?? 0.7));
+      src.connect(gain);
+      gain.connect(masterGain);
+
+      startedSrc = src;
+      this.activeSfxSources.add(src);
+      src.onended = () => {
+        this.activeSfxSources.delete(src);
+        if (startedSrc === src) startedSrc = null;
+      };
+      src.start(ctx.currentTime);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (startedSrc) {
+        try {
+          startedSrc.onended = null;
+          startedSrc.stop();
+        } catch {
+          // already stopped
+        }
+        this.activeSfxSources.delete(startedSrc);
+        startedSrc = null;
+      }
+    };
+  }
+
   public stop(): void {
     this.playbackSeq++;
     this.clearActive(true);
+    this.stopOneShotSfx();
   }
 
   private playSquelchChirp(
@@ -202,10 +275,16 @@ class NarrativeAudioController {
 
     const fallbackMs = estimateReadingDurationMs(opts.dialogueText, opts.fallbackDurationMs);
     const trimmedPath = resolveNarrativeMediaUrl(opts.audioPath);
+    const duckDepth = opts.musicDuckDepth ?? (opts.isMatchDialogue ? 0.26 : 0.65);
 
     spAudio.unlock();
     const routing = spAudio.getAudioRouting();
-    spAudio.setVoiceDucking(true);
+    const shouldDuck = Boolean((trimmedPath && !audioMuted) || opts.isMatchDialogue);
+    if (shouldDuck) {
+      spAudio.setVoiceDucking(true, 0.38, duckDepth);
+    } else {
+      spAudio.setVoiceDucking(false);
+    }
 
     const finish = () => {
       if (this.playbackSeq !== seq) return;

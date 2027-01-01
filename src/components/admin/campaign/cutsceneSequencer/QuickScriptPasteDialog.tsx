@@ -49,7 +49,11 @@ export const QuickScriptPasteDialog: React.FC<QuickScriptPasteDialogProps> = ({
           </DialogTitle>
           <DialogDescription className="font-mono text-[11px] text-[var(--spa-text-secondary)]">
             Paste lines as <code className="text-[var(--spa-cyan)]">NAME [expression]: Dialogue text</code>.
-            Speakers auto-match cast names/slugs to generate character layers and speech bubbles.
+            Maintains persistent 2-speaker staging and parses inline tags:{' '}
+            <code className="text-[var(--spa-amber-hot)]">[SHAKE]</code>,{' '}
+            <code className="text-[var(--spa-cyan)]">[RADIO]</code>,{' '}
+            <code className="text-white">[FLASH]</code>,{' '}
+            <code className="text-[var(--spa-emerald)]">[SFX: filename]</code>.
           </DialogDescription>
         </DialogHeader>
 
@@ -58,7 +62,7 @@ export const QuickScriptPasteDialog: React.FC<QuickScriptPasteDialogProps> = ({
             rows={8}
             value={pasteScriptText}
             onChange={(e) => setPasteScriptText(e.target.value)}
-            placeholder={`VANCE [smirk]: We're in.\nKORA [alert]: Incoming contacts on bearing 040.\nVANCE [neutral]: All squads, weapons free.`}
+            placeholder={`VANCE [smirk]: We're in.\nKORA [alert]: [RADIO] Incoming contacts on bearing 040! [SFX: alarm.ogg]\nVANCE [angry]: [SHAKE] [FLASH] All squads, weapons free!`}
             className="rounded-none border-2 border-[var(--spa-border-dim)] focus-visible:border-[var(--spa-amber)] bg-[var(--spa-bg-obsidian)] font-mono text-xs leading-relaxed text-[var(--spa-text-primary)] select-text"
           />
 
@@ -68,13 +72,37 @@ export const QuickScriptPasteDialog: React.FC<QuickScriptPasteDialogProps> = ({
               {parsedScriptLines.length === 1 ? '' : 's'}
             </span>
             {parsedScriptLines.length > 0 && (
-              <span className="text-[var(--spa-text-secondary)]">
-                Matched:{' '}
-                <strong className="text-[var(--spa-emerald)]">
-                  {parsedScriptLines.filter((l) => l.matchedChar !== null).length}
-                </strong>{' '}
-                / {parsedScriptLines.length}
-              </span>
+              <div className="flex items-center gap-3 text-[var(--spa-text-secondary)]">
+                <span>
+                  Matched:{' '}
+                  <strong className="text-[var(--spa-emerald)]">
+                    {parsedScriptLines.filter((l) => l.matchedChar !== null).length}
+                  </strong>{' '}
+                  / {parsedScriptLines.length}
+                </span>
+                {parsedScriptLines.some(
+                  (l) =>
+                    l.cues.screenShake ||
+                    l.cues.radioFilter ||
+                    l.cues.flash ||
+                    l.cues.sfxName
+                ) && (
+                  <span className="text-[var(--spa-amber-hot)]">
+                    Cues:{' '}
+                    <strong>
+                      {
+                        parsedScriptLines.filter(
+                          (l) =>
+                            l.cues.screenShake ||
+                            l.cues.radioFilter ||
+                            l.cues.flash ||
+                            l.cues.sfxName
+                        ).length
+                      }
+                    </strong>
+                  </span>
+                )}
+              </div>
             )}
           </div>
 

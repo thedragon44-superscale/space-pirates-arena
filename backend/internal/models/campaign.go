@@ -57,25 +57,45 @@ type CutsceneSpriteAuraStyle struct {
 	GlowRadius int    `json:"glowRadius,omitempty"` // aura blur px (8..32)
 }
 
+// CutsceneLayerFilter carries optional visual filter adjustments for stage layers.
+type CutsceneLayerFilter struct {
+	Tint       string   `json:"tint,omitempty"`
+	Brightness *float64 `json:"brightness,omitempty"` // 0 = silhouette, 1 = normal, 1.5 = bright
+	Blur       *float64 `json:"blur,omitempty"`       // px
+}
+
+// CutsceneBottomDeckRect defines freeform normalized % bounds for the bottom deck.
+type CutsceneBottomDeckRect struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
 // CutsceneStageLayer represents a freeform positioned character, prop, or VFX layer on the 16:9 stage.
 type CutsceneStageLayer struct {
-	ID        string                   `json:"id"`
-	Kind      string                   `json:"kind"` // "character" | "prop" | "vfx"
-	AssetURL  string                   `json:"asset_url"`
-	PilotID   string                   `json:"pilot_id,omitempty"`
-	Emote     string                   `json:"emote,omitempty"`
-	X         float64                  `json:"x"`         // normalized 0..100%
-	Y         float64                  `json:"y"`         // normalized 0..100%
-	Scale     float64                  `json:"scale"`     // default 1.0
-	Rotation  float64                  `json:"rotation"`  // degrees, default 0
-	FlipX     bool                     `json:"flip_x"`
-	Opacity   float64                  `json:"opacity"`   // 0..1, default 1
-	ZIndex    int                      `json:"z_index"`
-	BlendMode string                   `json:"blend_mode"` // "normal" | "screen" | "add"
-	Aura      *CutsceneSpriteAuraStyle `json:"aura,omitempty"`
-	Outline   *CutsceneSpriteAuraStyle `json:"outline,omitempty"`
-	Locked    bool                     `json:"locked,omitempty"`
-	Hidden    bool                     `json:"hidden,omitempty"`
+	ID           string                   `json:"id"`
+	Kind         string                   `json:"kind"` // "character" | "prop" | "vfx"
+	AssetURL     string                   `json:"asset_url"`
+	PilotID      string                   `json:"pilot_id,omitempty"`
+	Emote        string                   `json:"emote,omitempty"`
+	X            float64                  `json:"x"`         // normalized 0..100%
+	Y            float64                  `json:"y"`         // normalized 0..100%
+	Scale        float64                  `json:"scale"`     // default 1.0
+	Rotation     float64                  `json:"rotation"`  // degrees, default 0
+	FlipX        bool                     `json:"flip_x"`
+	Opacity      float64                  `json:"opacity"`   // 0..1, default 1
+	ZIndex       int                      `json:"z_index"`
+	BlendMode    string                   `json:"blend_mode"` // "normal" | "screen" | "add"
+	Aura         *CutsceneSpriteAuraStyle `json:"aura,omitempty"`
+	Outline      *CutsceneSpriteAuraStyle `json:"outline,omitempty"`
+	Locked       bool                     `json:"locked,omitempty"`
+	Hidden       bool                     `json:"hidden,omitempty"`
+	TrackID      string                   `json:"track_id,omitempty"`
+	Enter        string                   `json:"enter,omitempty"` // "none" | "fade" | "slide_left" | "slide_right" | "zoom_punch"
+	EnterDelayMs *int                     `json:"enter_delay_ms,omitempty"`
+	Idle         string                   `json:"idle,omitempty"` // "none" | "hover_float" | "hologram_flicker" | "pulse"
+	Filter       *CutsceneLayerFilter     `json:"filter,omitempty"`
 }
 
 // CutsceneBubbleTail defines an optional directional speech/thought tail anchored to a normalized stage coordinate.
@@ -87,22 +107,30 @@ type CutsceneBubbleTail struct {
 
 // CutsceneSpeechBubble represents a freeform comic/tactical speech bubble on the 16:9 stage.
 type CutsceneSpeechBubble struct {
-	ID           string             `json:"id"`
-	Text         string             `json:"text"`
-	SpeakerLabel string             `json:"speaker_label,omitempty"`
-	X            float64            `json:"x"`         // normalized 0..100%
-	Y            float64            `json:"y"`         // normalized 0..100%
-	MaxWidth     float64            `json:"max_width"` // normalized %, default 28
-	ZIndex       int                `json:"z_index"`
-	Style        string             `json:"style"` // "standard" | "shout" | "comms" | "thought" | "narration_tag"
-	Tail         CutsceneBubbleTail `json:"tail"`
+	ID             string             `json:"id"`
+	Text           string             `json:"text"`
+	SpeakerLabel   string             `json:"speaker_label,omitempty"`
+	X              float64            `json:"x"`         // normalized 0..100%
+	Y              float64            `json:"y"`         // normalized 0..100%
+	MaxWidth       float64            `json:"max_width"` // normalized %, default 28
+	ZIndex         int                `json:"z_index"`
+	Style          string             `json:"style"` // "standard" | "shout" | "comms" | "thought" | "narration_tag"
+	Tail           CutsceneBubbleTail `json:"tail"`
+	MinHeight      *float64           `json:"min_height,omitempty"`
+	FontScale      *float64           `json:"font_scale,omitempty"`
+	Rotation       *float64           `json:"rotation,omitempty"`
+	BgOpacity      *float64           `json:"bg_opacity,omitempty"`
+	SpeakerLayerID string             `json:"speaker_layer_id,omitempty"`
 }
 
 // CutsceneBottomDeck controls the optional lower-third overlay strip on a beat.
 type CutsceneBottomDeck struct {
-	Mode   string `json:"mode"`             // "monologue" | "datadoc" | "hidden"
-	Header string `json:"header,omitempty"` // e.g., "INTERCEPT // LOG 04" for datadoc mode
-	Body   string `json:"body,omitempty"`
+	Mode      string                  `json:"mode"`             // "monologue" | "datadoc" | "hidden"
+	Header    string                  `json:"header,omitempty"` // e.g., "INTERCEPT // LOG 04" for datadoc mode
+	Body      string                  `json:"body,omitempty"`
+	Freeform  bool                    `json:"freeform,omitempty"`
+	Rect      *CutsceneBottomDeckRect `json:"rect,omitempty"`
+	FontScale *float64                `json:"font_scale,omitempty"`
 }
 
 // CutsceneBeat mirrors a row in public.cutscene_beats.

@@ -61,6 +61,9 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   const [revealedCount, setRevealedCount] = useState<number>(0);
   const [shaking, setShaking] = useState<boolean>(false);
   const playbackCancelRef = useRef<(() => void) | null>(null);
+  const sfxCancelRef = useRef<(() => void) | null>(null);
+  const bgmSessionIdRef = useRef<number>(0);
+  const activeBgmTrackRef = useRef<string>('');
   const audioMuted = useSettingsStore((s) => s.audioMuted);
   const setSetting = useSettingsStore((s) => s.setSetting);
 
@@ -84,9 +87,24 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
     }
   }, [orderedBeats.length, onComplete]);
 
-  const beatAudioPath = currentBeat?.audioPath || '';
+  const beatAudioPath = (currentBeat?.audioPath || '').trim();
+  const beatSfxPath = (stageCue.sfxPath || '').trim();
   const hasScreenShake = Boolean(stageCue.screenShake);
   const hasRadioFilter = Boolean(stageCue.radioFilter);
+
+  const effectiveBgmTrack = useMemo(() => {
+    let active = (cutscene.musicTrack || '').trim();
+    const limit = Math.min(beatIdx, orderedBeats.length - 1);
+    for (let i = 0; i <= limit; i++) {
+      const cue = (orderedBeats[i]?.stageCueJson || {}) as CutsceneStageCue;
+      const ov = (cue.musicOverride || '').trim();
+      if (!ov || ov === 'keep') continue;
+      if (ov === 'stop' || ov === BGM_TRACK_NONE) active = '';
+      else active = ov;
+    }
+    if (!active || active === BGM_TRACK_NONE || isLegacyRemovedBgmKey(active)) return '';
+    return active;
+  }, [cutscene.musicTrack, orderedBeats, beatIdx]);
 
   const typewriterRafRef = useRef<number>(0);
   const typewriterSkippedRef = useRef<boolean>(false);
@@ -130,12 +148,24 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   }, [beatIdx, hasScreenShake]);
 
   useEffect(() => {
+    if (!beatSfxPath) return undefined;
+    sfxCancelRef.current?.();
+    const cancelSfx = narrativeAudio.playOneShotSfx(beatSfxPath);
+    sfxCancelRef.current = cancelSfx;
+    return () => {
+      cancelSfx();
+      if (sfxCancelRef.current === cancelSfx) sfxCancelRef.current = null;
+    };
+  }, [beatIdx, beatSfxPath]);
+
+  useEffect(() => {
     if (!fullText && !beatAudioPath) return;
     playbackCancelRef.current?.();
     const handle = narrativeAudio.playVoiceLine({
       audioPath: beatAudioPath,
       dialogueText: fullText,
       radioFilter: hasRadioFilter,
+      musicDuckDepth: 0.65,
     });
     playbackCancelRef.current = handle.cancel;
     return () => {
@@ -144,19 +174,35 @@ export const FullStageCutsceneOverlay: React.FC<FullStageCutsceneOverlayProps> =
   }, [beatIdx, beatAudioPath, fullText, hasRadioFilter]);
 
   useEffect(() => {
-    const track = (cutscene.musicTrack || '').trim();
-    if (!track || track === BGM_TRACK_NONE || isLegacyRemovedBgmKey(track)) return;
-    spAudio.unlock();
-    const sessionId = spAudio.startBGM(track);
-    return () => {
-      if (sessionId) spAudio.stopBGM(sessionId);
-    };
-  }, [cutscene.musicTrack]);
+    if (!effectiveBgmTrack) {
+      if (bgmSessionIdRef.current > 0) {
+        spAudio.stopBGM(bgmSessionIdRef.current);
+        bgmSessionIdRef.current = 0;
+        activeBgmTrackRef.current = '';
+      }
+      return;
+    }
+    if (effectiveBgmTrack !== activeBgmTrackRef.current) {
+      spAudio.unlock();
+      if (bgmSessionIdRef.current > 0) {
+        spAudio.setBGMTrack(effectiveBgmTrack);
+      } else {
+        bgmSessionIdRef.current = spAudio.startBGM(effectiveBgmTrack);
+      }
+      activeBgmTrackRef.current = effectiveBgmTrack;
+    }
+  }, [effectiveBgmTrack]);
 
   useEffect(() => {
     return () => {
       playbackCancelRef.current?.();
+      sfxCancelRef.current?.();
       narrativeAudio.stop();
+      if (bgmSessionIdRef.current > 0) {
+        spAudio.stopBGM(bgmSessionIdRef.current);
+        bgmSessionIdRef.current = 0;
+        activeBgmTrackRef.current = '';
+      }
     };
   }, []);
 

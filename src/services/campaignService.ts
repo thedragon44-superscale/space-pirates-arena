@@ -79,6 +79,53 @@ export interface SpriteAuraStyle {
   glowRadius?: number; // aura blur px (8..32, default 16)
 }
 
+export type CutsceneLayerEnterPreset =
+  | 'none'
+  | 'fade'
+  | 'slide_left'
+  | 'slide_right'
+  | 'zoom_punch';
+export type CutsceneLayerIdlePreset =
+  | 'none'
+  | 'hover_float'
+  | 'hologram_flicker'
+  | 'pulse';
+export type CutsceneCameraEasing = 'ease-out' | 'ease-in-out' | 'linear';
+export type CutsceneTransitionType =
+  | 'cut'
+  | 'fade_black'
+  | 'flash_white'
+  | 'scanline_wipe';
+
+export interface CutsceneLayerFilter {
+  tint?: string;
+  brightness?: number; // 0 = silhouette, 1 = normal, 1.5 = bright
+  blur?: number; // px
+}
+
+export interface CutsceneBottomDeckRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface CutsceneCameraCue {
+  zoom: number; // 1.0 = default
+  panX: number; // % offset
+  panY: number; // % offset
+  durationMs: number; // transition duration
+  easing?: CutsceneCameraEasing;
+}
+
+export interface CutsceneAtmosphereCue {
+  vignette?: boolean;
+  scanlines?: boolean;
+  alertPulse?: boolean;
+  backdropDim?: number; // 0 – 0.85
+  backdropBlur?: number; // px
+}
+
 export interface CutsceneStageCue {
   mood?: string;
   radioFilter?: boolean;
@@ -89,6 +136,12 @@ export interface CutsceneStageCue {
   rightFraming?: Partial<SpriteFraming>;
   leftAura?: SpriteAuraStyle;
   rightAura?: SpriteAuraStyle;
+  camera?: CutsceneCameraCue;
+  transition?: CutsceneTransitionType;
+  letterbox?: boolean;
+  sfxPath?: string;
+  musicOverride?: 'keep' | 'stop' | string;
+  atmosphere?: CutsceneAtmosphereCue;
 }
 
 export type CutsceneLayerKind = 'character' | 'prop' | 'vfx';
@@ -119,6 +172,11 @@ export interface CutsceneStageLayer {
   outline?: SpriteAuraStyle;
   locked?: boolean;
   hidden?: boolean;
+  track_id?: string; // Stable cross-beat ID for Magic Move tweening & transform propagation
+  enter?: CutsceneLayerEnterPreset;
+  enter_delay_ms?: number;
+  idle?: CutsceneLayerIdlePreset;
+  filter?: CutsceneLayerFilter;
 }
 
 export interface CutsceneBubbleTail {
@@ -137,12 +195,20 @@ export interface CutsceneSpeechBubble {
   z_index: number;
   style: CutsceneBubbleStyle;
   tail: CutsceneBubbleTail;
+  min_height?: number; // % of stage height
+  font_scale?: number; // 0.6 – 2.5 (default 1.0)
+  rotation?: number; // degrees
+  bg_opacity?: number; // 0.1 – 1.0
+  speaker_layer_id?: string; // Links bubble to a character layer for auto-highlight & tail snapping
 }
 
 export interface CutsceneBottomDeck {
   mode: CutsceneBottomDeckMode;
   header?: string;
   body?: string;
+  freeform?: boolean; // false/undefined = docked bottom bar; true = draggable/resizable rect
+  rect?: CutsceneBottomDeckRect; // % coordinates
+  font_scale?: number;
 }
 
 export interface CutsceneBeat {
